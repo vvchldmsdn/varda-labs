@@ -25,7 +25,7 @@ export async function runContributionUiCases({page,check,admin,owner,account,ass
     values($1,$2,'brokerage',$3,'경계','{"macro":["synthetic evidence"],"portfolio":["synthetic evidence"],"news":["synthetic evidence"]}',30,30,0.4,$4)`,[owner,account,date,at]);
   const recovery=await runRecoveryUiCases({page,check,account,asset,url,output});
   let savedId;
-  await check('fullapp-contribution-ko-desktop-target-preview-five-factor-server-save',async()=>{
+  await check('fullapp-contribution-ko-desktop-quantitative-preview-and-server-save',async()=>{
     await page.setViewportSize({width:1440,height:900});
     await recovery.enterTargetResolution();
     await expect(page.getByRole('heading',{name:'종목별 목표',exact:true})).toBeVisible();
@@ -34,7 +34,12 @@ export async function runContributionUiCases({page,check,admin,owner,account,ass
     await expect(page.getByRole('status').filter({hasText:'이 범위의 목표비중을 저장했습니다.'})).toBeVisible();
     const target=(await admin.query("select approval_revision from portfolio_target_policy_revisions where canonical_owner_user_id=$1 and scope_account_id=$2 and lifecycle_status='approved'",[owner,account])).rows;
     assert.equal(target.length,1);
-    const context=await recovery.returnAfterApproval();assert.equal(context.context.status,'ready');assert.equal(context.context.input.modifiers.regime.value,'경계');
+    const {context}=await recovery.returnAfterApproval();
+    assert.equal(context.status,'ready');
+    assert.equal(context.input.modifiers.regime.status,'not_applicable');
+    assert.equal(context.input.modifiers.eventScore.status,'not_applicable');
+    const initialValue = Number(context.input.rows.find(row=>row.allocationKey===asset).value.amount);
+    assert.equal(initialValue,100_000);
     const planner=page.getByRole('region',{name:'추가 투자 계획',exact:true});
     // Recovery assertions above use USD/cash/exclusions. Keep this existing calculation case unchanged.
     await planner.getByRole('combobox',{name:'투자금 통화',exact:true}).selectOption('KRW');
@@ -44,10 +49,11 @@ export async function runContributionUiCases({page,check,admin,owner,account,ass
     await planner.getByRole('button',{name:'배분 미리보기',exact:true}).click();
     const result=planner.locator('[id^="native-plan-"]');
     await expect(result.getByRole('heading',{name:'배분 미리보기 · KRW',exact:true})).toBeVisible();
-    await expect(result).toContainText('7,000');await expect(result).toContainText('3,000');
+    await expect(result).toContainText('10,000');
     await result.getByText('감액·보충 계산 근거',{exact:true}).click();
-    for(const label of ['환율','위험기여','시장','뉴스','성과'])await expect(result.locator('details[open]')).toContainText(label);
-    await expect(result.locator('details[open]')).toContainText('×0.70');
+    const evidence = result.locator('details[open]');
+    for(const label of ['환율','위험기여','성과'])await expect(evidence).toContainText(label);
+    for(const label of ['시장 국면','뉴스'])await expect(evidence).not.toContainText(label);
     await expect(result.locator('details[open]')).toContainText('근거 부족 · 미적용');
     for (const width of [1440,390,320]) {
       await page.setViewportSize({width,height:width===1440?900:844});
@@ -57,17 +63,20 @@ export async function runContributionUiCases({page,check,admin,owner,account,ass
     }
     await page.setViewportSize({width:1440,height:900});
     // A changed server evidence revision must be visible; do not persist stale client output.
-    await admin.query("update market_regime_daily set label='안정',regime_score=90,updated_at=clock_timestamp() where canonical_owner_user_id=$1 and account_id=$2",[owner,account]);
+    const updatePrice = price => admin.query("update assets set current_price=$1 where id=$2 and account_id=$3 and canonical_owner_user_id=$4",[price,asset,account,owner]);
+    assert.equal((await updatePrice(11_000)).rowCount,1);
     const saved=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/native-contribution-plans'&&response.request().method()==='POST');
     await planner.getByRole('button',{name:'최신 기준으로 계산·저장',exact:true}).click();
-    const response=await saved;assert.equal(response.status(),201);const body=await response.json();
+    const response=await saved;
+    await updatePrice(10_000);
+    assert.equal(response.status(),201);const body=await response.json();
     assert.equal(body.basisChanged,true);assert.equal(body.plan.document.result.buys,10000);assert.equal(body.plan.document.result.remainingCash,0);savedId=body.plan.id;
     await expect(result.getByRole('heading',{name:'저장된 계획 · KRW',exact:true})).toBeVisible();
     await expect(planner.getByRole('alert')).toContainText('최신 기준으로 저장했어요');
     const stored=(await admin.query('select document_json from native_contribution_plans where owner_user_id=$1 and id=$2',[owner,savedId])).rows[0].document_json;
-    assert.equal(stored.result.context.policyVersion,'gyeol_fin_explainable_rebalance_v3');assert.equal(stored.result.buys,10000);
-    assert.equal(stored.result.rows[0].modifierBreakdown.multipliers.regime.value,1);
-    assert.equal(stored.result.rows[0].modifierBreakdown.multipliers.event.status,'unavailable');
+    assert.equal(stored.result.context.policyVersion,'gyeol_fin_explainable_rebalance_v5');assert.equal(stored.result.buys,10000);
+    assert.equal(Number(stored.basis.input.rows.find(row=>row.allocationKey===asset).value.amount),110_000);
+    assert.deepEqual(Object.keys(stored.result.rows[0].modifierBreakdown.multipliers).sort(),['fx','penaltyMult','performance','rc']);
     // Saving is not a purchase: the known position and cash stay exactly as before.
     const state=(await admin.query('select native_state from accounts where id=$1',[account])).rows[0].native_state;
     assert.equal(state.positions[0].quantity,'10');assert.equal(state.cash.KRW,'101000');
@@ -86,7 +95,8 @@ export async function runContributionUiCases({page,check,admin,owner,account,ass
     const result=planner.locator(`[id="native-plan-${savedId}"]`);
     await expect(result.getByRole('heading',{name:'Saved plan · KRW',exact:true})).toBeVisible();
     await result.getByText('Reduction and topup evidence',{exact:true}).click();
-    for(const label of ['FX','Risk contribution','Regime','News','Performance'])await expect(result.locator('details[open]')).toContainText(label);
+    for(const label of ['FX','Risk contribution','Performance'])await expect(result.locator('details[open]')).toContainText(label);
+    for(const label of ['Market regime','News'])await expect(result.locator('details[open]')).not.toContainText(label);
     await expect(result).toContainText('Missing evidence · not applied');
     await expect(result).toContainText('10,000');
     for (const width of [1440,390,320]) {
@@ -103,7 +113,7 @@ export async function runContributionUiCases({page,check,admin,owner,account,ass
 }
 
 export async function runLegacyContributionUiCase({page,check,account,url,output}) {
-  await check('fullapp-legacy-contribution-five-factor-dialog-ko-en-desktop-mobile',async()=>{
+  await check('fullapp-legacy-contribution-quantitative-dialog-ko-en-desktop-mobile',async()=>{
     const scope=`account:${account}`;
     await page.goto(`${url}/portfolio/targets?${new URLSearchParams({scope,from:'additional-contribution'})}`);
     await page.locator('input[name="targetWeight:0"]').fill('100');
