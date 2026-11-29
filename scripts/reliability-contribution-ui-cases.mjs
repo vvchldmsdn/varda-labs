@@ -38,8 +38,6 @@ export async function runContributionUiCases({page,check,admin,owner,account,ass
     assert.equal(context.status,'ready');
     assert.equal(context.input.modifiers.regime.status,'not_applicable');
     assert.equal(context.input.modifiers.eventScore.status,'not_applicable');
-    const initialValue = Number(context.input.rows.find(row=>row.allocationKey===asset).value.amount);
-    assert.equal(initialValue,100_000);
     const planner=page.getByRole('region',{name:'추가 투자 계획',exact:true});
     // Recovery assertions above use USD/cash/exclusions. Keep this existing calculation case unchanged.
     await planner.getByRole('combobox',{name:'투자금 통화',exact:true}).selectOption('KRW');
@@ -62,20 +60,25 @@ export async function runContributionUiCases({page,check,admin,owner,account,ass
       await page.screenshot({path:path.join(output,`contribution-ko-${width}.png`),fullPage:true});
     }
     await page.setViewportSize({width:1440,height:900});
-    // A changed server evidence revision must be visible; do not persist stale client output.
-    const updatePrice = price => admin.query("update assets set current_price=$1 where id=$2 and account_id=$3 and canonical_owner_user_id=$4",[price,asset,account,owner]);
-    assert.equal((await updatePrice(11_000)).rowCount,1);
-    const saved=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/native-contribution-plans'&&response.request().method()==='POST');
-    await planner.getByRole('button',{name:'최신 기준으로 계산·저장',exact:true}).click();
-    const response=await saved;
-    await updatePrice(10_000);
+    // A new minimum in the test tenant's settings must be reflected in the frozen plan.
+    const newMinimum = context.input.minimumExecutionRatioPct === 73 ? 74 : 73;
+    const {rows:[setting]} = await admin.query('insert into settings (canonical_owner_user_id,min_execution_ratio_pct) values ($1,$2) returning id',[owner,newMinimum]);
+    let response;
+    try {
+      const saved=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/native-contribution-plans'&&response.request().method()==='POST');
+      await planner.getByRole('button',{name:'최신 기준으로 계산·저장',exact:true}).click();
+      response=await saved;
+    } finally {
+      await admin.query('delete from settings where id=$1 and canonical_owner_user_id=$2',[setting.id,owner]);
+    }
     assert.equal(response.status(),201);const body=await response.json();
     assert.equal(body.basisChanged,true);assert.equal(body.plan.document.result.buys,10000);assert.equal(body.plan.document.result.remainingCash,0);savedId=body.plan.id;
     await expect(result.getByRole('heading',{name:'저장된 계획 · KRW',exact:true})).toBeVisible();
     await expect(planner.getByRole('alert')).toContainText('최신 기준으로 저장했어요');
     const stored=(await admin.query('select document_json from native_contribution_plans where owner_user_id=$1 and id=$2',[owner,savedId])).rows[0].document_json;
     assert.equal(stored.result.context.policyVersion,'gyeol_fin_explainable_rebalance_v5');assert.equal(stored.result.buys,10000);
-    assert.equal(Number(stored.basis.input.rows.find(row=>row.allocationKey===asset).value.amount),110_000);
+    assert.equal(stored.basis.input.minimumExecutionRatioPct,newMinimum);
+    assert.equal(stored.result.minimumExecutionTarget,10_000*newMinimum/100);
     assert.deepEqual(Object.keys(stored.result.rows[0].modifierBreakdown.multipliers).sort(),['fx','penaltyMult','performance','rc']);
     // Saving is not a purchase: the known position and cash stay exactly as before.
     const state=(await admin.query('select native_state from accounts where id=$1',[account])).rows[0].native_state;
