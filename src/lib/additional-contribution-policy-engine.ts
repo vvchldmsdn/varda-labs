@@ -1,16 +1,17 @@
 import { parseSaleExclusionKeys } from './additional-contribution-sale-exclusions.ts';
 import { Decimal } from './money.ts';
-import { contributionFxPriority, contributionMinimumPct, contributionModifierOrder, resolveContributionMultipliers, roundedContributionPenalty, type ContributionEvidence, type ContributionFxExposure, type ContributionModifiers } from './additional-contribution-modifiers.ts';
+import { unavailableContributionModifiers, contributionModifierOrder, resolveContributionMultipliers, roundedContributionPenalty, type ContributionEvidence, type ContributionFxExposure, type ContributionModifiers } from './additional-contribution-modifiers.ts';
 
 export const ADDITIONAL_CONTRIBUTION_REBALANCE_POLICY = Object.freeze({
-  version: "gyeol_fin_explainable_rebalance_base_v3",
+  version: "gyeol_fin_explainable_rebalance_base_v5",
   targetWeightTotalBps: 10_000,
   trimLandingTargetMultiplier: 1.05,
-  trimRequiresNonnegativeUnrealizedReturn: true,
+  trimDriftThresholdPct: 12,
+  trimRequiresNonnegativeUnrealizedReturn: false,
   trimRounding: "floor_krw_with_sub_krw_holding_remainder",
   allocation: "post_trim_target_deficit_proportional_then_ma_buy_amount",
   rounding: "integer_krw_largest_remainder_then_allocation_key_with_deficit_cap",
-  minimumExecution: "reference_only_without_forced_topup",
+  minimumExecution: "configured_ratio_topup_to_eligible_target_gaps",
   unavailableMaEvidence: "do_not_reduce_buy_amount",
   ma120BufferPct: 3,
   ma120ClassMultipliers: Object.freeze({
@@ -33,9 +34,9 @@ export const ADDITIONAL_CONTRIBUTION_REBALANCE_POLICY = Object.freeze({
 } as const);
 export const ADDITIONAL_CONTRIBUTION_MODIFIER_POLICY = Object.freeze({
   ...ADDITIONAL_CONTRIBUTION_REBALANCE_POLICY,
-  version: 'gyeol_fin_explainable_rebalance_v3',
+  version: 'gyeol_fin_explainable_rebalance_v5',
   minimumExecution: 'configured_ratio_topup_to_eligible_target_gaps',
-  unsupportedDynamicModifiers: Object.freeze([]),
+  unsupportedDynamicModifiers: Object.freeze(["market_regime", "news_event"]),
   missingModifierEvidence: 'unapplied_with_explicit_status',
   groupExecution: 'unavailable_without_verified_member_execution_policy',
   fxFunding: 'krw_funded_usd_exposure_only',
@@ -64,10 +65,11 @@ export type AdditionalContributionPolicyBlocker =
 
 export type AdditionalContributionPolicyRow<T> = Readonly<{
   allocationKey: string;
+  instrumentKey?: string | null;
   assetType: string | null;
   buyable: boolean;
   costBasisKrw: number | null;
-  /** An exact decimal comparison can only veto a sale; legacy callers remain unchanged. */
+  /** Preserve exact losses when classifying sale proceeds. */
   hasExactLoss?: boolean;
   currentValueKrw: number;
   ma120Evidence: Readonly<{
@@ -78,6 +80,7 @@ export type AdditionalContributionPolicyRow<T> = Readonly<{
   maRuleEnabled: boolean;
   metadata: T;
   targetWeightBps: number;
+  targetExplicit?: boolean;
   trimDriftThresholdPct?: number;
   riskContribution?: ContributionEvidence<number>;
   fxExposureType?: ContributionFxExposure;
@@ -92,6 +95,7 @@ type MaAdjustmentReason =
   | "evidence_unavailable";
 
 type TrimReason =
+  | "target_unset"
   | "user_sale_excluded"
   | "eligible_overweight"
   | "eligible_zero_target_exit"
@@ -115,6 +119,10 @@ type WorkingRow<T> = AdditionalContributionPolicyRow<T> & {
   postTradeValueKrw: number;
   postTradeWeightPct: number;
   postTrimValueKrw: number;
+  priorityBuyKrw: number;
+  buyExcluded: boolean;
+  saleBucket: 'A' | 'B' | null;
+  requestedTrimKrw: number;
   strategicAllocationKrw: number;
   strategicNeedKrw: number;
   strategicTargetValueKrw: number;
@@ -128,20 +136,34 @@ export function calculateExplainableAdditionalContribution<T>({
   cashAmountKrw,
   excludedSellKeys,
   minimumExecutionRatioPct,
-  rows: sourceRows,
+  rows: inputs,
   trimDriftThresholdPct,
   modifiers,
+  buyOnly = false,
+  saleCapsKrw,
 }: {
   cashAmountKrw: number;
   excludedSellKeys?: readonly string[];
+  buyOnly?: boolean;
+  saleCapsKrw?: Readonly<Record<string, number>>;
   minimumExecutionRatioPct: number;
-  rows: readonly AdditionalContributionPolicyRow<T>[];
+  rows: readonly (Omit<AdditionalContributionPolicyRow<T>, "targetWeightBps"> & {targetWeightBps?: number | null})[];
   trimDriftThresholdPct: number;
   modifiers?: ContributionModifiers;
 }) {
+  const sourceRows = inputs.map(row => ({
+    ...row, targetWeightBps: row.targetWeightBps ?? 0, targetExplicit: row.targetWeightBps != null && row.targetExplicit !== false,
+  }));
   const saleSelection = parseSaleExclusionKeys(excludedSellKeys);
   if (!saleSelection.ok || saleSelection.keys.some(key => !sourceRows.some(row => row.allocationKey === key))) return blocked(new Set(["invalid_sale_exclusions"]));
   const excludedSales = new Set(saleSelection.keys);
+
+  if (saleCapsKrw && Object.values(saleCapsKrw).some(cap => !Number.isSafeInteger(cap) || cap < 0)) {
+    return blocked(new Set(["invalid_policy_parameter"]));
+  }
+  function capSale(key: string, requested: number) {
+    return saleCapsKrw && Object.hasOwn(saleCapsKrw, key) ? Math.min(requested, saleCapsKrw[key]) : requested;
+  }
 
   const blockers = validateInputs({
     cashAmountKrw,
@@ -159,29 +181,43 @@ export function calculateExplainableAdditionalContribution<T>({
     return blocked(new Set(["allocation_invariant_failed"]));
   }
   const postContributionTotalKrw = currentPortfolioTotalKrw + cashAmountKrw;
+  // Converting a holding to cash funds provisional buys without increasing NAV.
+  const zeroTargets = sourceRows.filter(row => row.targetExplicit && row.targetWeightBps === 0);
+  const exitInstruments = new Set(zeroTargets.map(row => row.instrumentKey ?? row.allocationKey));
+  const exitProceeds = buyOnly ? 0 : sum(zeroTargets, row => excludedSales.has(row.allocationKey)
+    ? 0 : capSale(row.allocationKey, Math.floor(row.currentValueKrw)));
+  const initialBuys = allocateWithCaps(cashAmountKrw + exitProceeds, sourceRows
+    .filter(row => row.buyable && row.targetExplicit && row.targetWeightBps > 0 &&
+      !exitInstruments.has(row.instrumentKey ?? row.allocationKey))
+    .map(row => ({
+      key: row.allocationKey,
+      needKrw: Math.max(0, postContributionTotalKrw * (row.targetWeightBps / 10_000) - row.currentValueKrw),
+    })));
+  const initialBuyByKey = new Map(initialBuys.map(row => [row.key, row.amountKrw]));
   const rows: WorkingRow<T>[] = sourceRows.map((row) => {
     const currentWeightPct = (row.currentValueKrw / currentPortfolioTotalKrw) * 100;
     const targetWeightPct = row.targetWeightBps / 100;
+    const provisionalValue = row.currentValueKrw + (initialBuyByKey.get(row.allocationKey) ?? 0);
+    const weightForTrimPct = (provisionalValue / postContributionTotalKrw) * 100;
     const driftRatioPct = targetWeightPct > 0
-      ? ((currentWeightPct - targetWeightPct) / targetWeightPct) * 100
+      ? ((weightForTrimPct - targetWeightPct) / targetWeightPct) * 100
       : null;
     const unrealizedReturnPct = row.costBasisKrw !== null && row.costBasisKrw > 0
       ? ((row.currentValueKrw - row.costBasisKrw) / row.costBasisKrw) * 100
       : null;
-    const trim = excludedSales.has(row.allocationKey) ? { amountKrw: 0, reason: "user_sale_excluded" as const, triggered: false } : resolveTrim({
+    const trim = buyOnly || excludedSales.has(row.allocationKey) ? trimResult(0, "user_sale_excluded") : row.targetExplicit === false ? trimResult(0, "target_unset") : resolveTrim({
       currentValueKrw: row.currentValueKrw,
       driftRatioPct,
       postContributionTotalKrw,
       targetWeightBps: row.targetWeightBps,
-      trimDriftThresholdPct: row.trimDriftThresholdPct ?? trimDriftThresholdPct,
-      unrealizedReturnPct,
-      hasExactLoss: row.hasExactLoss === true,
+      trimDriftThresholdPct: ADDITIONAL_CONTRIBUTION_REBALANCE_POLICY.trimDriftThresholdPct,
     });
     const ma = resolveMaAdjustment(row);
     const strategicTargetValueKrw =
       (row.targetWeightBps / ADDITIONAL_CONTRIBUTION_REBALANCE_POLICY.targetWeightTotalBps) *
       postContributionTotalKrw;
-    const postTrimValueKrw = row.currentValueKrw - trim.amountKrw;
+    const trimAmountKrw = capSale(row.allocationKey, trim.amountKrw);
+    const postTrimValueKrw = row.currentValueKrw - trimAmountKrw;
     const targetGapKrw = Math.max(0, strategicTargetValueKrw - postTrimValueKrw);
 
     return {
@@ -199,33 +235,67 @@ export function calculateExplainableAdditionalContribution<T>({
       postTradeValueKrw: 0,
       postTradeWeightPct: 0,
       postTrimValueKrw,
+      priorityBuyKrw: 0,
+      buyExcluded: false,
+      requestedTrimKrw: trim.amountKrw,
+      saleBucket: trim.amountKrw === 0 ? null : trim.reason === "eligible_zero_target_exit" || row.hasExactLoss || (unrealizedReturnPct ?? 0) < 0 ? "A" : "B",
       strategicAllocationKrw: 0,
       strategicNeedKrw: targetGapKrw,
       strategicTargetValueKrw,
-      trimAmountKrw: trim.amountKrw,
+      trimAmountKrw,
       trimReason: trim.reason,
-      trimTriggered: trim.triggered,
+      trimTriggered: trimAmountKrw > 0,
       unrealizedReturnPct,
     };
   });
 
-  const totalTrimProceedsKrw = sum(rows, (row) => row.trimAmountKrw);
+  const excludedInstruments = new Set(rows.filter(row => row.trimAmountKrw > 0 ||
+    (row.targetExplicit !== false && row.targetWeightBps === 0)).map(row => row.instrumentKey ?? row.allocationKey));
+  for (const row of rows) row.buyExcluded = excludedInstruments.has(row.instrumentKey ?? row.allocationKey);
+  const candidates = rows.filter(isBuyCandidate);
+  const prioritySales = rows.filter(row => row.saleBucket === "A");
+  const priorityBuys = allocateWithCaps(sum(prioritySales, row => row.trimAmountKrw),
+    candidates.map(row => ({ key: row.allocationKey, needKrw: row.baseNeedKrw })));
+  const priorityAmounts = new Map(priorityBuys.map(row => [row.key, row.amountKrw]));
+  const priorityProceedsKrw = sum(priorityBuys, row => row.amountKrw);
+  // Fund full exits before partial loss sales if the remaining target gaps are small.
+  const exits = prioritySales.filter(row => row.trimReason === "eligible_zero_target_exit");
+  const lossTrims = prioritySales.filter(row => row.trimReason === "eligible_overweight");
+  const saleAmounts = new Map<string, number>();
+  let remainingSaleCapacity = priorityProceedsKrw;
+  for (const group of [exits, lossTrims]) {
+    const supported = allocateWithCaps(remainingSaleCapacity, group.map(row => ({ key: row.allocationKey, needKrw: row.trimAmountKrw })));
+    for (const sale of supported) {
+      saleAmounts.set(sale.key, sale.amountKrw);
+      remainingSaleCapacity -= sale.amountKrw;
+    }
+  }
+  for (const row of rows) {
+    row.priorityBuyKrw = priorityAmounts.get(row.allocationKey) ?? 0;
+    if (row.saleBucket === "A") {
+      row.trimAmountKrw = saleAmounts.get(row.allocationKey) ?? 0;
+      row.postTrimValueKrw = row.currentValueKrw - row.trimAmountKrw;
+      row.trimTriggered = row.trimAmountKrw > 0;
+    }
+  }
+  const generalProceedsKrw = sum(rows, row => row.saleBucket === "B" ? row.trimAmountKrw : 0);
+  const generalFundsKrw = cashAmountKrw + generalProceedsKrw;
+  const totalTrimProceedsKrw = priorityProceedsKrw + generalProceedsKrw;
   const totalAvailableFundsKrw = cashAmountKrw + totalTrimProceedsKrw;
   if (!Number.isSafeInteger(totalAvailableFundsKrw)) {
     return blocked(new Set(["allocation_invariant_failed"]));
   }
   for (const row of rows) {
-    if (!row.trimTriggered && row.baseNeedKrw > EPSILON_KRW && !row.buyable) {
+    if (!prioritySales.length && !row.trimTriggered && row.baseNeedKrw > EPSILON_KRW && !row.buyable) {
       blockers.add("unallocatable_target_deficit");
     }
   }
   if (blockers.size > 0) return blocked(blockers);
 
-  const candidates = rows.filter(isBuyCandidate);
   const strategicAllocations = allocateWithCaps(
-    totalAvailableFundsKrw,
+    generalFundsKrw,
     candidates.map((row) => ({
-      needKrw: row.strategicNeedKrw,
+      needKrw: row.strategicNeedKrw - row.priorityBuyKrw,
       key: row.allocationKey,
     })),
   );
@@ -238,10 +308,10 @@ export function calculateExplainableAdditionalContribution<T>({
   }
   const totalBaseNeedKrw = sum(candidates, row => row.baseNeedKrw);
   const totalBuyCapacityKrw = sum(candidates, row => Math.floor(row.baseNeedKrw));
-  const modifierRows = modifiers ? applyModifiers(rows, afterMaByKey, totalAvailableFundsKrw, minimumExecutionRatioPct, modifiers) : null;
+  const modifierRows = applyModifiers(rows, afterMaByKey, generalFundsKrw, minimumExecutionRatioPct, modifiers);
 
   for (const row of rows) {
-    row.allocationKrw = modifierRows?.allocations.get(row.allocationKey) ?? afterMaByKey.get(row.allocationKey) ?? 0;
+    row.allocationKrw = row.priorityBuyKrw + (modifierRows.allocations.get(row.allocationKey) ?? 0);
     row.action = row.trimAmountKrw > 0 ? "trim" : row.allocationKrw > 0 ? "buy" : "hold";
     row.postTradeValueKrw = row.postTrimValueKrw + row.allocationKrw;
     row.postTradeWeightPct = (row.postTradeValueKrw / postContributionTotalKrw) * 100;
@@ -249,10 +319,7 @@ export function calculateExplainableAdditionalContribution<T>({
 
   const totalAllocatedKrw = sum(rows, (row) => row.allocationKrw);
   const residualCashKrw = totalAvailableFundsKrw - totalAllocatedKrw;
-  const minimumExecutionTargetKrw = modifierRows ? modifierRows.minimumTarget ?? 0 : minimumExecutionKrw(
-    totalAvailableFundsKrw,
-    minimumExecutionRatioPct,
-  );
+  const minimumExecutionTargetKrw = modifierRows.minimumTarget;
   if (!invariantsHold({
     currentPortfolioTotalKrw,
     postContributionTotalKrw,
@@ -269,10 +336,10 @@ export function calculateExplainableAdditionalContribution<T>({
     status: "ready" as const,
     policy: modifiers ? ADDITIONAL_CONTRIBUTION_MODIFIER_POLICY : ADDITIONAL_CONTRIBUTION_REBALANCE_POLICY,
     modifierEvidence: modifiers ?? null,
-    minimumExecutionEvidenceAvailable: modifierRows ? modifierRows.minimumTarget !== null : true,
-    effectiveMinimumRatioPct: modifierRows ? modifierRows.effectiveMinimumRatioPct : minimumExecutionRatioPct,
-    minimumTopupCapacityKrw: modifierRows?.minimumTopupCapacityKrw ?? 0,
-    parameters: Object.freeze({ minimumExecutionRatioPct, trimDriftThresholdPct }),
+    minimumExecutionEvidenceAvailable: true,
+    effectiveMinimumRatioPct: minimumExecutionRatioPct,
+    minimumTopupCapacityKrw: modifierRows.minimumTopupCapacityKrw,
+    parameters: Object.freeze({ minimumExecutionRatioPct, trimDriftThresholdPct: ADDITIONAL_CONTRIBUTION_REBALANCE_POLICY.trimDriftThresholdPct }),
     cashAmountKrw,
     currentPortfolioTotalKrw,
     postContributionTotalKrw,
@@ -281,16 +348,19 @@ export function calculateExplainableAdditionalContribution<T>({
     totalBaseNeedKrw,
     totalBuyCapacityKrw,
     minimumExecutionTargetKrw,
-    minimumExecutionSatisfied: totalAllocatedKrw + EPSILON_KRW >= minimumExecutionTargetKrw,
+    priorityProceedsKrw, generalProceedsKrw,
+    minimumExecutionSatisfied: totalAllocatedKrw - priorityProceedsKrw + EPSILON_KRW >= minimumExecutionTargetKrw,
     totalAllocatedKrw,
     residualCashKrw,
     rows: Object.freeze(rows.toSorted((a, b) => a.allocationKey.localeCompare(b.allocationKey)).map((row) => Object.freeze({
       action: row.action,
+      buyExcluded: row.buyExcluded,
       allocationKey: row.allocationKey,
       allocationKrw: row.allocationKrw,
-      rawAllocationKrw: afterMaByKey.get(row.allocationKey) ?? 0,
-      ruleSteps: allocationRuleSteps(row.strategicAllocationKrw, afterMaByKey.get(row.allocationKey) ?? 0, modifierRows?.details.get(row.allocationKey)?.multipliers, row.allocationKrw),
-      modifierBreakdown: modifierRows?.details.get(row.allocationKey) ?? null,
+      saleBucket: row.saleBucket, requestedTrimKrw: row.requestedTrimKrw, priorityBuyKrw: row.priorityBuyKrw,
+      rawAllocationKrw: row.priorityBuyKrw + (afterMaByKey.get(row.allocationKey) ?? 0),
+      ruleSteps: allocationRuleSteps(row.strategicAllocationKrw, afterMaByKey.get(row.allocationKey) ?? 0, modifiers ? modifierRows.details.get(row.allocationKey)?.multipliers : undefined, row.allocationKrw - row.priorityBuyKrw).map(step => ({ ...step, beforeKrw: step.beforeKrw + row.priorityBuyKrw, afterKrw: step.afterKrw + row.priorityBuyKrw })),
+      modifierBreakdown: modifierRows.details.get(row.allocationKey) ?? null,
       baseNeedKrw: row.baseNeedKrw,
       costBasisKrw: row.costBasisKrw,
       currentValueKrw: row.currentValueKrw,
@@ -305,7 +375,7 @@ export function calculateExplainableAdditionalContribution<T>({
       postTradeValueKrw: row.postTradeValueKrw,
       postTradeWeightPct: row.postTradeWeightPct,
       postTrimValueKrw: row.postTrimValueKrw,
-      strategicAllocationKrw: row.strategicAllocationKrw,
+      strategicAllocationKrw: row.priorityBuyKrw + row.strategicAllocationKrw,
       strategicNeedKrw: row.strategicNeedKrw,
       strategicTargetValueKrw: row.strategicTargetValueKrw,
       targetWeightBps: row.targetWeightBps,
@@ -336,6 +406,7 @@ function validateInputs<T>({ cashAmountKrw, minimumExecutionRatioPct, rows, trim
     if (!validMoney(row.currentValueKrw)) blockers.add("invalid_current_value");
     if (row.costBasisKrw !== null && !validMoney(row.costBasisKrw)) blockers.add("invalid_cost_basis");
     if (row.hasExactLoss !== undefined && typeof row.hasExactLoss !== "boolean") blockers.add("invalid_cost_basis");
+    if (row.targetExplicit === false && row.targetWeightBps > 0) blockers.add('target_policy_incomplete');
     if (row.trimDriftThresholdPct !== undefined && !validPercent(row.trimDriftThresholdPct)) blockers.add('invalid_policy_parameter');
     if (!Number.isSafeInteger(row.targetWeightBps) || row.targetWeightBps < 0 || row.targetWeightBps > 10_000) blockers.add("invalid_target_weight");
   }
@@ -343,23 +414,18 @@ function validateInputs<T>({ cashAmountKrw, minimumExecutionRatioPct, rows, trim
   return blockers;
 }
 
-function resolveTrim({ currentValueKrw, driftRatioPct, postContributionTotalKrw, targetWeightBps, trimDriftThresholdPct, unrealizedReturnPct, hasExactLoss }: {
+function resolveTrim({ currentValueKrw, driftRatioPct, postContributionTotalKrw, targetWeightBps, trimDriftThresholdPct }: {
   currentValueKrw: number;
   driftRatioPct: number | null;
   postContributionTotalKrw: number;
   targetWeightBps: number;
   trimDriftThresholdPct: number;
-  unrealizedReturnPct: number | null;
-  hasExactLoss: boolean;
+
 }) {
   if (targetWeightBps === 0 && currentValueKrw > 0) {
-    if (unrealizedReturnPct === null) return trimResult(0, "target_zero_cost_basis_unavailable");
-    if (hasExactLoss || unrealizedReturnPct < 0) return trimResult(0, "target_zero_but_loss");
     return trimResult(Math.floor(currentValueKrw), "eligible_zero_target_exit");
   }
   if (driftRatioPct === null || belowThreshold(driftRatioPct, trimDriftThresholdPct)) return trimResult(0, "not_overweight");
-  if (unrealizedReturnPct === null) return trimResult(0, "cost_basis_unavailable");
-  if (hasExactLoss || unrealizedReturnPct < 0) return trimResult(0, "loss_position");
   const landingValueKrw =
     (targetWeightBps / 10_000) *
     ADDITIONAL_CONTRIBUTION_REBALANCE_POLICY.trimLandingTargetMultiplier *
@@ -368,7 +434,7 @@ function resolveTrim({ currentValueKrw, driftRatioPct, postContributionTotalKrw,
 }
 
 function trimResult(amountKrw: number, reason: TrimReason) {
-  return { amountKrw, reason, triggered: amountKrw > 0 };
+  return { amountKrw, reason };
 }
 
 function resolveMaAdjustment<T>(row: AdditionalContributionPolicyRow<T>) {
@@ -415,7 +481,7 @@ function allocateWithCaps(availableKrw: number, rows: readonly { needKrw: number
 }
 
 function isBuyCandidate<T>(row: WorkingRow<T>) {
-  return !row.trimTriggered && row.buyable;
+  return !row.buyExcluded && row.targetExplicit !== false && row.targetWeightBps > 0 && !row.trimTriggered && row.buyable;
 }
 
 type AllocationRule = 'ma120' | typeof contributionModifierOrder[number] | 'minimum';
@@ -444,53 +510,43 @@ function allocationRuleSteps(strategic: number, raw: number, multipliers: Return
   return steps;
 }
 
-function applyModifiers<T>(rows: WorkingRow<T>[], raw: Map<string, number>, available: number, configuredPct: number, modifiers: ContributionModifiers) {
-  const totalRaw = [...raw.values()].reduce((a,b)=>a+b,0);
-  const postTrimTotal = sum(rows,row=>row.postTrimValueKrw);
-  const working = rows.map(row=>{
+function applyModifiers<T>(rows: WorkingRow<T>[], raw: Map<string, number>, available: number, configuredPct: number, modifiers?: ContributionModifiers) {
+  const evidence = modifiers ?? unavailableContributionModifiers();
+  const working = rows.map(row => {
     const rawAmount = raw.get(row.allocationKey) ?? 0;
-    const multipliers = resolveContributionMultipliers({ modifiers, exposure:row.fxExposureType, riskContribution:row.riskContribution, targetFraction:row.effectiveTargetWeightBps/10000 });
-    const penalized = Math.min(rawAmount,Math.floor(row.baseNeedKrw),Math.max(0,Math.round(rawAmount*multipliers.penaltyMult)));
-    const maKnown = ['above_or_at_ma120','asset_class_exempt','asset_rule_disabled'].includes(row.maAdjustmentReason);
-    const room = Math.max(0,Math.floor(row.baseNeedKrw)-penalized);
+    const multipliers = resolveContributionMultipliers({
+      modifiers: evidence, exposure: row.fxExposureType,
+      riskContribution: modifiers ? row.riskContribution : undefined,
+      targetFraction: row.targetWeightBps / 10_000,
+    });
+    const penalizedAllocationKrw = Math.round(rawAmount * multipliers.penaltyMult);
+    const room = Math.max(0, Math.floor(row.baseNeedKrw - row.priorityBuyKrw) - penalizedAllocationKrw);
     const topupBlockers: TopupBlocker[] = [];
-    if (!isBuyCandidate(row) || rawAmount === 0) topupBlockers.push('no_buy_allocation');
+    if (!isBuyCandidate(row)) topupBlockers.push('no_buy_allocation');
     if (room === 0) topupBlockers.push('target_gap_filled');
-    if (multipliers.penaltyMult < .85) topupBlockers.push('penalty_below_threshold');
-    if (!maKnown) topupBlockers.push('ma_not_eligible');
-    const eligible = topupBlockers.length === 0;
-    const target=row.effectiveTargetWeightBps/10000;
-    const postTrimWeight=postTrimTotal>0?row.postTrimValueKrw/postTrimTotal:0;
-    const rawAllocationRatio=totalRaw>0?Math.max(0,Math.min(1,rawAmount/totalRaw)):0;
-    const deficitPct=target>0?Math.max(0,Math.min(1,(target-postTrimWeight)/target)):0;
-    const penaltyPriority=multipliers.penaltyMult, maPriority=maKnown?1:row.maAdjustmentReason==='below_ma120_buffer'?.5:0;
-    const fxPriority=contributionFxPriority(row.fxExposureType);
-    const score=eligible?Math.round((40*rawAllocationRatio+25*penaltyPriority+20*deficitPct+10*maPriority+5*fxPriority)*100)/100:0;
-    return { key:row.allocationKey, rawAmount, multipliers, penalizedAllocationKrw:penalized, topupEligible:eligible, topupScore:score, topupBlockers, topupCapacityKrw:eligible ? room : 0, topupFactors:{rawAllocationRatio,penaltyPriority,deficitPct,maPriority,fxPriority}, topupAllocationKrw:0, room };
+    const topupEligible = topupBlockers.length === 0;
+    return {
+      key: row.allocationKey, rawAmount, multipliers, penalizedAllocationKrw,
+      topupEligible, topupScore: topupEligible ? 100 * row.maEffectiveMultiplier * multipliers.penaltyMult : 0,
+      topupBlockers, topupCapacityKrw: topupEligible ? room : 0, topupAllocationKrw: 0,
+    };
   });
-  const effectiveMinimumRatioPct = contributionMinimumPct(modifiers, configuredPct);
-  const minimumTarget = effectiveMinimumRatioPct === null ? null : minimumExecutionKrw(available, effectiveMinimumRatioPct);
+  const minimumTarget = minimumExecutionKrw(available, configuredPct);
   const penalizedTotal = sum(working, row => row.penalizedAllocationKrw);
   const minimumTopupCapacityKrw = Math.min(available - penalizedTotal, sum(working, row => row.topupCapacityKrw));
-  let remaining=Math.max(0,(minimumTarget??0)-penalizedTotal);
-  // Each capped round either spends the budget or fills a candidate. Deterministic finite loop.
-  for(let pass=0;remaining>0&&pass<=working.length;pass++) {
-    const eligible=working.filter(row=>row.topupEligible&&row.topupScore>0&&row.room>0);
-    const totalScore=sum(eligible,row=>row.topupScore);
-    if(!eligible.length||totalScore<=0)break;
-    const shares=eligible.map(row=>({row,ideal:remaining*row.topupScore/totalScore,allocated:Math.min(row.room,Math.floor(remaining*row.topupScore/totalScore))}));
-    let spent=sum(shares,s=>s.allocated);
-    let residual=remaining-spent;
-    for(const s of shares.toSorted((a,b)=>fractionalPart(b.ideal)-fractionalPart(a.ideal)||a.row.key.localeCompare(b.row.key))) {
-      if(residual<=0)break;
-      if(s.allocated<s.row.room){s.allocated++;spent++;residual--;}
-    }
-    for(const s of shares){s.row.topupAllocationKrw+=s.allocated;s.row.room-=s.allocated;}
-    if(spent===0)break;
-    remaining-=spent;
+  let remaining = Math.max(0, minimumTarget - penalizedTotal);
+  const ranked = working.filter(row => row.topupEligible).sort((a, b) =>
+    b.topupScore - a.topupScore || b.topupCapacityKrw - a.topupCapacityKrw || a.key.localeCompare(b.key));
+  for (const row of ranked) {
+    if (remaining === 0) break;
+    row.topupAllocationKrw = Math.min(remaining, row.topupCapacityKrw);
+    remaining -= row.topupAllocationKrw;
   }
-  return { minimumTarget, minimumTopupCapacityKrw, effectiveMinimumRatioPct,
-    allocations:new Map(working.map(row=>[row.key,row.penalizedAllocationKrw+row.topupAllocationKrw])), details:new Map(working.map(({key,room,...row})=>{ void room; return [key,row] as const; })) };
+  return {
+    minimumTarget, minimumTopupCapacityKrw,
+    allocations: new Map(working.map(row => [row.key, row.penalizedAllocationKrw + row.topupAllocationKrw])),
+    details: new Map(working.map(({key, ...detail}) => [key, detail])),
+  };
 }
 
 function invariantsHold<T>({ currentPortfolioTotalKrw, postContributionTotalKrw, residualCashKrw, rows, totalAllocatedKrw, totalAvailableFundsKrw, totalTrimProceedsKrw }: {
@@ -516,9 +572,11 @@ function invariantsHold<T>({ currentPortfolioTotalKrw, postContributionTotalKrw,
     !validMoney(row.baseNeedKrw) || !validMoney(row.strategicNeedKrw) ||
     !Number.isFinite(row.postTradeWeightPct) ||
     (row.unrealizedReturnPct !== null && !Number.isFinite(row.unrealizedReturnPct)) ||
-    (row.trimAmountKrw > 0 && (row.allocationKrw > 0 || row.strategicAllocationKrw > 0 || row.unrealizedReturnPct === null || row.unrealizedReturnPct < 0)) ||
+    (row.trimAmountKrw > 0 && (row.allocationKrw > 0 || row.strategicAllocationKrw > 0)) ||
     (!row.buyable && (row.allocationKrw > 0 || row.strategicAllocationKrw > 0))
   )) return false;
+  if (sum(rows, row => row.priorityBuyKrw) !== sum(rows, row => row.saleBucket === "A" ? row.trimAmountKrw : 0) ||
+      rows.some(row => row.priorityBuyKrw > row.allocationKrw || row.buyExcluded && row.allocationKrw > 0)) return false;
   if (sum(rows, (row) => row.strategicAllocationKrw) > totalAvailableFundsKrw) return false;
   const holdingsAfterTradeKrw = sum(rows, (row) => row.postTradeValueKrw);
   const holdingsAfterTrimKrw = sum(rows, (row) => row.postTrimValueKrw);

@@ -15,12 +15,12 @@ type Row = ReadyContribution["rows"][number];
 type Rule = Row["ruleSteps"][number]["rule"];
 type Translate = (ko: string, en: string) => string;
 type Amount = (value: number) => string;
-const ruleNames: Record<Rule, [string, string]> = {
+const ruleNames: Record<Rule | "regime" | "event", [string, string]> = {
+  regime: ["시장 국면", "Market conditions"],
+  event: ["뉴스·이벤트", "News and events"],
   ma120: ["120일선 감액", "120-day MA adjustment"],
   fx: ["원·달러 환율", "USD/KRW"],
   rc: ["종목 위험 기여도", "Holding risk contribution"],
-  regime: ["시장 국면", "Market conditions"],
-  event: ["뉴스·이벤트", "News and events"],
   performance: ["성과 점검", "Performance"],
   minimum: ["최소 매수비율 보충", "Minimum-ratio top-up"],
 };
@@ -33,6 +33,7 @@ const movingAverageReasons: Record<Row["maAdjustmentReason"], [string, string]> 
   evidence_unavailable: ["비교 가능한 120일선 자료 부족", "Comparable 120-day MA data unavailable"],
 };
 const saleReasons: Record<Row["trimReason"], [string, string]> = {
+  target_unset: ["목표 비중 미설정", "Target weight unset"],
   eligible_overweight: ["목표 대비 초과 비중 매도", "Trim above target weight"],
   eligible_zero_target_exit: ["목표 비중 0%로 매도", "Sell at a 0% target"],
   not_overweight: ["매도 기준 비중 미만", "Below the sale threshold"],
@@ -67,7 +68,7 @@ function evidenceForStep(rule: Rule, row: Row, result: ReadyContribution, t: Tra
     }
     case "minimum":
       if (!result.modifierEvidence && !breakdown) return t("추가 배분 없음", "No top-up");
-      if (breakdown?.topupEligible) return t(`보충 대상 · 우선점수 ${breakdown.topupScore}`, `Eligible · priority score ${breakdown.topupScore}`);
+      if (breakdown?.topupEligible) return t("보충 대상 · 감액 비율이 낮은 순, 동률이면 남은 부족액 순", "Smaller percentage reductions first, then larger remaining gaps");
       return (breakdown?.topupBlockers ?? []).map(reason => {
         if (reason === "no_buy_allocation") return t("기본 매수 대상 아님", "No base buy allocation");
         if (reason === "target_gap_filled") return t("목표 부족액 소진", "Target gap filled");
@@ -93,6 +94,7 @@ function evidenceForStep(rule: Rule, row: Row, result: ReadyContribution, t: Tra
 }
 
 const orderIssues: Record<NonNullable<ContributionOrderRow["issue"]>, [string, string]> = {
+  awaiting_sale: ["매도 결제 후 재투자 검토", "Reinvestment subject to sale settlement"],
   basis_unavailable: ["주문 기준 미확인", "Order basis unavailable"],
   quote_unavailable: ["단가·환율·단위 확인 필요", "Check price, FX or unit"],
   no_feasible_combination: ["조건에 맞는 주문 조합 없음", "No feasible order combination"],
@@ -129,6 +131,9 @@ function AllocationRow({holding, result, showAccount, formatWon}: {
       </span>}
     </summary>
     <div className={styles.body}>
+      {row.buyExcluded && row.targetWeightPct > 0 && row.trimAmountKrw === 0 && <p>{t("같은 종목이 이번 회차의 매도 또는 목표 0% 대상이에요.", "This instrument has a sale or zero target in this run.")}</p>}
+      {row.priorityBuyKrw > 0 && <p>{t("A 매도대금 우선 배분 · 감액 면제", "Priority sale proceeds · exempt from reductions")} {formatWon(row.priorityBuyKrw)}</p>}
+      {row.saleBucket === "B" && row.unrealizedReturnPct === null && <p>{t("원가 미확인 · 일반 재투자 B", "Unknown cost · general reinvestment B")}</p>}
       <ol className={styles.steps}>{visibleSteps.map(stepLine)}</ol>
       {neutralSteps.length > 0 && <details className={styles.neutral}><summary>{t("그 밖의 적용 근거", "Other rule details")}</summary><ol className={styles.steps}>{neutralSteps.map(stepLine)}</ol></details>}
       {(row.trimAmountKrw > 0 || row.trimReason !== "not_overweight") && <p>{t(...saleReasons[row.trimReason])} {row.trimAmountKrw > 0 && formatWon(row.trimAmountKrw)}</p>}
@@ -161,8 +166,7 @@ export function ContributionRuleReceipt({result, basis, showAccount, formatWon, 
       <span>{t("최소 매수비율", "Minimum buy ratio")} <b>{result.calculationParameters.minimumExecutionRatioPct}%</b></span>
       <Button type="button" variant="bare" onClick={onEditRatio}>{t("비율 변경", "Edit ratio")}</Button>
     </div>
-    {result.minimumExecutionEvidenceAvailable === false && <p className={styles.note}>{t("이 투자금 통화에는 최소비율 보충 기준이 없어요.", "No minimum top-up policy is available for this funding currency.")}</p>}
-    {result.minimumExecutionEvidenceAvailable === true && !result.minimumExecutionSatisfied &&
+    {!result.minimumExecutionSatisfied &&
       <p className={styles.note}>{t("보충 가능한 종목의 매수 한도까지 배분했어요.", "Eligible holdings have reached their top-up capacity.")}</p>}
     <div className={styles.tableHead} aria-hidden="true"><span>{t("종목", "Holding")}</span><span>{t("기본", "Base")}</span><span>{t("감액", "Reduction")}</span><span>{t("보충", "Top-up")}</span><span>{t("목표 배분", "Target buy")}</span><span>{t("예상 매수 원금", "Estimated buy principal")}</span></div>
     <div className={styles.holdings}>{active.map(renderHolding)}</div>

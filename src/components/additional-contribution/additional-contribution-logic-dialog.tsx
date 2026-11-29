@@ -86,7 +86,8 @@ export function AdditionalContributionLogicDialog({
               <PolicyFact
                 label="1. 초과 종목 정리"
                 value={`목표 대비 +${formatNumber(preview.calculationParameters.trimDriftThresholdPct)}% 이상`}
-                detail={`투입 전 비중으로 초과 폭을 판단합니다. 원가 근거가 있고 평가손익이 0 이상인 종목만, 투입 후 총액 기준 목표비중의 ${formatNumber(preview.calculationPolicy.trimLandingTargetMultiplier * 100)}% 지점까지 계산상 매도합니다.`}
+                detail={`신규 투자금과 목표 0% 종목의 재투자 가능 매도대금을 먼저 가배분합니다. 그래도 기준 이상 초과하면 목표액의 ${formatNumber(preview.calculationPolicy.trimLandingTargetMultiplier * 100)}%까지 남기도록 계산합니다.`}
+                detailEn={`Project purchases using new cash and reinvestable zero-target sale proceeds first. If drift still meets the threshold, trim to ${formatNumber(preview.calculationPolicy.trimLandingTargetMultiplier * 100)}% of the target value.`}
               />
               <PolicyFact
                 label="2. 가격 추세 반영"
@@ -101,8 +102,8 @@ export function AdditionalContributionLogicDialog({
                 labelEn="3. Minimum buy ratio"
                 value={preview.minimumExecutionEvidenceAvailable === false ? "근거 부족 · 미적용" : `${formatKrw(preview.minimumExecutionTargetKrw)} · ${preview.minimumExecutionSatisfied ? "충족" : "미충족"}`}
                 valueEn={preview.minimumExecutionEvidenceAvailable === false ? "Missing evidence · not applied" : `${formatKrw(preview.minimumExecutionTargetKrw)} · ${preview.minimumExecutionSatisfied ? "Met" : "Not met"}`}
-                detail={preview.modifierEvidence ? "감액 후 합계가 설정 비율에 못 미치면 적격 종목의 목표 부족액까지 보충합니다. 뉴스 등 시장 자료가 없으면 해당 배수는 1입니다." : `이번 기본 계획에서는 매수 가능 재원의 ${formatNumber(preview.calculationParameters.minimumExecutionRatioPct)}%를 참고기준으로 표시합니다.`}
-                detailEn={preview.modifierEvidence ? "If the reduced total falls below the configured ratio, top up eligible holdings within their target gaps. Missing market factors use 1×." : `This base plan shows ${formatNumber(preview.calculationParameters.minimumExecutionRatioPct)}% of funds as a reference.`}
+                detail="신규 투자금과 일반 매도대금(B)의 감액 후 합계가 최소비율에 못 미치면 종목별 목표까지 보충합니다. 감액 비율이 작은 종목부터, 동률이면 남은 목표 부족액이 큰 종목부터 채웁니다."
+                detailEn="If reduced buys fall below the minimum share of new cash plus B, top up eligible holdings within their target gaps. Prioritize smaller percentage reductions, then larger remaining gaps."
               />
             </section>
 
@@ -126,9 +127,9 @@ export function AdditionalContributionLogicDialog({
               <summary className="min-h-11 cursor-pointer py-3 font-medium text-[var(--ink)]"><T ko="정확한 계산식과 조정 규칙" en="Exact formulas and adjustment rules" /></summary>
               <p><PortfolioText ko={"목표액 = (현재 총평가액 + 신규 투입금) × 승인 목표비중"} /></p>
               <p><PortfolioText ko={"종목별 부족액 = 목표액 − 매도 후 평가액 (0 미만이면 0)"} /></p>
-              <p><PortfolioText ko={"신규 투입금 + 계산상 매도대금을 부족액 비례로 배분합니다. 매도 종목은 다시 매수하지 않습니다. 원 단위 최대잔여 방식으로 결정하며 매도는 보유 평가액, 매수는 목표 부족액을 넘지 않습니다."} /></p>
-              {preview.modifierEvidence ? <p><T ko="최종 매수금 = MA120 반영 매수금 × 환율·위험기여·시장·뉴스·성과 승수 + 적격 보충액. 적용 근거가 없는 승수는 미적용하며 남는 재원은 현금으로 둡니다." en="Final buy = trend-adjusted allocation × FX, risk, regime, news and performance multipliers + eligible topup. Unsupported factors are not applied; unallocated funds remain in cash." /></p> : null}
-              <p><PortfolioText ko={"목표 0% 종목도 손실이 아니고 원가 근거가 있을 때 정리합니다. 원 단위로 표현할 수 없는 1원 미만 평가액은 남을 수 있습니다. 수수료·세금·주문 단위는 반영하지 않은 금액 계획입니다."} /></p>
+              <p><PortfolioText ko={"전액 재투자 매도대금 A를 목표 부족액 비례로 먼저 배분합니다. 신규 투자금과 일반 매도대금 B에는 남은 부족액을 기준으로 감액과 보충을 적용합니다. 매도 종목은 다시 매수하지 않습니다. 원 단위 최대잔여 방식으로 결정하며 매도는 보유 평가액, 매수는 목표 부족액을 넘지 않습니다."} /></p>
+              {preview.modifierEvidence ? <p><T ko="최종 매수금은 A 배분액, 신규 투자금과 B의 정량 감액 후 금액, 최소비율 보충액을 합산합니다. 일반 배분에 120일선·환율·위험기여·성과 배수를 적용합니다." en="Final buys combine priority funds A, ordinary buys after reductions and minimum top-ups. MA120, FX, risk contribution and performance multipliers apply to ordinary buys." /></p> : null}
+              <p><PortfolioText ko={"명시적 목표 0%는 전량매도 대상으로 두고 재투자 여력을 확인합니다. 원 단위로 표현할 수 없는 1원 미만 평가액은 남을 수 있습니다. 수수료·세금·주문 단위는 반영하지 않은 금액 계획입니다."} /></p>
               <p><T ko="MA120 감액 합계는 기본 배분액에서 추세 배수로 줄인 금액의 합입니다. 이후 적격 종목에 더한 금액은 보충액으로 따로 표시합니다." en="Total MA120 reductions add up the trend cuts to the base buys. Subsequent top-ups appear separately." /></p>
             </details>
 
@@ -163,7 +164,7 @@ export function AdditionalContributionLogicDialog({
                           <p className="font-medium">{row.name}</p>
                           <p className="mt-0.5 text-xs text-[var(--muted)]">{row.accountName}{row.ticker ? ` · ${row.ticker}` : ""}</p>
                         </td>
-                        <td className="px-2 py-3 text-right tabular-nums"><p>{formatPercent(row.currentWeightPct)} → {formatPercent(row.targetWeightPct)}</p><p className="mt-0.5 text-xs text-[var(--muted)]"><PortfolioText ko={row.driftRatioPct === null ? "목표 0%" : `드리프트 ${formatSignedPercent(row.driftRatioPct)}`} /></p></td>
+                        <td className="px-2 py-3 text-right tabular-nums"><p>{formatPercent(row.currentWeightPct)} → {formatPercent(row.targetWeightPct)}</p><p className="mt-0.5 text-xs text-[var(--muted)]"><PortfolioText ko={row.driftRatioPct === null ? (row.trimReason === "target_unset" ? "목표 비중 미설정" : "목표 0%") : `가배분 후 드리프트 ${formatSignedPercent(row.driftRatioPct)}`} en={row.driftRatioPct === null ? (row.trimReason === "target_unset" ? "Target unset" : "0% target") : `Projected drift ${formatSignedPercent(row.driftRatioPct)}`} /></p></td>
                         <td className="px-2 py-3 text-right tabular-nums"><PortfolioText ko={row.unrealizedReturnPct === null ? "근거 없음" : formatSignedPercent(row.unrealizedReturnPct)} /></td>
                         <td className="px-2 py-3 text-right tabular-nums">{row.trimAmountKrw > 0 ? formatKrw(row.trimAmountKrw) : "-"}</td>
                         <td className="px-2 py-3 text-right tabular-nums">{formatKrw(row.strategicAllocationKrw)}</td>
@@ -200,7 +201,7 @@ function FlowStep({ index, label, value }: { index: string; label: string; value
 function ModifierDetails({ row }: { row: AdditionalContributionResultPreview["rows"][number] }) {
   const detail = row.modifierBreakdown;
   if (!detail) return null;
-  const labels = [["fx", "환율", "FX"], ["rc", "위험 기여", "Risk contribution"], ["regime", "시장 국면", "Regime"], ["event", "뉴스", "News"], ["performance", "성과", "Performance"]] as const;
+  const labels = [["fx", "환율", "FX"], ["rc", "위험 기여", "Risk contribution"], ["performance", "성과", "Performance"]] as const;
   return <details className="mt-3 border-t border-[var(--line)] pt-1">
     <summary className="min-h-11 cursor-pointer py-3 font-medium"><T ko="감액·추가 배분 근거" en="Reduction and top-up evidence" /></summary>
     <p><T ko="MA120 반영 매수금" en="Buy after MA120" /> {formatKrw(row.rawAllocationKrw ?? 0)}</p>
@@ -254,7 +255,7 @@ function MaEvidenceDetails({ evidence }: { evidence: AdditionalContributionResul
 }
 
 function decisionReason(row: AdditionalContributionResultPreview["rows"][number]) {
-  if (row.action === "trim") return row.trimReason === "eligible_zero_target_exit" ? "목표가 0%이고 원가가 확인되며 손실이 없어 원 단위로 정리합니다. 1원 미만 평가액은 남을 수 있습니다." : "원가 근거와 0 이상 손익을 확인했습니다. 투입 후 총액 기준 목표의 105%까지 계산상 매도합니다.";
+  if (row.action === "trim") return row.trimReason === "eligible_zero_target_exit" ? "사용자가 지정한 목표가 0%여서 원 단위로 전량매도를 계획합니다. 1원 미만 평가액은 남을 수 있습니다." : "드리프트 기준을 충족했습니다. 투입 후 총액 기준 목표의 105%까지 계산상 매도합니다.";
   const reasons: string[] = [];
   if (row.trimReason === "user_sale_excluded") reasons.push("이번 계산에서 매도 제외로 선택한 종목입니다. 매수 가능 여부는 기존 기준을 따릅니다.");
   if (row.trimReason === "loss_position" || row.trimReason === "target_zero_but_loss") reasons.push("손실 중이므로 매도하지 않습니다.");

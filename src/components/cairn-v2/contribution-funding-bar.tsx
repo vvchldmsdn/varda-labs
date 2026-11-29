@@ -28,7 +28,7 @@ export function ContributionFundingBar({ result, basis, showLeadingBuys = false 
     { key: "remaining", label: sized ? t("주문 후 잔액", "Unspent order budget") : t("남는 현금", "Remaining cash"), amount: remainder },
     { key: "reserve", label: t("전략 유보금", "Held back by strategy"), amount: heldBackKrw ?? 0 },
   ];
-  const candidates = rows.filter(({row}) => row.allocationKrw > 0).map(({row, order, quote}, index) => ({
+  const candidates = rows.filter(({row, order}) => row.allocationKrw > 0 || (order?.principalKrw ?? 0) > 0).map(({row, order, quote}, index) => ({
     key: row.allocationKey, name: instrumentLabel(row), account: row.accountName, target: row.allocationKrw,
     buy: sized ? order?.principalKrw : row.allocationKrw,
     order, quote, color: HOME_ALLOCATION_COLORS[index % HOME_ALLOCATION_COLORS.length],

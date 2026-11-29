@@ -13,7 +13,7 @@ import styles from "./home-contribution.module.css";
 function wonFromManwon(value: string) {
   const match = /^(\d+)(?:\.(\d{0,4}))?$/.exec(value.trim());
   if (!match) return null;
-  const won = (match[1] + (match[2] ?? "").padEnd(4, "0")).replace(/^0+/, "");
+  const won = (match[1] + (match[2] ?? "").padEnd(4, "0")).replace(/^0+/, "") || "0";
   return parseContributionInput(won).state === "ready" ? won : null;
 }
 
@@ -83,7 +83,7 @@ export function ContributionEntry({ view, context, dirty, className, onCalculate
         </div>
         <Button ref={submitRef} variant="primary" type="submit" className={styles.submit}>배분 보기 <ArrowRight size={14} aria-hidden /></Button>
       </div>
-      {invalid && <p id={amountId + "-error"} role="alert">1원부터 1,000억 원까지, 원 단위로 입력해 주세요.</p>}
+      {invalid && <p id={amountId + "-error"} role="alert">0원부터 1,000억 원까지, 원 단위로 입력해 주세요.</p>}
       {presetsOpen && <div className={styles.presets} role="group" aria-label="투자금 바로가기">
         {[50, 100, 200, 500].map(value => <Button key={value} type="button" variant="bare" aria-pressed={value * 10000 === Number(won)}
           onClick={() => { changeAmount(String(value)); setPresetsOpen(false); setValidate(false); submitRef.current?.focus(); }}>{value}만원</Button>)}

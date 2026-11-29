@@ -3,7 +3,6 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '@/db/client';
 import { etfMasters } from '@/db/schema';
 import { loadUsablePortfolioFxRows } from '@/db/queries/portfolio-fx-rates';
-import { loadTenantMarketRegimeRows } from '@/db/queries/tenant-market-regimes';
 import { getReadOnlyTenantPortfolioRiskForScope } from '@/db/queries/portfolio-risk';
 import { readAdditionalContributionPerformance } from '@/db/queries/additional-contribution-performance';
 import { calculateRiskContribution } from '@/lib/portfolio-risk-derived-metrics';
@@ -18,8 +17,8 @@ export type ContributionModifierRead = { modifiers:ContributionModifiers; rows:R
 export async function readAdditionalContributionModifiers({tenantContext,scope,now,rows,reportingCurrency='KRW'}:{tenantContext:TenantContext;scope:PortfolioAnalysisScope;now:Date;rows:readonly Row[];reportingCurrency?:'KRW'|'USD'}):Promise<ContributionModifierRead> {
   const fallback=unavailableContributionModifiers();
   const asOf=now.toISOString(), today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul'}).format(now);
-  const [fxResult,regimeResult,riskResult,metadataResult,performanceResult,hedgeResult]=await Promise.allSettled([
-    loadUsablePortfolioFxRows(600),loadTenantMarketRegimeRows(tenantContext),
+  const [fxResult,riskResult,metadataResult,performanceResult,hedgeResult]=await Promise.allSettled([
+    loadUsablePortfolioFxRows(600),
     reportingCurrency==='KRW'?getReadOnlyTenantPortfolioRiskForScope({tenantContext,scope,now,window:90}):Promise.resolve(null),
     runTenantReadTransaction(tenantContext.ownerUserId,tx=>[tx.query('select id::text,category from assets where canonical_owner_user_id=$1::uuid and id=any($2::uuid[]) and archived_at is null',[tenantContext.ownerUserId,rows.flatMap(row=>row.assetId?[row.assetId]:[])])]),
     readAdditionalContributionPerformance({rows,reportingCurrency,now}),
@@ -28,7 +27,7 @@ export async function readAdditionalContributionModifiers({tenantContext,scope,n
   ]);
   const metadata=metadataResult.status==='fulfilled'?new Map(metadataResult.value[0].map(row=>[String(row.id),typeof row.category==='string'?row.category:null])):new Map<string,string|null>();
   const projected=Object.fromEntries(rows.map(row=>[row.key,{fxExposureType:exposure({...row,category:row.category??metadata.get(row.assetId??'')},hedgeResult.status==='fulfilled' && hedgeResult.value.some(master=>master.hedged===true && master.ticker.trim().toUpperCase()===row.ticker?.trim().toUpperCase() && master.market.toLowerCase()===row.market?.toLowerCase() && master.currency.toUpperCase()===row.currency?.toUpperCase())),riskContribution:missingContributionEvidence('complete_current_weight_risk_missing') as ContributionEvidence<number>}]));
-  let fx=fallback.fx,regime=fallback.regime;
+  let fx=fallback.fx;
   if(fxResult.status==='fulfilled') {
     const candidates=fxResult.value.filter(row=>row.rateDate<=today&&row.fetchedAt&&new Date(row.fetchedAt).getTime()<=now.getTime()&&row.source&&Number(row.usdKrw)>0).toSorted((a,b)=>b.rateDate.localeCompare(a.rateDate)||new Date(b.fetchedAt!).getTime()-new Date(a.fetchedAt!).getTime());
     const latest=candidates[0], seen=new Set<string>();
@@ -40,12 +39,6 @@ export async function readAdditionalContributionModifiers({tenantContext,scope,n
     const fresh=latest&&Date.parse(today)-Date.parse(latest.rateDate)<=3*86400000&&now.getTime()-new Date(latest.fetchedAt!).getTime()<=3*86400000;
     const calculation=fresh&&classified&&total>0?calculateContributionFxOverlay(admitted.map(row=>Number(row.usdKrw)),usd/total*100):null;
     fx=calculation?knownContributionEvidence(calculation,latest!.source!,asOf):missingContributionEvidence(!fresh?'fx_stale_or_missing':!classified?'portfolio_fx_exposure_unclassified':'fx_less_than_60_observations');
-  }
-  if(regimeResult.status==='fulfilled'&&scope.kind==='account') {
-    const candidates=regimeResult.value.filter(row=>row.account===scope.accountCode&&row.regimeDate<=today).toSorted((a,b)=>b.regimeDate.localeCompare(a.regimeDate));
-    const latest=candidates[0];
-    const complete=latest&&['macro','portfolio','news'].every(key=>Array.isArray((latest.driversJson as Record<string,unknown>)[key])&&((latest.driversJson as Record<string,unknown>)[key] as unknown[]).length>0);
-    if(complete&&candidates.filter(row=>row.regimeDate===latest.regimeDate).length===1&&Date.parse(today)-Date.parse(latest.regimeDate)<=3*86400000&&['안정','주의','경계'].includes(latest.label)&&[latest.regimeScore,latest.macroStressScore,latest.newsSentimentScore].every(value=>value!==null&&Number.isFinite(Number(value)))&&Date.parse(latest.updatedAt)<=now.getTime()) regime=knownContributionEvidence(latest.label as '안정'|'주의'|'경계','tenant_market_regime_daily',latest.updatedAt);
   }
   if(riskResult.status==='fulfilled'&&riskResult.value) {
     const risk=riskResult.value, instruments=risk.calculation.instruments, matrix=risk.calculation.portfolio?.correlationMatrix;
@@ -60,7 +53,7 @@ export async function readAdditionalContributionModifiers({tenantContext,scope,n
       rows.forEach(row=>{if(row.currentValue===0){projected[row.key].riskContribution=knownContributionEvidence(0,'portfolio_risk_v1_current_weights_krw',asOf);return;}const i=instruments.findIndex(instrument=>key(row)===key(instrument));const pct=calculated.rows[i]?.signedRiskContributionPct;if(pct!==null&&pct!==undefined&&Number.isFinite(pct))projected[row.key].riskContribution=knownContributionEvidence(pct/100*row.currentValue/values[i],'portfolio_risk_v1_current_weights_krw',asOf);});
     }
   }
-  return { modifiers:{...fallback,fx,regime,fundingBasis:'KRW',eventScore:missingContributionEvidence('stored_news_sentiment_is_not_gyeol_bearish_adjusted_score'),performance:performanceResult.status==='fulfilled'?performanceResult.value:missingContributionEvidence('performance_history_read_failed')},rows:projected };
+  return { modifiers:{...fallback,fx,fundingBasis:'KRW',performance:performanceResult.status==='fulfilled'?performanceResult.value:missingContributionEvidence('performance_history_read_failed')},rows:projected };
 }
 function exposure(row:Row,explicitHedged=false):ContributionFxExposure {
   if(row.market?.toLowerCase()==='us')return 'US_LISTED';

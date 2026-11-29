@@ -74,8 +74,8 @@ describe("additional contribution query to policy integration", () => {
     fixture.settings = [{ minExecutionRatioPct: "0", trimDriftThreshold: "0", useTrendFilter: false }];
     const zero = await run(query, 1000);
     assert.equal(zero.status, "ready");
-    assert.equal(zero.calculationParameters.trimDriftThresholdPct, 0);
-    assert.equal(zero.totalTrimProceedsKrw, 24475);
+    assert.equal(zero.calculationParameters.trimDriftThresholdPct, 12);
+    assert.equal(zero.totalTrimProceedsKrw, 0);
     assert.equal(zero.rows[0].allocationKey, `${accountId}:${fixture.model.rows[0].assetId}`);
     assert.ok(fixture.calls.every((call) => call.tenantContext === tenantContext));
   });
@@ -100,15 +100,15 @@ describe("additional contribution query to policy integration", () => {
     assert.equal(on.ma120Evidence.mode, "enabled");
   });
 
-  it("does not turn incomplete fractional cost into an eligible sale", async () => {
+  it("classifies a trim with incomplete fractional cost as B", async () => {
     const fixture = makeFixture();
-    fixture.settings[0].trimDriftThreshold = "0";
+    fixture.model.rows[0].currentValueKrw = 700000;
     fixture.model.rows[0].costBasisKrw = additionalContributionCostBasisKrw({ quantity: "2", averageCost: "100000", currency: "KRW", fractionalKrwValue: "350000", fractionalAvgCost: null }, null);
     const result = await run(await loadQuery(fixture), 1000);
     assert.equal(result.status, "ready");
     assert.equal(result.rows[0].costBasisKrw, null);
-    assert.equal(result.rows[0].trimReason, "cost_basis_unavailable");
-    assert.equal(result.totalTrimProceedsKrw, 0);
+    assert.equal(result.rows[0].saleBucket, "B");
+    assert.ok(result.generalProceedsKrw > 0);
   });
 
   it("retains the policy while reporting an MA evidence read failure", async () => {
@@ -123,15 +123,15 @@ describe("additional contribution query to policy integration", () => {
 
   it("does not use a legacy foreign average cost converted at current FX as KRW sale-profit evidence", async () => {
     const fixture = makeFixture();
-    fixture.settings[0].trimDriftThreshold = "0";
+    fixture.model.rows[0].currentValueKrw = 700000;
     fixture.model.rows[0].currency = "USD";
     fixture.model.rows[0].market = "us";
     fixture.model.rows[0].costBasisKrw = 1;
     const result = await run(await loadQuery(fixture), 1000);
     assert.equal(result.status, "ready");
     assert.equal(result.rows[0].costBasisKrw, null);
-    assert.equal(result.rows[0].trimReason, "cost_basis_unavailable");
-    assert.equal(result.totalTrimProceedsKrw, 0);
+    assert.equal(result.rows[0].saleBucket, "B");
+    assert.ok(result.generalProceedsKrw > 0);
   });
 
   it("blocks an incomplete current vector and null valuation instead of silently filling them", async () => {
@@ -146,6 +146,19 @@ describe("additional contribution query to policy integration", () => {
     const value = await run(query);
     assert.equal(value.status, "blocked");
     assert.ok(value.blockers.includes("valuation_identity_missing"));
+  });
+
+  it("admits zero new money through the request and query paths for an approved exit", async () => {
+    const fixture = makeFixture();
+    fixture.model.rows[0].targetWeightBps = 0;
+    fixture.model.rows[1].targetWeightBps = 10000;
+    const input = parseContributionInput("0");
+    assert.equal(input.state,"ready");
+    const preview = await run(await loadQuery(fixture), input.amount);
+    assert.equal(preview.status,"ready");
+    assert.equal(preview.cashAmountKrw,0);
+    assert.ok(preview.priorityProceedsKrw > 0);
+    assert.equal(preview.totalAllocatedKrw,preview.priorityProceedsKrw);
   });
 
   it("bridges a valid legacy vector to exact account and asset UUIDs including zero targets", async () => {

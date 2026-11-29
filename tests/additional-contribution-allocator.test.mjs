@@ -180,7 +180,7 @@ describe("additional contribution explicit-target allocator", () => {
   it("fails closed for unsupported accounts and invalid numeric input", () => {
     const cases = [
       { account: "all", cashAmountKrw: 100, holdings: [holding("AAA", 0, 10_000)] },
-      { account: "brokerage", cashAmountKrw: 0, holdings: [holding("AAA", 0, 10_000)] },
+      { account: "brokerage", cashAmountKrw: -1, holdings: [holding("AAA", 0, 10_000)] },
       { account: "brokerage", cashAmountKrw: 1.5, holdings: [holding("AAA", 0, 10_000)] },
       {
         account: "brokerage",

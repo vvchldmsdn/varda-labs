@@ -44,7 +44,9 @@ Technical request sharing does not establish additional KIS or exchange display
 rights. Those remain a separate provider-contract matter; no new feed was purchased.
 See the [KIS partnership guidance](https://apiportal.koreainvestment.com/provider-info).
 
-## Contribution evidence and choices
+## Contribution evidence and choices (September 2026)
+
+For the November 29, 2026 revision, see the [v5 contribution policy](./additional-contribution-policy-completion.md#current-calculation-policy-v5-november-29-2026). Its drift, sale funding, quantitative reductions and minimum buy rules supersede the September calculation described here.
 
 - Operational MA120 evidence version 2 requires both the actual comparison-price
   timestamp and the final history observation. Unknown/future timestamps, a price

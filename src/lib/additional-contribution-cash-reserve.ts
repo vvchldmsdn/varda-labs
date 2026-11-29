@@ -21,6 +21,7 @@ export type AdditionalContributionCashReserveBaseline = Readonly<{
   rows: readonly Readonly<{
     allocationKey: string;
     allocationKrw: number;
+    priorityBuyKrw?: number;
     trimAmountKrw: number;
   }>[];
 }>;
@@ -52,7 +53,7 @@ export function compareAdditionalContributionCashReserve<T extends AdditionalCon
   // each funding source. This is an explicit calculation convention; actual
   // banknotes are fungible and this does not claim to track real transactions.
   const sources = apportion(baseline.cashAmountKrw, [
-    ...baseline.rows.map((row) => ({ key: `buy:${row.allocationKey}`, weightKrw: row.allocationKrw })),
+    ...baseline.rows.map((row) => ({ key: `buy:${row.allocationKey}`, weightKrw: row.allocationKrw - (row.priorityBuyKrw ?? 0) })),
     { key: "residual", weightKrw: baseline.residualCashKrw },
   ]);
   const baselineNewCashResidualKrw = sources.get("residual") ?? 0;
@@ -127,7 +128,7 @@ function validateBaseline(baseline: AdditionalContributionCashReserveBaseline) {
   }
   const keys = new Set<string>();
   for (const row of baseline.rows) {
-    if (!row.allocationKey || !validKrw(row.allocationKrw) || !validKrw(row.trimAmountKrw) ||
+    if (!validKrw(row.priorityBuyKrw ?? 0) || (row.priorityBuyKrw ?? 0) > row.allocationKrw || !row.allocationKey || !validKrw(row.allocationKrw) || !validKrw(row.trimAmountKrw) ||
       (row.allocationKrw > 0 && row.trimAmountKrw > 0)) blockers.add("invalid_baseline_row");
     if (keys.has(row.allocationKey)) blockers.add("duplicate_allocation_key");
     keys.add(row.allocationKey);

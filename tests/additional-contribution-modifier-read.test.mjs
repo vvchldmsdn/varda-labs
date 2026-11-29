@@ -44,28 +44,28 @@ beforeEach(async()=>{
 after(()=>pg.close());
 const run=(patch={})=>read.readAdditionalContributionModifiers({tenantContext:{ownerUserId:owner},scope,now,rows:rows(),...patch});
 
-it('uses actual owner-scoped regime and asset SQL, then feeds current-weight RC and FX into the shared policy',async()=>{
+it('feeds owner-scoped risk and FX evidence into the shared policy independently of regime data',async()=>{
   const result=await run();
-  assert.equal(result.modifiers.regime.value,'경계');assert.equal(result.modifiers.fx.value.multiplier,.634);
+  assert.equal(result.modifiers.regime.status,'not_applicable');assert.equal(result.modifiers.fx.value.multiplier,.634);
   assert.equal(result.rows.b.fxExposureType,'DOMESTIC');assert.equal(result.rows.a.riskContribution.value,.5);
-  assert.equal(result.modifiers.eventScore.status,'unavailable');assert.equal(result.modifiers.performance.status,'unavailable');
+  assert.equal(result.modifiers.eventScore.status,'not_applicable');assert.equal(result.modifiers.performance.status,'unavailable');
   assert.equal(riskCalls[0].tenantContext.ownerUserId,owner);assert.equal(riskCalls[0].scope,scope);
   const calculation=calculateExplainableAdditionalContribution({cashAmountKrw:100000,trimDriftThresholdPct:12,minimumExecutionRatioPct:85,modifiers:result.modifiers,rows:rows().map(row=>({allocationKey:row.key,...result.rows[row.key],currentValueKrw:row.currentValue,costBasisKrw:null,targetWeightBps:5000,buyable:true,maRuleEnabled:false,assetType:'etf',metadata:null}))});
-  // Raw 50,000 each: 50,000 × .634 × .7 = 22,190; domestic 50,000 × .7 = 35,000.
-  assert.equal(calculation.totalAllocatedKrw,57190);assert.equal(calculation.residualCashKrw,42810);
-  assert.ok(calculation.rows.every(row=>!row.modifierBreakdown.topupEligible));
+  // USD starts at 31,700 with FX x .634. Domestic is full, so the remaining 3,300 minimum goes to USD.
+  assert.equal(calculation.totalAllocatedKrw,85000);assert.equal(calculation.residualCashKrw,15000);
+  assert.deepEqual(calculation.rows.map(row=>row.modifierBreakdown.topupAllocationKrw),[3300,0]);
 });
 it('reweights risk covariance using this valuation instead of borrowing stale portfolio weights',async()=>{
   const result=await run({rows:rows().map((row,i)=>({...row,currentValue:i===0?750000:250000}))});
   assert.ok(Math.abs(result.rows.a.riskContribution.value-.9)<1e-12);
   assert.ok(Math.abs(result.rows.b.riskContribution.value-.1)<1e-12);
 });
-it('never borrows a different owner or an all-account regime and rejects incomplete drivers',async()=>{
+it('keeps a stored, incomplete or absent regime outside the calculation for every scope',async()=>{
   await pg.exec(`update market_regime_daily set drivers_json='{}' where canonical_owner_user_id='${owner}'`);
-  assert.equal((await run()).modifiers.regime.status,'unavailable');
-  assert.equal((await run({scope:{kind:'all',key:'all'}})).modifiers.regime.status,'unavailable');
+  assert.equal((await run()).modifiers.regime.status,'not_applicable');
+  assert.equal((await run({scope:{kind:'all',key:'all'}})).modifiers.regime.status,'not_applicable');
   await pg.exec(`delete from market_regime_daily where canonical_owner_user_id='${owner}'`);
-  assert.equal((await run()).modifiers.regime.status,'unavailable');
+  assert.equal((await run()).modifiers.regime.status,'not_applicable');
 });
 it('fails closed on stale or mixed-source FX, unknown exposures and USD-only RC semantics',async()=>{
   fx=fx.map(row=>({...row,fetchedAt:'2026-09-20T00:00:00Z'}));assert.equal((await run()).modifiers.fx.status,'unavailable');
@@ -122,7 +122,7 @@ it('uses exact active non-sample ETF hedge metadata first without treating defau
   assert.equal((await run({rows:koreanRows('Hedged US Equity ETF')})).rows.a.fxExposureType,'HEDGED');
   assert.equal((await run()).rows.a.fxExposureType,'US_LISTED');
 });
-it('keeps reader exposure, portfolio FX, row reduction and native UI DTO consistent without enabling news topup',async()=>{
+it('keeps reader exposure, portfolio FX, row reduction and native UI DTO consistent using quantitative evidence',async()=>{
   const holdings=koreanRows('Unhedged US Equity ETF'), readResult=await run({rows:holdings});
   // Two equal holdings: global unhedged receives 50% exposure strength, hence portfolio USD exposure = 25%.
   // Flat FX history: .72 percentile factor x .93 exposure factor rounds to .670; row FX = .835.
@@ -137,10 +137,10 @@ it('keeps reader exposure, portfolio FX, row reduction and native UI DTO consist
   assert.equal(first.modifierBreakdown.multipliers.fx.value,.835);
   assert.equal(first.modifierBreakdown.multipliers.fx.status,'ready');
   assert.equal(domestic.modifierBreakdown.multipliers.fx.status,'not_applicable');
-  assert.equal(first.buy,29225); assert.equal(domestic.buy,35000);
-  assert.equal(dto.result.buys,64225);assert.equal(dto.result.remainingCash,35775);
-  assert.equal(dto.result.modifierEvidence.eventScore.status,'unavailable');
-  assert.ok(dto.result.rows.every(row=>!row.modifierBreakdown.topupEligible&&row.modifierBreakdown.topupAllocationKrw===0));
+  assert.equal(first.buy,41750); assert.equal(domestic.buy,50000);
+  assert.equal(dto.result.buys,91750);assert.equal(dto.result.remainingCash,8250);
+  assert.equal(dto.result.modifierEvidence.eventScore.status,'not_applicable');
+  assert.ok(dto.result.rows.every(row=>row.modifierBreakdown.topupAllocationKrw===0));
   const unknown=await run({rows:koreanRows('Hedged / Unhedged US Equity ETF')});
   assert.equal(unknown.modifiers.fx.status,'unavailable');
   assert.equal(unknown.modifiers.fx.reason,'portfolio_fx_exposure_unclassified');

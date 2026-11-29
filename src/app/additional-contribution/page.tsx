@@ -129,7 +129,7 @@ function normalizeAmount(value: string | string[] | undefined) {
   const raw = Array.isArray(value) ? value[0] : value;
   if (raw === undefined || raw === "") return DEFAULT_AMOUNT_KRW;
   const amount = Number(raw.replaceAll(",", ""));
-  return Number.isSafeInteger(amount) && amount > 0 && amount <= MAX_AMOUNT_KRW
+  return Number.isSafeInteger(amount) && amount >= 0 && amount <= MAX_AMOUNT_KRW
     ? amount
-    : 0;
+    : -1;
 }
