@@ -40,7 +40,7 @@ export function buildNativeContributionPlan(context: NativeContributionContextRe
     ...(amount.compare(0) > 0 ? [{ amount: amount.toExactString(), currency: request.newMoney.currency, at: context.input.asOf, source: "user_new_contribution", kind: "new_money" as const }] : []),
     ...(request.useAvailableCash ? context.availableCash : []),
   ];
-  // Zero new cash still permits a funded rebalance from actual profitable sales.
+  // Zero new cash still permits a funded rebalance from planned sale proceeds.
   if (!funds.length) funds.push({ amount: "0", currency: request.newMoney.currency, at: context.input.asOf, source: "user_new_contribution", kind: "new_money" });
   const result = calculateCurrencyContribution({ ...context.input, funds, ...(selection.keys.length?{excludedSellKeys:selection.keys}:{}) });
   if (result.status !== "ready") return result;

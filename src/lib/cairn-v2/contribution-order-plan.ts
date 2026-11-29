@@ -1,3 +1,4 @@
+import { calculateExplainableAdditionalContribution } from "../additional-contribution-policy-engine.ts";
 import { sizeAdditionalContributionOrders, type OrderSizingAsset } from "../additional-contribution-order-sizing.ts";
 import { Decimal, isCurrency, MINOR_DIGITS, moneyMinor, type Currency } from "../money.ts";
 import { portfolioStructureHoldingIdentityKey } from "../portfolio-structure-target-policy.ts";
@@ -39,11 +40,16 @@ type BasisRow = Readonly<{
   targetKrw: number;
   maxBuyKrw: number;
   trimKrw: number;
+  priorityBuyKrw?: number;
+  prioritySale?: boolean;
+  fullExit?: boolean;
   quantity: number | null;
   price: number;
 }>;
 
 export type ContributionOrderBasis = Readonly<{
+  executionPolicy?: Parameters<typeof calculateExplainableAdditionalContribution<null>>[0];
+  plannedSales?: Readonly<Record<string, number>>;
   budgetKrw: number;
   usdKrw: number | null;
   rows: readonly BasisRow[];
@@ -95,8 +101,11 @@ export function buildContributionOrderBasis(preview: ReadyContribution, model: T
   const held = new Map(model.structure.holdingRows.map(row => [portfolioStructureHoldingIdentityKey(row), row]));
   const rows: BasisRow[] = [];
   const unavailable: string[] = [];
+  const replayCandidates = new Set(preview.executionPolicy?.rows.filter(row => row.buyable && row.targetExplicit !== false && (row.targetWeightBps ?? 0) > 0).map(row => row.allocationKey));
   for (const row of preview.rows) {
-    if (!(row.allocationKrw > 0) && !(row.trimAmountKrw > 0)) continue;
+    const eligibleBuy = !row.buyExcluded && row.trimAmountKrw === 0 && row.targetWeightPct !== 0;
+    const needsReplayQuote = replayCandidates.has(row.allocationKey) && row.baseNeedKrw > 0;
+    if (!needsReplayQuote && !(eligibleBuy && row.allocationKrw > 0) && !(row.trimAmountKrw > 0)) continue;
     const identity = portfolioStructureHoldingIdentityKey({ ...row, market: row.market ?? "", currency: row.currency ?? "" });
     const holding = held.get(identity);
     const prices = model.plannedMaRows?.filter(mark => row.ticker !== null && mark.ticker === row.ticker &&
@@ -106,21 +115,25 @@ export function buildContributionOrderBasis(preview: ReadyContribution, model: T
     const unit = orderUnit(row);
     if (!positive(price) || !isCurrency(row.currency) || (row.currency === "USD" && usdKrw === null) ||
       !unit || !row.allocationKey) {
-      unavailable.push(row.name);
+      if (row.allocationKrw > 0 || row.trimAmountKrw > 0) unavailable.push(row.name);
       continue;
     }
     rows.push({ key: row.allocationKey, walletKey: row.accountCode + ":" + row.currency, accountName: row.accountName,
       name: row.name, ticker: row.ticker, market: row.market, currency: row.currency, unit,
-      targetKrw: Math.floor(row.allocationKrw), maxBuyKrw: Math.floor(row.baseNeedKrw),
+      targetKrw: eligibleBuy ? Math.floor(row.allocationKrw) : 0,
+      priorityBuyKrw: eligibleBuy ? row.priorityBuyKrw ?? 0 : 0, prioritySale: row.saleBucket === 'A',
+      fullExit: row.trimReason === 'eligible_zero_target_exit' && row.trimAmountKrw === row.requestedTrimKrw, maxBuyKrw: Math.floor(row.baseNeedKrw),
       trimKrw: row.trimAmountKrw, quantity: holding?.quantity ?? null, price });
   }
   // The strategy can include modelled sales in its funding. Estimated sales
   // must never raise the spend cap for this order projection.
-  return {budgetKrw: Math.floor(Math.min(preview.totalAllocatedKrw, preview.cashAmountKrw)), usdKrw, rows, unavailable};
+  const plannedSales = Object.fromEntries(preview.rows.filter(row => row.trimAmountKrw > 0).map(row => [row.allocationKey, row.trimAmountKrw]));
+  return {...(preview.executionPolicy ? {executionPolicy: preview.executionPolicy, plannedSales} : {}),
+    budgetKrw: Math.floor(Math.min(preview.totalAllocatedKrw - (preview.priorityProceedsKrw ?? 0), preview.cashAmountKrw)), usdKrw, rows, unavailable};
 }
 
 export function getContributionWallets(basis: ContributionOrderBasis) {
-  return [...new Map(basis.rows.filter(row => row.targetKrw > 0).map(row => [row.walletKey, row])).values()];
+  return [...new Map(basis.rows.filter(row => row.targetKrw > 0 || (basis.executionPolicy && row.maxBuyKrw > 0 && row.trimKrw === 0)).map(row => [row.walletKey, row])).values()];
 }
 
 const projectedSale = (row: BasisRow, usdKrw: number | null, rule: ContributionOrderRule) => {
@@ -129,7 +142,7 @@ const projectedSale = (row: BasisRow, usdKrw: number | null, rule: ContributionO
   const priceKrw = Decimal.from(row.price).mul(row.currency === "USD" ? usdKrw! : 1);
   const step = Decimal.from(rule.kind === "whole" ? 1 : fractionalShareStep);
   const heldLots = Decimal.from(row.quantity).div(step).minor("KRW", "floor");
-  const plannedLots = Decimal.from(row.trimKrw).div(priceKrw.mul(step)).minor("KRW", "floor");
+  const plannedLots = row.fullExit ? heldLots : Decimal.from(row.trimKrw).div(priceKrw.mul(step)).minor("KRW", "floor");
   const lots = heldLots < plannedLots ? heldLots : plannedLots;
   const quantity = step.mul(new Decimal(lots));
   return lots > BigInt(0) ? [{key: row.key, quantity: quantity.toNumber(), principalKrw: priceKrw.mul(quantity).toNumber()}] : [];
@@ -167,14 +180,83 @@ export function validContributionOrderRule(rule: ContributionOrderRule, currency
   } catch { return false; }
 }
 
-export function projectContributionOrderPlan(basis: ContributionOrderBasis, settings: ContributionOrderSettings) {
+// Use the same order-size optimizer for settled cash and for the conditional
+// reinvestment check. Only settled-cash orders enter the current buy list.
+function sizeOrders(budgetKrw: number, wallets: Record<string, number>, assets: OrderSizingAsset[]) {
+  const result = sizeAdditionalContributionOrders({budgetKrw, wallets, assets});
+  if (result.status !== "unavailable" || result.reason !== "no_feasible_combination") return {result, relaxed:false};
+  const optional = assets.map(asset => asset.order.kind === "whole" ? {...asset, order:{...asset.order, allowLower:true}} : asset);
+  return {result:sizeAdditionalContributionOrders({budgetKrw, wallets, assets:optional}), relaxed:true};
+}
+
+function checkPrioritySales(basis: ContributionOrderBasis, settings: ContributionOrderSettings,
+  sales: ReturnType<typeof projectedSale>, assets: OrderSizingAsset[], wallets: Record<string, number>) {
+  const byKey = new Map(basis.rows.map(row => [row.key, row]));
+  const proceeds = new Map<string, number>();
+  const approved = new Set<string>();
+  const validPrioritySale = new Set<string>();
+  for (const sale of sales) {
+    const row = byKey.get(sale.key)!;
+    if (!row.prioritySale) { approved.add(row.key); continue; }
+    const terms = parseOrderTerms(settings.rules[row.key] ?? defaultContributionOrderRule, row.currency, row.unit);
+    const gross = Number(Decimal.from(row.price).mul(sale.quantity).minor(row.currency, "floor"));
+    const fee = Math.max(terms.fee.minimumMinor, terms.fee.fixedMinor + Math.ceil(gross * terms.fee.rateBps / 10000));
+    if (gross < terms.minPrincipalMinor || gross <= fee) continue;
+    validPrioritySale.add(row.key);
+    proceeds.set(row.walletKey, (proceeds.get(row.walletKey) ?? 0) + gross - fee);
+  }
+  const approvedWallets = new Set<string>();
+  const conditionalBuys = [];
+  const reservedMinor: Record<string, number> = {};
+  let freeKrw = basis.budgetKrw;
+  for (const [wallet, net] of [...proceeds].sort(([a],[b]) => a.localeCompare(b))) {
+    const buys = assets.filter(asset => asset.walletKey === wallet && (byKey.get(asset.key)?.priorityBuyKrw ?? 0) > 0);
+    if (!buys.length) continue;
+    const first = buys[0];
+    const rate = Decimal.from(first.krwPerCurrency ?? 1);
+    const freeMinor = Math.min(wallets[wallet], Number(Decimal.from(freeKrw).div(rate).minor(first.currency, "floor")));
+    const toKrw = (minor: number) => Decimal.from(minor).mul(rate).div(10 ** MINOR_DIGITS[first.currency]).toNumber();
+    // Try proceeds alone first. If one whole lot needs both pools, only the
+    // unspent current cash and the remaining policy allocation can supplement A.
+    for (const supplement of new Set([0, freeMinor])) {
+      const spendLimit = net + supplement;
+      const pending = buys.map(asset => {
+        const targetKrw = supplement > 0 ? asset.targetKrw : byKey.get(asset.key)!.priorityBuyKrw!;
+        return {...asset, targetKrw};
+      });
+      const allocation = pending.reduce((sum, asset) => sum + asset.targetKrw, 0);
+      const budget = Math.min(allocation, Math.ceil(toKrw(spendLimit)) + pending.length * 2);
+      const {result} = sizeOrders(budget, {[wallet]:spendLimit}, pending);
+      if (result.status === "unavailable" || result.principalKrw === 0) continue;
+      const spentMinor = result.orders.reduce((sum, order) => sum + order.spentMinor, 0);
+      if (spentMinor < net) continue;
+      approvedWallets.add(wallet);
+      conditionalBuys.push(...result.orders.filter(order => order.principalMinor > 0));
+      reservedMinor[wallet] = spentMinor - net;
+      freeKrw -= Math.ceil(toKrw(reservedMinor[wallet]));
+      break;
+    }
+  }
+  return {conditionalBuys, reservedMinor, reservedKrw:basis.budgetKrw - freeKrw, sales: sales.filter(sale => approved.has(sale.key) ||
+    (validPrioritySale.has(sale.key) && approvedWallets.has(byKey.get(sale.key)!.walletKey)))};
+}
+
+type ProjectedSales = ReturnType<typeof projectedSale>;
+
+function sizePlan(basis: ContributionOrderBasis, settings: ContributionOrderSettings, previousSales?: ProjectedSales) {
   let sales: ReturnType<typeof projectedSale> = [];
-  const buyRows = basis.rows.filter(row => row.targetKrw > 0);
+  const buyRows = basis.rows.filter(row => row.targetKrw > 0 && !(row.trimKrw > 0));
   const wallets: Record<string, number> = {};
   const assets: OrderSizingAsset[] = [];
 
   try {
-    sales = basis.rows.flatMap(row => projectedSale(row, basis.usdKrw, settings.rules[row.key] ?? defaultContributionOrderRule));
+    sales = basis.rows.flatMap(row => {
+      // A native lot can have a sub-won KRW value. Keep the verified lot on replay
+      // when its whole-won funding cap is unchanged.
+      const previous = previousSales?.find(sale => sale.key === row.key);
+      if (previous && row.trimKrw > 0 && row.trimKrw === Math.floor(previous.principalKrw)) return [previous];
+      return projectedSale(row, basis.usdKrw, settings.rules[row.key] ?? defaultContributionOrderRule);
+    });
     for (const row of getContributionWallets(basis)) {
       wallets[row.walletKey] = settings.useCashLimits
         ? nativeMinor(settings.cashByWallet[row.walletKey], row.currency)
@@ -196,17 +278,67 @@ export function projectContributionOrderPlan(basis: ContributionOrderBasis, sett
           break;
       }
       assets.push({key: row.key, currency: row.currency, walletKey: row.walletKey, targetKrw: row.targetKrw,
-        krwPerCurrency: row.currency === "USD" ? basis.usdKrw! : 1, maxPrincipalKrw: Math.min(row.maxBuyKrw, terms.capKrw ?? basis.budgetKrw, basis.budgetKrw),
+        krwPerCurrency: row.currency === "USD" ? basis.usdKrw! : 1, maxPrincipalKrw: Math.min(row.maxBuyKrw, terms.capKrw ?? row.maxBuyKrw),
         fee: terms.fee, minPrincipalMinor: terms.minPrincipalMinor, order});
     }
 
-    const result = sizeAdditionalContributionOrders({budgetKrw:basis.budgetKrw, wallets, assets});
-    if (result.status !== "unavailable" || result.reason !== "no_feasible_combination") return {status:"ready" as const, result, sales, relaxed:false};
-    const optional = assets.map(asset => asset.order.kind === "whole" ? {...asset,order:{...asset.order,allowLower:true}} : asset);
-    return {status:"ready" as const, result:sizeAdditionalContributionOrders({budgetKrw:basis.budgetKrw, wallets, assets:optional}), sales, relaxed:true};
+    const contingent = checkPrioritySales(basis, settings, sales, assets, wallets);
+    const cashBudget = basis.budgetKrw - contingent.reservedKrw;
+    const conditionalAmounts = new Map(contingent.conditionalBuys.map(order => [order.key, order.principalKrw]));
+    for (const [wallet, reserved] of Object.entries(contingent.reservedMinor)) wallets[wallet] -= reserved;
+    const cashOrders = assets.flatMap(asset => {
+      const allocatedA = buyRows.find(row => row.key === asset.key)?.priorityBuyKrw ?? 0;
+      const conditional = conditionalAmounts.get(asset.key) ?? 0;
+      const targetKrw = asset.targetKrw - Math.max(allocatedA, conditional);
+      return targetKrw > 0 ? [{...asset, targetKrw,
+        maxPrincipalKrw: Math.min(cashBudget, Math.max(0, asset.maxPrincipalKrw - conditional))}] : [];
+    });
+    const sized = sizeOrders(cashBudget, wallets, cashOrders);
+    const result = sized.result.status === "unavailable" ? sized.result :
+      {...sized.result, remainingKrw: sized.result.remainingKrw + contingent.reservedKrw};
+    return {status:"ready" as const, ...sized, result, ...contingent};
   } catch {
-    return {status:"invalid" as const, result:null, sales, relaxed:false};
+    return {status:"invalid" as const, result:null, sales:[] as typeof sales, conditionalBuys:[], reservedKrw:0, relaxed:false};
   }
+}
+
+export function projectContributionOrderPlan(basis: ContributionOrderBasis, settings: ContributionOrderSettings) {
+  let current = basis;
+  let plan = sizePlan(current, settings);
+  // A pending sale whose wallet, lot or price prevents execution cannot occupy a
+  // target gap or fund general purchases. Replay the original policy with that cap.
+  const input = basis.executionPolicy;
+  let sales = basis.plannedSales;
+  // Normally one replay resolves lot rounding; an entire wallet can also lose
+  // its reinvestment witness. Bound solver passes by the number of sellers.
+  let checksRemaining = sales ? Object.keys(sales).length + 1 : 0;
+  while (input && sales && plan.status === "ready") {
+    const executable = new Map(plan.sales.map(row => [row.key, Math.floor(row.principalKrw)]));
+    const caps = Object.fromEntries(Object.entries(sales).map(([key, planned]) =>
+      [key, Math.min(planned, executable.get(key) ?? 0)]));
+    if (Object.entries(sales).every(([key, amount]) => caps[key] === amount)) break;
+    if (checksRemaining-- === 0) {
+      for (const key of Object.keys(caps)) caps[key] = 0;
+    }
+    const replay = calculateExplainableAdditionalContribution({...input, saleCapsKrw: caps});
+    if (replay.status !== "ready") {
+      // A blocked allocation cannot supply an executable order.
+      return {status: "invalid" as const, result: null, sales: [], conditionalBuys: [], reservedKrw: 0, relaxed: false, orderBudgetKrw: 0};
+    }
+    const amounts = new Map(replay.rows.map(row => [row.allocationKey, row]));
+    current = {...basis,
+      budgetKrw: Math.min(replay.cashAmountKrw, replay.totalAllocatedKrw - replay.priorityProceedsKrw),
+      rows: basis.rows.map(row => {
+        const amount = amounts.get(row.key)!;
+        return {...row, targetKrw: amount.allocationKrw, priorityBuyKrw: amount.priorityBuyKrw,
+          trimKrw: amount.trimAmountKrw, maxBuyKrw: Math.floor(amount.baseNeedKrw),
+          fullExit: row.fullExit && amount.trimAmountKrw === amount.requestedTrimKrw};
+      })};
+    const priorSales = plan.sales;
+    plan = sizePlan(current, settings, priorSales);
+    sales = caps;
+  }
+  return {...plan, orderBudgetKrw: current.budgetKrw};
 }
 
 export function displayOrderNativeAmount(minor: number, currency: Currency) {

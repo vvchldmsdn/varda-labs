@@ -1,4 +1,4 @@
-import type { AdditionalContributionResultPreview } from "@/lib/additional-contribution-view";
+import { contributionPreviewAmounts, contributionPreviewRow, type AdditionalContributionResultPreview } from "@/lib/additional-contribution-view";
 import type { PortfolioAnalysisScope } from "@/lib/portfolio-analysis-scope";
 import { calculateExplainableAdditionalContribution } from "@/lib/additional-contribution-policy-engine";
 
@@ -90,7 +90,7 @@ export function buildAdditionalContributionDesignPreview({
       }),
       maAssetClass: row.maAssetClass,
       maRuleEnabled: true,
-      targetWeightBps: targetWeights.get(row.ticker) ?? 0,
+      targetExplicit: targetWeights.has(row.ticker), targetWeightBps: targetWeights.get(row.ticker) ?? 0,
       metadata: row,
     })),
   });
@@ -99,32 +99,10 @@ export function buildAdditionalContributionDesignPreview({
   }
 
   const rows = calculation.rows.map((row) => Object.freeze({
-      allocationKey: row.allocationKey,
-      accountCode: row.metadata.accountCode,
-      accountName: row.metadata.accountName,
-      action: row.action,
-      allocationKrw: row.allocationKrw,
-      baseNeedKrw: row.baseNeedKrw,
-      costBasisKrw: row.costBasisKrw,
-      currentValueKrw: row.currentValueKrw,
-      currentWeightPct: row.currentWeightPct,
-      currency: row.metadata.currency,
-      driftRatioPct: row.driftRatioPct,
-      effectiveTargetWeightPct: row.effectiveTargetWeightBps / 100,
-      ma120ReductionKrw: Math.max(0, row.strategicAllocationKrw - row.allocationKrw),
-      maAdjustmentReason: row.maAdjustmentReason,
-      maEffectiveMultiplier: row.maEffectiveMultiplier,
-      market: row.metadata.market,
-      name: row.metadata.name,
-      postTopupValueKrw: row.postTradeValueKrw,
-      postTopupWeightPct: row.postTradeWeightPct,
-      postTrimValueKrw: row.postTrimValueKrw,
-      strategicAllocationKrw: row.strategicAllocationKrw,
-      targetWeightPct: row.targetWeightBps / 100,
-      ticker: row.metadata.ticker,
-      trimAmountKrw: row.trimAmountKrw,
-      trimReason: row.trimReason,
-      unrealizedReturnPct: row.unrealizedReturnPct,
+      ...contributionPreviewRow(row),
+      accountCode: row.metadata.accountCode, accountName: row.metadata.accountName,
+      currency: row.metadata.currency, market: row.metadata.market, assetType: row.metadata.assetType,
+      name: row.metadata.name, ticker: row.metadata.ticker,
       ma120Evidence: Object.freeze({
         status: row.metadata.belowMa120 ? "below_ma" as const : "above_ma" as const,
         priceBasis: "private_kis_raw_close" as const,
@@ -140,18 +118,7 @@ export function buildAdditionalContributionDesignPreview({
   );
   const preview = Object.freeze({
     status: "ready" as const,
-    cashAmountKrw: amountKrw,
-    currentPortfolioTotalKrw: calculation.currentPortfolioTotalKrw,
-    postTopupTotalKrw: calculation.postContributionTotalKrw,
-    totalAllocatedKrw: calculation.totalAllocatedKrw,
-    residualCashKrw: calculation.residualCashKrw,
-    totalTrimProceedsKrw: calculation.totalTrimProceedsKrw,
-    totalAvailableFundsKrw: calculation.totalAvailableFundsKrw,
-    totalBaseNeedKrw: calculation.totalBaseNeedKrw,
-    minimumExecutionTargetKrw: calculation.minimumExecutionTargetKrw,
-    minimumExecutionSatisfied: calculation.minimumExecutionSatisfied,
-    calculationParameters: calculation.parameters,
-    calculationPolicy: calculation.policy,
+    ...contributionPreviewAmounts(calculation),
     effectiveServiceDate: "2026-07-11",
     policyLabel: "사용자 목표비중",
     serviceDate: "2026-08-21",

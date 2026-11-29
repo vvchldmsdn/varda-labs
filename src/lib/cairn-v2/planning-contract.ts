@@ -51,9 +51,9 @@ export function parseMinimumBuyPct(raw: string | string[] | undefined): {ok:true
 // The existing additional-contribution page caps user input at 100 billion KRW; this is a UI limit, not a new engine policy.
 export function parseContributionInput(raw: string | string[] | undefined): ContributionInput {
   if (raw === undefined) return { state: "idle", amount: null, raw };
-  if (typeof raw !== "string" || !/^[1-9][0-9]*$/.test(raw)) return { state: "invalid", amount: null, raw };
+  if (typeof raw !== "string" || !/^(?:0|[1-9][0-9]*)$/.test(raw)) return { state: "invalid", amount: null, raw };
   const amount = Number(raw);
-  return Number.isSafeInteger(amount) && amount > 0 && amount <= 100_000_000_000 ? { state: "ready", amount, raw } : { state: "invalid", amount: null, raw };
+  return Number.isSafeInteger(amount) && amount >= 0 && amount <= 100_000_000_000 ? { state: "ready", amount, raw } : { state: "invalid", amount: null, raw };
 }
 export function unavailableTargets(message = "승인 목표 조회 실패"): BetaTargetRead {
   return { state: "unavailable", message, provenance: null, projection: null, rows: [], maxDrift: null };
@@ -61,7 +61,7 @@ export function unavailableTargets(message = "승인 목표 조회 실패"): Bet
 export function initialContribution(context: BetaContext, input: ContributionInput): BetaContributionRead {
   const requestKey = JSON.stringify([context.scope, context.currency, input.raw ?? null,...(context.excludeSell!==undefined?[context.excludeSell]:[]),...(context.minBuyPct !== undefined ? [{minBuyPct:context.minBuyPct}] : [])]);
   const state = input.state === "invalid" ? "invalid" : context.currency !== "KRW" ? "unsupported" : input.state === "idle" ? "idle" : "unavailable";
-  const message = state === "invalid" ? "양의 정수 KRW를 한 번만 입력해 주세요" : state === "unsupported" ? "추가 투자 계산은 KRW만 지원합니다" : state === "idle" ? "투자금을 입력한 뒤 계산해 주세요" : "추가 투자 조회 실패";
+  const message = state === "invalid" ? "0원 이상의 원 단위 금액을 한 번만 입력해 주세요" : state === "unsupported" ? "추가 투자 계산은 KRW만 지원합니다" : state === "idle" ? "투자금을 입력한 뒤 계산해 주세요" : "추가 투자 조회 실패";
   return { state, message, inputKrw: input.amount, requestKey, approvalRevision: null, result: null, provenance: null, blockers: state === "invalid" ? ["invalid_cash_amount"] : [] };
 }
 function valuationVector(structure: PortfolioStructureResult) {
@@ -114,6 +114,7 @@ function safeReadyPreview(preview: ReadyContribution): ReadyContribution {
     policyLabel: preview.policyLabel, effectiveServiceDate: preview.effectiveServiceDate,
     calculationPolicy: preview.calculationPolicy, modifierEvidence: preview.modifierEvidence, minimumExecutionEvidenceAvailable: preview.minimumExecutionEvidenceAvailable, effectiveMinimumRatioPct: preview.effectiveMinimumRatioPct, calculationParameters: preview.calculationParameters, cashAmountKrw: preview.cashAmountKrw,
     currentPortfolioTotalKrw: preview.currentPortfolioTotalKrw, postTopupTotalKrw: preview.postTopupTotalKrw, totalTrimProceedsKrw: preview.totalTrimProceedsKrw,
+    priorityProceedsKrw: preview.priorityProceedsKrw, generalProceedsKrw: preview.generalProceedsKrw,
     totalAvailableFundsKrw: preview.totalAvailableFundsKrw, totalBaseNeedKrw: preview.totalBaseNeedKrw, minimumExecutionTargetKrw: preview.minimumExecutionTargetKrw,
     minimumExecutionSatisfied: preview.minimumExecutionSatisfied, totalAllocatedKrw: preview.totalAllocatedKrw, residualCashKrw: preview.residualCashKrw,
     minimumTopupCapacityKrw: preview.minimumTopupCapacityKrw,
@@ -122,6 +123,7 @@ function safeReadyPreview(preview: ReadyContribution): ReadyContribution {
       accountCode: row.accountCode, accountName: row.accountName, name: row.name, assetType: row.assetType, market: row.market, currency: row.currency, ticker: row.ticker,
       action: row.action, currentValueKrw: row.currentValueKrw, costBasisKrw: row.costBasisKrw, unrealizedReturnPct: row.unrealizedReturnPct,
       currentWeightPct: row.currentWeightPct, targetWeightPct: row.targetWeightPct, allocationKey: row.allocationKey, driftRatioPct: row.driftRatioPct, strategicAllocationKrw: row.strategicAllocationKrw,
+      buyExcluded: row.buyExcluded, priorityBuyKrw: row.priorityBuyKrw, requestedTrimKrw: row.requestedTrimKrw, saleBucket: row.saleBucket,
       trimReason: row.trimReason, trimAmountKrw: row.trimAmountKrw, postTrimValueKrw: row.postTrimValueKrw,
       maEffectiveMultiplier: row.maEffectiveMultiplier, maAdjustmentReason: row.maAdjustmentReason,
       effectiveTargetWeightPct: row.effectiveTargetWeightPct, baseNeedKrw: row.baseNeedKrw,
@@ -182,6 +184,11 @@ export function adaptContribution({ preview, before, after, legacyBefore, legacy
   // Verify engine invariants; never recalculate allocations, effective weights, or rounding.
   const sameMoney = (a: number, b: number) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a-b) <= Math.max(1, Math.abs(a), Math.abs(b)) * Number.EPSILON * 8;
   if (!sameMoney(preview.cashAmountKrw + preview.totalTrimProceedsKrw, preview.totalAvailableFundsKrw) || !sameMoney(preview.totalAllocatedKrw + preview.residualCashKrw, preview.totalAvailableFundsKrw) || !sameMoney(preview.rows.reduce((sum,row)=>sum+row.allocationKrw,0), preview.totalAllocatedKrw) || !sameMoney(preview.rows.reduce((sum,row)=>sum+row.trimAmountKrw,0), preview.totalTrimProceedsKrw)) return blocked("계산 결과 합계 검증 실패", ["planning_funding_invariant"]);
+  if (preview.calculationPolicy?.version?.endsWith("_v4") && (
+    preview.priorityProceedsKrw + preview.generalProceedsKrw !== preview.totalTrimProceedsKrw ||
+    preview.rows.reduce((sum,row) => sum + row.priorityBuyKrw, 0) !== preview.priorityProceedsKrw ||
+    preview.rows.some(row => (row.trimAmountKrw > 0 || row.targetWeightPct === 0) && row.allocationKrw > 0)
+  )) return blocked("매도 재원과 매수 배분 불일치", ["planning_funding_invariant"]);
   const approved = before.approvedPolicy.policy;
   const legacy = legacyBefore?.status === "available" ? legacyBefore.policy : null;
   const approvalRevision = preview.source === "portfolio_target_policy" ? approved!.approvalRevision : null;

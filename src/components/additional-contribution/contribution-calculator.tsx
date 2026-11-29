@@ -42,7 +42,7 @@ export function ContributionCalculator({ amountKrw, scopeKey, isDesignPreview, s
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [submitted, setSubmitted] = useState(false);
-  const [draft, setDraft] = useState({basis:amountKrw,value:amountKrw ? amountKrw.toLocaleString('ko-KR') : ''});
+  const [draft, setDraft] = useState({basis:amountKrw,value:amountKrw >= 0 ? amountKrw.toLocaleString('ko-KR') : ''});
   const amount = draft.basis === amountKrw ? draft.value : amountKrw.toLocaleString('ko-KR');
   const returnQuery = new URLSearchParams({scope:scopeKey,amount:amount.replaceAll(',',''),...(isDesignPreview ? {preview:'design'} : {})});
   for (const key of saleSelection?.keys ?? []) returnQuery.append('excludeSell',key);
@@ -90,7 +90,7 @@ export function ContributionCalculator({ amountKrw, scopeKey, isDesignPreview, s
           <CairnStatus as="span" tone="neutral" className={styles.calculationStatus} role="status">{isPending ? targetAction ? pt("입력한 금액을 유지하고 이동합니다", "Keeping your entered amount") : pt("현재 가격과 목표를 계산하고 있어요") : submitted ? <>{status === "ready" ? <Check size={13} aria-hidden="true" /> : null}<PortfolioText ko={status === "ready" ? "계산 완료" : "계산 근거 확인 필요"} /></> : ""}</CairnStatus>
         </div>
         <InfoDisclosure summary={pt("계산 기준", "Calculation basis")}>
-          <p id="additional-contribution-amount-hint"><PortfolioText ko={"계산 결과만 제공하며 실제 주문은 실행하지 않습니다."} /></p>
+          <p id="additional-contribution-amount-hint"><PortfolioText ko="새 돈 없이 비중만 조정하려면 0원을 입력하세요. 실제 주문은 실행하지 않습니다." en="Enter 0 to rebalance without adding funds. This calculates a plan only." /></p>
         </InfoDisclosure>
         {status === 'blocked' && !targetAction && <RecoveryNotice reasons={blockers} scope={scopeKey} allowResolve={!isDesignPreview} returnHref={'/additional-contribution?'+returnQuery} />}
       </CairnForm>
@@ -104,9 +104,11 @@ export function ContributionCalculator({ amountKrw, scopeKey, isDesignPreview, s
 type FundingRow = { key: string; name: string; amount: number };
 const FUND_COLORS = ["#ef5a32", "#30362f", "#cda680", "#8b9d89", "#80909b", "#bdbbae"];
 
-export function ContributionFundingVisual({ cash, trims, total, residual, rows }: {
+export function ContributionFundingVisual({ cash, trims, priority, general, total, residual, rows }: {
   cash: number;
   trims: number;
+  priority?: number;
+  general?: number;
   total: number;
   residual: number;
   rows: readonly FundingRow[];
@@ -126,7 +128,7 @@ export function ContributionFundingVisual({ cash, trims, total, residual, rows }
   const signature = segments.map(row => `${row.key}:${row.amount}`).join("|");
   return (
     <div className={styles.fundingVisual}>
-      <div className={styles.fundingSources}><span><PortfolioText ko={"신규"} />{" "}{formatKrw(cash)}</span><i aria-hidden="true">+</i><span><PortfolioText ko={"계산상 매도"} />{" "}{formatKrw(trims)}</span></div>
+      <div className={styles.fundingSources}><span><PortfolioText ko={"신규"} />{" "}{formatKrw(cash)}</span><i aria-hidden="true">+</i><span><PortfolioText ko={"계산상 매도"} />{" "}{formatKrw(trims)}</span>{trims > 0 && priority != null && general != null && <span>A {formatKrw(priority)} · B {formatKrw(general)}</span>}</div>
       <div className={styles.fundingTotal}><span><PortfolioText ko={"매수 가능 재원"} /></span><strong>{formatKrw(total)}</strong></div>
       <CompositionBar key={signature} className={styles.fundingBar} label={pt("매수 가능 재원의 배분")}
         selectedKey={selected} hoveredKey={hovered} onHover={setHovered} onSelect={setSelected}

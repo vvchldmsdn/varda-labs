@@ -40,7 +40,7 @@ export function prepareAdditionalContributionInput(
       additionalContributionBlocker("invalid_target_policy_version", null),
     );
   }
-  if (!Number.isSafeInteger(input.cashAmountKrw) || input.cashAmountKrw <= 0) {
+  if (!Number.isSafeInteger(input.cashAmountKrw) || input.cashAmountKrw < 0) {
     blockers.push(
       additionalContributionBlocker("invalid_cash_amount", null),
     );

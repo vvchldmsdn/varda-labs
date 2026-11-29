@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { readFile } from "node:fs/promises";
 import { importWithPorts } from "./helpers/import-with-ports.mjs";
 
-const [demo, contribution] = await importWithPorts(["src/lib/demo-portfolio.ts", "src/lib/demo-contribution.ts"], {});
+const [demo, contribution, design] = await importWithPorts(["src/lib/demo-portfolio.ts", "src/lib/demo-contribution.ts", "src/lib/additional-contribution-design-preview.ts"], {});
 describe("public demo is an isolated deterministic product projection", () => {
   it("preserves every sample account and holding identity in navigation", () => {
     for (const account of demo.DEMO_ACCOUNTS) for (const view of demo.DEMO_VIEWS) {
@@ -51,22 +51,41 @@ describe("public demo is an isolated deterministic product projection", () => {
     const equal = contribution.buildDemoContribution(holdingRows, 1_000_000, true);
     for (const plan of [first, second, equal]) {
       assert.ok(plan);
-      assert.equal(plan.totalAllocatedKrw + plan.residualCashKrw, plan.cashAmountKrw);
-      assert.equal(plan.totalTrimProceedsKrw, 0);
+      assert.equal(plan.totalAllocatedKrw + plan.residualCashKrw, plan.cashAmountKrw + plan.totalTrimProceedsKrw);
+      assert.equal(plan.totalTrimProceedsKrw, plan.priorityProceedsKrw + plan.generalProceedsKrw);
       assert.equal(plan.ma120Evidence.usableCount, 0);
-      assert.ok(plan.rows.every(row => row.trimAmountKrw === 0 && row.maEffectiveMultiplier === 1));
+      assert.ok(plan.rows.every(row => (row.trimAmountKrw === 0 || row.allocationKrw === 0) && row.maEffectiveMultiplier === 1));
       assert.ok(Math.abs(plan.rows.reduce((sum, row) => sum + row.targetWeightPct, 0) - 100) < 1e-8);
     }
     assert.notDeepEqual(first.rows.map(row => row.allocationKrw), second.rows.map(row => row.allocationKrw));
     assert.notDeepEqual(first.rows.map(row => row.allocationKrw), equal.rows.map(row => row.allocationKrw));
+  });
+  it("retains execution and rule receipts in both public preview projections", () => {
+    const { holdingRows } = demo.buildDemoPortfolio();
+    const sample = holdingRows.slice(0, 2).map((row, index) => ({...row, sampleTargetPct:index === 0 ? 0 : 100}));
+    const replay = contribution.buildDemoContribution(sample, 0);
+    assert.equal(replay.priorityProceedsKrw, sample[0].currentValueKrw);
+    assert.ok(replay.rows.some(row => row.saleBucket === "A" && row.buyExcluded && row.requestedTrimKrw === sample[0].currentValueKrw));
+    const designPreview = design.buildAdditionalContributionDesignPreview({amountKrw:3_000_000,scopeInput:"all"}).preview;
+    assert.ok(designPreview.rows.some(row => row.ma120ReductionKrw > 0));
+    for (const plan of [replay, designPreview]) {
+      assert.equal(plan.minimumExecutionEvidenceAvailable, true);
+      assert.equal(plan.effectiveMinimumRatioPct, 85);
+      assert.equal(plan.minimumExecutionTargetKrw, Math.ceil((plan.cashAmountKrw + plan.generalProceedsKrw) * .85));
+      assert.equal(plan.ma120Evidence.totalReductionKrw, plan.rows.reduce((sum,row)=>sum + row.ma120ReductionKrw,0));
+      for (const row of plan.rows) {
+        assert.equal(row.ruleSteps.at(-1).afterKrw, row.allocationKrw);
+        assert.equal(row.ma120ReductionKrw, row.strategicAllocationKrw - row.rawAllocationKrw);
+        assert.equal(row.allocationKrw, row.priorityBuyKrw + row.modifierBreakdown.penalizedAllocationKrw + row.modifierBreakdown.topupAllocationKrw);
+      }
+    }
   });
   it("rejects invalid cash and keeps zero-cash honest", () => {
     const { holdingRows } = demo.buildDemoPortfolio();
     for (const amount of [-1, 0.1, NaN, Infinity, 1_000_000_001]) assert.equal(contribution.buildDemoContribution(holdingRows, amount), null);
     assert.equal(contribution.buildDemoContribution([], 100), null);
     const zero = contribution.buildDemoContribution(holdingRows, 0);
-    // Zero new money is valid, but unknown demo costs cannot justify profitable
-    // sales. With no sale proceeds the preview must leave every holding alone.
+    // This fixture's sample targets are inside the trim boundary.
     assert.ok(zero);
     assert.equal(zero.status, "ready");
     assert.equal(zero.cashAmountKrw, 0);

@@ -32,7 +32,7 @@ export function originalHref(path: string, context: Pick<BetaContext, "currency"
   const query = new URLSearchParams({ scope: context.mode === "domain" ? context.scope : "all", currency: context.currency === "USD" ? "USD" : "KRW" });
   if (path === "/simulation" && context.mode === "domain") for (const key of ["horizon", "end"] as const) { const raw=context[key]; if(raw !== undefined) for(const value of Array.isArray(raw)?raw:[raw]) query.append(key,value); }
   if (path === "/portfolio/risk" && typeof context.window === "string" && ["30","90","252"].includes(context.window)) query.set("window", context.window);
-  if (path === "/additional-contribution" && context.mode === "domain" && typeof context.cashAmountKrw === "string" && /^[1-9][0-9]*$/.test(context.cashAmountKrw) && Number(context.cashAmountKrw) <= 100_000_000_000) query.set("amount", context.cashAmountKrw);
+  if (path === "/additional-contribution" && context.mode === "domain" && typeof context.cashAmountKrw === "string" && /^(?:0|[1-9][0-9]*)$/.test(context.cashAmountKrw) && Number(context.cashAmountKrw) <= 100_000_000_000) query.set("amount", context.cashAmountKrw);
   if(path==="/additional-contribution"&&context.mode==="domain"&&context.currency==="KRW"&&context.excludeSell!==undefined)for(const key of Array.isArray(context.excludeSell)?context.excludeSell:[context.excludeSell])query.append("excludeSell",key);
   return `${path}?${query}`;
 }

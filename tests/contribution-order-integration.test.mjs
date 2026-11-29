@@ -7,6 +7,8 @@ import {
   buildContributionOrderBasis, buildContributionOrderOptions, defaultContributionOrderSettings, defaultContributionOrderRule,
   projectContributionOrderPlan, validContributionOrderRule, validContributionWalletAmount, withFractionalOrders,
 } from "../src/lib/cairn-v2/contribution-order-plan.ts";
+import { calculateExplainableAdditionalContribution } from "../src/lib/additional-contribution-policy-engine.ts";
+import { buildContributionOrderResult } from "../src/lib/cairn-v2/contribution-order-result.ts";
 import { decodeFractionalPreferences, encodeFractionalPreferences } from "../src/lib/cairn-v2/contribution-order-preferences.ts";
 
 const allocation = (ticker, allocationKrw, extra = {}) => ({
@@ -18,6 +20,78 @@ function scenario(rows, holdingRows, options = {}) {
   return buildContributionOrderBasis({cashAmountKrw:1_000_000,totalAllocatedKrw:rows.reduce((sum,row) => sum + row.allocationKrw,0), rows, ...options},
     {structure:{holdingRows,usdKrwRate:1500}});
 }
+
+test("A requires a matching settlement wallet and a feasible lot before releasing the sale", () => {
+  const exit = allocation("EXIT",0,{trimAmountKrw:100,requestedTrimKrw:100,trimReason:"eligible_zero_target_exit",saleBucket:"A",targetWeightPct:0});
+  for (const [price,account,currency,allowed] of [[25,"account","KRW",true],[30,"account","KRW",false],
+    [25,"elsewhere","KRW",false],[0.01,"account","USD",false]]) {
+    const buy = allocation("BUY",100,{priorityBuyKrw:100,accountCode:account,currency});
+    const basis = scenario([exit,buy],[holding(exit,100,1),holding(buy,price,0)],{cashAmountKrw:0,priorityProceedsKrw:100});
+    const projected = projectContributionOrderPlan(basis,defaultContributionOrderSettings);
+    assert.equal(projected.sales.length, allowed ? 1 : 0);
+    assert.equal(projected.result.principalKrw,0);
+    assert.equal(basis.budgetKrw,0);
+  }
+});
+test("combines both pools for one whole unit after settlement without counting today's cash twice", () => {
+  const exit = allocation("EXIT",0,{trimAmountKrw:50,requestedTrimKrw:50,trimReason:"eligible_zero_target_exit",saleBucket:"A",targetWeightPct:0});
+  const buy = allocation("BUY",100,{priorityBuyKrw:50});
+  const basis = scenario([exit,buy],[holding(exit,50,1),holding(buy,100,0)],{cashAmountKrw:50,priorityProceedsKrw:50});
+  const plan = projectContributionOrderPlan(basis,defaultContributionOrderSettings);
+  assert.equal(plan.result.principalKrw,0);
+  assert.equal(plan.sales[0].principalKrw,50);
+  assert.equal(plan.conditionalBuys[0].principalKrw,100);
+  assert.equal(plan.reservedKrw,50);
+  assert.equal(plan.result.remainingKrw,50);
+  const limited = projectContributionOrderPlan(basis,{...defaultContributionOrderSettings,useCashLimits:true,cashByWallet:{"account:KRW":"49"}});
+  assert.deepEqual(limited.sales,[]);
+  assert.deepEqual(limited.conditionalBuys,[]);
+});
+test("a deferred exit releases its target gap for ordinary funds under the original buying rules", () => {
+  const inputRow = (key, value, weight, buyable) => ({
+    allocationKey:key, currentValueKrw:value, targetWeightBps:weight, buyable, costBasisKrw:value,
+    maRuleEnabled:true, maAssetClass:"thematic", assetType:"etf", metadata:null,
+    ma120Evidence:{status:"below_ma", distanceFromMaPct:-5},
+  });
+  for (const [sellerWallet, heldQuantity, sellerPrice, sale, settledBuy, contingentBuy] of [
+    ["other",1,100,0,50,0], ["account",0.5,200,0,50,0], ["account",1,100,100,0,100],
+    ["account",2.5,40,80,10,80], ["account",2.5,40.25,80.5,10,80],
+  ]) {
+    const policy = {cashAmountKrw:100, minimumExecutionRatioPct:0, trimDriftThresholdPct:12,
+      rows:[inputRow("EXIT",100,0,true), inputRow("BUY",80,6000,true), inputRow("LOCK",20,4000,false)]};
+    const initial = calculateExplainableAdditionalContribution(policy);
+    assert.equal(initial.totalAllocatedKrw,100);
+    const rows = initial.rows.map(row => allocation(row.allocationKey,row.allocationKrw,{...row,
+      targetWeightPct:row.targetWeightBps/100,accountCode:row.allocationKey==="EXIT"?sellerWallet:"account"}));
+    const preview = {...initial, rows, executionPolicy: policy};
+    const basis = scenario(rows, rows.map(row => holding(row,row.allocationKey==="EXIT"?sellerPrice:1,heldQuantity)), preview);
+    assert.equal(basis.budgetKrw,0); // A initially occupies the buyer's entire target gap.
+    const projected = projectContributionOrderPlan(basis,defaultContributionOrderSettings);
+    assert.equal(projected.status,"ready");
+    assert.equal(projected.sales.reduce((sum,order)=>sum+order.principalKrw,0),sale);
+    assert.equal(projected.result.principalKrw,settledBuy);
+    assert.equal(projected.conditionalBuys.reduce((sum,order)=>sum+order.principalKrw,0),contingentBuy);
+    const displayed = buildContributionOrderResult(preview,basis,projected,false);
+    assert.equal(displayed.orderBudgetKrw,settledBuy);
+    assert.equal(displayed.heldBackKrw,100-settledBuy);
+  }
+});
+
+test("receipt separates today's zero executable buy from the post-settlement A order", async () => {
+  const exit = allocation("EXIT",0,{trimAmountKrw:100,requestedTrimKrw:100,trimReason:"eligible_zero_target_exit",saleBucket:"A",targetWeightPct:0});
+  const buy = allocation("BUY",100,{priorityBuyKrw:100,targetWeightPct:100});
+  const preview = {rows:[exit,buy],cashAmountKrw:0,priorityProceedsKrw:100,generalProceedsKrw:0,
+    totalTrimProceedsKrw:100,totalAvailableFundsKrw:100,totalAllocatedKrw:100,residualCashKrw:0};
+  const basis = scenario(preview.rows,[holding(exit,100,1),holding(buy,25,0)],preview);
+  const [{ContributionOrderProvider},{ContributionOrderPreview}] = await importUiWithPorts([
+    "src/components/cairn-v2/contribution-order-context.tsx","src/components/cairn-v2/contribution-order-preview.tsx"],{});
+  const html = renderToStaticMarkup(h(ContributionOrderProvider,{basis,result:preview},
+    h(ContributionOrderPreview,{basis,preview,formatWon:n=>n+"원",onIncludeCash:()=>{}})));
+  assert.match(html,/전액 재투자 매도대금 A<\/dt><dd>100원/);
+  assert.match(html,/현재 주문 가능 원금<\/dt><dd>0원/);
+  assert.match(html,/A 매도 결제 후 재투자/);
+  assert.match(html,/4주/);
+});
 
 test("defaults to whole units, then sizes the declared fractional lot as part of the same allocation", () => {
   const a=allocation("AAA",200_000), b=allocation("BBB",300_000), c=allocation("CCC",500_000);

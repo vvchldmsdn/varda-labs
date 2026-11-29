@@ -1,3 +1,4 @@
+import type { calculateExplainableAdditionalContribution, AllocationRuleStep } from './additional-contribution-policy-engine';
 import type { ContributionModifiers, resolveContributionMultipliers } from "./additional-contribution-modifiers";
 
 export type AdditionalContributionViewInput = Readonly<{
@@ -53,6 +54,10 @@ export type AdditionalContributionResultRow = AdditionalContributionViewInputRow
     action: "buy" | "hold" | "trim";
     baseNeedKrw: number;
     rawAllocationKrw?: number;
+    ruleSteps?: readonly AllocationRuleStep[];
+    requestedTrimKrw?: number;
+    buyExcluded?: boolean;
+    saleBucket?: "A" | "B" | null;
     modifierBreakdown?: Readonly<{
       multipliers: ReturnType<typeof resolveContributionMultipliers>;
       penalizedAllocationKrw: number;
@@ -73,8 +78,10 @@ export type AdditionalContributionResultRow = AdditionalContributionViewInputRow
     maEffectiveMultiplier: number;
     ma120Evidence: AdditionalContributionMa120EvidenceView;
     postTrimValueKrw: number;
+    priorityBuyKrw?: number;
     trimAmountKrw: number;
     trimReason:
+      | "target_unset"
       | "eligible_overweight"
       | "eligible_zero_target_exit"
       | "not_overweight"
@@ -98,10 +105,15 @@ export type AdditionalContributionResultPreview = Omit<
     totalAvailableFundsKrw: number;
     totalBaseNeedKrw: number;
     totalTrimProceedsKrw: number;
+    priorityProceedsKrw?: number;
+    generalProceedsKrw?: number;
     minimumExecutionTargetKrw: number;
     minimumExecutionSatisfied: boolean;
     modifierEvidence?: ContributionModifiers | null;
     minimumExecutionEvidenceAvailable?: boolean;
+    totalBuyCapacityKrw?: number;
+    effectiveMinimumRatioPct?: number;
+    minimumTopupCapacityKrw?: number;
     calculationParameters: Readonly<{
       minimumExecutionRatioPct: number;
       trimDriftThresholdPct: number;
@@ -119,6 +131,44 @@ export type AdditionalContributionResultPreview = Omit<
     }>;
     rows: readonly AdditionalContributionResultRow[];
   }>;
+
+type CalculatedContribution = Extract<ReturnType<typeof calculateExplainableAdditionalContribution>, { status: "ready" }>;
+
+export function contributionPreviewAmounts(result: CalculatedContribution) {
+  return {
+    cashAmountKrw: result.cashAmountKrw,
+    currentPortfolioTotalKrw: result.currentPortfolioTotalKrw,
+    postTopupTotalKrw: result.postContributionTotalKrw,
+    totalAllocatedKrw: result.totalAllocatedKrw,
+    residualCashKrw: result.residualCashKrw,
+    totalTrimProceedsKrw: result.totalTrimProceedsKrw,
+    priorityProceedsKrw: result.priorityProceedsKrw, generalProceedsKrw: result.generalProceedsKrw,
+    totalAvailableFundsKrw: result.totalAvailableFundsKrw, totalBaseNeedKrw: result.totalBaseNeedKrw,
+    totalBuyCapacityKrw: result.totalBuyCapacityKrw,
+    minimumExecutionTargetKrw: result.minimumExecutionTargetKrw,
+    minimumExecutionSatisfied: result.minimumExecutionSatisfied,
+    minimumExecutionEvidenceAvailable: result.minimumExecutionEvidenceAvailable,
+    effectiveMinimumRatioPct: result.effectiveMinimumRatioPct, minimumTopupCapacityKrw: result.minimumTopupCapacityKrw,
+    modifierEvidence: result.modifierEvidence, calculationParameters: result.parameters, calculationPolicy: result.policy,
+  };
+}
+
+export function contributionPreviewRow(row: CalculatedContribution["rows"][number]) {
+  return {
+    allocationKey: row.allocationKey, action: row.action, allocationKrw: row.allocationKrw,
+    rawAllocationKrw: row.rawAllocationKrw, ruleSteps: row.ruleSteps, modifierBreakdown: row.modifierBreakdown,
+    baseNeedKrw: row.baseNeedKrw, costBasisKrw: row.costBasisKrw, currentValueKrw: row.currentValueKrw,
+    currentWeightPct: row.currentWeightPct, driftRatioPct: row.driftRatioPct,
+    effectiveTargetWeightPct: row.effectiveTargetWeightBps / 100,
+    ma120ReductionKrw: Math.max(0, row.strategicAllocationKrw - row.rawAllocationKrw),
+    maAdjustmentReason: row.maAdjustmentReason, maEffectiveMultiplier: row.maEffectiveMultiplier,
+    postTopupValueKrw: row.postTradeValueKrw, postTopupWeightPct: row.postTradeWeightPct,
+    postTrimValueKrw: row.postTrimValueKrw, strategicAllocationKrw: row.strategicAllocationKrw,
+    targetWeightPct: row.targetWeightBps / 100, trimAmountKrw: row.trimAmountKrw, trimReason: row.trimReason,
+    buyExcluded: row.buyExcluded, priorityBuyKrw: row.priorityBuyKrw, requestedTrimKrw: row.requestedTrimKrw,
+    saleBucket: row.saleBucket, unrealizedReturnPct: row.unrealizedReturnPct,
+  };
+}
 
 export type AdditionalContributionFlowRow = Readonly<{
   id: string;

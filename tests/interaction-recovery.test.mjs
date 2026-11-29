@@ -76,6 +76,12 @@ test('home contribution keeps detail entry to expand and allocation controls and
   assert.equal(focused, true);
   assert.equal(input(render('1000000')).props['aria-invalid'], true);
   assert.equal(opens.length, 2, 'clearing a submitted amount cannot open its old result');
+
+  input(invalid).props.onChange({ target: { value: '0' } });
+  const zero = render('1000000');
+  assert.equal(input(zero).props['aria-invalid'], undefined);
+  walk(zero).find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
+  assert.deepEqual(opens.at(-1), [submit, '0'], 'the detail modal receives explicit zero for rebalancing');
 });
 
 test('home contribution debounces recalculation while keeping its last read and waits for explicit dialog opening', async (t) => {
@@ -111,6 +117,13 @@ test('home contribution debounces recalculation while keeping its last read and 
   assert.deepEqual(calls, ['3000000']);
   assert.equal(input(render('3000000')).props.value, '300');
   assert.equal(summary(render('3000000')).props.pendingAmount, 3000000);
+
+  input(render('3000000')).props.onChange({ target: { value: '0' } });
+  assert.equal(summary(render('3000000')).props.pendingAmount, 0);
+  effect();
+  t.mock.timers.tick(450);
+  assert.deepEqual(calls, ['3000000', '0']);
+  assert.equal(input(render('0')).props.value, '0');
 });
 
 test('selecting an instrument returns keyboard focus before the result button is removed',async()=>{

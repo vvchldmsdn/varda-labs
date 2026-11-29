@@ -62,7 +62,7 @@ export async function readNativeContributionContext(tenant: TenantContext, scope
         const trend = ma?.rows.find(item => item.instrumentKey === additionalContributionInstrumentKey(target));
         const rawCompatible = trend?.priceBasis === "private_kis_raw_close" && (target.heldAssetId===null || observed?.basis === "raw" && observed.source.startsWith("kis")) && isCurrency(target.currency);
         return {
-          allocationKey: target.assetId, assetType: target.assetType ?? null, buyable: target.buyability === "buyable", targetWeightBps: target.targetWeightBps,
+          instrumentKey: additionalContributionInstrumentKey(target), allocationKey: target.assetId, assetType: target.assetType ?? null, buyable: target.buyability === "buyable", targetExplicit: target.targetExplicit, targetWeightBps: target.targetWeightBps,
           ...modifierRead.rows[target.assetId],
           maAssetClass: additionalContributionMaAssetClass({ ...target, maAssetClass: target.maAssetClass ?? null }), maRuleEnabled: evidence.contributionPolicy.useTrendFilter && (target.maRuleEnabled ?? true),
           ma120Evidence: rawCompatible && trend ? { status: trend.status, distanceFromMaPct: trend.evidence?.distanceFromMaPct ?? null } : { status: "unavailable", distanceFromMaPct: null },

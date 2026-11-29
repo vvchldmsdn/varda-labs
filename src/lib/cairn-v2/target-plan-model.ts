@@ -48,14 +48,14 @@ export function applyTargetPlanRead(base: TargetModel, read: TenantPortfolioTarg
     if(normalized.status!=="ready")return blocked("invalid_target_plan_row");
     const row=normalized.rows[0];
     if(row.buyability!==plan.buyability)return blocked("target_plan_buyability_unsupported");
-    plannedRows.push({...row,assetType:evidence.assetType,costBasisKrw:null,maAssetClass:null,maRuleEnabled:true,targetWeightBps:plan.targetWeightBps,editorTargetWeightBps:plan.targetWeightBps});
+    plannedRows.push({...row,assetType:evidence.assetType,costBasisKrw:null,maAssetClass:null,maRuleEnabled:true,targetExplicit:true,targetWeightBps:plan.targetWeightBps,editorTargetWeightBps:plan.targetWeightBps});
     plannedMaRows.push({accountId:row.accountId,assetId:row.assetId,market:row.market,currency:row.currency,ticker:row.ticker,currentPrice:evidence.currentPrice,priceSource:evidence.priceSource,priceAsOf:evidence.priceAsOf,priceFetchedAt:evidence.priceFetchedAt});
   }
   const rows = policy.rows.map(row => {
     const held = base.rows.find(holding => key(holding) === key(row));
     if(!held)return plannedRows.find(p=>p.assetId===row.assetId)!;
     const buyability = isKrxGoldManualAssetCandidate({ ...held, name: held.assetName }) ? "buyable" as const : held.buyability;
-    return { ...held, buyability, assetId: row.assetId, targetWeightBps: row.targetWeightBps };
+    return { ...held, buyability, targetExplicit: true, assetId: row.assetId, targetWeightBps: row.targetWeightBps };
   }).sort((a,b) => a.accountId.localeCompare(b.accountId) || a.assetId.localeCompare(b.assetId));
   if (policy.rows.some(row => rows.find(r => r.assetId === row.assetId)?.buyability !== row.buyability)) return blocked("target_plan_buyability_unsupported");
   const validated = buildPortfolioTargetPolicyRecord({ decisions: rows.map(row => ({assetId:row.assetId,targetWeightBps:row.targetWeightBps})),

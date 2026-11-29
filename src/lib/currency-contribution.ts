@@ -60,14 +60,14 @@ function calculateCurrencyContributionChecked(input: CurrencyContributionInput) 
   const policyInput = { ...(input.excludedSellKeys?.length ? {excludedSellKeys:input.excludedSellKeys} : {}), rows, cashAmountKrw: Number(units), trimDriftThresholdPct: input.trimDriftThresholdPct, minimumExecutionRatioPct: input.minimumExecutionRatioPct };
   const baseline = calculateExplainableAdditionalContribution(policyInput);
   if (baseline.status !== "ready") return { status: "blocked" as const, reason: baseline.blockers.join(",") };
-  const foreignProceeds = baseline.rows.some(row => row.trimAmountKrw > 0 && input.rows.find(original => original.allocationKey === row.allocationKey)?.value.currency !== 'KRW');
+  const foreignProceeds = baseline.rows.some(row => row.saleBucket === 'B' && row.trimAmountKrw > 0 && input.rows.find(original => original.allocationKey === row.allocationKey)?.value.currency !== 'KRW');
   const fundingBasis = !foreignProceeds && input.funds.filter(fund=>Decimal.from(fund.amount).compare(0)>0).every(fund=>fund.currency==='KRW') ? 'KRW' : 'unsupported';
   const result = input.modifiers ? calculateExplainableAdditionalContribution({ ...policyInput, modifiers:{...input.modifiers,fundingBasis} }) : baseline;
   if (result.status !== "ready") return { status: "blocked" as const, reason: result.blockers.join(",") };
   const amount = (n: number) => moneyFromMinor(n, input.reportingCurrency);
   return {
     status: "ready" as const,
-    context: { version: CURRENCY_CONTRIBUTION_VERSION, policyVersion: result.policy.version, reportingCurrency: input.reportingCurrency,
+    context: { version: CURRENCY_CONTRIBUTION_VERSION, policyVersion: result.policy.version, trimDriftThresholdPct:result.parameters.trimDriftThresholdPct, reportingCurrency: input.reportingCurrency,
       profitCurrency: input.reportingCurrency, asOf: input.asOf, fx: input.fx, originalFunds: input.funds,
       originalCosts: input.rows.map(row => ({ key: row.allocationKey, cost: row.cost, ...(row.costLots !== undefined ? { costLots: row.costLots } : {}) })),
       plannedSaleProceeds: result.rows.filter(row => row.trimAmountKrw > 0).map(row => {
@@ -81,10 +81,11 @@ function calculateCurrencyContributionChecked(input: CurrencyContributionInput) 
     modifierEvidence:result.modifierEvidence,
     minimumExecutionEvidenceAvailable:result.minimumExecutionEvidenceAvailable,
     minimumExecutionTarget:amount(result.minimumExecutionTargetKrw),
+    priorityProceeds: amount(result.priorityProceedsKrw), generalProceeds: amount(result.generalProceedsKrw),
     available: amount(result.totalAvailableFundsKrw), buys: amount(result.totalAllocatedKrw), sales: amount(result.totalTrimProceedsKrw),
     remainingCash: amount(result.residualCashKrw), costs: 0,
     conversionRemainder: funds.sub(moneyFromMinor(units, input.reportingCurrency)).toNumber(),
-    rows: result.rows.map(row => ({ key: row.allocationKey, buy: amount(row.allocationKrw), sell: amount(row.trimAmountKrw),
+    rows: result.rows.map(row => ({ key: row.allocationKey, priorityBuy: amount(row.priorityBuyKrw), saleBucket: row.saleBucket, buy: amount(row.allocationKrw), sell: amount(row.trimAmountKrw),
       beforePct: row.currentWeightPct, afterPct: row.postTradeWeightPct, targetPct: row.targetWeightBps / 100,
       trimReason: row.trimReason, maMultiplier: row.maEffectiveMultiplier, maReason: row.maAdjustmentReason, profitPct: row.unrealizedReturnPct,
       rawAllocation:amount(row.rawAllocationKrw), baseNeed:row.baseNeedKrw/scale,

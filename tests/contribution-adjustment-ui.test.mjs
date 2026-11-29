@@ -21,8 +21,8 @@ describe("contribution assumption display", () => {
           maEffectiveMultiplier: 0.5, maAdjustmentReason: "below_ma120_full_adjustment",
           ruleSteps: [{ rule: "ma120", deltaKrw: -300 }, { rule: "minimum", deltaKrw: 0 }] },
         { ...row, allocationKey: "B", name: "Beta", ticker: "B", strategicAllocationKrw: 400, allocationKrw: 500,
-          ruleSteps: [{ rule: "ma120", deltaKrw: 0 }, { rule: "event", deltaKrw: 0 }, { rule: "minimum", deltaKrw: 100 }],
-          modifierBreakdown: { topupEligible: true, topupScore: 40, multipliers: { event: { status: "unavailable" } } } },
+          ruleSteps: [{ rule: "ma120", deltaKrw: 0 }, { rule: "fx", deltaKrw: 0 }, { rule: "minimum", deltaKrw: 100 }],
+          modifierBreakdown: { topupEligible: true, topupScore: 40, multipliers: { fx: { status: "unavailable" } } } },
       ],
     };
     const html = renderToStaticMarkup(createElement(ContributionRuleReceipt, {

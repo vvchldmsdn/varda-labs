@@ -2,7 +2,13 @@
 
 This completes the additional-contribution policy on top of the presentation UI merged in PR #160. The original dirty `codex/analysis-holding-authority` worktree remains preserved. The current master already contains a first implementation of that policy, so integration extends the connected implementation instead of replacing it with the older page/query copies.
 
-## Calculation authority
+## Current calculation policy (v5, November 29, 2026)
+
+A zero contribution runs the same calculation. The engine first provisionally distributes new money and proceeds from eligible explicit 0% exits across target gaps. It checks the 12% relative overweight threshold on the resulting weights. The denominator is the opening portfolio value plus new money. An unset target cannot trigger an exit. The 105% landing point and user sale exclusions apply to partial trims.
+
+Proceeds from explicit exits and loss trims (A) fill eligible target gaps first, without reductions. New money and other partial trim proceeds (B, including unknown cost basis) fill the remaining gaps. Only this second pool uses MA120, measured FX exposure, risk contribution and historical performance reductions. Market-regime labels and news scores are excluded. The minimum buy ratio uses new money plus B. Top-ups go first to the least reduced eligible asset, then the largest remaining gap, with a stable allocation key breaking ties. Order sizing checks available cash by account and currency and handles unsettled sales separately.
+
+## September 2026 calculation authority (historical)
 
 The source comparison used gyeol-fin's integrated `Portfolio` flow, `CreativeContributionScreen.jsx` and mobile `ContributionScreen.jsx`, and `base44/functions/calcRebalanceRecommendation/entry.ts`. Both original clients refresh live prices and invoke the function with `persist: false`. The old standalone RebalancingCalculator is not the authority.
 

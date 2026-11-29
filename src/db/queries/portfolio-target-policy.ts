@@ -287,6 +287,7 @@ async function loadPortfolioTargetPolicyModel({
           maAssetClass: null as string | null,
           maRuleEnabled: true,
           ...allocationMetadata.get(row.assetId),
+          targetExplicit: policyValidation.status === 'available' && startingWeights.has(row.assetId),
           targetWeightBps: startingWeights.get(row.assetId) ?? 0,
           editorTargetWeightBps: retainedDraft ? retainedDraft.get(row.assetId) ?? null : startingWeights.get(row.assetId) ?? 0,
         }),

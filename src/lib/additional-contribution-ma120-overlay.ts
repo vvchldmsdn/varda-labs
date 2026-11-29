@@ -172,7 +172,7 @@ function normalizeBaseline(
   baseline: AdditionalContributionMa120OverlayBaseline,
   blockers: Set<AdditionalContributionMa120OverlayBlocker>,
 ) {
-  if (!Number.isSafeInteger(baseline?.cashAmountKrw) || baseline.cashAmountKrw <= 0) {
+  if (!Number.isSafeInteger(baseline?.cashAmountKrw) || baseline.cashAmountKrw < 0) {
     blockers.add("invalid_cash_amount");
   }
   if (

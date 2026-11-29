@@ -10,21 +10,39 @@ const evidence = (label='경계') => ({ regime: known(label), fx: known({ multip
 const row = (key, overrides={}) => ({ allocationKey:key, assetType:'etf', buyable:true, costBasisKrw:500000, currentValueKrw:500000, targetWeightBps:5000, maAssetClass:'broad_index', maRuleEnabled:true, ma120Evidence:{status:'above_ma',distanceFromMaPct:1}, riskContribution:known(0.5), fxExposureType:'DOMESTIC', metadata:null, ...overrides });
 const calculate = (rows=[row('a'),row('b')], extra={}) => calculateExplainableAdditionalContribution({ cashAmountKrw:100000, minimumExecutionRatioPct:85, trimDriftThresholdPct:12, rows, modifiers:evidence(), ...extra });
 
-it('applies the verified danger-regime reduction before conditional topup',()=>{
-  const result=calculate();
-  assert.equal(result.status,'ready');
-  assert.deepEqual(result.rows.map(r=>r.allocationKrw),[35000,35000]);
-  assert.equal(result.totalAllocatedKrw,70000);
-  assert.equal(result.residualCashKrw,30000);
-  assert.equal(result.minimumExecutionTargetKrw,85000);
-  assert.equal(result.minimumExecutionSatisfied,false);
+it('reports the same A/B and allocations for a currency simulation and the live policy with the same evidence',()=>{
+  const asOf='2026-09-27T00:00:00Z';
+  const rows=[row('exit',{currentValueKrw:200000,targetWeightBps:0}),
+    row('trim',{currentValueKrw:500000,costBasisKrw:400000,targetWeightBps:3000}),
+    row('buy',{currentValueKrw:300000,targetWeightBps:7000})];
+  const modifiers=evidence('안정');
+  const live=calculate(rows,{cashAmountKrw:100000,modifiers});
+  const mark=amount=>({amount:String(amount),currency:'KRW',at:asOf,source:'fixture'});
+  const simulation=calculateCurrencyContribution({reportingCurrency:'KRW',asOf,fx:[],maxFxAgeMs:0,
+    minimumExecutionRatioPct:85,trimDriftThresholdPct:12,funds:[mark(100000)],modifiers,
+    rows:rows.map(row=>({...row,value:mark(row.currentValueKrw),cost:mark(row.costBasisKrw),
+      maBasis:{priceCurrency:'KRW',averageCurrency:'KRW',priceBasis:'raw',averageBasis:'raw'}}))});
+  assert.equal(simulation.status,'ready');
+  assert.deepEqual([simulation.priorityProceeds,simulation.generalProceeds,simulation.remainingCash],
+    [live.priorityProceedsKrw,live.generalProceedsKrw,live.residualCashKrw]);
+  assert.deepEqual(simulation.rows.map(r=>[r.key,r.priorityBuy,r.buy,r.sell]),live.rows.map(r=>[r.allocationKey,r.priorityBuyKrw,r.allocationKrw,r.trimAmountKrw]));
+});
+it('does not use market labels or news, including extreme values, in buys or minimum top-ups',()=>{
+  const rows = [row('a',{fxExposureType:'US_LISTED'}), row('b')];
+  const quantitative = {...evidence(), fx:known({multiplier:.55,hot:true,observationCount:252})};
+  const snapshot = (regime, news) => calculate(rows, {modifiers:{...quantitative,regime:known(regime),eventScore:known(news)}});
+  const stressed = snapshot('경계', 0), calm = snapshot('안정', 100);
+  assert.equal(stressed.status,'ready');
+  assert.deepEqual(stressed.rows, calm.rows);
+  assert.equal(stressed.totalAllocatedKrw, 85000);
+  assert.equal(stressed.minimumExecutionSatisfied, true);
 });
 
-it('retains the basic allocation exactly when all five observed multipliers are neutral',()=>{
+it('retains the basic allocation exactly when all observed multipliers are neutral',()=>{
   const a=calculate(undefined,{modifiers:evidence('안정')}),b=calculate(undefined,{modifiers:undefined});
   assert.equal(a.totalAllocatedKrw,100000);assert.equal(a.residualCashKrw,0);
   assert.deepEqual(a.rows.map(row=>row.allocationKrw),b.rows.map(row=>row.allocationKrw));
-  assert.equal(a.policy.version,'gyeol_fin_explainable_rebalance_v3');assert.equal(b.policy.version,'gyeol_fin_explainable_rebalance_base_v3');
+  assert.equal(a.policy.version,'gyeol_fin_explainable_rebalance_v5');assert.equal(b.policy.version,'gyeol_fin_explainable_rebalance_base_v5');
 });
 it('reconciles each rule to the approved baseline and final allocation, including redistribution and rounding', () => {
   const modifiers = {...evidence('안정'), fx: known({multiplier:.744, hot:false, observationCount:252}),
@@ -36,7 +54,7 @@ it('reconciles each rule to the approved baseline and final allocation, includin
   assert.equal(result.effectiveMinimumRatioPct,53);
   for (const row of result.rows) {
     const steps = row.ruleSteps;
-    assert.deepEqual(steps.map(step=>step.rule),['ma120','fx','rc','regime','event','performance','minimum']);
+    assert.deepEqual(steps.map(step=>step.rule),['ma120','fx','rc','performance','minimum']);
     assert.equal(steps[0].beforeKrw,row.strategicAllocationKrw);
     assert.equal(steps[0].afterKrw,row.rawAllocationKrw);
     assert.equal(steps.at(-2).afterKrw,row.modifierBreakdown.penalizedAllocationKrw);
@@ -58,12 +76,12 @@ it('tops up an eligible holding with missing evidence and preserves a known MA r
     row('a',{...common,maAssetClass:'thematic',ma120Evidence:{status:'below_ma',distanceFromMaPct:-4}}),
     row('b',common),
     row('over',{currentValueKrw:800000,targetWeightBps:2000,costBasisKrw:null}),
-  ],{modifiers});
+  ],{modifiers,excludedSellKeys:['over']});
   const [reduced, eligible] = result.rows;
   assert.equal(reduced.effectiveTargetWeightBps,4000);
   assert.deepEqual(reduced.ruleSteps[0],{rule:'ma120',beforeKrw:50000,afterKrw:25000,deltaKrw:-25000});
-  assert.deepEqual(reduced.modifierBreakdown.topupBlockers,['ma_not_eligible']);
-  for (const rule of ['fx','rc','regime','event','performance']) {
+  assert.deepEqual(reduced.modifierBreakdown.topupBlockers,[]);
+  for (const rule of ['fx','rc','performance']) {
     assert.equal(eligible.modifierBreakdown.multipliers[rule].status,'unavailable');
     assert.equal(eligible.modifierBreakdown.multipliers[rule].value,1);
   }
@@ -84,7 +102,7 @@ it('uses the raw 60-to-251 observation count, skips unavailable MA120 and clamps
 it('applies known FX, MDD and RC reductions while retaining the configured minimum',()=>{
   const m={...evidence('안정'),fx:known({multiplier:.55,hot:true,observationCount:252}),eventScore:known(39),performance:known({alpha90Pct:-1,alpha252Pct:-1,mddPct:-10})};
   const resolved=resolveContributionMultipliers({modifiers:m,exposure:'US_LISTED',riskContribution:known(.75),targetFraction:.5});
-  assert.equal(resolved.fx.value,.55);assert.equal(resolved.rc.value,.85);assert.equal(resolved.event.value,.9);assert.equal(resolved.performance.value,.9);assert.equal(resolved.penaltyMult,.3787);
+  assert.equal(resolved.fx.value,.55);assert.equal(resolved.rc.value,.85);assert.equal(Object.hasOwn(resolved,'event'),false);assert.equal(resolved.performance.value,.9);assert.equal(resolved.penaltyMult,.4208);
   const result=calculate(undefined,{modifiers:m});assert.equal(result.minimumExecutionTargetKrw,85000);
 });
 it('caps topup at each remaining gap and redistributes only to eligible candidates',()=>{
@@ -101,17 +119,17 @@ it('caps topup at each remaining gap and redistributes only to eligible candidat
   const reverse=calculate([...many].reverse(),{cashAmountKrw:1000000,modifiers:m,trimDriftThresholdPct:100});
   assert.deepEqual(forward.rows,reverse.rows);assert.ok(forward.rows.every(row=>row.allocationKrw<=Math.floor(row.baseNeedKrw)));assert.equal(forward.totalAllocatedKrw+forward.residualCashKrw,forward.totalAvailableFundsKrw);
 });
-it('tops up one eligible holding and leaves cash when its capacity is exhausted',()=>{
+it('fills the least-reduced holding before applying the rest of the minimum to another eligible gap',()=>{
   const m={...evidence('안정'),fx:known({multiplier:.55,hot:false,observationCount:252})};
-  const result=calculate([row('risk',{currentValueKrw:100000,targetWeightBps:4000,riskContribution:known(.4),fxExposureType:'US_LISTED',costBasisKrw:null}),row('safe',{currentValueKrw:100000,targetWeightBps:4000,riskContribution:known(.4),costBasisKrw:null}),row('over',{currentValueKrw:800000,targetWeightBps:2000,riskContribution:known(.2),costBasisKrw:null})],{modifiers:m});
+  const result=calculate([row('risk',{currentValueKrw:100000,targetWeightBps:4000,riskContribution:known(.4),fxExposureType:'US_LISTED',costBasisKrw:null}),row('safe',{currentValueKrw:100000,targetWeightBps:4000,riskContribution:known(.4),costBasisKrw:null}),row('over',{currentValueKrw:800000,targetWeightBps:2000,riskContribution:known(.2),costBasisKrw:null})],{modifiers:m,excludedSellKeys:['over']});
   assert.equal(result.totalAllocatedKrw,85000);assert.equal(result.residualCashKrw,15000);
   assert.equal(result.rows.find(r=>r.allocationKey==='safe').modifierBreakdown.topupAllocationKrw,7500);
-  const capped=calculate([row('risk',{currentValueKrw:400000,targetWeightBps:5000,fxExposureType:'US_LISTED',costBasisKrw:null}),row('safe',{currentValueKrw:520000,targetWeightBps:5000,costBasisKrw:null}),row('over',{currentValueKrw:80000,targetWeightBps:0,costBasisKrw:null})],{modifiers:m});
+  const capped=calculate([row('risk',{currentValueKrw:400000,targetWeightBps:5000,fxExposureType:'US_LISTED',costBasisKrw:null}),row('safe',{currentValueKrw:520000,targetWeightBps:5000,costBasisKrw:null}),row('over',{currentValueKrw:80000,targetWeightBps:0,costBasisKrw:null})],{modifiers:m,excludedSellKeys:['over']});
   // 150k:30k gaps -> raw 83,333:16,667 -> 45,833 + 30,000 after capacity-limited topup.
-  assert.equal(capped.totalAllocatedKrw,75833);assert.equal(capped.residualCashKrw,24167);
+  assert.equal(capped.totalAllocatedKrw,85000);assert.equal(capped.residualCashKrw,15000);
   assert.equal(capped.rows.find(r=>r.allocationKey==='safe').allocationKrw,30000);
-  assert.equal(capped.minimumExecutionSatisfied,false);
-  assert.equal(capped.minimumTopupCapacityKrw,13333);
+  assert.equal(capped.minimumExecutionSatisfied,true);
+  assert.equal(capped.rows.find(r=>r.allocationKey==='risk').allocationKrw,55000);
   assert.equal(capped.rows.find(r=>r.allocationKey==='safe').modifierBreakdown.topupCapacityKrw,13333);
 });
 it('reports an unmet configured minimum when none of the target gaps covers a whole won', () => {
@@ -135,8 +153,8 @@ it('uses actual funding currency for FX rather than applying it again after a di
   const result=calculateCurrencyContribution(input);assert.equal(result.status,'ready');
   assert.equal(result.rows[0].modifierBreakdown.multipliers.fx.status,'unavailable');
   assert.equal(result.rows[0].modifierBreakdown.multipliers.fx.reason,'funding_currency_policy_undefined');
-  // Each exact $50.005 gap caps at $50.00 before the 0.70 multiplier.
-  assert.equal(result.buys,70);assert.equal(result.remainingCash,30.01);
+  // Each exact $50.005 gap caps at $50.00; the residual cent cannot fill a gap.
+  assert.equal(result.buys,100);assert.equal(result.remainingCash,.01);
 });
 it('includes native USD sale proceeds in the funding-policy boundary even with KRW new money',()=>{
   const at='2026-09-27T00:00:00Z';
@@ -144,7 +162,7 @@ it('includes native USD sale proceeds in the funding-policy boundary even with K
   const result=calculateCurrencyContribution(input);assert.equal(result.status,'ready');assert.ok(result.sales>0);
   assert.equal(result.modifierEvidence.fundingBasis,'unsupported');
   assert.equal(result.rows[1].modifierBreakdown.multipliers.fx.status,'unavailable');
-  assert.equal(result.minimumExecutionEvidenceAvailable,false);
+  assert.equal(result.minimumExecutionEvidenceAvailable,true);
 });
 it('blocks cash from another account without blocking unused or same-account cash',()=>{
   const at='2026-09-27T00:00:00Z', account='11111111-1111-4111-8111-111111111111', cashAccount='22222222-2222-4222-8222-222222222222';

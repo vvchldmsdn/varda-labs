@@ -1,6 +1,6 @@
 import { Decimal } from './money.ts';
 
-/** Gyeol's connected v10 formulas, with explicit missing-data and funding boundaries. */
+/** Observed portfolio and market inputs used in contribution planning. */
 export type ContributionEvidence<T> =
   | Readonly<{ status: 'ready'; value: T; source: string; asOf: string }>
   | Readonly<{ status: 'unavailable' | 'not_applicable'; reason: string }>;
@@ -16,19 +16,21 @@ export type ContributionModifiers = Readonly<{
     percentile?: number;
     trendMult?: number;
   }>;
-  regime: ContributionEvidence<'안정' | '주의' | '경계'>;
-  eventScore: ContributionEvidence<number>;
+  // Older saved plans can still carry these observations.
+  regime?: ContributionEvidence<'안정' | '주의' | '경계'>;
+  eventScore?: ContributionEvidence<number>;
   performance: ContributionEvidence<{ alpha90Pct: number; alpha252Pct: number; mddPct: number }>;
 }>;
 export const missingContributionEvidence = (reason: string): ContributionEvidence<never> => ({ status: 'unavailable', reason });
+const excludedSignal = { status: 'not_applicable', reason: 'excluded_from_contribution_policy' } as const;
 export function unavailableContributionModifiers(): ContributionModifiers {
-  return { fundingBasis: 'unsupported', fx: missingContributionEvidence('fx_history_missing'), regime: missingContributionEvidence('regime_missing'), eventScore: missingContributionEvidence('news_score_missing'), performance: missingContributionEvidence('matched_alpha_missing') };
+  return { fundingBasis: 'unsupported', fx: missingContributionEvidence('fx_history_missing'), regime: excludedSignal, eventScore: excludedSignal, performance: missingContributionEvidence('matched_alpha_missing') };
 }
 export function knownContributionEvidence<T>(value: T, source: string, asOf: string): ContributionEvidence<T> {
   return { status: 'ready', value, source, asOf };
 }
 type Multiplier = { value: number; status: 'ready' | 'unavailable' | 'not_applicable'; reason?: string };
-export const contributionModifierOrder = ['fx', 'rc', 'regime', 'event', 'performance'] as const;
+export const contributionModifierOrder = ['fx', 'rc', 'performance'] as const;
 export function roundedContributionPenalty(product: number) {
   return Math.round(product * 10_000) / 10_000;
 }
@@ -57,16 +59,8 @@ export function resolveContributionMultipliers(input: { modifiers: ContributionM
       return risk.compare(target.mul('1.5')) >= 0 ? .85 : risk.compare(target.mul('1.2')) >= 0 ? .9 : 1;
     } catch { return null; }
   });
-  const regime = multiplier(m.regime, value => ({ 안정:1, 주의:.85, 경계:.7 })[value] ?? null);
-  const event = multiplier(m.eventScore, score => Number.isFinite(score) && score >= 0 && score <= 100 ? score < 40 ? .9 : score < 55 ? .95 : 1 : null);
   const performance = multiplier(m.performance, v => [v.alpha90Pct,v.alpha252Pct,v.mddPct].every(Number.isFinite) && v.mddPct >= -100 && v.mddPct <= 0 ? v.alpha90Pct < 0 && v.alpha252Pct < 0 && v.mddPct <= -10 ? .9 : 1 : null);
-  return { fx, rc, regime, event, performance, penaltyMult:roundedContributionPenalty(fx.value*rc.value*regime.value*event.value*performance.value) };
-}
-export function contributionMinimumPct(modifiers: ContributionModifiers, configuredPct: number): number | null {
-  return modifiers.fundingBasis === 'KRW' ? configuredPct : null;
-}
-export function contributionFxPriority(exposure?: ContributionFxExposure) {
-  return exposure === 'DOMESTIC' || exposure === 'HEDGED' ? 1 : exposure === 'KR_UNHEDGED_GLOBAL' ? .5 : 0;
+  return { fx, rc, performance, penaltyMult:roundedContributionPenalty(fx.value * rc.value * performance.value) };
 }
 
 /** Daily observations are deduplicated and admitted by the caller; no invented MA120. */

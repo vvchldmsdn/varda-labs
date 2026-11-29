@@ -191,18 +191,23 @@ export function NativeContributionPlanner({ scopeKey, currency, accounts }: { sc
         formatAmount={value => money(value, result.context.reportingCurrency)}
         english={locale === "en"}
       />
+      {result.sales > 0 && result.priorityProceeds != null && <p>{t("전액 재투자 A", "Priority reinvestment A")} {money(result.priorityProceeds, result.context.reportingCurrency)} · {t("일반 재투자 B", "General reinvestment B")} {money(result.generalProceeds, result.context.reportingCurrency)}</p>}
       {!shown.saved && <div className={plannerStyles.resultActions}>{saveAction}</div>}
       <details className={styles.method}><summary>{t("종목별 비중 변화", "Weight changes by holding")}</summary>
       {result.rows.map(row => <div className={styles.allocation} key={row.key}><strong>{nameFor(row.key)}{row.trimReason==="user_sale_excluded"?<small> · {t("매도 제외 · 이번 계산","Excluded from sales · this calculation")}</small>:null}</strong><span>{t("매수", "Buy")} {money(row.buy, result.context.reportingCurrency)} · {t("매도", "Sell")} {money(row.sell, result.context.reportingCurrency)}</span><small>{row.beforePct.toFixed(2)}% → {row.afterPct.toFixed(2)}% · {t("목표", "Target")} {row.targetPct}%</small></div>)}
       </details>
       {result.modifierEvidence?<details className={styles.method}><summary>{t('감액·보충 계산 근거','Reduction and topup evidence')}</summary>
         <p>{result.minimumExecutionEvidenceAvailable
-          ? t('최소매수비율에 모자라는 금액은 보충 대상 종목의 목표 부족액까지 배분해요.', 'Top up eligible holdings to the minimum buy ratio, within their target gaps.')
+          ? t('신규 투자금과 일반 매도대금(B)에 최소매수비율을 적용하고, 부족분은 적격 종목의 목표까지 보충해요.', 'Apply the minimum buy ratio to new cash and ordinary proceeds (B), and top up eligible holdings within their target gaps.')
           : result.modifierEvidence.fundingBasis !== 'KRW'
             ? t('이 계획은 외화 재원을 포함해 최소매수비율 보충을 적용하지 않았어요.', 'This plan includes foreign-currency funds, so its minimum buy top-up was unavailable.')
             : t('이 계획을 계산할 때는 보충 기준을 확인할 수 없었어요.', 'The minimum buy target was unavailable when this plan was calculated.')}</p>
-        {result.rows.map(row=>row.modifierBreakdown?<div key={row.key} className={styles.allocation}><strong>{nameFor(row.key)}</strong><p>{t('시장 감액 전','Before market reductions')} {money(row.rawAllocation,result.context.reportingCurrency)} → {t('감액 후','After reductions')} {money(row.modifierBreakdown.penalizedAllocationKrw,result.context.reportingCurrency)} · {t('보충','Topup')} {money(row.modifierBreakdown.topupAllocationKrw,result.context.reportingCurrency)}</p>
-          <p>{(['fx','rc','regime','event','performance'] as const).map(key=><span key={key}>{({fx:t('환율','FX'),rc:t('위험기여','Risk contribution'),regime:t('시장','Regime'),event:t('뉴스','News'),performance:t('성과','Performance')})[key]} {row.modifierBreakdown!.multipliers[key].status==='unavailable'?t('근거 부족 · 미적용','Missing evidence · not applied'):row.modifierBreakdown!.multipliers[key].status==='not_applicable'?t('적용 제외','Not applicable'):`×${row.modifierBreakdown!.multipliers[key].value.toFixed(2)}`} · </span>)}</p>
+        {result.rows.map(row=>row.modifierBreakdown?<div key={row.key} className={styles.allocation}><strong>{nameFor(row.key)}</strong><p>{t('정량 감액 전','Before quantitative reductions')} {money(row.rawAllocation,result.context.reportingCurrency)} → {t('감액 후','After reductions')} {money(row.modifierBreakdown.penalizedAllocationKrw,result.context.reportingCurrency)} · {t('보충','Topup')} {money(row.modifierBreakdown.topupAllocationKrw,result.context.reportingCurrency)}</p>
+          <p>{Object.entries(row.modifierBreakdown.multipliers).map(([key, factor]) => {
+            if (typeof factor !== 'object') return null;
+            const names: Record<string,string> = {fx:t('환율','FX'), rc:t('위험기여','Risk contribution'), performance:t('성과','Performance'), regime:t('시장 국면','Market regime'), event:t('뉴스','News')};
+            return <span key={key}>{names[key]} {factor.status === 'unavailable' ? t('근거 부족 · 미적용','Missing evidence · not applied') : factor.status === 'not_applicable' ? t('적용 제외','Not applicable') : `×${factor.value.toFixed(2)}`} · </span>;
+          })}</p>
           <small>{row.modifierBreakdown.topupEligible?t('보충 적격','Eligible for topup'):t('보충 제외','Excluded from topup')} · {t('점수','Score')} {row.modifierBreakdown.topupScore.toFixed(2)}</small></div>:null)}
       </details>:null}
       <details className={styles.method}><summary>{t("저장된 계산 기준", "Frozen calculation basis")}</summary><p>{t("수익 판단 통화", "Profit currency")} · {result.context.profitCurrency} · {document.basis.policy.version} · #{document.basis.policy.revision}</p><p>{time(result.context.asOf)}</p>{result.context.originalFunds.map((fund,index) => <p key={index}>{fund.kind === "native_cash" ? t("보유 현금", "Available cash") : t("새 투자금", "New money")} · {money(fund.amount, fund.currency)}</p>)}<p>{t("당시 기준환율과 예상 매도대금을 사용하며 환전 비용·세금·수수료·수량 단위는 반영하지 않아요. 저장 후 표시 통화가 달라져도 당시 판단은 유지합니다.", "Uses dated reference rates and planned sale proceeds. Conversion costs, taxes, fees and trade quantities are excluded. A saved decision keeps its original currency.")}</p></details>
@@ -213,7 +218,7 @@ export function NativeContributionPlanner({ scopeKey, currency, accounts }: { sc
       <SaleExclusionPicker english={locale==="en"} value={excludedSales} disabled={saving||deleting} onChange={keys=>{setSaleDraft({key:saleKey,keys});changed();}} options={context.input.rows.filter(row=>Number(row.value.amount)>0).map(row=>({key:row.allocationKey,label:instrumentLabel({name:context.names[row.allocationKey],...(row.metadata as {ticker?:string;market?:string})}),detail:[(row.metadata as {accountName?:string; ticker?:string; market?:string})?.accountName??context.scopeLabel,(row.metadata as {ticker?:string})?.ticker,row.value.currency].filter(Boolean).join(" · ")}))}/>
       <details className={plannerStyles.targets}><summary>{t("목표 비중과 계산 기준", "Target weights and calculation rules")}</summary>
       <div className={plannerStyles.targetList}>{context.input.rows.map(row => <div key={row.allocationKey}><span>{instrumentLabel({name:context.names[row.allocationKey],...(row.metadata as {ticker?:string;market?:string})})}</span> <strong>{row.targetWeightBps / 100}%</strong></div>)}</div>
-      <p className={styles.note}>{t("원가가 없거나 손실인 자산은 매도하지 않습니다. MA120은 원본 통화와 가격 기준이 일치하는 근거만 적용해요.", "Assets with unknown costs or losses are not sold. MA120 applies only when currency and price basis agree.")}</p>
+      <p className={styles.note}>{t("손실 부분매도와 목표 0% 매도는 A, 원가 미확인 부분매도는 B로 계산합니다. MA120은 원본 통화와 가격 기준이 일치하는 근거만 적용해요.", "Loss trims and explicit exits fund A. Unknown-cost trims fund B. MA120 applies only when currency and price basis agree.")}</p>
       </details>
       <Link href={targetsHref}>{t("승인된 목표 비중 변경 →", "Edit approved targets →")}</Link>
       <div className={plannerStyles.actions}>

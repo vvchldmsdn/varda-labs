@@ -154,7 +154,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
           placeholder={t("금액 입력", "Enter amount")} onValueChange={value => edit(value, excludedSales)} />
         <span>{t("원", "KRW")}</span>
       </div>
-      {invalid && <p role="alert" id={inputId + "-error"}>{t("1원부터 1,000억 원까지 원 단위로 입력해 주세요.", "Enter a whole amount from ₩1 to ₩100 billion.")}</p>}
+      {invalid && <p role="alert" id={inputId + "-error"}>{t("0원부터 1,000억 원까지 원 단위로 입력해 주세요.", "Enter a whole amount from ₩0 to ₩100 billion.")}</p>}
       <div className={presentation.presets} role="group" aria-label={t("투입 금액 빠른 선택", "Investment presets")}>
         {[1000000, 3000000, 5000000, 10000000].map(value => <CairnButton variant="bare" type="button"
           key={value} aria-pressed={amount === String(value)}
@@ -169,7 +169,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
           aria-invalid={invalidFloor || undefined} aria-describedby={inputId + "-floor-help"} />
         <p id={inputId + "-floor-help"}>{invalidFloor
           ? t("0~100 사이의 비율을 소수 둘째 자리까지 입력해 주세요.", "Enter 0–100 with up to two decimal places.")
-          : t("비워 두면 저장된 설정을 사용해요. 적격 종목에 추가 배분할 때 쓰는 기준이에요.", "Leave blank to use your saved setting. This guides top-ups to eligible holdings.")}</p>
+          : t("신규 투자금과 일반 매도대금(B)에 적용해요. 비워 두면 저장된 비율을 사용해요.", "Applies to new cash and ordinary sale proceeds (B). Leave blank to use your saved ratio.")}</p>
       </div>
       <ContributionOrderOptions options={read?.orderOptions ?? []} settings={orders} excluded={excludedSales}
         onSettings={next => {

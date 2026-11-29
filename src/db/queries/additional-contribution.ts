@@ -22,7 +22,7 @@ import {
   matchLegacyAdditionalContributionTargets,
   resolveAdditionalContributionPolicyParameters as resolvePolicyParameters,
 } from "@/lib/additional-contribution-policy-input";
-import type { AdditionalContributionMa120EvidenceView } from "@/lib/additional-contribution-view";
+import { contributionPreviewAmounts, contributionPreviewRow, type AdditionalContributionMa120EvidenceView } from "@/lib/additional-contribution-view";
 import type { PortfolioAnalysisScope } from "@/lib/portfolio-analysis-scope";
 import { resolveSnapshotCycle } from "@/lib/snapshots/market-calendar";
 import type { TenantContext } from "@/lib/session-resolver-contract";
@@ -225,7 +225,7 @@ export async function getReadOnlyTenantAdditionalContributionPreviewForScope({
   } catch {
     ma120Read = additionalContributionMa120ReadFailure(model.rows.length);
   }
-  const result = calculateExplainableAdditionalContribution({
+  const result = calculateWithOrderEvidence({
     excludedSellKeys,
     cashAmountKrw,
     minimumExecutionRatioPct: policyParameters.minimumExecutionRatioPct,
@@ -286,7 +286,7 @@ function adaptLegacyPreview({
     accountCode: scope.accountCode,
   });
   if (match.status !== "ready") return scopedBlocked(scope, preview.serviceDate, match.blockers);
-  const result = calculateExplainableAdditionalContribution({
+  const result = calculateWithOrderEvidence({
     excludedSellKeys,
     cashAmountKrw: preview.cashAmountKrw,
     minimumExecutionRatioPct: policyParameters.minimumExecutionRatioPct,
@@ -297,6 +297,7 @@ function adaptLegacyPreview({
       const evidence = target.ma120Evidence;
       return Object.freeze({
         allocationKey: `${row.accountId}:${row.assetId}`,
+        instrumentKey: instrumentKey(row),
         ...modifierRead.rows[`${row.accountId}:${row.assetId}`],
         assetType: row.assetType ?? null,
         buyable: row.buyability === "buyable",
@@ -364,6 +365,7 @@ function buildPolicyRows({
     const evidence = (key ? evidenceByKey.get(key) : null) ?? unavailableMa120Evidence();
     return Object.freeze({
       allocationKey: `${row.accountId}:${row.assetId}`,
+      instrumentKey: instrumentKey(row),
       ...modifierRead.rows[`${row.accountId}:${row.assetId}`],
       assetType: row.assetType ?? null,
       buyable: row.buyability === "buyable",
@@ -385,9 +387,22 @@ function buildPolicyRows({
         market: row.market,
         ticker: row.ticker,
       }),
-      targetWeightBps: row.targetWeightBps,
+      targetExplicit: row.targetExplicit, targetWeightBps: row.targetWeightBps,
     });
   });
+}
+
+// Keep only typed policy inputs for replay after account-specific order checks.
+function calculateWithOrderEvidence<T>(input: Parameters<typeof calculateExplainableAdditionalContribution<T>>[0]) {
+  const result = calculateExplainableAdditionalContribution(input);
+  if (result.status !== "ready") return result;
+  return {
+    ...result,
+    ...(result.totalTrimProceedsKrw > 0 ? { executionPolicy: {
+      ...input,
+      rows: input.rows.map(row => ({ ...row, metadata: null })),
+    } } : {}),
+  };
 }
 
 function mapPolicyResult<T extends Readonly<{
@@ -415,7 +430,7 @@ function mapPolicyResult<T extends Readonly<{
   mode: AdditionalContributionMa120OverlayMode;
   policyLabel: string;
   policyVersion: string | null;
-  result: Extract<ReturnType<typeof calculateExplainableAdditionalContribution<T>>, { status: "ready" }>;
+  result: Extract<ReturnType<typeof calculateWithOrderEvidence<T>>, { status: "ready" }>;
   scopeKey: string;
   serviceDate: string;
   source: "portfolio_target_policy" | "legacy_account_policy";
@@ -432,23 +447,8 @@ function mapPolicyResult<T extends Readonly<{
     policyVersion,
     policyLabel,
     effectiveServiceDate,
-    cashAmountKrw: result.cashAmountKrw,
-    currentPortfolioTotalKrw: result.currentPortfolioTotalKrw,
-    postTopupTotalKrw: result.postContributionTotalKrw,
-    totalAllocatedKrw: result.totalAllocatedKrw,
-    residualCashKrw: result.residualCashKrw,
-    totalTrimProceedsKrw: result.totalTrimProceedsKrw,
-    totalAvailableFundsKrw: result.totalAvailableFundsKrw,
-    totalBaseNeedKrw: result.totalBaseNeedKrw,
-    totalBuyCapacityKrw: result.totalBuyCapacityKrw,
-    minimumExecutionTargetKrw: result.minimumExecutionTargetKrw,
-    minimumExecutionSatisfied: result.minimumExecutionSatisfied,
-    calculationPolicy: result.policy,
-    modifierEvidence:result.modifierEvidence,
-    minimumExecutionEvidenceAvailable:result.minimumExecutionEvidenceAvailable,
-    effectiveMinimumRatioPct: result.effectiveMinimumRatioPct,
-    minimumTopupCapacityKrw: result.minimumTopupCapacityKrw,
-    calculationParameters: result.parameters,
+    ...contributionPreviewAmounts(result),
+    ...(result.executionPolicy ? {executionPolicy: result.executionPolicy} : {}),
     ma120Evidence: Object.freeze({
       mode,
       status: mode === "off" ? ("ready" as const) : ma120Read.status,
@@ -456,37 +456,10 @@ function mapPolicyResult<T extends Readonly<{
       totalReductionKrw,
     }),
     rows: Object.freeze(result.rows.map((row) => Object.freeze({
-      accountCode: row.metadata.accountCode,
-      accountName: row.metadata.accountName,
-      allocationKey: row.allocationKey,
-      action: row.action,
-      allocationKrw: row.allocationKrw,
-      rawAllocationKrw:row.rawAllocationKrw,
-      ruleSteps: row.ruleSteps,
-      modifierBreakdown:row.modifierBreakdown,
-      baseNeedKrw: row.baseNeedKrw,
-      costBasisKrw: row.costBasisKrw,
-      currentValueKrw: row.currentValueKrw,
-      currentWeightPct: row.currentWeightPct,
-      currency: row.metadata.currency,
-      driftRatioPct: row.driftRatioPct,
-      effectiveTargetWeightPct: row.effectiveTargetWeightBps / 100,
-      ma120Evidence: row.metadata.ma120Evidence,
-      ma120ReductionKrw: Math.max(0, row.strategicAllocationKrw - row.rawAllocationKrw),
-      maAdjustmentReason: row.maAdjustmentReason,
-      maEffectiveMultiplier: row.maEffectiveMultiplier,
-      market: row.metadata.market,
-      name: row.metadata.assetName,
-      assetType: row.metadata.assetType,
-      postTopupValueKrw: row.postTradeValueKrw,
-      postTopupWeightPct: row.postTradeWeightPct,
-      postTrimValueKrw: row.postTrimValueKrw,
-      strategicAllocationKrw: row.strategicAllocationKrw,
-      targetWeightPct: row.targetWeightBps / 100,
-      ticker: row.metadata.ticker,
-      trimAmountKrw: row.trimAmountKrw,
-      trimReason: row.trimReason,
-      unrealizedReturnPct: row.unrealizedReturnPct,
+      ...contributionPreviewRow(row),
+      accountCode: row.metadata.accountCode, accountName: row.metadata.accountName,
+      currency: row.metadata.currency, ma120Evidence: row.metadata.ma120Evidence,
+      market: row.metadata.market, name: row.metadata.assetName, assetType: row.metadata.assetType, ticker: row.metadata.ticker,
     }))),
     blockers: Object.freeze([] as string[]),
   });

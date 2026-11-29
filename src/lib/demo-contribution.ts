@@ -1,5 +1,5 @@
 import { calculateExplainableAdditionalContribution } from "./additional-contribution-policy-engine.ts";
-import type { AdditionalContributionResultPreview } from "./additional-contribution-view.ts";
+import { contributionPreviewAmounts, contributionPreviewRow, type AdditionalContributionResultPreview } from "./additional-contribution-view.ts";
 import type { DemoHoldingRow } from "./demo-portfolio.ts";
 
 export function buildDemoContribution(holdings: readonly DemoHoldingRow[], amount: number, equalTargets = false): AdditionalContributionResultPreview | null {
@@ -13,25 +13,14 @@ export function buildDemoContribution(holdings: readonly DemoHoldingRow[], amoun
   for (const row of order) { if (remaining-- <= 0) break; targets[row.index]++; }
   const calculation = calculateExplainableAdditionalContribution({ cashAmountKrw: amount, minimumExecutionRatioPct: 85, trimDriftThresholdPct: 12,
     rows: holdings.map((row, index) => ({ allocationKey: `${row.account}:${row.ticker}`, assetType: row.assetType, buyable: true,
-      costBasisKrw: null, currentValueKrw: row.currentValueKrw, targetWeightBps: targets[index], maAssetClass: null, maRuleEnabled: true,
+      costBasisKrw: null, currentValueKrw: row.currentValueKrw, targetExplicit: equalTargets || row.sampleTargetPct != null, targetWeightBps: targets[index], maAssetClass: null, maRuleEnabled: true,
       ma120Evidence: { status: "unavailable", distanceFromMaPct: null }, metadata: row })) });
   if (calculation.status !== "ready") return null;
-  return { status: "ready", cashAmountKrw: amount, currentPortfolioTotalKrw: calculation.currentPortfolioTotalKrw,
-    postTopupTotalKrw: calculation.postContributionTotalKrw, totalAllocatedKrw: calculation.totalAllocatedKrw,
-    residualCashKrw: calculation.residualCashKrw, totalTrimProceedsKrw: calculation.totalTrimProceedsKrw,
-    totalAvailableFundsKrw: calculation.totalAvailableFundsKrw, totalBaseNeedKrw: calculation.totalBaseNeedKrw,
-    minimumExecutionTargetKrw: calculation.minimumExecutionTargetKrw, minimumExecutionSatisfied: calculation.minimumExecutionSatisfied,
-    calculationParameters: calculation.parameters, calculationPolicy: calculation.policy, effectiveServiceDate: "2026-08-21",
+  return { status: "ready", ...contributionPreviewAmounts(calculation), effectiveServiceDate: "2026-08-21",
     policyLabel: equalTargets ? "체험용 동일 비중" : "체험용 목표 비중", serviceDate: "2026-08-21",
     ma120Evidence: { mode: "enabled", status: "unavailable", usableCount: 0, totalReductionKrw: 0 },
-    rows: calculation.rows.map(row => ({ allocationKey: row.allocationKey, accountCode: row.metadata.account, accountName: row.metadata.account,
-      action: row.action, allocationKrw: row.allocationKrw, baseNeedKrw: row.baseNeedKrw, costBasisKrw: null,
-      currentValueKrw: row.currentValueKrw, currentWeightPct: row.currentWeightPct, currency: row.metadata.currency,
-      driftRatioPct: row.driftRatioPct, effectiveTargetWeightPct: row.effectiveTargetWeightBps / 100, ma120ReductionKrw: 0,
-      maAdjustmentReason: row.maAdjustmentReason, maEffectiveMultiplier: row.maEffectiveMultiplier,
-      market: row.metadata.market, name: row.metadata.name, postTopupValueKrw: row.postTradeValueKrw,
-      postTopupWeightPct: row.postTradeWeightPct, postTrimValueKrw: row.postTrimValueKrw, strategicAllocationKrw: row.strategicAllocationKrw,
-      targetWeightPct: row.targetWeightBps / 100, ticker: row.metadata.ticker, trimAmountKrw: row.trimAmountKrw,
-      trimReason: row.trimReason, unrealizedReturnPct: row.unrealizedReturnPct,
+    rows: calculation.rows.map(row => ({ ...contributionPreviewRow(row),
+      accountCode: row.metadata.account, accountName: row.metadata.account, currency: row.metadata.currency,
+      market: row.metadata.market, assetType: row.metadata.assetType, name: row.metadata.name, ticker: row.metadata.ticker,
       ma120Evidence: { status: "unavailable", priceBasis: null, availableObservationCount: 0, latestWindowPriceDate: null, ma120: null, distanceFromMaPct: null } })) };
 }

@@ -7,7 +7,7 @@ export type ContributionOrderRow = {
   row: ReadyContribution["rows"][number];
   quote?: ContributionOrderBasis["rows"][number];
   order?: SizedContributionOrder;
-  issue: "basis_unavailable" | "quote_unavailable" | "no_feasible_combination" | "check_terms" | null;
+  issue: "awaiting_sale" | "basis_unavailable" | "quote_unavailable" | "no_feasible_combination" | "check_terms" | null;
 };
 
 // Join once by the account-specific allocation key. The amount plan remains
@@ -15,7 +15,11 @@ export type ContributionOrderRow = {
 export function buildContributionOrderResult(strategy: ReadyContribution, basis: ContributionOrderBasis | undefined, projection: Projection | null, useCashLimits: boolean) {
   const outcome = projection?.result;
   const hasTargets = strategy.rows.some(row => row.allocationKrw > 0);
-  const sizing = outcome && outcome.status !== "unavailable" && (!hasTargets || outcome.orders.length > 0) ? outcome : null;
+  const checkedBudget = projection?.orderBudgetKrw ?? basis?.budgetKrw;
+  const sizing = outcome && outcome.status !== "unavailable" && (!hasTargets || checkedBudget === 0 || outcome.orders.length > 0 || basis?.rows.some(row => row.targetKrw > 0)) ? outcome : null;
+  const fundedBySale = new Set(projection?.conditionalBuys.map(order => order.key));
+  const generalSaleKeys = new Set(strategy.rows.filter(row => row.saleBucket === "B").map(row => row.allocationKey));
+  const hasGeneralSale = projection?.sales.some(sale => generalSaleKeys.has(sale.key));
   const quotes = new Map(basis?.rows.map(row => [row.key, row]));
   const orders = new Map(sizing?.orders.map(order => [order.key, order]));
   const rows = strategy.rows.map((row): ContributionOrderRow => {
@@ -25,6 +29,7 @@ export function buildContributionOrderResult(strategy: ReadyContribution, basis:
     if (row.allocationKrw > 0 && !order) {
       if (!basis) issue = "basis_unavailable";
       else if (!quote) issue = "quote_unavailable";
+      else if (fundedBySale.has(row.allocationKey) || (checkedBudget === 0 && hasGeneralSale)) issue = "awaiting_sale";
       else if (outcome?.status === "unavailable" && outcome.reason === "no_feasible_combination") issue = "no_feasible_combination";
       else issue = "check_terms";
     }
@@ -35,10 +40,10 @@ export function buildContributionOrderResult(strategy: ReadyContribution, basis:
     b.row.strategicAllocationKrw - a.row.strategicAllocationKrw ||
     (a.row.allocationKey ?? "").localeCompare(b.row.allocationKey ?? "")
   );
-  const orderBudgetKrw = basis && sizing ? basis.budgetKrw : null;
+  const orderBudgetKrw = sizing ? checkedBudget ?? null : null;
   return {
     rows, sizing, orderBudgetKrw, useCashLimits,
-    sales: projection?.sales ?? [], relaxed: projection?.relaxed ?? false,
+    reservedKrw: projection?.reservedKrw ?? 0, conditionalBuys: projection?.conditionalBuys ?? [], sales: projection?.sales ?? [], relaxed: projection?.relaxed ?? false,
     heldBackKrw: orderBudgetKrw === null ? null : strategy.cashAmountKrw - orderBudgetKrw,
   };
 }

@@ -58,9 +58,9 @@ export function compareContribution(basis: ContributionComparisonBasis, amount: 
     const budget = exactBudget.toNumber();
     if (!Number.isSafeInteger(units) || units <= 0 || budget > 100_000_000_000) return { status: 'blocked', reason: 'invalid_amount' };
     if (basis.rows.some(row => row.targetWeightBps > 0 && !row.buyable)) return { status: 'blocked', reason: 'unbuyable_target' };
-    // Both engine runs use the very same snapshot; cost evidence cannot trigger a sale here.
-    const input = { cashAmountKrw: units, minimumExecutionRatioPct: 0, trimDriftThresholdPct: 100 };
-    const buyOnlyRows = basis.rows.map(row => ({ ...row, costBasisKrw: null, hasExactLoss: undefined }));
+    // This comparison isolates the effect of new money, so both arms explicitly disable sales.
+    const input = { cashAmountKrw: units, minimumExecutionRatioPct: 0, trimDriftThresholdPct: 12, buyOnly: true };
+    const buyOnlyRows = basis.rows;
     const aligned = calculateExplainableAdditionalContribution({ ...input, rows: buyOnlyRows.map(row => ({ ...row, maRuleEnabled: false })) });
     const adjusted = calculateExplainableAdditionalContribution({ ...input, rows: buyOnlyRows });
     if (aligned.status !== 'ready' || adjusted.status !== 'ready') return { status: 'blocked', reason: 'invalid_policy' };
