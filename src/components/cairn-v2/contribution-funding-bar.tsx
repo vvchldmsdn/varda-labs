@@ -1,16 +1,54 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
 import { HOME_ALLOCATION_COLORS } from "@/components/portfolio/allocation-colors";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { displayOrderNativeAmount, type ContributionOrderBasis } from "@/lib/cairn-v2/contribution-order-plan";
+import { formatLiveValuationTime } from "@/lib/cairn-v2/history-date";
 import type { ReadyContribution } from "@/lib/cairn-v2/planning-contract";
 import { instrumentLabel } from "@/lib/instrument-display";
-import { formatLiveValuationTime } from "@/lib/cairn-v2/history-date";
 import { useContributionOrderResult } from "./contribution-order-context";
-import { formatBuyQuantity, formatOrderUnitPrice } from "./contribution-order-display";
+import { formatBuyQuantity } from "./contribution-order-display";
 import styles from "./contribution-funding-bar.module.css";
 
-const formatAmount = (value: number) => value.toLocaleString("ko-KR", { maximumFractionDigits: 0 });
+type OrderResult = ReturnType<typeof useContributionOrderResult>;
+type Translate = (ko: string, en: string) => string;
+
+function conversionAmount(item: OrderResult["conversions"][number], won: (amount: number) => string) {
+  const usd = "$" + displayOrderNativeAmount(item.usdMinor, "USD");
+  return item.from === "KRW" ? won(item.krw) + " → " + usd : usd + " → " + won(item.krw);
+}
+
+function ExchangeEstimate({ usdKrw, observedAt, conversions, mixed, won, t }: {
+  usdKrw: number;
+  observedAt?: string | null;
+  conversions: OrderResult["conversions"];
+  mixed: boolean;
+  won: (amount: number) => string;
+  t: Translate;
+}) {
+  const rate = usdKrw.toLocaleString("en-US", {maximumFractionDigits:8});
+  const phaseName = (phase: "immediate" | "settlement") => phase === "immediate"
+    ? t("지금", "Now") : t("매도 결제 후", "After settlement");
+  const single = conversions.length === 1 ? conversions[0] : null;
+  return <details className={styles.exchange}>
+    <summary>
+      <span>{conversions.length ? t("예상 환전", "Estimated exchange") : t("달러 주문 평가환율", "USD valuation rate")}</span>
+      <span className={styles.exchangeAmounts}>{conversions.map(item =>
+        <span key={item.accountKey + ":" + item.phase}>
+          {(!single || mixed) && <small>{item.accountName} · {phaseName(item.phase)}</small>}
+          <strong>{conversionAmount(item, won)}</strong>
+        </span>)}</span>
+      <ChevronDown size={16} aria-hidden="true" />
+    </summary>
+    <dl className={styles.facts}>
+      {single && !mixed && <div><dt>{t("환전 시점", "Account and timing")}</dt><dd>{single.accountName} · {phaseName(single.phase)}</dd></div>}
+      <div><dt>{t("평가환율", "Reference rate")}</dt><dd>$1 = {t(rate + "원", "₩" + rate)}</dd></div>
+      {observedAt && <div><dt>{t("환율 기준 시각", "Rate observed")}</dt><dd><time dateTime={observedAt}>{formatLiveValuationTime(observedAt)}</time></dd></div>}
+    </dl>
+    {conversions.length > 0 && <p className={styles.note}>{t("예상 환전액에는 환전 수수료와 스프레드가 포함되지 않아요.", "The exchange estimate excludes conversion fees and spreads.")}</p>}
+  </details>;
+}
 
 export function ContributionFundingBar({ result, basis, showLeadingBuys = false }: {
   result: ReadyContribution;
@@ -19,88 +57,106 @@ export function ContributionFundingBar({ result, basis, showLeadingBuys = false 
 }) {
   const { t } = useI18n();
   const {
-    rows, sizing: sized, orderBudgetKrw, remainingOrderBudgetKrw, newCashCoveredBySalesKrw,
-    heldBackKrw, settlementPrincipalKrw, settlementFeesKrw, plannedPrincipalKrw, settlementRemainders, conversions,
+    rows, sizing, remainingOrderBudgetKrw, newCashCoveredBySalesKrw, heldBackKrw, settlementPrincipalKrw,
+    settlementFeesKrw, plannedPrincipalKrw, settlementRemainders, conversions, deferredPrioritySales,
   } = useContributionOrderResult(result, basis);
-  const showSettlement = settlementPrincipalKrw > 0 && plannedPrincipalKrw !== null;
-  const total = showSettlement ? plannedPrincipalKrw : sized ? result.cashAmountKrw : result.totalAvailableFundsKrw;
-  const won = (value: number) => t(`${formatAmount(value)}원`, `₩${formatAmount(value)}`);
-  const principal = sized?.principalKrw ?? result.totalAllocatedKrw;
-  const remainder = remainingOrderBudgetKrw ?? result.residualCashKrw;
-  const sections = showSettlement ? [
-    {key: "buy", label: t("지금 매수", "Buy now"), amount: sized?.principalKrw ?? 0},
-    {key: "settlement", label: t("매도 결제 후 매수", "Buy after settlement"), amount: settlementPrincipalKrw},
-  ] : [
-    { key: "buy", label: sized ? t("예상 매수 원금", "Estimated purchases") : t("목표 매수 배분", "Target buys"), amount: principal },
-    { key: "fees", label: t("예상 비용", "Estimated fees"), amount: sized?.feesKrw ?? 0 },
-    { key: "remaining", label: sized ? t("주문 후 잔액", "Unspent order budget") : t("남는 현금", "Remaining cash"), amount: remainder },
-    { key: "reserve", label: t("전략 유보금", "Held back by strategy"), amount: heldBackKrw ?? 0 },
-  ];
-  const candidates = rows.filter(({row, plannedPrincipalKrw}) => row.allocationKrw > 0 || (plannedPrincipalKrw ?? 0) > 0).map(({row, order, conditional, quote, plannedPrincipalKrw}, index) => ({
-    key: row.allocationKey, name: instrumentLabel(row), account: row.accountName, target: row.allocationKrw,
-    buy: sized ? plannedPrincipalKrw ?? undefined : row.allocationKrw,
-    order, conditional, quote, color: HOME_ALLOCATION_COLORS[index % HOME_ALLOCATION_COLORS.length],
-  }));
-  const valuationRate = basis?.usdKrw?.toLocaleString("en-US", {maximumFractionDigits:8});
-  const hasUsdOrder = rows.some(({quote, plannedPrincipalKrw}) => quote?.currency === "USD" && (plannedPrincipalKrw ?? 0) > 0);
+  const won = (value: number) => t(value.toLocaleString("ko-KR") + "원", "₩" + value.toLocaleString("en-US"));
+  const now = sizing?.principalKrw ?? 0;
+  const hasSettlement = settlementPrincipalKrw > 0;
+  const mixed = hasSettlement && now > 0;
+  const candidates = rows.filter(({ row, plannedPrincipalKrw }) => row.allocationKrw > 0 || (plannedPrincipalKrw ?? 0) > 0);
+  const buys = candidates.filter(item => (item.plannedPrincipalKrw ?? 0) > 0);
+  const count = new Set(buys.map(({ row }) => row.ticker
+    ? [row.market, row.currency, row.ticker].join(":") : row.allocationKey)).size;
+  const amount = plannedPrincipalKrw ?? result.totalAllocatedKrw;
+  const awaitingBasis = plannedPrincipalKrw === null;
+  const title = awaitingBasis ? t("목표 매수액", "Target purchases")
+    : mixed ? t("지금과 매도 결제 후", "Now and after settlement")
+    : hasSettlement ? t("매도대금이 들어오면", "After the sale settles")
+    : t("지금 매수할 수 있는 금액", "Available to buy now");
+  const knownSubtotal = !!sizing && candidates.some(item => item.plannedPrincipalKrw === null);
   const hasUnpricedUsd = basis?.usdKrw === null && result.rows.some(row =>
     row.currency === "USD" && (row.allocationKrw > 0 || row.trimAmountKrw > 0));
-  const leading = showLeadingBuys ? candidates.slice(0, 2) : [];
-  const segments = showSettlement ? sections.filter(section => section.amount > 0).map(section => ({
-    ...section, tone: section.key, color: undefined,
-  })) : [
-    ...candidates.flatMap(row => row.buy && row.buy > 0 ? [{ key: row.key, label: row.name, amount: row.buy, color: row.color, tone: "buy" }] : []),
-    ...sections.slice(1).filter(row => row.amount > 0).map(row => ({ ...row, tone: row.key, color: undefined })),
+  const hasUsdOrder = buys.some(({ quote }) => quote?.currency === "USD");
+  const noSaleAccount = candidates.some(item => item.issue === "no_matching_sale_account");
+  const unspent = remainingOrderBudgetKrw ?? result.residualCashKrw;
+  const fees = sizing?.feesKrw ?? 0;
+  const reserve = heldBackKrw ?? 0;
+
+  const parts = hasSettlement ? [
+    {key:"buy", label:t("지금 매수", "Buy now"), amount:now},
+    {key:"settlement", label:t("매도 결제 후 매수", "Buy after settlement"), amount:settlementPrincipalKrw},
+  ] : [
+    {key:"buy", label:awaitingBasis ? t("목표 매수 배분", "Target purchases") : t("예상 매수 원금", "Estimated purchases"), amount},
+    {key:"fees", label:t("예상 비용", "Estimated fees"), amount:fees},
+    {key:"remaining", label:sizing ? t("주문 후 잔액", "Unspent order budget") : t("남는 현금", "Remaining cash"), amount:unspent},
+    {key:"reserve", label:t("전략 유보금", "Held back by strategy"), amount:reserve},
   ];
-  const title = showSettlement ? t("예상 매수 원금 합계", "Total planned purchases") : sized || !result.totalTrimProceedsKrw ? t("새 투자금 배분", "New money allocation") : t("예상 매도대금 포함 배분", "Allocation including projected sales");
+  const positiveParts = parts.filter(part => part.amount > 0);
+  const chartTotal = positiveParts.reduce((sum, part) => sum + part.amount, 0);
+  const segments = hasSettlement
+    ? positiveParts.map(part => ({...part, color:undefined, tone:part.key}))
+    : [
+      ...candidates.flatMap(({row, plannedPrincipalKrw}, index) => {
+        const buy = awaitingBasis ? row.allocationKrw : plannedPrincipalKrw ?? 0;
+        return buy > 0 ? [{key:row.allocationKey, label:instrumentLabel(row), amount:buy, color:HOME_ALLOCATION_COLORS[index % HOME_ALLOCATION_COLORS.length], tone:"buy"}] : [];
+      }),
+      ...positiveParts.filter(part => part.key !== "buy").map(part => ({...part, color:undefined, tone:part.key})),
+    ];
+  // A single settlement phase is already the headline. Draw a bar only when it compares amounts.
+  const showBar = segments.length > 1 && chartTotal > 0;
+  const breakdown = hasSettlement ? mixed ? positiveParts : [] : positiveParts.filter(part => part.key !== "buy");
+  const leading = showLeadingBuys ? candidates.slice(0, 2) : [];
+
   return <figure className={styles.figure}>
-    <figcaption><span>{title}</span><strong>{won(total)}</strong></figcaption>
-    <div className={styles.bar} role="img" aria-label={[title, won(total), ...segments.map(row => row.label + " " + won(row.amount))].join(" · ")}>
-      {segments.map(row => <span key={row.key} data-tone={row.tone} data-funding-amount={row.amount}
-        style={{ width: (total > 0 ? row.amount / total * 100 : 0) + "%", backgroundColor: row.color }} />)}
-    </div>
-    <dl className={styles.legend}>
-      {sections.filter(row => row.amount > 0 || row.key === "buy").map(row => <div key={row.key} data-tone={row.key}>
-        <dt>{row.label}</dt><dd>{won(row.amount)}</dd>
-      </div>)}
-    </dl>
-    {!sized && <p className={styles.note}>{t("예상 수량을 계산할 수 없어 목표 배분을 표시해요.", "Showing target allocations while estimated orders are unavailable.")}</p>}
-    {valuationRate && (conversions.length > 0 || hasUsdOrder) && <div className={styles.conversions}>
-      <header>
-        <span>{conversions.length ? t("계획에 필요한 환전", "Currency conversion needed") : t("달러 주문 평가환율", "USD order valuation rate")}</span>
-        <small>{conversions.length > 0 && t("평가환율 · ", "Reference rate · ")}$1 = {t(valuationRate + "원", "₩" + valuationRate)}
-          {basis?.usdKrwObservedAt && <time dateTime={basis.usdKrwObservedAt}> · {formatLiveValuationTime(basis.usdKrwObservedAt)}</time>}
-        </small>
-      </header>
-      {conversions.map(({phase, accountKey, accountName, from, krw, usdMinor}) => {
-        const usd = "$" + displayOrderNativeAmount(usdMinor, "USD");
-        return <p key={JSON.stringify([accountKey, phase, from])}><small>{accountName} · {phase === "immediate"
-          ? t("지금", "Now") : t("매도 결제 후", "After sale settlement")}</small>
-          <strong>{from === "KRW" ? won(krw) + " → " + usd : usd + " → " + won(krw)}</strong>
-        </p>;
-      })}
-    </div>}
+    <figcaption className={styles.headline}>
+      <span>{title}</span>
+      <strong>{won(amount)}</strong>
+      {count > 0 && <small>{t(`${count}개 종목 매수 예정`, `Planned purchases across ${count} holding${count === 1 ? "" : "s"}`)}</small>}
+    </figcaption>
+    {awaitingBasis && <p className={styles.note}>{candidates.some(item => item.issue === "check_terms")
+      ? t("주문 단위와 수수료 설정을 확인해 주세요. 지금은 목표 매수액을 표시해요.", "Check order increments and fee settings. Showing target purchases for now.")
+      : t("예상 수량을 계산할 수 없어 목표 배분을 표시해요.", "Showing target allocations while estimated orders are unavailable.")}</p>}
+    {knownSubtotal && <p className={styles.note}>{t("주문 조건이 확인된 종목의 합계예요.", "This total includes only holdings with verified order terms.")}</p>}
     {hasUnpricedUsd && <p className={styles.note}>{t("최신 평가환율이 확인되면 달러 주문 수량을 계산할 수 있어요.", "USD order quantities need a current reference rate.")}</p>}
-    {showSettlement && sized && sized.feesKrw > 0 && <p className={styles.note}>{t("지금 매수 수수료", "Buy fees now")} {won(sized.feesKrw)}</p>}
+    {!hasUnpricedUsd && !!basis?.unavailable.length && <p className={styles.note}>{t("주문 가격·단위 확인 필요", "Price or order unit needed")} · {basis.unavailable.join(", ")}</p>}
+    {!awaitingBasis && amount === 0 && !knownSubtotal && !noSaleAccount && <p className={styles.note}>{result.totalAllocatedKrw > 0
+      ? t("현재 예산과 주문 조건으로 살 수 있는 종목이 없어요.", "No buy fits the current budget and order terms.")
+      : t("이번 계획에서 매수에 배분한 금액이 없어요.", "This plan has no money allocated to purchases.")}</p>}
+    {noSaleAccount && <p className={styles.note}>{t("일부 종목은 다른 계좌의 매도대금을 사용할 수 없어요.", "Some holdings cannot use proceeds from a different account.")}</p>}
+    {deferredPrioritySales.map(({row, remainingKrw}) => <p key={row.allocationKey} className={styles.note}>
+      {t("매도 보류", "Sale deferred")} · {instrumentLabel(row)} · {won(remainingKrw)}
+    </p>)}
+
+    {showBar && <div className={styles.bar} role="img" aria-label={segments.map(part => part.label + " " + won(part.amount)).join(" · ")}>
+      {segments.map(part => <span key={part.key} data-tone={part.tone} data-funding-amount={part.amount}
+        style={{width:(part.amount / chartTotal * 100) + "%", backgroundColor:part.color}} />)}
+    </div>}
+    {breakdown.length > 0 && <dl className={styles.legend}>
+      {breakdown.map(part => <div key={part.key} data-tone={part.key}><dt>{part.label}</dt><dd>{won(part.amount)}</dd></div>)}
+    </dl>}
+
+    {!!basis?.usdKrw && (conversions.length > 0 || hasUsdOrder) && <ExchangeEstimate usdKrw={basis.usdKrw} observedAt={basis.usdKrwObservedAt} conversions={conversions} mixed={mixed} won={won} t={t} />}
+    {hasSettlement && fees > 0 && <p className={styles.note}>{t("지금 매수 수수료", "Buy fees now")} {won(fees)}</p>}
     {settlementFeesKrw > 0 && <p className={styles.note}>{t("결제 후 매수 수수료", "Buy fees after settlement")} {won(settlementFeesKrw)}</p>}
     {settlementRemainders.map(wallet =>
-      <p key={wallet.wallet} className={styles.note}>{t("결제 후 남는 매도대금", "Sale proceeds left after settlement")} · {wallet.accountName} · {wallet.currency === "KRW" ? won(wallet.minor) : displayOrderNativeAmount(wallet.minor, wallet.currency) + " " + wallet.currency}</p>)}
-    {showSettlement && remainder > 0 && <p className={styles.note}>{t("주문 후 남는 새 투자금", "Unspent new-money order budget")} {won(remainder)}</p>}
+      <p key={wallet.wallet} className={styles.note}>{t("결제 후 남는 매도대금", "Sale proceeds left after settlement")} · {wallet.accountName} · {wallet.currency === "KRW" ? won(wallet.minor) : "$" + displayOrderNativeAmount(wallet.minor, "USD")}</p>)}
+    {hasSettlement && unspent > 0 && <p className={styles.note}>{t("주문 후 남는 새 투자금", "Unspent new-money order budget")} {won(unspent)}</p>}
     {newCashCoveredBySalesKrw > 0 && <p className={styles.note}>{t("매도대금으로 충당해 남는 새 투자금", "New funds left because sales cover the purchases")} {won(newCashCoveredBySalesKrw)}</p>}
-    {showSettlement && (heldBackKrw ?? 0) > 0 && <p className={styles.note}>{t("새 투자금 중 전략 유보금", "New funds held back by strategy")} {won(heldBackKrw ?? 0)}</p>}
-    {sized && !showSettlement && candidates.some(row => row.buy === undefined) && <p className={styles.note}>{t("주문 조건이 확인된 종목의 합계예요.", "Totals include holdings with verified order terms.")}</p>}
-    {orderBudgetKrw !== null && <p className={styles.orderBudget}><span>{showSettlement ? t("결제 전 주문 예산", "Order budget before settlement") : t("주문 예산", "Order budget")}</span><strong>{won(orderBudgetKrw)}</strong></p>}
+    {hasSettlement && reserve > 0 && <p className={styles.note}>{t("새 투자금 중 전략 유보금", "New funds held back by strategy")} {won(reserve)}</p>}
+
     {leading.length > 0 && <ul className={styles.leading} aria-label={t("주요 추가 매수", "Leading buy allocations")}>
-      {leading.map(row => <li key={row.key}>
-        <span className={styles.dot} data-empty={!row.buy || undefined} style={{ color: row.color }} aria-hidden="true" />
-        <div><strong>{row.name}</strong><small>{row.account}{row.order && row.quote && " · " + formatOrderUnitPrice(row.quote, t)}</small></div>
+      {leading.map(({row, quote, order, conditional, plannedPrincipalKrw}, index) => <li key={row.allocationKey}>
+        <span className={styles.dot} data-empty={!plannedPrincipalKrw || undefined} style={{color:HOME_ALLOCATION_COLORS[index % HOME_ALLOCATION_COLORS.length]}} aria-hidden="true" />
+        <div><strong>{instrumentLabel(row)}</strong><small>{row.accountName}</small></div>
         <div className={styles.amount}>
-          <strong>{row.buy === undefined ? t("주문 기준 확인 필요", "Order basis needed") : won(row.buy)}</strong>
-          <small>{row.conditional && row.quote ? <>
-            {(row.order?.principalKrw ?? 0) > 0 && row.order && <>{t("지금", "Now")} {formatBuyQuantity(row.order, row.quote, t)} · </>}
-            {t("결제 후", "After settlement")} {formatBuyQuantity(row.conditional, row.quote, t)}
-          </> : sized && row.quote ? formatBuyQuantity(row.order, row.quote, t) :
-            sized ? t(`목표 ${won(row.target)}`, `Target ${won(row.target)}`) : t("목표 배분", "Target allocation")}</small>
+          <strong>{plannedPrincipalKrw === null ? (awaitingBasis ? won(row.allocationKrw) : t("주문 기준 확인 필요", "Order basis needed")) : won(plannedPrincipalKrw)}</strong>
+          {awaitingBasis ? <small>{t("목표 배분", "Target allocation")}</small>
+            : quote && <>
+              {(order?.principalMinor ?? 0) > 0 && <small>{t("지금", "Now")} {formatBuyQuantity(order, quote, t)}</small>}
+              {conditional && <small>{t("결제 후", "After settlement")} {formatBuyQuantity(conditional, quote, t)}</small>}
+              {!conditional && !(order?.principalMinor ?? 0) && <small>{formatBuyQuantity(order, quote, t)}</small>}
+            </>}
         </div>
       </li>)}
     </ul>}

@@ -6,6 +6,13 @@ import { defaultContributionOrderRule, defaultContributionOrderSettings, project
 import { buildContributionOrderResult } from "../src/lib/cairn-v2/contribution-order-result.ts";
 import { importUiWithPorts } from "./helpers/import-ui-with-ports.mjs";
 
+const visibleText = html => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const holdingSummaries = html => Object.fromEntries(Array.from(
+  html.matchAll(/<summary data-holding-key="([^"]+)">([\s\S]*?)<\/summary>/g),
+  ([, key, summary]) => [key, visibleText(summary)],
+));
+const headline = html => visibleText(html.match(/<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>/)[1]);
+
 describe("contribution assumption display", () => {
   it("shows the base, reduction, eligible top-up and final won on each holding", async () => {
     const [{ ContributionRuleReceipt }] = await importUiWithPorts([
@@ -28,14 +35,16 @@ describe("contribution assumption display", () => {
       ],
     };
     const html = renderToStaticMarkup(createElement(ContributionRuleReceipt, {
-      result, formatWon: value => value + "원", showAccount: false, onEditRatio() {},
+      result, formatWon: value => value + "원", showAccount: false,
     }));
-    const summaries = Array.from(html.matchAll(/<summary[^>]*>([\s\S]*?)<\/summary>/g), match => match[1]);
-    assert.match(summaries.find(text => text.includes("600원")), /600원.*−300원.*300원/);
-    assert.match(summaries.find(text => text.includes("400원")), /400원.*\+100원.*500원/);
-    for (const label of ["80%", "800원", "1000원", "기본 배분에 ×0.50 적용", "보충 대상", "자료 부족 · 배수 미적용"]) {
-      assert.ok(html.includes(label), label);
-    }
+    const summaries = holdingSummaries(html);
+    assert.match(summaries.A, /수량 미확정/);
+    assert.match(summaries.B, /수량 미확정/);
+    assert.doesNotMatch(summaries.A + summaries.B, /기본 배분|보충|예상 매수 원금/);
+    const details = visibleText(html);
+    assert.match(details, /기본 배분 600원 120일선 감액 −300원 .*기본 배분에 ×0.50 적용 .*목표 매수액 300원/);
+    assert.match(details, /기본 배분 400원 최소 매수비율 보충 \+100원 .*80%에 맞춰 보충 목표 매수액 500원/);
+    assert.match(details, /금액이 바뀌지 않은 규칙 .*원·달러 환율 자료 부족 · 배수 미적용/);
   });
   it("shows sized shares, unit quotes and the reason when no gold unit fits", async () => {
     const [{ ContributionRuleReceipt }, { ContributionOrderPreview }] = await importUiWithPorts([
@@ -52,18 +61,18 @@ describe("contribution assumption display", () => {
       price: i === 0 ? 30 : 60, targetKrw: row.allocationKrw, maxBuyKrw: i === 0 ? 100 : 15, trimKrw: 0,
     })) };
     const result = { rows: targets, totalAllocatedKrw: 100, calculationParameters: { minimumExecutionRatioPct: 80 } };
-    function summaries(basis) {
-      const html = renderToStaticMarkup(createElement(ContributionRuleReceipt, { result, basis, formatWon: value => value + "원", onEditRatio() {} }));
-      return Array.from(html.matchAll(/<summary[^>]*>([\s\S]*?)<\/summary>/g), match => match[1].replace(/<[^>]*>/g, " "));
-    }
-    const [fund, gold, pending] = summaries(basis);
-    assert.match(fund, /목표 배분\s*80원.*예상 매수 원금\s*90원.*예상 매수\s+3주.*1주당 30원/);
-    assert.match(gold, /예산·주문 단위 적용 후 매수 수량 없음.*1g당 60원/);
-    assert.doesNotMatch(gold, /예상 매수\s+0g/);
-    assert.match(pending, /단가·환율·단위 확인 필요/);
+    const render = basis => renderToStaticMarkup(createElement(ContributionRuleReceipt, {result, basis, formatWon: value => value + "원"}));
+    const html = render(basis);
+    const {fund, gold, missing: pending} = holdingSummaries(html);
+    assert.match(fund, /90원 3주/);
+    assert.doesNotMatch(fund, /80원|1주당/);
+    assert.match(visibleText(html), /1주당 30원 목표 매수액 80원 주문 수량 조정 \+10원 예상 매수 원금 90원/);
+    assert.match(gold, /0원 예산·주문 단위 적용 후 매수 수량 없음/);
+    assert.match(visibleText(html), /1g당 60원 목표 매수액 15원 주문 수량 조정 −15원 예상 매수 원금 0원/);
+    assert.match(pending, /수량 미확정 단가·환율·단위 확인 필요/);
     assert.doesNotMatch(pending, /0주/);
-    assert.match(summaries(undefined)[0], /주문 기준 미확인/);
-    assert.match(summaries({ ...basis, budgetKrw: -1 })[0], /주문 조건 확인 필요/);
+    assert.match(holdingSummaries(render(undefined)).fund, /주문 기준 미확인/);
+    assert.match(holdingSummaries(render({ ...basis, budgetKrw: -1 })).fund, /주문 조건 확인 필요/);
     const missing = { ...basis, rows: [], unavailable: targets.map(row => row.name) };
     const feesAndOrders = renderToStaticMarkup(createElement(ContributionOrderPreview, {
       preview: result, basis: missing, formatWon: value => value + "원", onIncludeCash() {},
@@ -89,10 +98,9 @@ describe("contribution assumption display", () => {
     const [{ContributionFundingBar}] = await importUiWithPorts(["src/components/cairn-v2/contribution-funding-bar.tsx"], {});
     for (const showLeadingBuys of [true, false]) {
       const bar = renderToStaticMarkup(createElement(ContributionFundingBar, {result:preview, basis, showLeadingBuys}));
-      assert.match(bar, /예상 매수 원금 합계<\/span><strong>100원/);
-      assert.match(bar, /지금 매수<\/dt><dd>0원/);
-      assert.match(bar, /매도 결제 후 매수<\/dt><dd>100원/);
-      assert.match(bar, /계획에 필요한 환전/);
+      assert.equal(headline(bar), "매도대금이 들어오면 100원 2개 종목 매수 예정");
+      assert.doesNotMatch(bar, /data-funding-amount|<dd>0원<\/dd>/);
+      assert.match(bar, /<summary>[\s\S]*?예상 환전[\s\S]*?20원 → \$0\.02[\s\S]*?<\/summary>/);
       assert.match(bar, /12\.01 00:30 KST/);
       assert.match(bar, /20원 → \$0\.02/);
       if (showLeadingBuys) {
@@ -101,13 +109,11 @@ describe("contribution assumption display", () => {
       }
     }
     const formatWon = n => n+"원";
-    const html = renderToStaticMarkup(createElement(ContributionRuleReceipt,{result:preview,basis,formatWon,onEditRatio(){}}));
-    assert.match(html, /종목별 예상 매수<\/h3><strong>100원/);
-    assert.match(html, /지금 주문<\/dt><dd>0원/);
-    assert.match(html, /매도 결제 후<\/dt><dd>100원/);
-    assert.match(html, /예상 매수 원금<\/small>80원/);
-    assert.match(html, /매도 결제 후 <strong>4주/);
-    assert.match(html, /매도 결제 후 <strong>2주/);
+    const html = renderToStaticMarkup(createElement(ContributionRuleReceipt,{result:preview,basis,formatWon}));
+    const holdings = holdingSummaries(html);
+    assert.match(holdings.buy, /80원 4주/);
+    assert.match(holdings.usd, /20원 2주/);
+    assert.doesNotMatch(html, /종목별 예상 매수<\/h3><strong>100원/);
     const detail = renderToStaticMarkup(createElement(ContributionOrderPreview,{preview,basis,formatWon,onIncludeCash(){}}));
     assert.match(detail, /목표 0% 전량매도 · 평가수익률 미확인/);
     assert.match(detail, /A · 100원/);
@@ -137,8 +143,8 @@ describe("contribution assumption display", () => {
       }))};
       for (const showLeadingBuys of [true,false]) {
         const bar = renderToStaticMarkup(createElement(ContributionFundingBar,{result:preview,basis,showLeadingBuys}));
-        assert.match(bar, /결제 전 주문 예산<\/span><strong>0원/);
-        assert.ok(bar.includes("매도 결제 후 매수</dt><dd>" + target + "원"));
+        assert.equal(headline(bar), "매도대금이 들어오면 " + target + "원 1개 종목 매수 예정");
+        assert.doesNotMatch(bar, /data-funding-amount/);
         if (showLeadingBuys) assert.ok(bar.includes("결제 후 " + shares + "주"));
         if (secondSale) assert.match(bar, /매도대금으로 충당해 남는 새 투자금 50원/);
       }
@@ -174,7 +180,7 @@ describe("contribution assumption display", () => {
     for (const showLeadingBuys of [true,false]) {
       const bar = renderToStaticMarkup(createElement(ContributionFundingBar,{result:preview,basis,showLeadingBuys}));
       assert.match(bar,/결제 후 매수 수수료 1,000원/);
-      assert.match(bar,/매도 결제 후 매수<\/dt><dd>99,000원/);
+      assert.equal(headline(bar),"매도대금이 들어오면 99,000원 1개 종목 매수 예정");
     }
     const detail = renderToStaticMarkup(createElement(ContributionOrderPreview,{preview,basis,formatWon:n => n+"원",onIncludeCash(){}}));
     assert.match(detail,/매도 수수료<\/dt><dd>500원/);
@@ -232,9 +238,10 @@ describe("contribution assumption display", () => {
     const detail = renderToStaticMarkup(createElement(ContributionFundingBar, { result, basis }));
     const home = renderToStaticMarkup(createElement(ContributionFundingBar, { result, basis, showLeadingBuys: true }));
     for (const html of [home, detail]) {
-      assert.match(html, /예상 매수 원금<\/dt><dd>0원/);
-      assert.match(html, /주문 후 잔액 800원/);
-      assert.match(html, /전략 유보금 200원/);
+      assert.equal(headline(html), "지금 매수할 수 있는 금액 0원");
+      assert.match(visibleText(html), /현재 예산과 주문 조건으로 살 수 있는 종목이 없어요/);
+      assert.match(visibleText(html), /주문 후 잔액 800원/);
+      assert.match(visibleText(html), /전략 유보금 200원/);
       assert.doesNotMatch(html, /FUND 800원/);
     }
   });

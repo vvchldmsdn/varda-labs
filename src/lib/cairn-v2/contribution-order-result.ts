@@ -20,8 +20,7 @@ export function buildContributionOrderResult(strategy: ReadyContribution, basis:
   const checkedBudget = projection?.orderBudgetKrw ?? basis?.budgetKrw;
   const settlementRemainders = (projection?.settlementWallets ?? []).filter(wallet => wallet.aMinor > 0 || wallet.bMinor > 0)
     .map(wallet => ({...wallet, minor:wallet.aMinor + wallet.bMinor}));
-  const noFunding = checkedBudget === 0 && !settlementRemainders.length && !projection?.conditionalBuys.length;
-  const sizing = outcome && (!hasTargets || noFunding || outcome.orders.length > 0 || basis?.rows.some(row => row.targetKrw > 0)) ? outcome : null;
+  const sizing = outcome && (!hasTargets || outcome.orders.length > 0 || basis?.rows.some(row => row.targetKrw > 0)) ? outcome : null;
   const conditionalBuys = projection?.conditionalBuys ?? [];
   const afterSale = new Map(conditionalBuys.map(order => [order.key, order]));
   const quotes = new Map(basis?.rows.map(row => [row.key, row]));
@@ -57,6 +56,12 @@ export function buildContributionOrderResult(strategy: ReadyContribution, basis:
   const settlementPrincipalKrw = conditionalBuys.reduce((sum, order) => sum + order.principalKrw, 0);
   const settlementFeesKrw = conditionalBuys.reduce((sum, order) => sum + order.feeKrw, 0);
   const saleFees = {KRW:0, USD:0};
+  const soldPrincipal = new Map(projection?.sales.map(sale => [sale.key, sale.principalKrw]));
+  const deferredPrioritySales = projection?.status === "ready" ? strategy.rows.flatMap(row => {
+    if (row.saleBucket !== "A") return [];
+    const remainingKrw = row.requestedTrimKrw - (soldPrincipal.get(row.allocationKey) ?? 0);
+    return remainingKrw > 0.01 ? [{row, remainingKrw}] : [];
+  }) : [];
   for (const sale of projection?.sales ?? []) {
     const seller = quotes.get(sale.key);
     if (seller) saleFees[seller.currency] += sale.feeMinor ?? 0;
@@ -64,7 +69,7 @@ export function buildContributionOrderResult(strategy: ReadyContribution, basis:
   const plannedPrincipalKrw = sizing ? sizing.principalKrw + settlementPrincipalKrw : null;
   return {
     rows, sizing, orderBudgetKrw, remainingOrderBudgetKrw, newCashCoveredBySalesKrw, plannedPrincipalKrw,
-    settlementPrincipalKrw, settlementFeesKrw, saleFees, useCashLimits,
+    settlementPrincipalKrw, settlementFeesKrw, saleFees, deferredPrioritySales, useCashLimits,
     conversions: projection?.conversions ?? [],
     settlementRemainders,
     approximateReinvestment: projection?.approximateReinvestment ?? false,

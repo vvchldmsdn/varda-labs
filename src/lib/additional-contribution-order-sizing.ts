@@ -44,6 +44,7 @@ type SizingInput = {
     /** A joint account uses exact shared value for feasibility across both native wallets. */
     unitsPerKrw: bigint;
     byKey: ReadonlyMap<string, { priority: boolean; ordinaryLimit: bigint; unitsPerMinor: bigint }>;
+    debitKey?: (costKrw: number, costCents: number, spentUnits: bigint, requiredB: bigint) => string;
   };
 };
 
@@ -67,6 +68,7 @@ type PreparedAsset = {
   wallet: number;
   funding?: { priority: boolean; ordinaryLimit: bigint; unitsPerMinor: bigint; targetUnits:bigint; source: NonNullable<SizingInput["funding"]> };
   quantityStep: Decimal | null;
+  lotMinor: Decimal;
   wholeOptions: Quote[] | null;
   minLots: bigint;
   maxLots: bigint;
@@ -172,7 +174,7 @@ function prepare(asset: OrderSizingAsset, wallet: number, availableMinor: number
         .map(quote).sort((a, b) => a.spentMinor - b.spentMinor);
     }
   }
-  return { asset, wallet, quantityStep, wholeOptions, minLots, maxLots, quote };
+  return { asset, wallet, quantityStep, lotMinor, wholeOptions, minLots, maxLots, quote };
 }
 
 function admissible(state: State, asset: PreparedAsset, quote: Quote, budgetKrw: number, limits: number[]) {
@@ -231,6 +233,32 @@ function better(a: State, b: State) {
   }
   return a.principal > b.principal || a.principal === b.principal &&
     (a.error < b.error || a.error === b.error && a.spent < b.spent);
+}
+
+/** Lock in the winning funding outcome first. Comparing with a pairwise
+ * sub-won tolerance would make selection depend on enumeration order. */
+function closestSettledBasket(assets: PreparedAsset[], winner: State, candidates: Iterable<State>) {
+  const funding = assets[0]?.funding?.source;
+  if (!funding?.debitKey || funding.unitsPerKrw === ONE) return winner;
+  const debitKey = funding.debitKey;
+  const wonWallet = assets.find(asset => asset.asset.currency === "KRW")?.wallet;
+  const centWallet = assets.find(asset => asset.asset.currency === "USD")?.wallet;
+  const debits = (state: State) => debitKey(
+    wonWallet === undefined ? 0 : state.used[wonWallet], centWallet === undefined ? 0 : state.used[centWallet],
+    state.spentUnits, state.requiredB,
+  );
+  const winnerKey = debits(winner);
+  const covered = (state: State) => minimum(state.priorityLimit, state.priorityPrincipal);
+  const fees = winner.spentUnits - winner.principalUnits;
+  let closest = winner;
+  for (const candidate of candidates) {
+    if (candidate.errorUnits > closest.errorUnits || (candidate.errorUnits === closest.errorUnits && !better(candidate,closest)) ||
+      candidate.spentUnits - candidate.principalUnits !== fees ||
+      absolute(candidate.principalUnits - winner.principalUnits) >= funding.unitsPerKrw ||
+      absolute(covered(candidate) - covered(winner)) >= funding.unitsPerKrw) continue;
+    if (debits(candidate) === winnerKey) closest = candidate;
+  }
+  return closest;
 }
 
 function highestAffordable(state: State, asset: PreparedAsset, budgetKrw: number, limits: number[], principalLimit = Infinity): Quote {
@@ -326,7 +354,8 @@ function fallback(assets: PreparedAsset[], start: State, budgetKrw: number, limi
   // same principal, allocation error, and fee ordering as exhaustive search.
   const targetAligned = fill(true);
   const cashFirst = fill(false);
-  return better(cashFirst, targetAligned) ? cashFirst : targetAligned;
+  const choices = [cashFirst, targetAligned];
+  return closestSettledBasket(assets, better(cashFirst, targetAligned) ? cashFirst : targetAligned, choices);
 }
 
 function uniformAmountGroup(assets: PreparedAsset[], fractional: number[]) {
@@ -391,7 +420,12 @@ function optimize(assets: PreparedAsset[], start: State, budgetKrw: number, limi
   const funding = assets[0]?.funding?.source;
   const splitSources = funding && funding.priority > ZERO && funding.ordinary > ZERO;
   const group = splitSources ? null : uniformAmountGroup(assets, ranged);
-  const last = ranged.reduce((best, index) => best < 0 || assets[index].maxLots > assets[best].maxLots ? index : best, -1);
+  // One native increment worth less than a won can itself tie on settled
+  // cash. Enumerate it under the ordinary search bounds instead of skipping it.
+  const directCandidates = funding?.debitKey
+    ? ranged.filter(index => assets[index].funding!.unitsPerMinor >= funding.unitsPerKrw)
+    : ranged;
+  const last = directCandidates.reduce((best, index) => best < 0 || assets[index].maxLots > assets[best].maxLots ? index : best, -1);
   const direct = new Set(group ? ranged : [last]);
   let transitions = 0;
   let frontier = [start];
@@ -418,13 +452,32 @@ function optimize(assets: PreparedAsset[], start: State, budgetKrw: number, limi
     frontier = [...merged.values()];
     if (!frontier.length) return { limited: false, state: null };
   }
-  let best: State | null = null;
-  for (const state of frontier) {
-    const row = group ? fillUniformAmounts(group, assets, state, budgetKrw, limits)
-      : last < 0 ? state : add(state, assets[last], highestAffordable(state, assets[last], budgetKrw, limits), last);
-    if (!best || better(row, best)) best = row;
+  const finalists = frontier.map(state => group ? fillUniformAmounts(group, assets, state, budgetKrw, limits)
+    : last < 0 ? state : add(state, assets[last], highestAffordable(state, assets[last], budgetKrw, limits), last));
+  const best = finalists.reduce((winner, row) => better(row, winner) ? row : winner);
+  function* settledCandidates() {
+    yield* finalists;
+    if (group || last < 0 || !funding || !splitSources) return;
+    // When priority and ordinary funds compete, the highest affordable last
+    // order on a different prefix can exceed the winning principal. Inspect
+    // only the at-most-two native amounts in its sub-won equivalence band.
+    const asset = assets[last], scale = asset.funding!.unitsPerMinor;
+    const tolerance = funding.unitsPerKrw - ONE;
+    for (const state of frontier) {
+      const remaining = best.principalUnits - state.principalUnits;
+      const lower = remaining > tolerance ? ceil(remaining - tolerance, scale) : ZERO;
+      const upper = (remaining + tolerance) / scale;
+      if (remaining + tolerance < ZERO) continue;
+      for (let amount = lower; amount <= upper; amount += ONE) {
+        const lots = amount ? (amount - ONE) * asset.lotMinor.d / asset.lotMinor.n + ONE : ZERO;
+        if (lots > asset.maxLots || (lots > ZERO && lots < asset.minLots)) continue;
+        const quote = asset.quote(lots);
+        if (BigInt(quote.principalMinor) === amount && admissible(state, asset, quote, budgetKrw, limits))
+          yield add(state, asset, quote, last);
+      }
+    }
   }
-  return { limited: false, state: best };
+  return { limited: false, state: closestSettledBasket(assets, best, settledCandidates()) };
 }
 
 export function sizeAdditionalContributionOrders(input: SizingInput): OrderSizingResult {

@@ -1,8 +1,8 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import { Button } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
+import type { ContributionEvidence } from "@/lib/additional-contribution-modifiers";
 import type { ContributionOrderBasis } from "@/lib/cairn-v2/contribution-order-plan";
 import type { ContributionOrderRow } from "@/lib/cairn-v2/contribution-order-result";
 import type { ReadyContribution } from "@/lib/cairn-v2/planning-contract";
@@ -53,20 +53,30 @@ const fxReasons: Record<string, [string, string]> = {
 const multiple = (n: number) => "×" + n.toLocaleString("ko-KR", {minimumFractionDigits: 2, maximumFractionDigits: 4});
 const signedAmount = (n: number, format: Amount) => (n > 0 ? "+" : n < 0 ? "−" : "") + format(Math.abs(n));
 
-function evidenceForStep(rule: Rule, row: Row, result: ReadyContribution, t: Translate): string {
+function evidenceForStep(step: Row["ruleSteps"][number], row: Row, result: ReadyContribution, t: Translate, risk?: ContributionEvidence<number>): string {
+  const {rule, deltaKrw} = step;
   const breakdown = row.modifierBreakdown;
   switch (rule) {
     case "ma120": {
       const ma = row.ma120Evidence;
+      const reason = movingAverageReasons[row.maAdjustmentReason];
       return [
-        t(...movingAverageReasons[row.maAdjustmentReason]),
-        ma.distanceFromMaPct == null ? "" : t(`120일선 대비 ${ma.distanceFromMaPct.toFixed(2)}%`, `${ma.distanceFromMaPct.toFixed(2)}% vs MA`),
-        t(`기본 배분에 ${multiple(row.maEffectiveMultiplier)} 적용`, `Base allocation ${multiple(row.maEffectiveMultiplier)}`),
-        ma.ma120 == null ? "" : t(`120일선 ${ma.ma120.toLocaleString("ko-KR", {maximumFractionDigits:4})} ${row.currency ?? ""}`, `MA ${ma.ma120.toLocaleString("en-US", {maximumFractionDigits:4})} ${row.currency ?? ""}`),
-        ma.latestWindowPriceDate ?? "",
-      ].filter(Boolean).join(" · ");
+        reason ? t(...reason) : "",
+        ma?.distanceFromMaPct == null ? "" : t(`120일선 대비 ${ma.distanceFromMaPct.toFixed(2)}%`, `${ma.distanceFromMaPct.toFixed(2)}% vs MA`),
+        !Number.isFinite(row.maEffectiveMultiplier) ? "" : row.priorityBuyKrw > 0
+          ? t(`일반 재투자 배분에 ${multiple(row.maEffectiveMultiplier)} 적용`, `Ordinary allocation ${multiple(row.maEffectiveMultiplier)}`)
+          : t(`기본 배분에 ${multiple(row.maEffectiveMultiplier)} 적용`, `Base allocation ${multiple(row.maEffectiveMultiplier)}`),
+        ma?.ma120 == null ? "" : t(`120일선 ${ma.ma120.toLocaleString("ko-KR", {maximumFractionDigits:4})} ${row.currency ?? ""}`, `MA ${ma.ma120.toLocaleString("en-US", {maximumFractionDigits:4})} ${row.currency ?? ""}`),
+        ma?.latestWindowPriceDate ?? "",
+      ].filter(Boolean).join(" · ") || t("120일선 계산 근거 미확인", "MA details unavailable");
     }
     case "minimum":
+      if (deltaKrw > 0) {
+        const pct = result.calculationParameters?.minimumExecutionRatioPct ?? result.effectiveMinimumRatioPct;
+        return Number.isFinite(pct)
+          ? t(`최소 매수비율 ${pct}%에 맞춰 보충`, `Top-up toward the ${pct}% minimum buy ratio`)
+          : t("최소 매수비율에 맞춰 보충", "Top-up toward the minimum buy ratio");
+      }
       if (!result.modifierEvidence && !breakdown) return t("추가 배분 없음", "No top-up");
       if (breakdown?.topupEligible) return t("보충 대상 · 감액 비율이 낮은 순, 동률이면 남은 부족액 순", "Smaller percentage reductions first, then larger remaining gaps");
       return (breakdown?.topupBlockers ?? []).map(reason => {
@@ -77,11 +87,12 @@ function evidenceForStep(rule: Rule, row: Row, result: ReadyContribution, t: Tra
         return t("보충 조건 미충족", "Top-up condition unmet");
       }).join(" · ") || t("추가 배분 없음", "No top-up");
   }
-  const factor = breakdown?.multipliers[rule];
+  const factor = breakdown?.multipliers?.[rule];
   if (factor?.status === "not_applicable") return t("적용 대상 아님", "Exempt");
   if (!factor || factor.status !== "ready") {
     const reason = rule === "fx" && factor?.reason && fxReasons[factor.reason];
-    return reason ? t(...reason) : t("자료 부족 · 배수 미적용", "Insufficient evidence · no adjustment");
+    if (reason) return t(...reason);
+    return deltaKrw === 0 ? t("자료 부족 · 배수 미적용", "Insufficient evidence · no adjustment") : t("적용 배수 미확인", "Multiplier details unavailable");
   }
   const fx = result.modifierEvidence?.fx;
   if (rule === "fx" && fx?.status === "ready") {
@@ -89,6 +100,10 @@ function evidenceForStep(rule: Rule, row: Row, result: ReadyContribution, t: Tra
       fx.value.trendMult == null ? "" : t(`환율 추세 ${multiple(fx.value.trendMult)}`, `FX trend ${multiple(fx.value.trendMult)}`),
       fx.value.percentile == null ? "" : t(`최근 ${fx.value.percentileLookback ?? fx.value.observationCount}개 환율 중 ${Math.round(fx.value.percentile)}백분위`, `Percentile ${Math.round(fx.value.percentile)} over ${fx.value.percentileLookback ?? fx.value.observationCount} FX observations`),
     ].filter(Boolean).join(" · ");
+  }
+  if (rule === "rc" && risk?.status === "ready") {
+    const exposurePct = (risk.value * 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
+    return t(`위험 기여도 ${exposurePct}% · 목표 비중 ${row.targetWeightPct}% · ${multiple(factor.value)} 적용`, `Risk contribution ${exposurePct}% · target weight ${row.targetWeightPct}% · ${multiple(factor.value)}`);
   }
   return multiple(factor.value);
 }
@@ -108,83 +123,86 @@ const orderIssues: Record<NonNullable<ContributionOrderRow["issue"]>, [string, s
   check_terms: ["주문 조건 확인 필요", "Check order terms"],
 };
 
-function AllocationRow({holding, result, showAccount, formatWon}: {
-  holding: ContributionOrderRow; result: ReadyContribution; showAccount: boolean; formatWon: Amount;
+function AllocationRow({holding, result, showAccount, showTiming, formatWon, risk}: {
+  holding: ContributionOrderRow; result: ReadyContribution; showAccount: boolean; showTiming: boolean; formatWon: Amount;
+  risk?: ContributionEvidence<number>;
 }) {
   const { t } = useI18n();
   const {row, quote, order, conditional, issue, plannedPrincipalKrw} = holding;
   const steps = row.ruleSteps ?? [];
-  const topup = steps.find(step => step.rule === "minimum")?.deltaKrw ?? 0;
-  const reduction = row.allocationKrw - topup - row.strategicAllocationKrw;
-  const visibleSteps = steps.filter(step => step.rule === "ma120" || step.rule === "minimum" || step.deltaKrw !== 0);
-  const neutralSteps = steps.filter(step => !visibleSteps.includes(step));
-  const stepLine = (step: Row["ruleSteps"][number]) => <li key={step.rule}>
-    <div><b>{t(...ruleNames[step.rule])}</b><small>{evidenceForStep(step.rule, row, result, t)}</small></div>
-    <span>{signedAmount(step.deltaKrw, formatWon)}</span>
-  </li>;
+  const changes = steps.filter(step => step.deltaKrw !== 0);
+  const unchanged = steps.filter(step => step.deltaKrw === 0);
+  const hasPlan = row.strategicAllocationKrw > 0 || row.allocationKrw > 0 || (plannedPrincipalKrw ?? 0) > 0;
+  const sizingDelta = plannedPrincipalKrw === null ? null : plannedPrincipalKrw - row.allocationKrw;
+  const immediate = order && order.principalMinor > 0 ? order : undefined;
+  const split = Boolean(immediate && conditional);
+  const saleReason = saleReasons[row.trimReason];
+
   return <details className={styles.holding}>
-    <summary>
+    <summary data-holding-key={row.allocationKey}>
       <span className={styles.identity}><strong>{instrumentLabel(row)}</strong>{showAccount && <small>{row.accountName}</small>}</span>
-      <span className={styles.base}><small>{t("기본", "Base")}</small>{formatWon(row.strategicAllocationKrw)}</span>
-      <span className={styles.cut} data-changed={reduction !== 0}><small>{t("감액", "Reduction")}</small>{reduction ? signedAmount(reduction, formatWon) : "—"}</span>
-      <span className={styles.extra} data-changed={topup > 0}><small>{t("보충", "Top-up")}</small>{topup ? signedAmount(topup, formatWon) : "—"}</span>
-      <span className={styles.target}><small>{t("목표 배분", "Target buy")}</small>{formatWon(row.allocationKrw)}</span>
-      <span className={styles.final}><small>{t("예상 매수 원금", "Estimated buy principal")}</small>{plannedPrincipalKrw === null ? "—" : formatWon(plannedPrincipalKrw)} <ChevronDown size={14} aria-hidden /></span>
-      {(row.allocationKrw > 0 || (plannedPrincipalKrw ?? 0) > 0) && <span className={styles.order}>
-        {quote && order && order.principalMinor > 0 &&
-          <span>{conditional ? t("지금 주문", "Buy now") : t("예상 매수", "Estimated buy")} <strong>{formatBuyQuantity(order, quote, t)}</strong>{conditional && " · " + formatWon(order.principalKrw)}</span>}
+      <span className={styles.final}>{hasPlan
+        ? (plannedPrincipalKrw === null ? t("수량 미확정", "Sizing unavailable") : formatWon(plannedPrincipalKrw))
+        : t("매수 배분 없음", "No buy allocation")}</span>
+      <ChevronDown className={styles.chevron} size={16} aria-hidden />
+      {(immediate || conditional || issue) && <span className={styles.orders}>
+        {quote && immediate && <span>{showTiming && t("지금 ", "Now ")}{formatBuyQuantity(immediate, quote, t)}{split && " · " + formatWon(immediate.principalKrw)}</span>}
+        {quote && conditional && <span>{showTiming && t("결제 후 ", "After settlement ")}{formatBuyQuantity(conditional, quote, t)}{split && " · " + formatWon(conditional.principalKrw)}</span>}
         {issue && <span>{t(...orderIssues[issue])}</span>}
-        {conditional && quote && <span>{t("매도 결제 후", "After sale settlement")} <strong>{formatBuyQuantity(conditional, quote, t)}</strong> · {formatWon(conditional.principalKrw)}</span>}
-        {quote && <span>{formatOrderUnitPrice(quote, t)}</span>}
       </span>}
     </summary>
     <div className={styles.body}>
+      {quote && hasPlan && <p>{formatOrderUnitPrice(quote, t)}</p>}
+      {hasPlan && <dl className={styles.amounts}>
+        {Number.isFinite(row.strategicAllocationKrw) && (changes.length > 0 || row.strategicAllocationKrw !== row.allocationKrw) &&
+          <div><dt>{t("기본 배분", "Base allocation")}</dt><dd>{formatWon(row.strategicAllocationKrw)}</dd></div>}
+        {changes.map(step => <div key={step.rule}>
+          <dt>{t(...ruleNames[step.rule])}</dt>
+          <dd className={step.deltaKrw < 0 ? styles.cut : styles.extra}>{signedAmount(step.deltaKrw, formatWon)}</dd>
+          <dd className={styles.evidence}>{evidenceForStep(step, row, result, t, risk)}</dd>
+        </div>)}
+        <div><dt>{t("목표 매수액", "Target buy amount")}</dt><dd>{formatWon(row.allocationKrw)}</dd></div>
+        {plannedPrincipalKrw !== null && sizingDelta !== null && sizingDelta !== 0 && <>
+          <div><dt>{t("주문 수량 조정", "Order sizing adjustment")}</dt><dd>{signedAmount(sizingDelta, formatWon)}</dd></div>
+          <div className={styles.sum}><dt>{t("예상 매수 원금", "Estimated buy principal")}</dt><dd>{formatWon(plannedPrincipalKrw)}</dd></div>
+        </>}
+      </dl>}
       {row.buyExcluded && row.targetWeightPct > 0 && row.trimAmountKrw === 0 && <p>{t("같은 종목이 이번 회차의 매도 또는 목표 0% 대상이에요.", "This instrument has a sale or zero target in this run.")}</p>}
       {row.priorityBuyKrw > 0 && <p>{t("A 매도대금 우선 배분 · 감액 면제", "Priority sale proceeds · exempt from reductions")} {formatWon(row.priorityBuyKrw)}</p>}
-      {row.manualPnlSign && <p>{t(...manualSignLabels[row.manualPnlSign])}</p>}
+      {row.manualPnlSign && manualSignLabels[row.manualPnlSign] && <p>{t(...manualSignLabels[row.manualPnlSign])}</p>}
       {row.trimReason === "eligible_zero_target_exit" && row.saleBucket && <p>{row.saleBucket === "B" ? t("전량매도 대금 전체를 일반 재투자 B로 배분해요.", "All exit proceeds go to general reinvestment B.") : t("전량매도 대금을 전액 재투자 A로 배분해요.", "Exit proceeds go to priority reinvestment A.")}</p>}
       {!row.manualPnlSign && row.trimReason !== "eligible_zero_target_exit" && row.saleBucket === "B" && row.unrealizedReturnPct === null && <p>{t("원가 미확인 · 일반 재투자 B", "Unknown cost · general reinvestment B")}</p>}
-      <ol className={styles.steps}>{visibleSteps.map(stepLine)}</ol>
-      {neutralSteps.length > 0 && <details className={styles.neutral}><summary>{t("그 밖의 적용 근거", "Other rule details")}</summary><ol className={styles.steps}>{neutralSteps.map(stepLine)}</ol></details>}
-      {(row.trimAmountKrw > 0 || row.trimReason !== "not_overweight") && <p>{t(...saleReasons[row.trimReason])} {row.trimAmountKrw > 0 && formatWon(row.trimAmountKrw)}</p>}
+      {(row.trimAmountKrw > 0 || (saleReason && row.trimReason !== "not_overweight")) &&
+        <p>{saleReason ? t(...saleReason) : t("매도 예정액", "Planned sale")} {row.trimAmountKrw > 0 && formatWon(row.trimAmountKrw)}</p>}
+      {unchanged.length > 0 && <details className={styles.neutral}>
+        <summary>{t("금액이 바뀌지 않은 규칙", "Rules with no change")}</summary>
+        <dl>{unchanged.map(step => <div key={step.rule}>
+          <dt>{t(...ruleNames[step.rule])}</dt><dd>{evidenceForStep(step, row, result, t, risk)}</dd>
+        </div>)}</dl>
+      </details>}
     </div>
   </details>;
 }
 
-export function ContributionRuleReceipt({result, basis, showAccount, formatWon, onEditRatio}: {
-  result: ReadyContribution; basis?: ContributionOrderBasis; showAccount: boolean; formatWon: Amount; onEditRatio: () => void;
+export function ContributionRuleReceipt({result, basis, showAccount, formatWon}: {
+  result: ReadyContribution; basis?: ContributionOrderBasis; showAccount: boolean; formatWon: Amount;
 }) {
   const { t } = useI18n();
-  const {rows, sizing, plannedPrincipalKrw, settlementPrincipalKrw} = useContributionOrderResult(result, basis);
+  const {rows, sizing, settlementPrincipalKrw} = useContributionOrderResult(result, basis);
+  const showTiming = (sizing?.principalKrw ?? 0) > 0 && settlementPrincipalKrw > 0;
   const isActive = ({row, plannedPrincipalKrw}: ContributionOrderRow) =>
     row.strategicAllocationKrw > 0 || row.allocationKrw > 0 || (plannedPrincipalKrw ?? 0) > 0;
   const active = rows.filter(isActive);
   const other = rows.filter(row => !isActive(row));
-  const base = result.rows.reduce((sum,row) => sum + row.strategicAllocationKrw, 0);
-  const extra = result.rows.reduce((sum,row) => sum + (row.ruleSteps?.find(step => step.rule === "minimum")?.deltaKrw ?? 0), 0);
-  const reduction = result.totalAllocatedKrw - base - extra;
+  const riskByKey = new Map((basis?.executionPolicy?.rows ?? result.executionPolicy?.rows ?? [])
+    .map(input => [input.allocationKey, input.riskContribution]));
   const renderHolding = (holding: ContributionOrderRow) => <AllocationRow key={holding.row.allocationKey} holding={holding}
-    result={result} showAccount={showAccount} formatWon={formatWon} />;
+    result={result} showAccount={showAccount} showTiming={showTiming} formatWon={formatWon} risk={riskByKey.get(holding.row.allocationKey)} />;
   const heading = t("종목별 예상 매수", "Estimated buys by holding");
   return <section className={styles.receipt} aria-label={heading}>
-    <header className={styles.title}><h3>{heading}</h3><strong>{plannedPrincipalKrw != null ? formatWon(plannedPrincipalKrw) : t("수량 미확정", "Sizing unavailable")}</strong></header>
-    {settlementPrincipalKrw > 0 && <dl className={styles.timing}>
-      <div><dt>{t("지금 주문", "Buy now")}</dt><dd>{sizing ? formatWon(sizing.principalKrw) : "—"}</dd></div>
-      <div><dt>{t("매도 결제 후", "After sale settlement")}</dt><dd>{formatWon(settlementPrincipalKrw)}</dd></div>
-    </dl>}
-    <dl className={styles.totals}>
-      <div><dt>{t("기본 배분", "Base allocation")}</dt><dd>{formatWon(base)}</dd></div>
-      <div><dt>{t("규칙 감액", "Reductions")}</dt><dd className={styles.cut} data-changed={reduction !== 0}>{signedAmount(reduction, formatWon)}</dd></div>
-      <div><dt>{t("최소비율 보충", "Minimum top-up")}</dt><dd className={styles.extra} data-changed={extra > 0}>{signedAmount(extra, formatWon)}</dd></div>
-      <div><dt>{t("목표 배분", "Target buys")}</dt><dd>{formatWon(result.totalAllocatedKrw)}</dd></div>
-    </dl>
-    <div className={styles.floor}>
-      <span>{t("최소 매수비율", "Minimum buy ratio")} <b>{result.calculationParameters.minimumExecutionRatioPct}%</b></span>
-      <Button type="button" variant="bare" onClick={onEditRatio}>{t("비율 변경", "Edit ratio")}</Button>
-    </div>
-    {!result.minimumExecutionSatisfied &&
+    <h3>{heading}</h3>
+    {result.minimumExecutionSatisfied === false &&
       <p className={styles.note}>{t("보충 가능한 종목의 매수 한도까지 배분했어요.", "Eligible holdings have reached their top-up capacity.")}</p>}
-    <div className={styles.tableHead} aria-hidden="true"><span>{t("종목", "Holding")}</span><span>{t("기본", "Base")}</span><span>{t("감액", "Reduction")}</span><span>{t("보충", "Top-up")}</span><span>{t("목표 배분", "Target buy")}</span><span>{t("예상 매수 원금", "Estimated buy principal")}</span></div>
     <div className={styles.holdings}>{active.map(renderHolding)}</div>
     {other.length > 0 && <details className={styles.other}><summary>{t(`매수 배분이 없는 종목 ${other.length}개`, `Holdings without buys (${other.length})`)}</summary>{other.map(renderHolding)}</details>}
   </section>;

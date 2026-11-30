@@ -21,7 +21,7 @@ export function ContributionOrderPreview({basis, preview, formatWon, onIncludeCa
   const {t} = useI18n();
   const {
     rows, sizing: result, orderBudgetKrw, remainingOrderBudgetKrw, newCashCoveredBySalesKrw,
-    sales: saleRows, saleFees, conditionalBuys, settlementPrincipalKrw, settlementFeesKrw, settlementRemainders,
+    sales: saleRows, deferredPrioritySales, saleFees, conditionalBuys, settlementPrincipalKrw, settlementFeesKrw, settlementRemainders,
     approximateReinvestment, reservedKrw, relaxed, useCashLimits, conversions,
   } = useContributionOrderResult(preview, basis);
   const [message, setMessage] = useState("");
@@ -101,8 +101,8 @@ export function ContributionOrderPreview({basis, preview, formatWon, onIncludeCa
           <li key={row.allocationKey}><span>{instrumentLabel(row)}<small>{row.accountName} · {saleClassification(row)}</small></span>
             <span>{row.saleBucket} · {formatWon(row.trimAmountKrw)}</span></li>)}
       </ul>
-      {preview.rows.filter(row => row.saleBucket === "A" && row.requestedTrimKrw > (saleRows.find(sale => sale.key === row.allocationKey)?.principalKrw ?? 0) + 0.01).map(row =>
-        <p key={row.allocationKey}>{instrumentLabel(row)} · {t("매도 목표", "Sale target")} {formatWon(row.requestedTrimKrw)} · {t("실행 보류", "Deferred")} {formatWon(row.requestedTrimKrw - (saleRows.find(sale => sale.key === row.allocationKey)?.principalKrw ?? 0))} · {saleLimitReason(row)}</p>)}
+      {deferredPrioritySales.map(({row, remainingKrw}) =>
+        <p key={row.allocationKey}>{instrumentLabel(row)} · {t("매도 목표", "Sale target")} {formatWon(row.requestedTrimKrw)} · {t("실행 보류", "Deferred")} {formatWon(remainingKrw)} · {saleLimitReason(row)}</p>)}
     </>}
     {result ? <>
       <dl className={styles.totals}>
