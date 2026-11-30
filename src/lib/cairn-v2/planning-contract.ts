@@ -73,7 +73,7 @@ export function targetFingerprint(model: TargetModel) {
   return JSON.stringify([model.scope.key, model.serviceDate, model.status, model.policyValidation.status, model.startingWeightSource,
     model.approvedPolicy.status !== "available" && model.approvedPolicy.explicitlyRevoked === true, model.targetPlanRead ?? null, model.exactPolicyUniverse, model.currentUniverseHash, policy && [policy.approvalRevision, policy.policyVersion, policy.effectiveServiceDate, policy.universeHash, policy.vectorHash],
     model.rows.map(row => [row.accountId, row.assetId, row.market, row.currency, row.ticker, row.targetWeightBps, row.currentValueKrw, row.costBasisKrw, row.maAssetClass, row.maRuleEnabled, row.assetType, row.accountCode]), model.plannedTargetRows ?? [], model.plannedMaRows ?? [], valuationVector(model.structure), model.structure.exclusions,
-    model.structure.usdKrwRate, model.structure.holdingRows.map(row => [portfolioStructureHoldingIdentityKey(row), row.quantity, row.currentPrice, row.priceEvidenceSource, row.priceFetchedAt])]);
+    model.structure.usdKrwRate, model.structure.usdKrwObservedAt, model.structure.holdingRows.map(row => [portfolioStructureHoldingIdentityKey(row), row.quantity, row.currentPrice, row.priceEvidenceSource, row.priceFetchedAt])]);
 }
 export function legacyFingerprint(read: TenantApprovedTargetPolicyReadResult | null) {
   if (!read) return null;

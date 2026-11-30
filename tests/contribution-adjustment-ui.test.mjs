@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { defaultContributionOrderRule, defaultContributionOrderSettings, projectContributionOrderPlan } from "../src/lib/cairn-v2/contribution-order-plan.ts";
+import { buildContributionOrderResult } from "../src/lib/cairn-v2/contribution-order-result.ts";
 import { importUiWithPorts } from "./helpers/import-ui-with-ports.mjs";
 
 describe("contribution assumption display", () => {
@@ -35,7 +37,7 @@ describe("contribution assumption display", () => {
       assert.ok(html.includes(label), label);
     }
   });
-  it("shows sized shares, unit quotes and zero grams in collapsed holding rows", async () => {
+  it("shows sized shares, unit quotes and the reason when no gold unit fits", async () => {
     const [{ ContributionRuleReceipt }, { ContributionOrderPreview }] = await importUiWithPorts([
       "src/components/cairn-v2/contribution-rule-receipt.tsx", "src/components/cairn-v2/contribution-order-preview.tsx",
     ], {});
@@ -56,7 +58,8 @@ describe("contribution assumption display", () => {
     }
     const [fund, gold, pending] = summaries(basis);
     assert.match(fund, /목표 배분\s*80원.*예상 매수 원금\s*90원.*예상 매수\s+3주.*1주당 30원/);
-    assert.match(gold, /예상 매수\s+0g.*1g당 60원/);
+    assert.match(gold, /예산·주문 단위 적용 후 매수 수량 없음.*1g당 60원/);
+    assert.doesNotMatch(gold, /예상 매수\s+0g/);
     assert.match(pending, /단가·환율·단위 확인 필요/);
     assert.doesNotMatch(pending, /0주/);
     assert.match(summaries(undefined)[0], /주문 기준 미확인/);
@@ -67,6 +70,145 @@ describe("contribution assumption display", () => {
     }));
     assert.match(feesAndOrders, /예상 주문 수량을 확인할 수 없어요/);
     assert.doesNotMatch(feesAndOrders, /예상 매수 원금<\/dt><dd>0원/);
+  });
+  it("shows both currencies and the required conversion in the main order plan when new money is zero", async () => {
+    const [{ ContributionRuleReceipt }, { ContributionOrderPreview }] = await importUiWithPorts([
+      "src/components/cairn-v2/contribution-rule-receipt.tsx", "src/components/cairn-v2/contribution-order-preview.tsx",
+    ], {});
+    const common = { accountName:"Brokerage", accountCode:"account", currency:"KRW", market:"korea", assetType:"etf", ruleSteps:[], trimReason:"not_overweight" };
+    const exit = {...common, allocationKey:"exit", ticker:"EXIT", strategicAllocationKrw:0, allocationKrw:0, trimAmountKrw:100, requestedTrimKrw:100,
+      trimReason:"eligible_zero_target_exit", saleBucket:"A", priorityBuyKrw:0};
+    const buy = {...common, allocationKey:"buy", ticker:"BUY", strategicAllocationKrw:80, allocationKrw:80, trimAmountKrw:0, priorityBuyKrw:80};
+    const usd = {...buy, allocationKey:"usd", ticker:"USD", currency:"USD", strategicAllocationKrw:20, allocationKrw:20, priorityBuyKrw:20};
+    const preview = {cashAmountKrw:0, totalTrimProceedsKrw:100, priorityProceedsKrw:100, generalProceedsKrw:0, residualCashKrw:0,
+      rows:[exit,buy,usd], totalAllocatedKrw:100, minimumExecutionSatisfied:true, calculationParameters:{minimumExecutionRatioPct:80}};
+    const basis = {budgetKrw:0, usdKrw:1000, usdKrwObservedAt:"2026-11-30T15:30:00Z", unavailable:[], rows:preview.rows.map(row => ({
+      ...row, key:row.allocationKey, name:row.ticker, walletKey:"account:"+row.currency, unit:"share", targetKrw:row.allocationKrw, maxBuyKrw:row.allocationKrw,
+      trimKrw:row.trimAmountKrw, price:row === exit ? 100 : row === buy ? 20 : .01, quantity:row === exit ? 1 : 0, prioritySale:row === exit,
+    }))};
+    const [{ContributionFundingBar}] = await importUiWithPorts(["src/components/cairn-v2/contribution-funding-bar.tsx"], {});
+    for (const showLeadingBuys of [true, false]) {
+      const bar = renderToStaticMarkup(createElement(ContributionFundingBar, {result:preview, basis, showLeadingBuys}));
+      assert.match(bar, /예상 매수 원금 합계<\/span><strong>100원/);
+      assert.match(bar, /지금 매수<\/dt><dd>0원/);
+      assert.match(bar, /매도 결제 후 매수<\/dt><dd>100원/);
+      assert.match(bar, /계획에 필요한 환전/);
+      assert.match(bar, /12\.01 00:30 KST/);
+      assert.match(bar, /20원 → \$0\.02/);
+      if (showLeadingBuys) {
+        assert.match(bar, /결제 후 4주/);
+        assert.match(bar, /결제 후 2주/);
+      }
+    }
+    const formatWon = n => n+"원";
+    const html = renderToStaticMarkup(createElement(ContributionRuleReceipt,{result:preview,basis,formatWon,onEditRatio(){}}));
+    assert.match(html, /종목별 예상 매수<\/h3><strong>100원/);
+    assert.match(html, /지금 주문<\/dt><dd>0원/);
+    assert.match(html, /매도 결제 후<\/dt><dd>100원/);
+    assert.match(html, /예상 매수 원금<\/small>80원/);
+    assert.match(html, /매도 결제 후 <strong>4주/);
+    assert.match(html, /매도 결제 후 <strong>2주/);
+    const detail = renderToStaticMarkup(createElement(ContributionOrderPreview,{preview,basis,formatWon,onIncludeCash(){}}));
+    assert.match(detail, /목표 0% 전량매도 · 평가수익률 미확인/);
+    assert.match(detail, /A · 100원/);
+    assert.match(detail, /매도 결제 후 매수 원금<\/dt><dd>100원/);
+    assert.doesNotMatch(detail, /조건에 맞는 매수 수량이 없어요/);
+  });
+  it("shows the usable budget now and the orders funded at settlement on both views", async () => {
+    const [{ContributionFundingBar}, {ContributionOrderPreview}] = await importUiWithPorts([
+      "src/components/cairn-v2/contribution-funding-bar.tsx", "src/components/cairn-v2/contribution-order-preview.tsx",
+    ], {});
+    const common = {accountName:"Test", currency:"KRW", walletKey:"test:KRW", unit:"share", market:"korea"};
+    for (const [bucket, sale, secondSale, cash, target, unitPrice, shares] of [
+      ["A", 50, 0, 50, 100, 100, 1], // The new money completes one lot only after the sale.
+      ["B", 100, 0, 0, 80, 10, 8],   // The regular allocation leaves 20 of the sale unspent.
+      ["A", 50, 50, 50, 100, 100, 1], // The second sale covers the entire ordinary allocation.
+    ]) {
+      const seller = {...common, allocationKey:"exit", ticker:"EXIT", allocationKrw:0, trimAmountKrw:sale, requestedTrimKrw:sale,
+        trimReason:"eligible_zero_target_exit", saleBucket:bucket, unrealizedReturnPct:bucket === "A" ? -5 : 5};
+      const buy = {...common, allocationKey:"buy", ticker:"BUY", allocationKrw:target, trimAmountKrw:0, priorityBuyKrw:bucket === "A" ? sale : 0};
+      const rows = [seller,buy];
+      if (secondSale) rows.push({...seller, allocationKey:"exit-b", ticker:"EXIT-B", saleBucket:"B", unrealizedReturnPct:5, trimAmountKrw:secondSale,requestedTrimKrw:secondSale});
+      const preview = {rows, cashAmountKrw:cash, totalAvailableFundsKrw:sale + secondSale + cash, totalTrimProceedsKrw:sale + secondSale,
+        totalAllocatedKrw:target, residualCashKrw:sale + secondSale + cash - target, priorityProceedsKrw:buy.priorityBuyKrw, generalProceedsKrw:bucket === "B" ? sale : secondSale};
+      const basis = {budgetKrw:cash, usdKrw:null, unavailable:[], rows:rows.map(row => ({
+        ...row, key:row.allocationKey,name:row.ticker,price:row === buy ? unitPrice : row.trimAmountKrw,quantity:row === buy ? 0 : 1,
+        targetKrw:row.allocationKrw,maxBuyKrw:row.allocationKrw,trimKrw:row.trimAmountKrw,fullExit:row !== buy,prioritySale:row.saleBucket === "A",
+      }))};
+      for (const showLeadingBuys of [true,false]) {
+        const bar = renderToStaticMarkup(createElement(ContributionFundingBar,{result:preview,basis,showLeadingBuys}));
+        assert.match(bar, /결제 전 주문 예산<\/span><strong>0원/);
+        assert.ok(bar.includes("매도 결제 후 매수</dt><dd>" + target + "원"));
+        if (showLeadingBuys) assert.ok(bar.includes("결제 후 " + shares + "주"));
+        if (secondSale) assert.match(bar, /매도대금으로 충당해 남는 새 투자금 50원/);
+      }
+      const detail = renderToStaticMarkup(createElement(ContributionOrderPreview,{preview,basis,formatWon:n => n + "원",onIncludeCash(){}}));
+      assert.match(detail, /결제 전 주문 예산<\/dt><dd>0원/);
+      assert.match(detail, /주문 후 잔액<\/dt><dd>0원/);
+      assert.ok(detail.includes("매도 결제 후 매수 원금</dt><dd>" + target + "원"));
+      if (bucket === "A" && !secondSale) assert.match(detail, /결제 후 매수에 배정한 새 투자금 50원/);
+      if (secondSale) assert.match(detail, /매도대금으로 충당해 남는 새 투자금 50원/);
+      if (bucket === "B") assert.match(detail, /결제 후 남는 매도대금 · Test · B 20 KRW/);
+    }
+  });
+  it("reconciles sale proceeds with settlement principal and itemized fees on the home and detail views", async () => {
+    const common = {accountName:"Test", accountCode:"broker", currency:"KRW", market:"korea", unit:"share"};
+    const seller = {...common, allocationKey:"sale", ticker:"EXIT", allocationKrw:0, trimAmountKrw:100500,
+      requestedTrimKrw:100500, trimReason:"eligible_zero_target_exit", saleBucket:"B", unrealizedReturnPct:10};
+    const buyer = {...common, allocationKey:"buy", ticker:"BUY", allocationKrw:100000, trimAmountKrw:0};
+    const preview = {rows:[seller,buyer], cashAmountKrw:0, priorityProceedsKrw:0, generalProceedsKrw:100500,
+      totalTrimProceedsKrw:100500, totalAllocatedKrw:100000, residualCashKrw:500};
+    const basis = {budgetKrw:0, ordinaryBudgetKrw:100000, usdKrw:null, unavailable:[], rows:preview.rows.map(row => ({
+      ...row, key:row.allocationKey, name:row.ticker, walletKey:"broker:KRW", targetKrw:row.allocationKrw, maxBuyKrw:row.allocationKrw,
+      trimKrw:row.trimAmountKrw, price:row === seller ? 100500 : 99000, quantity:row === seller ? 1 : 0, fullExit:row === seller,
+    }))};
+    const settings = {...defaultContributionOrderSettings, rules:{sale:{...defaultContributionOrderRule, fee:"500"}, buy:{...defaultContributionOrderRule, fee:"1000"}}};
+    const projected = projectContributionOrderPlan(basis,settings);
+    const result = buildContributionOrderResult(preview,basis,projected,false);
+    assert.equal(result.plannedPrincipalKrw,99000);
+    assert.equal(result.plannedPrincipalKrw + result.settlementFeesKrw + result.saleFees.KRW,projected.sales[0].principalKrw);
+    assert.deepEqual(result.settlementRemainders,[]);
+    const [{ContributionFundingBar},{ContributionOrderPreview}] = await importUiWithPorts([
+      "src/components/cairn-v2/contribution-funding-bar.tsx","src/components/cairn-v2/contribution-order-preview.tsx",
+    ], {"@/components/cairn-v2/contribution-order-context":{useContributionOrderResult:() => result}});
+    for (const showLeadingBuys of [true,false]) {
+      const bar = renderToStaticMarkup(createElement(ContributionFundingBar,{result:preview,basis,showLeadingBuys}));
+      assert.match(bar,/결제 후 매수 수수료 1,000원/);
+      assert.match(bar,/매도 결제 후 매수<\/dt><dd>99,000원/);
+    }
+    const detail = renderToStaticMarkup(createElement(ContributionOrderPreview,{preview,basis,formatWon:n => n+"원",onIncludeCash(){}}));
+    assert.match(detail,/매도 수수료<\/dt><dd>500원/);
+    assert.match(detail,/지금 주문 예상 비용<\/dt><dd>0원/);
+    assert.match(detail,/결제 후 매수 수수료<\/dt><dd>1000원/);
+  });
+  it("keeps known B sale proceeds visible while the only buy is missing its FX quote", async () => {
+    const seller = {accountName:"Test", allocationKey:"sale", currency:"KRW", ticker:"EXIT", allocationKrw:0, trimAmountKrw:100000,
+      requestedTrimKrw:100000, trimReason:"eligible_zero_target_exit", saleBucket:"B"};
+    const buyer = {accountName:"Test", allocationKey:"buy", currency:"USD", ticker:"US", allocationKrw:80000, trimAmountKrw:0};
+    const preview = {rows:[seller,buyer], cashAmountKrw:0, priorityProceedsKrw:0, generalProceedsKrw:100000,
+      totalAvailableFundsKrw:100000, totalTrimProceedsKrw:100000, totalAllocatedKrw:80000, residualCashKrw:20000};
+    const basis = {budgetKrw:0, ordinaryBudgetKrw:80000, usdKrw:null, unavailable:["US"], rows:[{
+      ...seller, key:"sale", name:"EXIT", targetKrw:0, maxBuyKrw:0, trimKrw:100000, fullExit:true,
+      walletKey:"broker:KRW", unit:"share", quantity:1, price:100000,
+    }]};
+    const projection = projectContributionOrderPlan(basis,defaultContributionOrderSettings);
+    const result = buildContributionOrderResult(preview,basis,projection,false);
+    assert.deepEqual(result.sales.map(row => row.principalKrw),[100000]);
+    assert.deepEqual(result.settlementRemainders.map(row => row.bMinor),[100000]);
+    assert.equal(result.rows.find(row => row.row === buyer).issue,"quote_unavailable");
+    assert.equal(result.plannedPrincipalKrw,null);
+    const [{ContributionFundingBar},{ContributionOrderPreview}] = await importUiWithPorts([
+      "src/components/cairn-v2/contribution-funding-bar.tsx","src/components/cairn-v2/contribution-order-preview.tsx",
+    ], {});
+    for (const showLeadingBuys of [true,false]) {
+      const bar = renderToStaticMarkup(createElement(ContributionFundingBar,{result:preview,basis,showLeadingBuys}));
+      assert.match(bar,/예상 수량을 계산할 수 없어 목표 배분을 표시해요/);
+      assert.match(bar,/최신 평가환율이 확인되면 달러 주문 수량을 계산할 수 있어요/);
+      assert.match(bar,/결제 후 남는 매도대금 · Test · 100,000원/);
+    }
+    const detail = renderToStaticMarkup(createElement(ContributionOrderPreview,{preview,basis,formatWon:n => n+"원",onIncludeCash(){}}));
+    assert.match(detail,/예상 주문 수량을 확인할 수 없어요/);
+    assert.match(detail,/결제 후 남는 매도대금 · Test · B 100,000 KRW/);
   });
   it("preserves share increments and estimates amount orders using their native principal at the quote", async () => {
     const [{ formatBuyQuantity, formatOrderUnitPrice }] = await importUiWithPorts(["src/components/cairn-v2/contribution-order-display.ts"], {});

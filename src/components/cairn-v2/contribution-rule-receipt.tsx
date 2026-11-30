@@ -101,10 +101,10 @@ const manualSignLabels: Record<"loss" | "gain" | "flat" | "nonnegative", [string
 };
 
 const orderIssues: Record<NonNullable<ContributionOrderRow["issue"]>, [string, string]> = {
-  awaiting_sale: ["매도 결제 후 재투자 검토", "Reinvestment subject to sale settlement"],
+  no_matching_sale_account: ["같은 계좌에 결제될 매도대금 없음", "No sale proceeds settling in this account"],
+  no_sized_buy: ["예산·주문 단위 적용 후 매수 수량 없음", "No buy quantity under the budget and order terms"],
   basis_unavailable: ["주문 기준 미확인", "Order basis unavailable"],
   quote_unavailable: ["단가·환율·단위 확인 필요", "Check price, FX or unit"],
-  no_feasible_combination: ["조건에 맞는 주문 조합 없음", "No feasible order combination"],
   check_terms: ["주문 조건 확인 필요", "Check order terms"],
 };
 
@@ -112,7 +112,7 @@ function AllocationRow({holding, result, showAccount, formatWon}: {
   holding: ContributionOrderRow; result: ReadyContribution; showAccount: boolean; formatWon: Amount;
 }) {
   const { t } = useI18n();
-  const {row, quote, order, conditional, issue} = holding;
+  const {row, quote, order, conditional, issue, plannedPrincipalKrw} = holding;
   const steps = row.ruleSteps ?? [];
   const topup = steps.find(step => step.rule === "minimum")?.deltaKrw ?? 0;
   const reduction = row.allocationKrw - topup - row.strategicAllocationKrw;
@@ -129,11 +129,11 @@ function AllocationRow({holding, result, showAccount, formatWon}: {
       <span className={styles.cut} data-changed={reduction !== 0}><small>{t("감액", "Reduction")}</small>{reduction ? signedAmount(reduction, formatWon) : "—"}</span>
       <span className={styles.extra} data-changed={topup > 0}><small>{t("보충", "Top-up")}</small>{topup ? signedAmount(topup, formatWon) : "—"}</span>
       <span className={styles.target}><small>{t("목표 배분", "Target buy")}</small>{formatWon(row.allocationKrw)}</span>
-      <span className={styles.final}><small>{t("예상 매수 원금", "Estimated buy principal")}</small>{order ? formatWon(order.principalKrw) : "—"} <ChevronDown size={14} aria-hidden /></span>
-      {row.allocationKrw > 0 && <span className={styles.order}>
-        {quote && order
-          ? <span>{t("예상 매수", "Estimated buy")} <strong>{formatBuyQuantity(order, quote, t)}</strong></span>
-          : !conditional && <span>{t(...orderIssues[issue ?? "check_terms"])}</span>}
+      <span className={styles.final}><small>{t("예상 매수 원금", "Estimated buy principal")}</small>{plannedPrincipalKrw === null ? "—" : formatWon(plannedPrincipalKrw)} <ChevronDown size={14} aria-hidden /></span>
+      {(row.allocationKrw > 0 || (plannedPrincipalKrw ?? 0) > 0) && <span className={styles.order}>
+        {quote && order && order.principalMinor > 0 &&
+          <span>{conditional ? t("지금 주문", "Buy now") : t("예상 매수", "Estimated buy")} <strong>{formatBuyQuantity(order, quote, t)}</strong>{conditional && " · " + formatWon(order.principalKrw)}</span>}
+        {issue && <span>{t(...orderIssues[issue])}</span>}
         {conditional && quote && <span>{t("매도 결제 후", "After sale settlement")} <strong>{formatBuyQuantity(conditional, quote, t)}</strong> · {formatWon(conditional.principalKrw)}</span>}
         {quote && <span>{formatOrderUnitPrice(quote, t)}</span>}
       </span>}
@@ -155,9 +155,11 @@ export function ContributionRuleReceipt({result, basis, showAccount, formatWon, 
   result: ReadyContribution; basis?: ContributionOrderBasis; showAccount: boolean; formatWon: Amount; onEditRatio: () => void;
 }) {
   const { t } = useI18n();
-  const {rows, sizing, conditionalBuys = []} = useContributionOrderResult(result, basis);
-  const active = rows.filter(({row}) => row.strategicAllocationKrw > 0 || row.allocationKrw > 0);
-  const other = rows.filter(({row}) => row.strategicAllocationKrw === 0 && row.allocationKrw === 0);
+  const {rows, sizing, plannedPrincipalKrw, settlementPrincipalKrw} = useContributionOrderResult(result, basis);
+  const isActive = ({row, plannedPrincipalKrw}: ContributionOrderRow) =>
+    row.strategicAllocationKrw > 0 || row.allocationKrw > 0 || (plannedPrincipalKrw ?? 0) > 0;
+  const active = rows.filter(isActive);
+  const other = rows.filter(row => !isActive(row));
   const base = result.rows.reduce((sum,row) => sum + row.strategicAllocationKrw, 0);
   const extra = result.rows.reduce((sum,row) => sum + (row.ruleSteps?.find(step => step.rule === "minimum")?.deltaKrw ?? 0), 0);
   const reduction = result.totalAllocatedKrw - base - extra;
@@ -165,8 +167,11 @@ export function ContributionRuleReceipt({result, basis, showAccount, formatWon, 
     result={result} showAccount={showAccount} formatWon={formatWon} />;
   const heading = t("종목별 예상 매수", "Estimated buys by holding");
   return <section className={styles.receipt} aria-label={heading}>
-    <header className={styles.title}><h3>{heading}</h3><strong>{sizing ? formatWon(sizing.principalKrw) : t("수량 미확정", "Sizing unavailable")}</strong></header>
-    {conditionalBuys.length > 0 && <p className={styles.note}>{t("위 금액은 지금 주문할 원금이에요. 매도 결제 후 추가 매수", "The amount above is orderable now. Additional buys after settlement")} · {formatWon(conditionalBuys.reduce((sum, order) => sum + order.principalKrw, 0))}</p>}
+    <header className={styles.title}><h3>{heading}</h3><strong>{plannedPrincipalKrw != null ? formatWon(plannedPrincipalKrw) : t("수량 미확정", "Sizing unavailable")}</strong></header>
+    {settlementPrincipalKrw > 0 && <dl className={styles.timing}>
+      <div><dt>{t("지금 주문", "Buy now")}</dt><dd>{sizing ? formatWon(sizing.principalKrw) : "—"}</dd></div>
+      <div><dt>{t("매도 결제 후", "After sale settlement")}</dt><dd>{formatWon(settlementPrincipalKrw)}</dd></div>
+    </dl>}
     <dl className={styles.totals}>
       <div><dt>{t("기본 배분", "Base allocation")}</dt><dd>{formatWon(base)}</dd></div>
       <div><dt>{t("규칙 감액", "Reductions")}</dt><dd className={styles.cut} data-changed={reduction !== 0}>{signedAmount(reduction, formatWon)}</dd></div>

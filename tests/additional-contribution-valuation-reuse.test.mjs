@@ -55,7 +55,13 @@ describe("additional contribution scoped valuation reuse", () => {
           loadTenantPortfolioGroupMemberships: async () => ({ accountMemberships: [], assetMemberships: [] }),
         },
         "@/db/queries/tenant-settings": { loadLatestTenantPortfolioSettingsRows: async () => [{ usdKrwRate: "1400", useTrendFilter: false }] },
-        "@/db/queries/portfolio-fx-rates": { loadUsablePortfolioFxRows: async () => [{ usdKrw: "1400", status: "ok", isSample: false }] },
+        "@/db/queries/portfolio-fx-rates": { loadUsablePortfolioFxRows: async (_limit,{asOf}) => {
+          const snapshot = { isSample:false, status:"ok", source:"fixture", rateKind:"spot", rateDate:asOf.toISOString().slice(0,10) };
+          return [
+            {...snapshot, usdKrw:"1999", observedAt:new Date(asOf.getTime()-5*86400000), fetchedAt:asOf},
+            {...snapshot, usdKrw:"1350", observedAt:new Date(asOf.getTime()-60000), fetchedAt:asOf},
+          ];
+        } },
         "@/db/queries/tenant-target-policies": { loadCurrentTenantPortfolioTargetPolicy: async () => ({ status: "missing", policy: null }) },
         "@/db/queries/target-policy": { getReadOnlyTenantApprovedTargetPolicy: async ({ tenantContext }) => {
           assert.equal(tenantContext.ownerUserId, ownerUserId);
@@ -77,7 +83,7 @@ describe("additional contribution scoped valuation reuse", () => {
       assert.equal(reads.filter(table => table === "live_price_quotes").length, 1);
       if (legacyAvailable) {
         assert.equal(result.rows[0].allocationKey, `${accountId}:${assetId}`);
-        assert.equal(result.currentPortfolioTotalKrw, 154000);
+        assert.equal(result.currentPortfolioTotalKrw, 148500); // $110 at the current shared quote (1,350 KRW/USD).
         assert.equal(result.rows[0].targetWeightPct, 100);
       } else {
         assert.deepEqual(result.blockers, ["target_policy_missing"]);

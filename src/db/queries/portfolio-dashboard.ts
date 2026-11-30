@@ -1,4 +1,5 @@
 import "server-only";
+import { RECENT_FX_OBSERVATION_LIMIT } from "@/lib/market-data/current-valuation-fx";
 import { loadNativeInvestmentBasis } from "./native-investment-basis";
 
 import { loadNativeLegacyTrades, loadNativeHoldingCosts } from "./native-legacy-trades";
@@ -50,7 +51,6 @@ const MAX_RECENT_SNAPSHOT_SOURCES_PER_ACCOUNT = 4;
 const RECENT_POSITION_DATE_COUNT = 45;
 const PORTFOLIO_GROUP_POSITION_DATE_COUNT = 130;
 const MAX_RECENT_POSITION_SOURCES_PER_ASSET = 3;
-const RECENT_FX_OBSERVATION_LIMIT = 260;
 
 export async function getReadOnlyTenantPortfolioDashboardSources({
   demand = { surface: "home" },

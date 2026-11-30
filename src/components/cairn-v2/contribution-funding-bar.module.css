@@ -5,6 +5,7 @@
 .bar span { flex:none; height:100%; }
 .bar span + span { box-shadow:inset 1px 0 var(--cairn-v2-paper); }
 .figure [data-tone=fees] { --swatch:#B99771; }
+.figure [data-tone=settlement] { --swatch:#7B989D; }
 .figure [data-tone=buy] { --swatch:#F39579; }
 .figure [data-tone=remaining] { --swatch:#718895; }
 .figure [data-tone=reserve] { --swatch:repeating-linear-gradient(125deg,var(--cairn-v2-line) 0 4px,color-mix(in srgb,var(--cairn-v2-muted) 50%,var(--cairn-v2-line)) 4px 6px); }
@@ -27,3 +28,8 @@
 .note { margin:0; font-size:12px; line-height:1.5; }
 .dot { background:currentColor; }
 .dot[data-empty] { background:transparent; border:1px solid currentColor; }
+
+.conversions { display:grid; gap:4px; padding-block:8px; border-block:1px solid var(--cairn-v2-line); font-size:13px; }
+.conversions small { color:var(--cairn-v2-muted); font-size:12px; overflow-wrap:anywhere; }
+.conversions time { white-space:nowrap; }
+.conversions header,.conversions p { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 8px; margin:0; }

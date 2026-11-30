@@ -15,6 +15,7 @@ import { cache } from "react";
 import { db } from "@/db/client";
 import { getPortfolioAnalysisScopeTargets } from "@/db/queries/portfolio-analysis-scope-targets";
 import { loadUsablePortfolioFxRows } from "@/db/queries/portfolio-fx-rates";
+import { RECENT_FX_OBSERVATION_LIMIT, selectCurrentValuationFx } from "@/lib/market-data/current-valuation-fx";
 import { resolveCurrentUsdKrwRate } from "@/lib/market-data/fx-rate-admission";
 import {
   loadActiveTenantAllocationGroupBundle,
@@ -135,6 +136,7 @@ async function loadTenantPortfolioStructureRows({
     tenantContext,
     namedAccountsOnly,
   );
+  const asOf = new Date();
   const [assetRows, legacyGroupRows, latestFxRows, settingsRows] =
     await Promise.all([
       assetScopePredicate === null
@@ -155,7 +157,7 @@ async function loadTenantPortfolioStructureRows({
               ),
             ),
       loadActiveTenantAllocationGroupBundle(tenantContext),
-      loadUsablePortfolioFxRows(1),
+      loadUsablePortfolioFxRows(RECENT_FX_OBSERVATION_LIMIT, {asOf, includeHistory:true}),
       loadLatestTenantPortfolioSettingsRows(tenantContext),
     ]);
 
@@ -173,6 +175,7 @@ async function loadTenantPortfolioStructureRows({
     groupRows: legacyGroupRows.groups,
     memberRows,
     latestFxRows,
+    asOf,
     settingsRows,
     selectedAccount,
     assetSelection,
@@ -192,6 +195,7 @@ async function buildStructureFromRows({
   groupRows,
   memberRows,
   latestFxRows,
+  asOf,
   settingsRows,
   selectedAccount,
   assetSelection = "legacy_account_filter",
@@ -201,6 +205,7 @@ async function buildStructureFromRows({
   groupRows: readonly TenantAllocationGroupRow[];
   memberRows: readonly TenantAllocationGroupMemberRow[];
   latestFxRows: (typeof fxRates.$inferSelect)[];
+  asOf: Date;
   settingsRows: readonly TenantPortfolioSettingsRow[];
   selectedAccount: PortfolioStructureAccount;
   assetSelection?: "legacy_account_filter" | "preselected";
@@ -210,7 +215,8 @@ async function buildStructureFromRows({
     INVESTMENT_ASSET_TYPES.has(asset.assetType ?? "etf"),
   );
   const quoteRows = await loadLiveQuoteRows(structureAssetRows);
-  const usdKrwRate = resolveCurrentUsdKrwRate(latestFxRows, settingsRows[0]?.usdKrwRate);
+  const valuationFx = selectCurrentValuationFx(latestFxRows, asOf);
+  const usdKrwRate = valuationFx ? Number(valuationFx.rate) : resolveCurrentUsdKrwRate(latestFxRows, settingsRows[0]?.usdKrwRate);
 
   return buildPortfolioStructure({
     assets: structureAssetRows,
@@ -218,6 +224,7 @@ async function buildStructureFromRows({
     groupMembers: [...memberRows],
     liveQuotes: quoteRows,
     usdKrwRate,
+    usdKrwObservedAt: valuationFx?.observedAt ?? null,
     selectedAccount,
     assetSelection,
     identityScope,

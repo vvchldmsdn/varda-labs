@@ -1,5 +1,6 @@
+import { sizeSettlementAccount } from "./contribution-settlement-sizing.ts";
 import { calculateExplainableAdditionalContribution } from "../additional-contribution-policy-engine.ts";
-import { sizeAdditionalContributionOrders, type OrderSizingAsset } from "../additional-contribution-order-sizing.ts";
+import { sizeImmediateContributionOrders, type OrderSizingAsset, type OrderSizingResult, type SizedContributionOrder } from "../additional-contribution-order-sizing.ts";
 import { Decimal, isCurrency, MINOR_DIGITS, moneyMinor, type Currency } from "../money.ts";
 import { portfolioStructureHoldingIdentityKey } from "../portfolio-structure-target-policy.ts";
 import { isKrxGoldManualAssetCandidate } from "../market-data/manual-asset-price.ts";
@@ -51,7 +52,9 @@ export type ContributionOrderBasis = Readonly<{
   executionPolicy?: Parameters<typeof calculateExplainableAdditionalContribution<null>>[0];
   plannedSales?: Readonly<Record<string, number>>;
   budgetKrw: number;
+  ordinaryBudgetKrw?: number;
   usdKrw: number | null;
+  usdKrwObservedAt?: string | null;
   rows: readonly BasisRow[];
   unavailable: readonly string[];
 }>;
@@ -97,7 +100,7 @@ export function buildContributionOrderOptions(model: TargetModel): ContributionO
 
 /** Only the before/after-checked allocation and its admitted price observations enter sizing. */
 export function buildContributionOrderBasis(preview: ReadyContribution, model: TargetModel): ContributionOrderBasis {
-  const usdKrw = positive(model.structure.usdKrwRate) ? model.structure.usdKrwRate : null;
+  const usdKrw = model.structure.usdKrwObservedAt && positive(model.structure.usdKrwRate) ? model.structure.usdKrwRate : null;
   const held = new Map(model.structure.holdingRows.map(row => [portfolioStructureHoldingIdentityKey(row), row]));
   const rows: BasisRow[] = [];
   const unavailable: string[] = [];
@@ -128,12 +131,26 @@ export function buildContributionOrderBasis(preview: ReadyContribution, model: T
   // The strategy can include modelled sales in its funding. Estimated sales
   // must never raise the spend cap for this order projection.
   const plannedSales = Object.fromEntries(preview.rows.filter(row => row.trimAmountKrw > 0).map(row => [row.allocationKey, row.trimAmountKrw]));
+  const ordinaryBudgetKrw = Math.max(0, Math.floor(preview.totalAllocatedKrw - (preview.priorityProceedsKrw ?? 0)));
   return {...(preview.executionPolicy ? {executionPolicy: preview.executionPolicy, plannedSales} : {}),
-    budgetKrw: Math.floor(Math.min(preview.totalAllocatedKrw - (preview.priorityProceedsKrw ?? 0), preview.cashAmountKrw)), usdKrw, rows, unavailable};
+    ordinaryBudgetKrw, budgetKrw: Math.min(ordinaryBudgetKrw, Math.floor(preview.cashAmountKrw)), usdKrw, usdKrwObservedAt:model.structure.usdKrwObservedAt, rows, unavailable};
 }
 
-export function getContributionWallets(basis: ContributionOrderBasis) {
-  return [...new Map(basis.rows.filter(row => row.targetKrw > 0 || (basis.executionPolicy && row.maxBuyKrw > 0 && row.trimKrw === 0)).map(row => [row.walletKey, row])).values()];
+export function contributionWalletAccount(walletKey: string) {
+  return walletKey.slice(0, walletKey.lastIndexOf(":"));
+}
+
+export function contributionCashWallets(rows: readonly {walletKey: string; accountName: string; currency: Currency | null}[], allowFx: boolean) {
+  const wallets = new Map<string, {walletKey: string; accountName: string; currency: Currency}>();
+  for (const row of rows) {
+    if (!row.currency) continue;
+    const account = contributionWalletAccount(row.walletKey);
+    for (const currency of allowFx ? currencies : [row.currency]) {
+      const walletKey = account + ":" + currency;
+      wallets.set(walletKey, {walletKey, accountName:row.accountName, currency});
+    }
+  }
+  return [...wallets.values()];
 }
 
 const projectedSale = (row: BasisRow, usdKrw: number | null, rule: ContributionOrderRule) => {
@@ -180,128 +197,258 @@ export function validContributionOrderRule(rule: ContributionOrderRule, currency
   } catch { return false; }
 }
 
-// Use the same order-size optimizer for settled cash and for the conditional
-// reinvestment check. Only settled-cash orders enter the current buy list.
-function sizeOrders(budgetKrw: number, wallets: Record<string, number>, assets: OrderSizingAsset[]) {
-  const result = sizeAdditionalContributionOrders({budgetKrw, wallets, assets});
-  if (result.status !== "unavailable" || result.reason !== "no_feasible_combination") return {result, relaxed:false};
-  const optional = assets.map(asset => asset.order.kind === "whole" ? {...asset, order:{...asset.order, allowLower:true}} : asset);
-  return {result:sizeAdditionalContributionOrders({budgetKrw, wallets, assets:optional}), relaxed:true};
-}
+const currencies = ["KRW", "USD"] as const;
+type Balance = Record<Currency, number>;
+const emptyBalance = (): Balance => ({KRW:0, USD:0});
+const combine = (x: Balance, y: Balance): Balance => ({KRW:x.KRW+y.KRW, USD:x.USD+y.USD});
+const after = (available: Balance, used: Balance): Balance =>
+  ({KRW:Math.max(0,available.KRW-used.KRW), USD:Math.max(0,available.USD-used.USD)});
+const nonzero = (amount: Balance) => amount.KRW > 0 || amount.USD > 0;
 
-function checkPrioritySales(basis: ContributionOrderBasis, settings: ContributionOrderSettings,
-  sales: ReturnType<typeof projectedSale>, assets: OrderSizingAsset[], wallets: Record<string, number>) {
-  const byKey = new Map(basis.rows.map(row => [row.key, row]));
-  const proceeds = new Map<string, number>();
-  const approved = new Set<string>();
-  const validPrioritySale = new Set<string>();
-  for (const sale of sales) {
-    const row = byKey.get(sale.key)!;
-    const terms = parseOrderTerms(settings.rules[row.key] ?? defaultContributionOrderRule, row.currency, row.unit);
-    const gross = Number(Decimal.from(row.price).mul(sale.quantity).minor(row.currency, "floor"));
-    const fee = Math.max(terms.fee.minimumMinor, terms.fee.fixedMinor + Math.ceil(gross * terms.fee.rateBps / 10000));
-    if (gross <= fee) continue;
-    if (!row.prioritySale) { approved.add(row.key); continue; }
-    validPrioritySale.add(row.key);
-    proceeds.set(row.walletKey, (proceeds.get(row.walletKey) ?? 0) + gross - fee);
-  }
-  const approvedWallets = new Set<string>();
-  const conditionalBuys = [];
-  const reservedMinor: Record<string, number> = {};
-  const reinvestmentRemainders: {wallet: string; accountName: string; currency: Currency; minor: number}[] = [];
-  let approximateReinvestment = false;
-  let freeKrw = basis.budgetKrw;
-  for (const [wallet, net] of [...proceeds].sort(([a],[b]) => a.localeCompare(b))) {
-    const buys = assets.filter(asset => asset.walletKey === wallet && (byKey.get(asset.key)?.priorityBuyKrw ?? 0) > 0);
-    if (!buys.length) continue;
-    const first = buys[0];
-    const rate = Decimal.from(first.krwPerCurrency ?? 1);
-    const freeMinor = Math.min(wallets[wallet], Number(Decimal.from(freeKrw).div(rate).minor(first.currency, "floor")));
-    const toKrw = (minor: number) => Decimal.from(minor).mul(rate).div(10 ** MINOR_DIGITS[first.currency]).toNumber();
-    const pending = buys.map(asset => ({
-      ...asset,
-      targetKrw: byKey.get(asset.key)!.priorityBuyKrw!,
-      order: asset.order.kind === "whole" ? {...asset.order, upToGap: true} : asset.order,
-    }));
-    // Within one wallet search in its native minor unit so per-order KRW
-    // rounding cannot change the ranking of competing USD combinations.
-    const factor = 10 ** MINOR_DIGITS[first.currency];
-    const nativeAssets = pending.map(asset => ({
-      ...asset, currency: "KRW" as const, krwPerCurrency: 1,
-      targetKrw: Number(Decimal.from(asset.targetKrw).div(rate).minor(first.currency, "nearest")),
-      maxPrincipalKrw: Number(Decimal.from(asset.maxPrincipalKrw).div(rate).minor(first.currency, "floor")),
-      order: asset.order.kind === "fractional-amount" ? asset.order :
-        {...asset.order, unitPrice: Decimal.from(asset.order.unitPrice).mul(factor).toExactString()},
-    }));
-    function candidate(supplement: number) {
-      const limit = net + supplement;
-      const result = sizeAdditionalContributionOrders({
-        budgetKrw: limit, wallets: {[wallet]: limit}, assets: nativeAssets,
-      });
-      if (result.status === "unavailable" || !result.principalKrw) return null;
-      const principal = result.orders.reduce((sum, order) => sum + order.principalMinor, 0);
-      const spent = result.orders.reduce((sum, order) => sum + order.spentMinor, 0);
-      return {result, invested: Math.min(net, principal), spent};
-    }
-
-    let best = candidate(0);
-    // Ordinary funds may complete a lot only within their approved local allocation.
-    const ordinaryKrw = buys.reduce((sum, asset, i) => sum + Math.max(0, asset.targetKrw - pending[i].targetKrw), 0);
-    const extra = Math.min(freeMinor, Number(Decimal.from(ordinaryKrw).div(rate).minor(first.currency, "floor")));
-    if (extra > 0 && (!best || best.spent < net)) {
-      const combined = candidate(extra);
-      if (combined && combined.invested > (best?.invested ?? 0)) {
-        best = combined;
-        // Find a smaller cash supplement that achieves the same A investment.
-        let low = 0, high = Math.max(0, combined.spent - net);
-        while (high - low > 1) {
-          const mid = low + Math.floor((high - low) / 2);
-          const trial = candidate(mid);
-          if (trial && trial.invested >= combined.invested) {
-            high = mid;
-            best = trial;
-          } else low = mid;
-        }
-      }
-    }
-    if (!best) continue;
-    approvedWallets.add(wallet);
-    for (const order of best.result.orders.filter(order => order.principalMinor > 0)) {
-      const principalKrw = Math.ceil(toKrw(order.principalMinor));
-      const feeKrw = Math.ceil(toKrw(order.feeMinor));
-      conditionalBuys.push({...order, currency: first.currency, principalKrw, feeKrw, spentKrw: principalKrw + feeKrw,
-        nextWholeOverCap: undefined});
-    }
-    approximateReinvestment ||= best.result.status === "approximate";
-    reinvestmentRemainders.push({wallet, accountName: byKey.get(first.key)!.accountName, currency: first.currency, minor: Math.max(0, net - best.spent)});
-    reservedMinor[wallet] = Math.max(0, best.spent - net);
-    freeKrw -= Math.ceil(toKrw(reservedMinor[wallet]));
-  }
-  return {conditionalBuys, reinvestmentRemainders, approximateReinvestment, reservedMinor, reservedKrw:basis.budgetKrw - freeKrw, sales: sales.filter(sale => approved.has(sale.key) ||
-    (validPrioritySale.has(sale.key) && approvedWallets.has(byKey.get(sale.key)!.walletKey)))};
-}
-
+type SettlementFunds = {wallet: string; accountName: string; currency: Currency; aMinor: number; bMinor: number};
 type ProjectedSales = ReturnType<typeof projectedSale>;
+type SettledSale = ProjectedSales[number] & { feeMinor?: number };
+type AccountOrders = NonNullable<ReturnType<typeof sizeSettlementAccount>>;
+type AccountAsset = Parameters<typeof sizeSettlementAccount>[0]["assets"][number] & { priorityBuy: number };
+type Conversion = {phase:"immediate" | "settlement"; accountKey:string; accountName:string; from:Currency; krw:number; usdMinor:number};
+type FundingAccount = {
+  key:string; name:string; a:Balance; b:Balance; cash:Balance; assets:AccountAsset[];
+  protected:AccountOrders | null; reserve:Balance;
+};
+
+function wonValue(balance: Balance, usdKrw: number) {
+  const amount = Decimal.from(usdKrw).mul(balance.USD).div(100);
+  return balance.KRW + Number((amount.n + amount.d - BigInt(1)) / amount.d);
+}
+
+function accountsForOrders(basis: ContributionOrderBasis, settings: ContributionOrderSettings, sales: ProjectedSales, assets: OrderSizingAsset[]) {
+  const rows = new Map(basis.rows.map(row => [row.key,row]));
+  const accounts = new Map<string, FundingAccount>();
+  function account(row: BasisRow) {
+    const key = contributionWalletAccount(row.walletKey);
+    let group = accounts.get(key);
+    if (!group) {
+      const cash = settings.useCashLimits
+        ? {KRW:nativeMinor(settings.cashByWallet[key + ":KRW"], "KRW"),
+          USD:basis.usdKrw ? nativeMinor(settings.cashByWallet[key + ":USD"], "USD") : 0}
+        : {KRW:basis.budgetKrw, USD:0};
+      group = {key,name:row.accountName,a:emptyBalance(),b:emptyBalance(),cash,assets:[],protected:null,reserve:emptyBalance()};
+      accounts.set(key,group);
+    }
+    return group;
+  }
+  for (const asset of assets) {
+    const row = rows.get(asset.key)!;
+    const priorityBuy = row.priorityBuyKrw ?? 0;
+    account(row).assets.push({...asset, priority:priorityBuy > 0, priorityBuy,
+      ordinaryLimitKrw:Math.max(0,asset.targetKrw - priorityBuy)});
+  }
+  const validSales = sales.flatMap((sale): SettledSale[] => {
+    const row = rows.get(sale.key)!;
+    const {fee} = parseOrderTerms(settings.rules[row.key] ?? defaultContributionOrderRule, row.currency, row.unit);
+    const gross = Number(Decimal.from(row.price).mul(sale.quantity).minor(row.currency, "floor"));
+    const feeMinor = Math.max(fee.minimumMinor,fee.fixedMinor + Math.ceil(gross * fee.rateBps / 10000));
+    const proceeds = gross - feeMinor;
+    if (proceeds <= 0) return [];
+    account(row)[row.prioritySale ? "a" : "b"][row.currency] += proceeds;
+    return [feeMinor > 0 ? {...sale, feeMinor} : sale];
+  });
+  return {accounts:[...accounts.values()].sort((x,y) => x.key.localeCompare(y.key)), rows, validSales};
+}
+
+// Reserve only the settled cash actually needed to put more sale proceeds back to work.
+function settlementBasket(group: FundingAccount, assets: AccountAsset[], usdKrw: number,
+  ordinaryCap: number, cashCap: number, protect: boolean) {
+  const solve = (cash: Balance, cap: number) => sizeSettlementAccount({
+    accountKey:group.key, usdKrw, a:group.a, b:combine(group.b,cash), assets,
+    ordinaryLimitKrw:Math.min(ordinaryCap,cap), preferMinimalSupplement:protect,
+  });
+  const bValue = wonValue(group.b,usdKrw);
+  const saleOnly = solve(emptyBalance(),bValue);
+  const cash = Math.min(cashCap,wonValue(group.cash,usdKrw));
+  if (!cash || ordinaryCap <= bValue && saleOnly?.usedAKrw === wonValue(group.a,usdKrw)) return saleOnly;
+  if (saleOnly && saleOnly.principalKrw >= wonValue(combine(group.a,group.b),usdKrw)) return saleOnly;
+  const supplemented = solve(group.cash,bValue + cash);
+  if (!supplemented) return saleOnly;
+  const supplement = wonValue(after(supplemented.usedB,group.b),usdKrw);
+  if (supplement > cash) return saleOnly;
+  if (!saleOnly) return supplemented;
+  if (supplemented.usedAKrw < saleOnly.usedAKrw) return saleOnly;
+  return supplemented.usedAKrw > saleOnly.usedAKrw ||
+    supplemented.principalKrw - supplement > saleOnly.principalKrw ? supplemented : saleOnly;
+}
+
+function conversion(phase:Conversion["phase"], group:FundingAccount, orders:AccountOrders): Conversion[] {
+  const fx = orders.conversion;
+  if (!fx) return [];
+  const buyingUsd = fx.from === "KRW";
+  return [{phase, accountKey:group.key, accountName:group.name, from:fx.from,
+    krw:buyingUsd ? fx.fromMinor : fx.toMinor, usdMinor:buyingUsd ? fx.toMinor : fx.fromMinor}];
+}
+
+function ordinaryOrderBudget(basis: ContributionOrderBasis) {
+  return basis.ordinaryBudgetKrw ?? basis.rows.reduce((sum, row) => row.trimKrw > 0 ? sum :
+    sum + Math.max(0, row.targetKrw - (row.priorityBuyKrw ?? 0)), 0);
+}
+
+function remainingCap(cap: number, usedMinor: number, currency: Currency, usdKrw: number) {
+  const pricePerMinor = currency === "USD" ? Decimal.from(usdKrw).div(100) : Decimal.from(1);
+  return Math.max(0,Decimal.from(cap).sub(pricePerMinor.mul(usedMinor)).toNumber());
+}
+
+// A contribution can be distributed across accounts. Give competing accounts the
+// common optimizer's proposed amounts, then size each against its own native cash.
+function immediateOrders(accounts: FundingAccount[], budget: number, usdKrw: number) {
+  const groups = accounts.map(group => {
+    const protectedByKey = new Map(group.protected?.orders.map(order => [order.key,order.principalMinor]));
+    const assets = group.assets.flatMap(asset => {
+      const protectedMinor = protectedByKey.get(asset.key) ?? 0;
+      const maxPrincipalKrw = remainingCap(asset.maxPrincipalKrw, protectedMinor, asset.currency, usdKrw);
+      const targetKrw = Math.min(asset.ordinaryLimitKrw, remainingCap(asset.targetKrw, protectedMinor, asset.currency, usdKrw));
+      return targetKrw > 0 && maxPrincipalKrw > 0 ? [{...asset, priority:false, targetKrw,
+        maxPrincipalKrw, ordinaryLimitKrw:maxPrincipalKrw}] : [];
+    });
+    return {group,assets,cash:after(group.cash,group.reserve)};
+  }).filter(item => item.assets.length && nonzero(item.cash));
+  const proposed = new Map<string,number>();
+  const competing = groups.length > 1 && groups.reduce((sum,item) => sum+wonValue(item.cash,usdKrw),0) > budget;
+  if (competing && budget > 0) {
+    const wallets: Record<string,number> = {};
+    for (const {group,cash} of groups) {
+      const cap = Math.min(budget,wonValue(cash,usdKrw));
+      wallets[group.key + ":KRW"] = cap;
+      wallets[group.key + ":USD"] = Number(Decimal.from(cap).div(usdKrw).minor("USD","floor"));
+    }
+    const draft = sizeImmediateContributionOrders({budgetKrw:budget, wallets,
+      assets:groups.flatMap(item => item.assets)}).result;
+    if (draft.status !== "unavailable") for (const order of draft.orders) {
+      const key = contributionWalletAccount(order.walletKey);
+      proposed.set(key,(proposed.get(key) ?? 0) + order.spentKrw);
+    }
+  }
+  let future = [...proposed.values()].reduce((sum,amount) => sum + amount,0);
+  let spending = 0, principal = 0, relaxed = false, approximate = competing && budget > 0;
+  const orders: SizedContributionOrder[] = [];
+  const conversions: Conversion[] = [];
+  for (const {group,assets,cash} of groups) {
+    future -= proposed.get(group.key) ?? 0;
+    const limit = Math.min(budget - spending - future,wonValue(cash,usdKrw));
+    if (limit <= 0) continue;
+    const result = sizeSettlementAccount({accountKey:group.key, usdKrw, a:emptyBalance(), b:cash, assets,
+      ordinaryLimitKrw:limit, immediate:true});
+    if (!result) continue;
+    spending += result.spentKrw;
+    principal += result.principalKrw;
+    group.cash = after(group.cash,result.usedB);
+    group.cash.KRW += result.change.bKrw;
+    orders.push(...result.orders);
+    conversions.push(...conversion("immediate",group,result));
+    relaxed ||= result.relaxed;
+    approximate ||= result.approximate;
+  }
+  const bought = new Map(orders.map(order => [order.key,order.principalKrw]));
+  const allocationErrorKrw = groups.reduce((sum,{assets}) => sum+assets.reduce((total,asset) =>
+    total+Math.abs(asset.targetKrw-(bought.get(asset.key) ?? 0)),0),0);
+  const summary = {orders,principalKrw:principal,spentKrw:spending,feesKrw:spending-principal,
+    remainingKrw:budget-spending,allocationErrorKrw};
+  const result:OrderSizingResult = approximate ? {...summary,status:"approximate",reason:"search_limit"} : {...summary,status:"exact"};
+  return {result,relaxed,conversions};
+}
+
+function settlementOrders(basis: ContributionOrderBasis, settings: ContributionOrderSettings, sales: ProjectedSales, assets: OrderSizingAsset[]) {
+  const {accounts,rows,validSales} = accountsForOrders(basis,settings,sales,assets);
+  // Missing-rate USD rows are removed before sizing. A local KRW unit is always one won.
+  const usdKrw = basis.usdKrw ?? 1;
+  let cash = basis.budgetKrw, ordinary = ordinaryOrderBudget(basis);
+  for (const group of accounts) {
+    if (!nonzero(group.a) || !cash) continue;
+    const candidates = group.assets.filter(asset => asset.priority).map(asset => ({...asset,targetKrw:asset.priorityBuy}));
+    group.protected = settlementBasket(group,candidates,usdKrw,ordinary,cash,true);
+    if (group.protected) {
+      group.reserve = after(group.protected.usedB,group.b);
+      ordinary -= group.protected.usedBKrw;
+      cash -= wonValue(group.reserve,usdKrw);
+    }
+  }
+  const immediateBudget = Math.min(cash,ordinary);
+  const {result,relaxed,conversions} = immediateOrders(accounts,immediateBudget,usdKrw);
+  cash -= result.spentKrw;
+  ordinary -= result.spentKrw;
+  const bought = new Map(result.orders.map(order => [order.key,order.principalMinor]));
+  const accepted = new Set<string>();
+  const conditionalBuys: SizedContributionOrder[] = [];
+  const settlementWallets: SettlementFunds[] = [];
+  const funded = accounts.filter(group => nonzero(group.a) || nonzero(group.b));
+  const eligibleFunding = funded.filter(group => group.assets.some(asset => asset.ordinaryLimitKrw > 0));
+  const provisionalCash = (group:FundingAccount) => Math.min(basis.budgetKrw,wonValue(group.cash,usdKrw));
+  let approximateReinvestment = eligibleFunding.length > 1 && (
+    eligibleFunding.reduce((sum,group) => sum + provisionalCash(group),0) > basis.budgetKrw ||
+    eligibleFunding.reduce((sum,group) => sum + provisionalCash(group) + wonValue(group.b,usdKrw),0) > ordinaryOrderBudget(basis));
+  let reservedKrw = 0;
+  for (const group of funded) {
+    const protectedOrders = group.protected;
+    ordinary += protectedOrders?.usedBKrw ?? 0;
+    cash += wonValue(group.reserve,usdKrw);
+    let completed = protectedOrders;
+    if (!completed || nonzero(group.b) && ordinary > 0) {
+      const pending = group.assets.map(asset => {
+        const remain = (cap:number) => remainingCap(cap,bought.get(asset.key) ?? 0,asset.currency,usdKrw);
+        return {...asset, targetKrw:remain(nonzero(group.b) ? asset.targetKrw : asset.priorityBuy),
+          maxPrincipalKrw:remain(asset.maxPrincipalKrw),ordinaryLimitKrw:remain(asset.ordinaryLimitKrw)};
+      });
+      const candidate = settlementBasket(group,pending,usdKrw,ordinary,cash,false);
+      if (candidate && (!completed || candidate.usedAKrw >= completed.usedAKrw && candidate.principalKrw >= completed.principalKrw)) completed = candidate;
+    }
+    const usedA = completed?.usedA ?? emptyBalance(), usedB = completed?.usedB ?? emptyBalance();
+    if (nonzero(usedA)) accepted.add(group.key);
+    if (completed) {
+      const supplement = wonValue(after(usedB,group.b),usdKrw);
+      reservedKrw += supplement;
+      cash -= supplement;
+      ordinary -= completed.usedBKrw;
+      approximateReinvestment ||= completed.approximate;
+      conditionalBuys.push(...completed.orders);
+      conversions.push(...conversion("settlement",group,completed));
+    }
+    const aLeft = accepted.has(group.key) ? after(group.a,usedA) : emptyBalance();
+    const bLeft = after(group.b,usedB);
+    aLeft.KRW += completed?.change.aKrw ?? 0;
+    bLeft.KRW += completed?.change.bKrw ?? 0;
+    for (const currency of currencies) {
+      if (!(group.b[currency] || accepted.has(group.key) && group.a[currency] || aLeft[currency] || bLeft[currency])) continue;
+      settlementWallets.push({wallet:group.key+":"+currency,accountName:group.name,currency,aMinor:aLeft[currency],bMinor:bLeft[currency]});
+    }
+  }
+  return {result:{...result,remainingKrw:basis.budgetKrw-result.spentKrw}, relaxed, conversions,
+    sales:validSales.filter(sale => {
+      const row = rows.get(sale.key)!;
+      return !row.prioritySale || accepted.has(contributionWalletAccount(row.walletKey));
+    }),
+    conditionalBuys, settlementWallets, reinvestmentRemainders:settlementWallets.map(({wallet,accountName,currency,aMinor,bMinor}) =>
+      ({wallet, accountName, currency, minor:aMinor + bMinor})), reservedKrw, approximateReinvestment,
+    immediateOrderBudgetKrw:Math.min(immediateBudget,basis.budgetKrw - reservedKrw)};
+}
+
+function invalidOrderPlan() {
+  return {status:"invalid" as const, result:null, sales:[] as SettledSale[], conditionalBuys:[] as SizedContributionOrder[],
+    settlementWallets:[] as SettlementFunds[], reinvestmentRemainders:[], conversions:[] as Conversion[],
+    immediateOrderBudgetKrw:0, approximateReinvestment:false, reservedKrw:0, relaxed:false};
+}
 
 function sizePlan(basis: ContributionOrderBasis, settings: ContributionOrderSettings, previousSales?: ProjectedSales) {
   let sales: ReturnType<typeof projectedSale> = [];
-  const buyRows = basis.rows.filter(row => row.targetKrw > 0 && !(row.trimKrw > 0));
-  const wallets: Record<string, number> = {};
+  const buyRows = basis.rows.filter(row => row.targetKrw > 0 && !(row.trimKrw > 0) && (row.currency === "KRW" || positive(basis.usdKrw)));
   const assets: OrderSizingAsset[] = [];
 
   try {
-    sales = basis.rows.flatMap(row => {
+    if (![basis.budgetKrw, ordinaryOrderBudget(basis)].every(amount => Number.isSafeInteger(amount) && amount >= 0)) throw Error("invalid_order_budget");
+    sales = basis.rows.filter(row => row.currency === "KRW" || positive(basis.usdKrw)).flatMap(row => {
       // A native lot can have a sub-won KRW value. Keep the verified lot on replay
       // when its whole-won funding cap is unchanged.
       const previous = previousSales?.find(sale => sale.key === row.key);
       if (previous && row.trimKrw > 0 && row.trimKrw === Math.floor(previous.principalKrw)) return [previous];
       return projectedSale(row, basis.usdKrw, settings.rules[row.key] ?? defaultContributionOrderRule);
     });
-    for (const row of getContributionWallets(basis)) {
-      wallets[row.walletKey] = settings.useCashLimits
-        ? nativeMinor(settings.cashByWallet[row.walletKey], row.currency)
-        : Number(Decimal.from(basis.budgetKrw).div(row.currency === "USD" ? basis.usdKrw! : 1).minor(row.currency, "floor"));
-    }
     for (const row of buyRows) {
       const rule = settings.rules[row.key] ?? defaultContributionOrderRule;
       const terms = parseOrderTerms(rule, row.currency, row.unit);
@@ -322,23 +469,9 @@ function sizePlan(basis: ContributionOrderBasis, settings: ContributionOrderSett
         fee: terms.fee, minPrincipalMinor: terms.minPrincipalMinor, order});
     }
 
-    const contingent = checkPrioritySales(basis, settings, sales, assets, wallets);
-    const cashBudget = basis.budgetKrw - contingent.reservedKrw;
-    const conditionalAmounts = new Map(contingent.conditionalBuys.map(order => [order.key, order.principalKrw]));
-    for (const [wallet, reserved] of Object.entries(contingent.reservedMinor)) wallets[wallet] -= reserved;
-    const cashOrders = assets.flatMap(asset => {
-      const allocatedA = buyRows.find(row => row.key === asset.key)?.priorityBuyKrw ?? 0;
-      const conditional = conditionalAmounts.get(asset.key) ?? 0;
-      const targetKrw = asset.targetKrw - Math.max(allocatedA, conditional);
-      return targetKrw > 0 ? [{...asset, targetKrw,
-        maxPrincipalKrw: Math.min(cashBudget, Math.max(0, asset.maxPrincipalKrw - conditional))}] : [];
-    });
-    const sized = sizeOrders(cashBudget, wallets, cashOrders);
-    const result = sized.result.status === "unavailable" ? sized.result :
-      {...sized.result, remainingKrw: sized.result.remainingKrw + contingent.reservedKrw};
-    return {status:"ready" as const, ...sized, result, ...contingent};
+    return {status:"ready" as const, ...settlementOrders(basis, settings, sales, assets)};
   } catch {
-    return {status:"invalid" as const, result:null, sales:[] as typeof sales, conditionalBuys:[], reinvestmentRemainders:[], approximateReinvestment:false, reservedKrw:0, relaxed:false};
+    return invalidOrderPlan();
   }
 }
 
@@ -363,10 +496,11 @@ export function projectContributionOrderPlan(basis: ContributionOrderBasis, sett
     const replay = calculateExplainableAdditionalContribution({...input, saleCapsKrw: caps});
     if (replay.status !== "ready") {
       // A blocked allocation cannot supply an executable order.
-      return {status: "invalid" as const, result: null, sales: [], conditionalBuys: [], reinvestmentRemainders: [], approximateReinvestment:false, reservedKrw: 0, relaxed: false, orderBudgetKrw: 0};
+      return {...invalidOrderPlan(), orderBudgetKrw:0};
     }
     const amounts = new Map(replay.rows.map(row => [row.allocationKey, row]));
     current = {...basis,
+      ordinaryBudgetKrw: replay.totalAllocatedKrw - replay.priorityProceedsKrw,
       budgetKrw: Math.min(replay.cashAmountKrw, replay.totalAllocatedKrw - replay.priorityProceedsKrw),
       rows: basis.rows.map(row => {
         const amount = amounts.get(row.key)!;
@@ -378,7 +512,7 @@ export function projectContributionOrderPlan(basis: ContributionOrderBasis, sett
     plan = sizePlan(current, settings, priorSales);
     sales = caps;
   }
-  return {...plan, orderBudgetKrw: current.budgetKrw};
+  return {...plan, orderBudgetKrw:current.budgetKrw};
 }
 
 export function displayOrderNativeAmount(minor: number, currency: Currency) {
