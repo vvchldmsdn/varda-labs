@@ -42,7 +42,7 @@ it('retains the basic allocation exactly when all observed multipliers are neutr
   const a=calculate(undefined,{modifiers:evidence('안정')}),b=calculate(undefined,{modifiers:undefined});
   assert.equal(a.totalAllocatedKrw,100000);assert.equal(a.residualCashKrw,0);
   assert.deepEqual(a.rows.map(row=>row.allocationKrw),b.rows.map(row=>row.allocationKrw));
-  assert.equal(a.policy.version,'gyeol_fin_explainable_rebalance_v6');assert.equal(b.policy.version,'gyeol_fin_explainable_rebalance_base_v6');
+  assert.equal(a.policy.version,'gyeol_fin_explainable_rebalance_v7');assert.equal(b.policy.version,'gyeol_fin_explainable_rebalance_base_v7');
 });
 it('reconciles each rule to the approved baseline and final allocation, including redistribution and rounding', () => {
   const modifiers = {...evidence('안정'), fx: known({multiplier:.744, hot:false, observationCount:252}),
@@ -156,12 +156,19 @@ it('uses actual funding currency for FX rather than applying it again after a di
   // Each exact $50.005 gap caps at $50.00; the residual cent cannot fill a gap.
   assert.equal(result.buys,100);assert.equal(result.remainingCash,.01);
 });
-it('includes native USD sale proceeds in the funding-policy boundary even with KRW new money',()=>{
+it('includes foreign sales in the funding-policy boundary only when proceeds are reinvested',()=>{
   const at='2026-09-27T00:00:00Z';
   const input={reportingCurrency:'KRW',asOf:at,fx:[{base:'USD',quote:'KRW',rate:'1000',observedAt:at,fetchedAt:at,source:'test',kind:'daily_reference'}],maxFxAgeMs:86400000,trimDriftThresholdPct:12,minimumExecutionRatioPct:85,modifiers:evidence('안정'),funds:[{amount:'100000',currency:'KRW',at,source:'user',kind:'new_money'}],rows:[{...row('a'),maRuleEnabled:false,fxExposureType:'US_LISTED',value:{amount:'900',currency:'USD',at,source:'test'},cost:{amount:'400',currency:'USD',at,source:'test'}},{...row('b'),maRuleEnabled:false,fxExposureType:'US_LISTED',value:{amount:'100',currency:'USD',at,source:'test'},cost:null}]};
   const result=calculateCurrencyContribution(input);assert.equal(result.status,'ready');assert.ok(result.sales>0);
-  assert.equal(result.modifierEvidence.fundingBasis,'unsupported');
-  assert.equal(result.rows[1].modifierBreakdown.multipliers.fx.status,'unavailable');
+  assert.equal(result.modifierEvidence.fundingBasis,'KRW');
+  assert.equal(result.generalProceeds,result.sales);
+  const loss = structuredClone(input);
+  loss.rows[0].cost.amount = '1000';
+  const recycled = calculateCurrencyContribution(loss);
+  assert.equal(recycled.status,'ready');
+  assert.equal(recycled.priorityProceeds,recycled.sales);
+  assert.equal(recycled.modifierEvidence.fundingBasis,'unsupported');
+  assert.equal(recycled.rows[1].modifierBreakdown.multipliers.fx.status,'unavailable');
   assert.equal(result.minimumExecutionEvidenceAvailable,true);
 });
 it('blocks cash from another account without blocking unused or same-account cash',()=>{

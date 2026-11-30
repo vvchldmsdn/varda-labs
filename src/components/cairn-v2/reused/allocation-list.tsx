@@ -1,14 +1,18 @@
 "use client";
 
 import { useI18n } from "@/components/i18n/locale-provider";
+import { useContributionOrderResult } from "../contribution-order-context";
+import type { ContributionOrderBasis } from "@/lib/cairn-v2/contribution-order-plan";
 import { instrumentLabel } from "@/lib/instrument-display";
 import type { ReadyContribution } from "@/lib/cairn-v2/planning-contract";
 import styles from "./allocation-list.module.css";
 
 const rank = { buy: 0, trim: 1, hold: 2 };
 
-export function AdditionalContributionAllocationTable({ preview }: { preview: ReadyContribution }) {
+export function AdditionalContributionAllocationTable({ preview, basis }: { preview: ReadyContribution; basis?: ContributionOrderBasis }) {
   const { t, locale } = useI18n();
+  const {postOrderWeights, investedAfterOrdersKrw} = useContributionOrderResult(preview, basis);
+  const afterLabel = investedAfterOrdersKrw !== null ? t("주문 후", "After orders") : t("목표 배분 후", "After allocation");
   const won = new Intl.NumberFormat(locale === "en" ? "en-US" : "ko-KR", {
     style: "currency", currency: "KRW", maximumFractionDigits: 0,
   });
@@ -20,7 +24,7 @@ export function AdditionalContributionAllocationTable({ preview }: { preview: Re
   return <div className={`${styles.surface} ${styles.allocationList}`}>
     <div className={styles.listHeading} aria-hidden="true">
       <span>{t("종목 / 계좌", "Holding / account")}</span>
-      <span>{t("현재 → 투입 후", "Current → projected")}</span>
+      <span>{t("현재", "Current")} → {afterLabel}</span>
       <span>{t("계산 금액", "Plan amount")}</span>
     </div>
     <ul aria-label={t("종목별 배분 결과", "Allocation by holding")}>
@@ -36,7 +40,7 @@ export function AdditionalContributionAllocationTable({ preview }: { preview: Re
             <span>
               <span className="sr-only">{t("현재 비중 ", "Current weight ")}</span>{formatPercent(row.currentWeightPct)}
               <span aria-hidden="true">→</span>
-              <span className="sr-only">{t("투입 후 비중 ", "Projected weight ")}</span><strong>{formatPercent(row.postTopupWeightPct)}</strong>
+              <span className="sr-only">{afterLabel} </span><strong>{formatPercent(investedAfterOrdersKrw === null ? row.postTopupWeightPct : postOrderWeights?.get(row.allocationKey))}</strong>
             </span>
             <span>{row.trimReason === "target_unset" ? t("목표 비중 미설정", "Target unset") : t("목표", "Target") + " " + formatPercent(row.targetWeightPct)}</span>
           </div>
@@ -50,9 +54,14 @@ export function AdditionalContributionAllocationTable({ preview }: { preview: Re
         </li>;
       })}
     </ul>
+    <p>{investedAfterOrdersKrw === null
+      ? t("주문 수량을 모두 확인하면 주문 후 비중을 표시해요. 지금은 목표 매수·매도 금액 기준이에요.", "Weights use target trades until all order sizes are available.")
+      : investedAfterOrdersKrw === 0
+        ? t("주문 후 투자자산이 0원이어서 비중을 계산할 수 없어요.", "No invested holdings remain after these orders.")
+        : t("주문 후 비중은 지금과 매도 결제 후의 예상 수량을 모두 반영해요. 현금은 비중에서 제외해요.", "Weights include estimated buys and sales in both phases and exclude cash.")}</p>
   </div>;
 }
 
-function formatPercent(value: number) {
-  return Number.isFinite(value) ? `${value.toFixed(2)}%` : "—";
+function formatPercent(value: number | undefined) {
+  return value != null && Number.isFinite(value) ? `${value.toFixed(2)}%` : "—";
 }

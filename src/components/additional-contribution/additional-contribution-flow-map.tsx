@@ -14,12 +14,12 @@ type FlowMode = "final" | "strategic";
 export function AdditionalContributionFlowMap({
   cashAmountKrw,
   availableFundsKrw,
-  trimProceedsKrw,
+  reinvestedProceedsKrw,
   rows,
 }: {
   cashAmountKrw: number;
   availableFundsKrw: number;
-  trimProceedsKrw: number;
+  reinvestedProceedsKrw: number;
   rows: readonly AdditionalContributionFlowRow[];
 }) {
   const pt = usePortfolioText();
@@ -42,8 +42,8 @@ export function AdditionalContributionFlowMap({
           <CairnSectionTitle id="allocation-flow-title" className="mt-1 text-xl font-medium">
             <PortfolioText ko={"투입금 흐름"} />{" "}</CairnSectionTitle>
           <p className="mt-2 text-xs text-[var(--muted)]">
-            <PortfolioText ko={"신규"} />{" "}{formatKrw(cashAmountKrw)} {" "}<PortfolioText ko={"· 계산상 매도"} />{" "}
-            {formatKrw(trimProceedsKrw)}
+            <PortfolioText ko={"신규"} />{" "}{formatKrw(cashAmountKrw)} {" "}<PortfolioText ko={"· 재투자 매도대금"} />{" "}
+            {formatKrw(reinvestedProceedsKrw)}
           </p>
         </div>
 

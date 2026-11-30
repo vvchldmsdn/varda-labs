@@ -7,6 +7,7 @@ import { useI18n } from "@/components/i18n/locale-provider";
 import { MoneyInput } from "@/components/first-visit/money-input";
 import { formatMoney, parseMoneyInput, type Currency } from "@/lib/money";
 import { intlLocale } from "@/lib/i18n/locale";
+import { CURRENCY_CONTRIBUTION_VERSION } from "@/lib/currency-contribution";
 import { buildNativeContributionPlan, type NativeContributionContextResult, type NativeContributionDocument, type NativeContributionRequest, type SavedNativeContributionPlan } from "@/lib/native-contribution-plan";
 import { PlannedTrades } from "./additional-contribution/planned-trades";
 import {SaleExclusionPicker} from "./sale-exclusion-picker";
@@ -136,6 +137,7 @@ export function NativeContributionPlanner({ scopeKey, currency, accounts }: { sc
   }
   const document = shown?.document;
   const result = document?.result;
+  const poolsPurchases = result?.context.version === CURRENCY_CONTRIBUTION_VERSION;
   const frozenHoldings = new Map(document?.basis.input.rows.map(row => [row.allocationKey, row]));
   const nameFor = (key: string) => instrumentLabel({
     name: document?.basis.names[key],
@@ -191,14 +193,16 @@ export function NativeContributionPlanner({ scopeKey, currency, accounts }: { sc
         formatAmount={value => money(value, result.context.reportingCurrency)}
         english={locale === "en"}
       />
-      {result.sales > 0 && result.priorityProceeds != null && <p>{t("전액 재투자 A", "Priority reinvestment A")} {money(result.priorityProceeds, result.context.reportingCurrency)} · {t("일반 재투자 B", "General reinvestment B")} {money(result.generalProceeds, result.context.reportingCurrency)}</p>}
+      {result.sales > 0 && result.priorityProceeds != null && <p>{t("재투자 매도대금", "Sale proceeds for reinvestment")} {money(result.priorityProceeds, result.context.reportingCurrency)} · {poolsPurchases ? t("현금으로 보관할 매도대금", "Sale proceeds kept in cash") : t("일반 재투자 B", "General reinvestment B")} {money(result.generalProceeds, result.context.reportingCurrency)}</p>}
       {!shown.saved && <div className={plannerStyles.resultActions}>{saveAction}</div>}
       <details className={styles.method}><summary>{t("종목별 비중 변화", "Weight changes by holding")}</summary>
       {result.rows.map(row => <div className={styles.allocation} key={row.key}><strong>{nameFor(row.key)}{row.trimReason==="user_sale_excluded"?<small> · {t("매도 제외 · 이번 계산","Excluded from sales · this calculation")}</small>:null}</strong><span>{t("매수", "Buy")} {money(row.buy, result.context.reportingCurrency)} · {t("매도", "Sell")} {money(row.sell, result.context.reportingCurrency)}</span><small>{row.beforePct.toFixed(2)}% → {row.afterPct.toFixed(2)}% · {t("목표", "Target")} {row.targetPct}%</small></div>)}
       </details>
       {result.modifierEvidence?<details className={styles.method}><summary>{t('감액·보충 계산 근거','Reduction and topup evidence')}</summary>
         <p>{result.minimumExecutionEvidenceAvailable
-          ? t('신규 투자금과 일반 매도대금(B)에 최소매수비율을 적용하고, 부족분은 적격 종목의 목표까지 보충해요.', 'Apply the minimum buy ratio to new cash and ordinary proceeds (B), and top up eligible holdings within their target gaps.')
+          ? (poolsPurchases
+            ? t('재투자할 매도대금 전액과 신규 투자금의 최소매수분을 더해 보충 기준을 정해요.', 'The buy floor combines all reinvestable proceeds with the minimum share of new funding.')
+            : t('저장 당시에는 신규 투자금과 일반 매도대금(B)에 최소매수비율을 적용했어요.', 'This saved plan applied the minimum buy ratio to new funds and general sale proceeds (B).'))
           : result.modifierEvidence.fundingBasis !== 'KRW'
             ? t('이 계획은 외화 재원을 포함해 최소매수비율 보충을 적용하지 않았어요.', 'This plan includes foreign-currency funds, so its minimum buy top-up was unavailable.')
             : t('이 계획을 계산할 때는 보충 기준을 확인할 수 없었어요.', 'The minimum buy target was unavailable when this plan was calculated.')}</p>
@@ -218,7 +222,7 @@ export function NativeContributionPlanner({ scopeKey, currency, accounts }: { sc
       <SaleExclusionPicker english={locale==="en"} value={excludedSales} disabled={saving||deleting} onChange={keys=>{setSaleDraft({key:saleKey,keys});changed();}} options={context.input.rows.filter(row=>Number(row.value.amount)>0).map(row=>({key:row.allocationKey,label:instrumentLabel({name:context.names[row.allocationKey],...(row.metadata as {ticker?:string;market?:string})}),detail:[(row.metadata as {accountName?:string; ticker?:string; market?:string})?.accountName??context.scopeLabel,(row.metadata as {ticker?:string})?.ticker,row.value.currency].filter(Boolean).join(" · ")}))}/>
       <details className={plannerStyles.targets}><summary>{t("목표 비중과 계산 기준", "Target weights and calculation rules")}</summary>
       <div className={plannerStyles.targetList}>{context.input.rows.map(row => <div key={row.allocationKey}><span>{instrumentLabel({name:context.names[row.allocationKey],...(row.metadata as {ticker?:string;market?:string})})}</span> <strong>{row.targetWeightBps / 100}%</strong></div>)}</div>
-      <p className={styles.note}>{t("목표 0%로 전량매도할 때 수익이 확인되면 매도대금 전체가 B에 들어가요. 손실·보합·손익 미확인이면 A예요. 부분매도에서는 손실인 경우만 A예요. MA120은 원본 통화와 가격 기준이 일치하는 근거만 적용해요.", "For a 0% target, the entire proceeds of a profitable sale go to B. A loss, breakeven or unknown result funds A. Only loss-making partial sales fund A. MA120 applies only when currency and price basis agree.")}</p>
+      <p className={styles.note}>{t("손실 매도대금은 신규 투자금과 함께 배분하고, 수익 매도대금은 전액 현금으로 보관해요. 보합·손익 미확인은 목표 0% 전량매도면 재투자하고, 부분매도면 현금으로 남겨요.", "Loss-sale proceeds and new funds share one allocation. Profitable sales stay in cash. Breakeven or unknown sales fund purchases on a zero-target exit and stay in cash on a partial trim.")}</p>
       </details>
       <Link href={targetsHref}>{t("승인된 목표 비중 변경 →", "Edit approved targets →")}</Link>
       <div className={plannerStyles.actions}>

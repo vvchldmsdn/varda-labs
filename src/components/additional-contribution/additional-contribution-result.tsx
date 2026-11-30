@@ -69,7 +69,7 @@ export function AdditionalContributionFlowScene({
       <AdditionalContributionFlowMap
         cashAmountKrw={preview.cashAmountKrw}
         availableFundsKrw={preview.totalAvailableFundsKrw}
-        trimProceedsKrw={preview.totalTrimProceedsKrw}
+        reinvestedProceedsKrw={preview.priorityProceedsKrw ?? preview.totalTrimProceedsKrw}
         rows={view.flowRows}
       />
       <LocalizedElement aria-label="배분 요약" className="mt-7 border-y border-[var(--line)]" as="section" en={{"aria-label": portfolioEnglish("배분 요약")}}>

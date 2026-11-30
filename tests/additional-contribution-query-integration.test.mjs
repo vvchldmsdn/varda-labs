@@ -148,7 +148,7 @@ describe("additional contribution query to policy integration", () => {
     assert.ok(value.blockers.includes("valuation_identity_missing"));
   });
 
-  it("admits zero new money and assigns a profitable approved exit to ordinary funds", async () => {
+  it("admits a profitable exit with zero new money and rejects any withdrawal counted as purchase funding", async () => {
     const fixture = makeFixture();
     fixture.model.rows[0].targetWeightBps = 0;
     fixture.model.rows[1].targetWeightBps = 10000;
@@ -159,7 +159,17 @@ describe("additional contribution query to policy integration", () => {
     assert.equal(preview.cashAmountKrw,0);
     assert.equal(preview.priorityProceedsKrw,0);
     assert.equal(preview.generalProceedsKrw,fixture.model.rows[0].currentValueKrw);
-    assert.equal(preview.totalAllocatedKrw,preview.generalProceedsKrw);
+    assert.equal(preview.totalAllocatedKrw,0);
+    assert.equal(preview.totalAvailableFundsKrw,0);
+    assert.equal(preview.postTopupTotalKrw,fixture.model.rows[1].currentValueKrw);
+    const args = betaAdmission(fixture,preview);
+    assert.equal(adaptContribution(args).state,"ready");
+    for (const changed of [
+      {totalAvailableFundsKrw:preview.generalProceedsKrw,residualCashKrw:preview.generalProceedsKrw},
+      {postTopupTotalKrw:preview.currentPortfolioTotalKrw},
+    ]) {
+      assert.deepEqual(adaptContribution({...args,preview:{...args.preview,...changed}}).blockers,["planning_funding_invariant"]);
+    }
   });
 
   it("bridges a valid legacy vector to exact account and asset UUIDs including zero targets", async () => {
@@ -311,7 +321,7 @@ function betaAdmission(fixture, preview) {
   };
   return {preview:{...preview,policyVersion:"portfolio_target_policy_v1"},before:model,after:structuredClone(model),
     legacyBefore:null,legacyAfter:null,targets:{state:"ready"},
-    context:{mode:"domain",scope:scope.key,currency:"KRW"},serviceDate:preview.serviceDate,input:parseContributionInput("100000")};
+    context:{mode:"domain",scope:scope.key,currency:"KRW"},serviceDate:preview.serviceDate,input:parseContributionInput(String(preview.cashAmountKrw))};
 }
 
 function modelRow(ticker, currentValueKrw, targetWeightBps, overrides = {}) {

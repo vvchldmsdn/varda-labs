@@ -14,6 +14,7 @@ export type OrderSizingAsset = {
   krwPerCurrency?: number | string;
   fee: { fixedMinor: number; rateBps?: number; minimumMinor?: number };
   minPrincipalMinor?: number;
+  maxPrincipalMinor?: number;
   order: OrderSize;
 };
 
@@ -114,7 +115,7 @@ function positive(value: number | string | undefined) {
 function prepare(asset: OrderSizingAsset, wallet: number, availableMinor: number, budgetKrw: number, joint: boolean): PreparedAsset {
   const validAmount = joint ? (value:number) => Number.isFinite(value) && value >= 0 && value <= MAX_INPUT : money;
   if (!validAmount(asset.targetKrw) || !validAmount(asset.maxPrincipalKrw) || !isCurrency(asset.currency) ||
-    !money(asset.minPrincipalMinor ?? 0) || !money(asset.fee?.fixedMinor) || !money(asset.fee.minimumMinor ?? 0) ||
+    !money(asset.minPrincipalMinor ?? 0) || !money(asset.maxPrincipalMinor ?? 0) || !money(asset.fee?.fixedMinor) || !money(asset.fee.minimumMinor ?? 0) ||
     !money(asset.fee.rateBps ?? 0) || (asset.fee.rateBps ?? 0) > 10_000) throw new Error("invalid_asset");
   const rate = asset.currency === "KRW" ? Decimal.from(1) : positive(asset.krwPerCurrency);
   if (asset.currency === "KRW" && asset.krwPerCurrency !== undefined && positive(asset.krwPerCurrency).compare(1) !== 0)
@@ -154,7 +155,7 @@ function prepare(asset: OrderSizingAsset, wallet: number, availableMinor: number
       principalKrw, feeKrw, spentKrw: principalKrw + feeKrw };
   }
   const maxKrw = Decimal.from(Math.min(budgetKrw, asset.maxPrincipalKrw));
-  const nativeLimit = minimum(BigInt(availableMinor), maxKrw.div(krwPerMinor).minor("KRW", "floor"));
+  const nativeLimit = minimum(BigInt(Math.min(availableMinor,asset.maxPrincipalMinor ?? availableMinor)), maxKrw.div(krwPerMinor).minor("KRW", "floor"));
   let maxLots = (nativeLimit * lotMinor.d) / lotMinor.n;
   const minNative = BigInt(Math.max(1, asset.minPrincipalMinor ?? 0));
   const minLots = ((minNative - ONE) * lotMinor.d) / lotMinor.n + ONE;
@@ -540,11 +541,16 @@ export function sizeAdditionalContributionOrders(input: SizingInput): OrderSizin
 }
 
 
-/** A settled-cash order retains the original target lot range. Permit lower
- * whole lots only when those choices cannot be funded together. */
+/** The allocation is a preference. The permitted gap and the available
+ * native cash bound all executable lots, including those below the target. */
 export function sizeImmediateContributionOrders(input: SizingInput) {
-  const result = sizeAdditionalContributionOrders(input);
-  if (result.status !== "unavailable" || result.reason !== "no_feasible_combination") return {result, relaxed:false};
-  const assets = input.assets.map(asset => asset.order.kind === "whole" ? {...asset, order:{...asset.order, allowLower:true}} : asset);
-  return {result:sizeAdditionalContributionOrders({...input,assets}), relaxed:true};
+  const assets = input.assets.map(asset => asset.order.kind === "whole" ? {...asset, order:{...asset.order, upToGap:true}} : asset);
+  const result = sizeAdditionalContributionOrders({...input,assets});
+  const relaxed = result.status !== "unavailable" && result.orders.some((order,index) => {
+    const asset = assets[index];
+    if (asset.order.kind !== "whole") return false;
+    const price = Decimal.from(asset.order.unitPrice).mul(asset.krwPerCurrency ?? 1);
+    return Decimal.from(asset.targetKrw).div(price).minor("KRW","floor") > BigInt(order.quantity!);
+  });
+  return {result, relaxed};
 }

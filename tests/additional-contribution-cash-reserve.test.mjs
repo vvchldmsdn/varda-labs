@@ -79,11 +79,27 @@ describe("explicit new-cash reserve comparison", () => {
     assert.equal(baseline.totalTrimProceedsKrw, 70000);
     const result = compare({ baseline, mode: "enabled", reserveRatioPct: 100 });
     assert.equal(result.status, "ready");
-    assert.equal(result.scenarioAllocatedKrw, 70000);
+    assert.equal(baseline.generalProceedsKrw, 70000);
+    assert.equal(result.scenarioAllocatedKrw, 0);
     assert.equal(result.scenarioResidualCashKrw, 200000);
     assert.equal(result.baseline, baseline);
     assert.equal(result.rows.find(row => row.allocationKey === "a").trimAmountKrw, 70000);
     assert.equal(baseline.rows.find(row => row.allocationKey === "b").costBasisKrw, null);
+    conserve(result);
+  });
+
+  it("keeps sale cash separate and reserves only the new-money portion of pooled buys", () => {
+    const baseline = {cashAmountKrw: 100, totalTrimProceedsKrw: 90, generalProceedsKrw: 50,
+      totalAllocatedKrw: 120, residualCashKrw: 20,
+      rows: [{allocationKey: "a", allocationKrw: 90, priorityBuyKrw: 30, trimAmountKrw: 0},
+        {allocationKey: "b", allocationKrw: 30, priorityBuyKrw: 10, trimAmountKrw: 0},
+        {allocationKey: "trim", allocationKrw: 0, trimAmountKrw: 90}]};
+    const result = compare({baseline, mode: "enabled", reserveRatioPct: 50});
+    assert.equal(result.status, "ready");
+    assert.equal(result.totalAdditionalReserveKrw, 30);
+    assert.equal(result.scenarioAllocatedKrw, 90);
+    assert.equal(result.scenarioResidualCashKrw, 50);
+    assert.deepEqual(result.rows.map(row => row.trimFundedBuyKrw), [30, 10, 0]);
     conserve(result);
   });
 
@@ -121,9 +137,10 @@ function fixture() {
     rows: Object.freeze([{ allocationKey: "a", allocationKrw: 90, trimAmountKrw: 0 }, { allocationKey: "b", allocationKrw: 30, trimAmountKrw: 0 }, { allocationKey: "trim", allocationKrw: 0, trimAmountKrw: 50 }].map(Object.freeze)) });
 }
 function conserve(result) {
-  assert.equal(result.scenarioAllocatedKrw + result.scenarioResidualCashKrw, result.baseline.cashAmountKrw + result.baseline.totalTrimProceedsKrw);
+  const recycledSales = result.baseline.totalTrimProceedsKrw - (result.baseline.generalProceedsKrw ?? 0);
+  assert.equal(result.scenarioAllocatedKrw + result.scenarioResidualCashKrw, result.baseline.cashAmountKrw + recycledSales);
   assert.equal(result.rows.reduce((sum, row) => sum + row.scenarioNewCashFundedBuyKrw, 0) + result.scenarioNewCashResidualKrw, result.baseline.cashAmountKrw);
-  assert.equal(result.rows.reduce((sum, row) => sum + row.trimFundedBuyKrw, 0) + result.scenarioTrimCashResidualKrw, result.baseline.totalTrimProceedsKrw);
+  assert.equal(result.rows.reduce((sum, row) => sum + row.trimFundedBuyKrw, 0) + result.scenarioTrimCashResidualKrw, recycledSales);
 }
 function row(allocationKey, currentValueKrw, costBasisKrw) {
   return { allocationKey, currentValueKrw, costBasisKrw, buyable: true, targetWeightBps: 5000, maAssetClass: "other", assetType: "etf",

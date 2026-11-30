@@ -4,7 +4,7 @@ import type { NativeCostLot } from "./native-portfolio-ledger.ts";
 import { Decimal, MINOR_DIGITS, moneyFromMinor, type Currency } from "./money.ts";
 import type { ContributionModifiers } from './additional-contribution-modifiers.ts';
 
-export const CURRENCY_CONTRIBUTION_VERSION = "explainable_contribution_currency_v1";
+export const CURRENCY_CONTRIBUTION_VERSION = "explainable_contribution_currency_v2";
 export type ContributionMoneyEvidence = { amount: string; currency: Currency; at: string; source: string; kind?: "new_money" | "native_cash"; accountId?: string };
 type MoneyEvidence = ContributionMoneyEvidence;
 export type CurrencyContributionInput = {
@@ -61,7 +61,7 @@ function calculateCurrencyContributionChecked(input: CurrencyContributionInput) 
   const policyInput = { ...(input.excludedSellKeys?.length ? {excludedSellKeys:input.excludedSellKeys} : {}), rows, cashAmountKrw: Number(units), trimDriftThresholdPct: input.trimDriftThresholdPct, minimumExecutionRatioPct: input.minimumExecutionRatioPct };
   const baseline = calculateExplainableAdditionalContribution(policyInput);
   if (baseline.status !== "ready") return { status: "blocked" as const, reason: baseline.blockers.join(",") };
-  const foreignProceeds = baseline.rows.some(row => row.saleBucket === 'B' && row.trimAmountKrw > 0 && input.rows.find(original => original.allocationKey === row.allocationKey)?.value.currency !== 'KRW');
+  const foreignProceeds = baseline.rows.some(row => row.saleBucket === 'A' && row.trimAmountKrw > 0 && input.rows.find(original => original.allocationKey === row.allocationKey)?.value.currency !== 'KRW');
   const fundingBasis = !foreignProceeds && input.funds.filter(fund=>Decimal.from(fund.amount).compare(0)>0).every(fund=>fund.currency==='KRW') ? 'KRW' : 'unsupported';
   const result = input.modifiers ? calculateExplainableAdditionalContribution({ ...policyInput, modifiers:{...input.modifiers,fundingBasis} }) : baseline;
   if (result.status !== "ready") return { status: "blocked" as const, reason: result.blockers.join(",") };
