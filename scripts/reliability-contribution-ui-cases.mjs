@@ -51,7 +51,7 @@ export async function runContributionUiCases({page,check,admin,owner,account,ass
     await result.getByText('감액·보충 계산 근거',{exact:true}).click();
     const evidence = result.locator('details[open]');
     for(const label of ['환율','위험기여'])await expect(evidence).toContainText(label);
-    for(const label of ['시장 국면','뉴스'])await expect(evidence).not.toContainText(label);
+    for(const label of ['시장 국면','뉴스','성과'])await expect(evidence).not.toContainText(label);
     await expect(result.locator('details[open]')).toContainText('근거 부족 · 미적용');
     for (const width of [1440,390,320]) {
       await page.setViewportSize({width,height:width===1440?900:844});
@@ -98,8 +98,8 @@ export async function runContributionUiCases({page,check,admin,owner,account,ass
     const result=planner.locator(`[id="native-plan-${savedId}"]`);
     await expect(result.getByRole('heading',{name:'Saved plan · KRW',exact:true})).toBeVisible();
     await result.getByText('Reduction and topup evidence',{exact:true}).click();
-    for(const label of ['FX','Risk contribution','Performance'])await expect(result.locator('details[open]')).toContainText(label);
-    for(const label of ['Market regime','News'])await expect(result.locator('details[open]')).not.toContainText(label);
+    for(const label of ['FX','Risk contribution'])await expect(result.locator('details[open]')).toContainText(label);
+    for(const label of ['Market regime','News','Performance'])await expect(result.locator('details[open]')).not.toContainText(label);
     await expect(result).toContainText('Missing evidence · not applied');
     await expect(result).toContainText('10,000');
     for (const width of [1440,390,320]) {
