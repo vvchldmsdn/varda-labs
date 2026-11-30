@@ -127,6 +127,7 @@ export type PortfolioStructureResult = {
   selectedAccount: PortfolioStructureAccount;
   identityScope: PortfolioStructureIdentityScope;
   usdKrwRate: number | null;
+  usdKrwObservedAt?: string | null;
   totalValueKrw: number;
   includedHoldingCount: number;
   excludedHoldingCount: number;
@@ -151,6 +152,7 @@ export type BuildPortfolioStructureInput = {
   groupMembers?: PortfolioStructureGroupMemberInput[];
   liveQuotes?: PortfolioStructureLiveQuoteInput[];
   usdKrwRate?: string | number | null;
+  usdKrwObservedAt?: string | null;
   selectedAccount?: PortfolioStructureAccount;
   assetSelection?: "legacy_account_filter" | "preselected";
   identityScope?: PortfolioStructureIdentityScope;
@@ -169,6 +171,7 @@ export function buildPortfolioStructure({
   groupMembers = [],
   liveQuotes = [],
   usdKrwRate,
+  usdKrwObservedAt,
   selectedAccount = "brokerage",
   assetSelection = "legacy_account_filter",
   identityScope,
@@ -226,6 +229,7 @@ export function buildPortfolioStructure({
         ? "cross_account_exposure"
         : "account_scoped"),
     usdKrwRate: usdKrw,
+    usdKrwObservedAt,
     totalValueKrw,
     includedHoldingCount: weightedHoldingRows.length,
     excludedHoldingCount: exclusions.length,

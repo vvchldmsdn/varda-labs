@@ -14,9 +14,9 @@ export function formatOrderUnitPrice(quote: Quote, t: Translate): string {
   return quote.unit === "gram" ? t(`1g당 ${money}`, `${money}/g`) : t(`1주당 ${money}`, `${money}/share`);
 }
 
-export function formatBuyQuantity(order: SizedContributionOrder, quote: Quote, t: Translate): string {
-  if (order.quantity !== null || order.principalMinor === 0) {
-    const quantity = order.quantity ?? "0";
+export function formatBuyQuantity(order: SizedContributionOrder | undefined, quote: Quote, t: Translate): string {
+  if (!order || order.quantity !== null || order.principalMinor === 0) {
+    const quantity = order?.quantity ?? "0";
     if (quote.unit === "gram") return `${quantity}g`;
     return t(`${quantity}주`, quantity === "1" ? "1 share" : `${quantity} shares`);
   }

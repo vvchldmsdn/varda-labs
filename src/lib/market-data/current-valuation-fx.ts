@@ -1,6 +1,7 @@
 import { fxFactor, type FxEvidence } from "../currency-valuation.ts";
 import { Decimal } from "../money.ts";
 
+export const RECENT_FX_OBSERVATION_LIMIT = 260;
 export const CURRENT_VALUATION_FX_MAX_AGE_MS = 3 * 86_400_000;
 
 type ProviderRow = {

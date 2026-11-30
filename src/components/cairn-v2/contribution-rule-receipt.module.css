@@ -10,6 +10,10 @@
 .title, .floor { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .title h3 { font-size: 1rem; font-weight: 650; }
 .title > strong { font-size: 1.25rem; letter-spacing: -.03em; }
+.timing { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.timing > div { display: flex; gap: 5px; align-items: baseline; font-size: .83rem; }
+.timing dt { color: var(--muted); }
+.timing dd { font-weight: 600; }
 .totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 14px 12px; border-radius: 12px; background: var(--wash); }
 .totals dt, .holding small, .note, .neutral summary, .other > summary, .body p { color: var(--muted); font-size: .78rem; }
 .totals dd { margin-top: 4px; font-weight: 650; font-size: .94rem; }

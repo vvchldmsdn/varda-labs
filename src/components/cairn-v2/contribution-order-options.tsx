@@ -7,7 +7,7 @@ import { useI18n } from "@/components/i18n/locale-provider";
 import { SALE_EXCLUSION_LIMIT } from "@/lib/additional-contribution-sale-exclusions";
 import { instrumentLabel } from "@/lib/instrument-display";
 import {
-  canUseFractionalOrders, defaultContributionOrderRule, fractionalShareStep, withFractionalOrders,
+  canUseFractionalOrders, contributionCashWallets, defaultContributionOrderRule, fractionalShareStep, withFractionalOrders,
   type ContributionOrderOption, type ContributionOrderRule, type ContributionOrderSettings,
 } from "@/lib/cairn-v2/contribution-order-plan";
 import styles from "./contribution-order-options.module.css";
@@ -31,9 +31,13 @@ function NumericField({label, value, onChange}: {label: string; value: string; o
   </Field>;
 }
 
-export function ContributionOrderOptions({options, settings, excluded, onSettings, onExclude, signs, onSigns}: {
+export function cashWalletsForOptions(options: readonly ContributionOrderOption[], allowFx: boolean) {
+  return contributionCashWallets(options.filter(option => option.canBuy && option.unit !== null && option.currency !== null), allowFx);
+}
+
+export function ContributionOrderOptions({options, allowFx = true, settings, excluded, onSettings, onExclude, signs, onSigns}: {
   signs: string; onSigns: (value: string) => void;
-  options: readonly ContributionOrderOption[]; settings: ContributionOrderSettings; excluded: readonly string[];
+  options: readonly ContributionOrderOption[]; allowFx?: boolean; settings: ContributionOrderSettings; excluded: readonly string[];
   onSettings: (settings: ContributionOrderSettings) => void; onExclude: (keys: string[]) => void;
 }) {
   const {t} = useI18n();
@@ -43,7 +47,7 @@ export function ContributionOrderOptions({options, settings, excluded, onSetting
   const editable = options.filter(option => option.canBuy && option.unit !== null && option.currency !== null);
   const active = editable.find(option => option.key === advancedKey) ?? editable[0];
   const activeRule = active && (settings.rules[active.key] ?? defaultContributionOrderRule);
-  const wallets = [...new Map(editable.map(option => [option.walletKey, option])).values()];
+  const wallets = cashWalletsForOptions(options, allowFx);
   const excludedKeys = new Set(excluded);
   const pnlSigns = new Map(signs.split(",").filter(Boolean).map(entry => { const [key, sign] = entry.split("="); return [key, sign] as const; }));
   const query = search.trim().toLowerCase();

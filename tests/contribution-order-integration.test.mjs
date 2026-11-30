@@ -15,16 +15,17 @@ const allocation = (ticker, allocationKrw, extra = {}) => ({
   allocationKey: ticker, ticker, name: ticker, accountCode: "account", accountName:"Synthetic account", market: "korea", assetType: "etf",
   currency: "KRW", allocationKrw, baseNeedKrw: allocationKrw * 2, trimAmountKrw: 0, ...extra,
 });
+const observedAt = "2026-11-30T01:00:00.000Z";
 const holding = (row, currentPrice, quantity = 1) => ({...row, account:row.accountCode, currentPrice, quantity});
 function scenario(rows, holdingRows, options = {}) {
   return buildContributionOrderBasis({cashAmountKrw:1_000_000,totalAllocatedKrw:rows.reduce((sum,row) => sum + row.allocationKrw,0), rows, ...options},
-    {structure:{holdingRows,usdKrwRate:1500}});
+    {structure:{holdingRows,usdKrwRate:1500,usdKrwObservedAt:observedAt}});
 }
 
-test("A requires a matching settlement wallet and a feasible lot before releasing the sale", () => {
+test("A requires a same-account feasible order and may convert its sale currency", () => {
   const exit = allocation("EXIT",0,{trimAmountKrw:100,requestedTrimKrw:100,trimReason:"eligible_zero_target_exit",saleBucket:"A",targetWeightPct:0});
   for (const [price,account,currency,allowed] of [[25,"account","KRW",true],[30,"account","KRW",true],
-    [25,"elsewhere","KRW",false],[0.01,"account","USD",false]]) {
+    [25,"elsewhere","KRW",false],[0.01,"account","USD",true]]) {
     const buy = allocation("BUY",100,{priorityBuyKrw:100,accountCode:account,currency});
     const basis = scenario([exit,buy],[holding(exit,100,1),holding(buy,price,0)],{cashAmountKrw:0,priorityProceedsKrw:100});
     const projected = projectContributionOrderPlan(basis,defaultContributionOrderSettings);
@@ -92,6 +93,132 @@ test("A chooses the highest investable whole-lot combination within each target 
   }
 });
 
+test("the primary basket sizes all four KRW and USD positions from the full sale amount", () => {
+  const budget = 1_089_200;
+  const sell = allocation("EXIT",0,{trimAmountKrw:budget, requestedTrimKrw:budget, saleBucket:"A",targetWeightPct:0});
+  const rows = [
+    ["KODEX",566947,730000,79625,"KRW"],["DIT",70069,90000,12370,"KRW"],
+    ["VXUS",301453,400000,79.52,"USD"],["TMDX",150731,250000,96.18,"USD"],
+  ].map(([key,amount,cap,price,currency]) => ({
+    row:allocation(key,amount,{currency,market:currency==="USD" ? "us" : "korea",priorityBuyKrw:amount,baseNeedKrw:cap}),price,
+  }));
+  const basis = scenario([sell,...rows.map(x=>x.row)],[holding(sell,budget),...rows.map(x=>holding(x.row,x.price))],
+    {cashAmountKrw:0,priorityProceedsKrw:budget});
+  const plan = projectContributionOrderPlan(basis,{...defaultContributionOrderSettings,
+    rules:{VXUS:withFractionalOrders(defaultContributionOrderRule,true)}});
+  assert.equal(plan.result.principalKrw,0);
+  assert.equal(plan.sales[0].principalKrw,budget);
+  // Exact zero-residual solutions exist. These whole lots and USD cents
+  // minimize the total absolute deviation among those solutions at 1,500 KRW/USD.
+  assert.deepEqual(Object.fromEntries(plan.conditionalBuys.map(x=>[x.key,x.principalKrw])),{
+    KODEX:557375, DIT:74220, VXUS:313335, TMDX:144270,
+  });
+  assert.equal(plan.conditionalBuys.reduce((n,x)=>n+x.spentKrw,0),budget);
+  assert.deepEqual(plan.conversions.map(x=>[x.phase,x.from,x.krw,x.usdMinor]),[["settlement","KRW",457605,30507]]);
+});
+
+test("a stale fallback rate cannot fund a USD order or stop a priced KRW order", () => {
+  const kr = allocation("KR",40000), us = allocation("US",60000,{currency:"USD",market:"us"});
+  const basis = buildContributionOrderBasis({rows:[kr,us],cashAmountKrw:100000,totalAllocatedKrw:100000},{
+    structure:{holdingRows:[holding(kr,40000),holding(us,20)],usdKrwRate:1500,usdKrwObservedAt:null},
+  });
+  const plan = projectContributionOrderPlan(basis,defaultContributionOrderSettings);
+  assert.equal(basis.usdKrw,null);
+  assert.deepEqual(basis.unavailable,["US"]);
+  assert.deepEqual(plan.result.orders.filter(row=>row.principalMinor).map(row=>row.key),["KR"]);
+  assert.deepEqual(plan.conversions,[]);
+});
+
+test("joint settlement converts only the shortfall after using same-account USD proceeds", () => {
+  const sellKrw = allocation("SELL-KR",0,{trimAmountKrw:60000,saleBucket:"A",targetWeightPct:0});
+  const sellUsd = allocation("SELL-US",0,{currency:"USD",market:"us",trimAmountKrw:40000,saleBucket:"A",targetWeightPct:0});
+  const kr = allocation("KR",40000,{priorityBuyKrw:40000}), us = allocation("US",60000,{
+    currency:"USD",market:"us",priorityBuyKrw:60000});
+  const basis = buildContributionOrderBasis({rows:[sellKrw,sellUsd,kr,us],cashAmountKrw:0,totalAllocatedKrw:100000,priorityProceedsKrw:100000},{
+    structure:{holdingRows:[holding(sellKrw,60000),holding(sellUsd,40),holding(kr,40000),holding(us,60)],usdKrwRate:1000,usdKrwObservedAt:observedAt},
+  });
+  const plan = projectContributionOrderPlan(basis,defaultContributionOrderSettings);
+  assert.deepEqual(plan.conditionalBuys.map(x=>[x.key,x.quantity]).sort(),[["KR","1"],["US","1"]]);
+  assert.deepEqual(plan.conversions.map(x=>[x.from,x.krw,x.usdMinor]),[["KRW",20000,2000]]);
+  assert.equal(plan.result.spentKrw,0);
+});
+
+test("USD sale proceeds can buy a KRW lot after settlement within the same account", () => {
+  const usd = allocation("SELL",0,{currency:"USD",market:"us",trimAmountKrw:90000,saleBucket:"A",targetWeightPct:0});
+  const kr = allocation("KR",90000,{priorityBuyKrw:90000});
+  const basis = scenario([usd,kr],[holding(usd,60),holding(kr,30000)],{cashAmountKrw:0,priorityProceedsKrw:90000});
+  const plan = projectContributionOrderPlan(basis,defaultContributionOrderSettings);
+  assert.equal(plan.result.spentKrw,0);
+  assert.deepEqual(plan.conditionalBuys.map(x=>[x.key,x.quantity]),[["KR","3"]]);
+  assert.deepEqual(plan.conversions.map(x=>[x.phase,x.from,x.krw,x.usdMinor]),[["settlement","USD",90000,6000]]);
+});
+
+test("caps and fractional eligibility apply across immediate and post-sale USD purchases together", () => {
+  const sell = allocation("EXIT",0,{trimAmountKrw:100000,requestedTrimKrw:100000,saleBucket:"A",targetWeightPct:0});
+  const local = allocation("KR",40000,{priorityBuyKrw:40000,baseNeedKrw:40000});
+  const usd = allocation("USD",90000,{priorityBuyKrw:60000,baseNeedKrw:100000,currency:"USD",market:"us"});
+  const basis = scenario([sell,local,usd],[holding(sell,100000),holding(local,40000),holding(usd,20)],{
+    cashAmountKrw:30000,priorityProceedsKrw:100000});
+  const rule = {...defaultContributionOrderRule,capKrw:"75000"};
+  for (const [fractional,usdPrincipal] of [[false,60000],[true,75000]]) {
+    const plan = projectContributionOrderPlan(basis,{...defaultContributionOrderSettings,
+      rules:{USD:withFractionalOrders(rule,fractional)}});
+    const buys = [...plan.result.orders,...plan.conditionalBuys];
+    assert.equal(buys.filter(row=>row.key==="USD").reduce((sum,row)=>sum+row.principalKrw,0),usdPrincipal);
+    assert.equal(buys.filter(row=>row.key==="KR").reduce((sum,row)=>sum+row.principalKrw,0),40000);
+    assert.ok(plan.result.spentKrw <= 30000);
+    assert.ok(plan.conditionalBuys.reduce((sum,row)=>sum+row.spentKrw,0) <= 100000 + plan.reservedKrw);
+  }
+});
+
+test("a same-account USD purchase releases a KRW A sale on the main plan", () => {
+  const policy = {
+    cashAmountKrw:0,minimumExecutionRatioPct:80,trimDriftThresholdPct:12,
+    rows:[["EXIT",90000,0],["BUY",100000,10000]].map(([allocationKey,currentValueKrw,targetWeightBps]) => ({
+      allocationKey,currentValueKrw,costBasisKrw:null,targetWeightBps,buyable:true,assetType:"etf",
+      maAssetClass:"other",maRuleEnabled:false,ma120Evidence:{status:"unavailable",distanceFromMaPct:null},metadata:null,
+    })),
+  };
+  const preview = calculateExplainableAdditionalContribution(policy);
+  const rows = preview.rows.map(row => allocation(row.allocationKey,row.allocationKrw,{
+    ...row,currency:row.allocationKey==="BUY"?"USD":"KRW",targetWeightPct:row.targetWeightBps/100,
+  }));
+  const basis = scenario(rows,rows.map(row=>holding(row,row.allocationKey==="BUY"?20:90000)),{
+    ...preview,rows,executionPolicy:policy,
+  });
+  const plan = projectContributionOrderPlan(basis,defaultContributionOrderSettings);
+  assert.deepEqual(plan.sales.map(sale=>sale.key),["EXIT"]);
+  assert.equal(plan.result.principalKrw,0);
+  assert.deepEqual(plan.conditionalBuys.map(x=>[x.key,x.quantity]),[["BUY","3"]]);
+  assert.deepEqual(plan.conversions.map(x=>[x.phase,x.from,x.krw]),[["settlement","KRW",90000]]);
+});
+
+test("ordinary sale proceeds convert only within approved buy amounts", () => {
+  const exit = allocation("EXIT",0,{trimAmountKrw:100000,requestedTrimKrw:100000,saleBucket:"B",targetWeightPct:0});
+  const buy = allocation("BUY",80000,{baseNeedKrw:200000,currency:"USD"});
+  const basis = scenario([exit,buy],[holding(exit,100000),holding(buy,10)],{cashAmountKrw:0});
+  const plan = projectContributionOrderPlan(basis,defaultContributionOrderSettings);
+  assert.equal(plan.sales.length,1);
+  assert.equal(plan.result.principalKrw,0);
+  assert.deepEqual(plan.conversions.map(x=>[x.phase,x.from,x.krw]),[["settlement","KRW",75000]]);
+  assert.equal(plan.settlementWallets.find(x=>x.currency==="KRW").bMinor,25000);
+  assert.equal(plan.conditionalBuys[0].quantity,"5");
+});
+
+test("both sale pools may complete a USD share while the ordinary reduction stays reserved", () => {
+  const sellA = allocation("SELL_A",0,{trimAmountKrw:40000,requestedTrimKrw:40000,saleBucket:"A",targetWeightPct:0});
+  const sellB = allocation("SELL_B",0,{trimAmountKrw:30000,requestedTrimKrw:30000,saleBucket:"B",targetWeightPct:0});
+  const buy = allocation("BUY",60000,{priorityBuyKrw:40000,baseNeedKrw:150000,currency:"USD"});
+  const basis = scenario([sellA,sellB,buy],[holding(sellA,40000),holding(sellB,30000),holding(buy,40)],{
+    cashAmountKrw:0,priorityProceedsKrw:40000,
+  });
+  const plan = projectContributionOrderPlan(basis,defaultContributionOrderSettings);
+  assert.deepEqual(plan.sales.map(row=>row.key).sort(),["SELL_A","SELL_B"]);
+  assert.equal(plan.settlementWallets.find(x=>x.currency==="KRW").bMinor,10000);
+  assert.deepEqual(plan.conversions.map(x=>[x.phase,x.from,x.krw]),[["settlement","KRW",60000]]);
+  assert.deepEqual(plan.conditionalBuys.map(x=>[x.key,x.quantity]),[["BUY","1"]]);
+});
+
 test("buy minimum does not veto a sale, and both sale buckets require positive net proceeds", () => {
   for (const bucket of ["A","B"]) {
     const exit = allocation("EXIT",0,{trimAmountKrw:100,requestedTrimKrw:100,saleBucket:bucket,targetWeightPct:0});
@@ -118,6 +245,66 @@ test("combines both pools for one whole unit after settlement without counting t
   assert.deepEqual(limited.sales,[]);
   assert.deepEqual(limited.conditionalBuys,[]);
 });
+test("a whole-lot upfront order exhausts the common ordinary budget across settlement and FX", () => {
+  const policy = {
+    cashAmountKrw:100000, minimumExecutionRatioPct:50, trimDriftThresholdPct:12,
+    rows:[["EXIT",0],["KR",5000],["US",5000]].map(([key, weight]) => ({
+      allocationKey:key, targetWeightBps:weight, currentValueKrw:100000, costBasisKrw:80000,
+      assetType:"etf", maAssetClass:"thematic", maRuleEnabled:true, buyable:true, metadata:null,
+      ma120Evidence:{status:"below_ma",distanceFromMaPct:-8},
+    })),
+  };
+  const allocationPlan = calculateExplainableAdditionalContribution(policy);
+  assert.equal(allocationPlan.generalProceedsKrw,100000);
+  assert.equal(allocationPlan.totalAllocatedKrw,100000);
+  const rows = allocationPlan.rows.map(row => allocation(row.allocationKey,row.allocationKrw,{
+    ...row, targetWeightPct:row.targetWeightBps/100,
+    ...(row.allocationKey==="US" ? {currency:"USD", market:"us"} : {}),
+  }));
+  for (const [usdPrice,upfront] of [[10,60000],[40,100000]]) {
+    const basis = scenario(rows, rows.map(row => holding(row,row.currency==="USD" ? usdPrice : 100000)), {
+      ...allocationPlan, rows, executionPolicy:policy,
+    });
+    const plan = projectContributionOrderPlan(basis,{...defaultContributionOrderSettings,useCashLimits:true,
+      cashByWallet:{"account:KRW":"100000","account:USD":"0"}});
+    assert.equal(plan.result.principalKrw,upfront);
+    assert.equal(plan.sales[0].principalKrw,100000);
+    assert.deepEqual(plan.conditionalBuys,[]);
+    assert.equal(plan.settlementWallets[0].bMinor,100000);
+    assert.deepEqual(plan.conversions.map(x=>[x.phase,x.krw]),usdPrice === 10 ? [["immediate",60000]] : []);
+  }
+});
+
+test("the FX holding cap uses previous USD cents before rounding them for display", () => {
+  const sell = allocation("SELL",0,{trimAmountKrw:1340,requestedTrimKrw:1340,saleBucket:"A",targetWeightPct:0});
+  const buy = allocation("BUY",2679,{priorityBuyKrw:1340,baseNeedKrw:3000,currency:"USD",market:"us"});
+  const basis = buildContributionOrderBasis({rows:[sell,buy],cashAmountKrw:1339,totalAllocatedKrw:2679,priorityProceedsKrw:1340},
+    {structure:{holdingRows:[holding(sell,1340),holding(buy,1)],usdKrwRate:1338.5,usdKrwObservedAt:observedAt}});
+  const run = capKrw => projectContributionOrderPlan(basis,{...defaultContributionOrderSettings,
+    rules:{BUY:{...defaultContributionOrderRule,capKrw}}});
+  const plan = run("2677");
+  const units = plan=>[...plan.result.orders,...plan.conditionalBuys].reduce((n,x)=>n+Number(x.quantity),0);
+  assert.equal(units(plan),2);
+  assert.equal(units(run("2676")),1);
+});
+
+test("each account uses only its proceeds and the remaining shared spending limit", () => {
+  const rows = ["east","west"].flatMap(accountCode => [
+    allocation(accountCode+"-EXIT",0,{accountCode,saleBucket:"B",targetWeightPct:0,trimAmountKrw:90000}),
+    allocation(accountCode+"-USD",30000,{accountCode,market:"us",currency:"USD"}),
+  ]);
+  const quotes = rows.map(row => holding(row,row.currency==="USD" ? 10 : 90000));
+  const basis = scenario(rows,quotes,{cashAmountKrw:0});
+  const plan = projectContributionOrderPlan(basis,defaultContributionOrderSettings);
+  assert.equal(plan.result.principalKrw,0);
+  assert.deepEqual(plan.conversions.map(x=>[x.accountKey,x.krw]),[["east",30000],["west",30000]]);
+  assert.deepEqual(plan.conditionalBuys.map(x=>[x.key,x.spentKrw]),[["east-USD",30000],["west-USD",30000]]);
+  assert.deepEqual(plan.settlementWallets.filter(x=>x.currency==="KRW").map(x=>x.bMinor),[60000,60000]);
+  const sharedCap = projectContributionOrderPlan({...basis,ordinaryBudgetKrw:45000},defaultContributionOrderSettings);
+  assert.deepEqual(sharedCap.conversions.map(x=>x.krw),[30000,15000]);
+  assert.ok(sharedCap.approximateReinvestment);
+});
+
 test("a deferred exit releases its target gap for ordinary funds under the original buying rules", () => {
   const inputRow = (key, value, weight, buyable) => ({
     allocationKey:key, currentValueKrw:value, targetWeightBps:weight, buyable, costBasisKrw:value,
@@ -160,7 +347,7 @@ test("receipt separates today's zero executable buy from the post-settlement A o
     h(ContributionOrderPreview,{basis,preview,formatWon:n=>n+"원",onIncludeCash:()=>{}})));
   assert.match(html,/전액 재투자 매도대금 A<\/dt><dd>100원/);
   assert.match(html,/현재 주문 가능 원금<\/dt><dd>0원/);
-  assert.match(html,/A 매도 결제 후 재투자/);
+  assert.match(html,/매도 결제 후 재투자 주문/);
   assert.match(html,/4주/);
 });
 
@@ -264,7 +451,7 @@ test("matches unheld planned quotes to their own option and allocation even for 
     accountId, assetId, accountCode:accountId, accountName:accountId, assetName:"New ETF", ticker:"NEW", assetType:"etf",
     market:"us", currency:"USD", buyability:"buyable", currentValueKrw:0, currentPrice:price,
   });
-  const model = {structure:{holdingRows:[],usdKrwRate:1500}, rows:[candidate("east","e",10),candidate("west","w",11)]};
+  const model = {structure:{holdingRows:[],usdKrwRate:1500,usdKrwObservedAt:observedAt}, rows:[candidate("east","e",10),candidate("west","w",11)]};
   model.plannedMaRows = model.rows;
   const options = buildContributionOrderOptions(model);
   const rows = model.rows.map((row,index) => allocation(row.ticker,40_000,{...row,allocationKey:options[index].key}));
@@ -380,7 +567,7 @@ test("home and detail render the same executable orders from the shared calculat
     assert.match(missingRow, /단가·환율·단위 확인 필요/);
     assert.doesNotMatch(missingRow, /0주|<small>예상 매수 원금<\/small>0원/);
     const fractionRow = detailRows.find(row => row.includes("<strong>FRACTION</strong>"));
-    assert.ok(fractionRow.includes(rules.FRACTION ? "0.9주" : ">0주<"));
+    assert.ok(fractionRow.includes(rules.FRACTION ? "0.9주" : "예산·주문 단위 적용 후 매수 수량 없음"));
     assert.ok(fractionRow.includes("<small>목표 배분</small>125,000원"));
   }
 });

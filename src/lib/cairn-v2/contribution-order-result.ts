@@ -1,5 +1,5 @@
 import type { SizedContributionOrder } from "../additional-contribution-order-sizing";
-import type { ContributionOrderBasis, projectContributionOrderPlan } from "./contribution-order-plan";
+import { contributionWalletAccount, type ContributionOrderBasis, type projectContributionOrderPlan } from "./contribution-order-plan.ts";
 import type { ReadyContribution } from "./planning-contract";
 
 type Projection = ReturnType<typeof projectContributionOrderPlan>;
@@ -8,7 +8,8 @@ export type ContributionOrderRow = {
   quote?: ContributionOrderBasis["rows"][number];
   order?: SizedContributionOrder;
   conditional?: SizedContributionOrder;
-  issue: "awaiting_sale" | "basis_unavailable" | "quote_unavailable" | "no_feasible_combination" | "check_terms" | null;
+  plannedPrincipalKrw: number | null;
+  issue: "no_matching_sale_account" | "no_sized_buy" | "basis_unavailable" | "quote_unavailable" | "check_terms" | null;
 };
 
 // Join once by the account-specific allocation key. The amount plan remains
@@ -17,35 +18,57 @@ export function buildContributionOrderResult(strategy: ReadyContribution, basis:
   const outcome = projection?.result;
   const hasTargets = strategy.rows.some(row => row.allocationKrw > 0);
   const checkedBudget = projection?.orderBudgetKrw ?? basis?.budgetKrw;
-  const sizing = outcome && outcome.status !== "unavailable" && (!hasTargets || checkedBudget === 0 || outcome.orders.length > 0 || basis?.rows.some(row => row.targetKrw > 0)) ? outcome : null;
-  const afterSale = new Map(projection?.conditionalBuys.map(order => [order.key, order]));
-  const generalSaleKeys = new Set(strategy.rows.filter(row => row.saleBucket === "B").map(row => row.allocationKey));
-  const hasGeneralSale = projection?.sales.some(sale => generalSaleKeys.has(sale.key));
+  const settlementRemainders = (projection?.settlementWallets ?? []).filter(wallet => wallet.aMinor > 0 || wallet.bMinor > 0)
+    .map(wallet => ({...wallet, minor:wallet.aMinor + wallet.bMinor}));
+  const noFunding = checkedBudget === 0 && !settlementRemainders.length && !projection?.conditionalBuys.length;
+  const sizing = outcome && (!hasTargets || noFunding || outcome.orders.length > 0 || basis?.rows.some(row => row.targetKrw > 0)) ? outcome : null;
+  const conditionalBuys = projection?.conditionalBuys ?? [];
+  const afterSale = new Map(conditionalBuys.map(order => [order.key, order]));
   const quotes = new Map(basis?.rows.map(row => [row.key, row]));
+  const saleAccounts = new Set(projection?.sales.flatMap(sale => {
+    const seller = quotes.get(sale.key);
+    return seller ? [contributionWalletAccount(seller.walletKey)] : [];
+  }));
+  const reservedKrw = projection?.reservedKrw ?? 0;
+  const orderBudgetKrw = sizing ? projection?.immediateOrderBudgetKrw ?? null : null;
+  const remainingOrderBudgetKrw = sizing && orderBudgetKrw !== null ? orderBudgetKrw - sizing.spentKrw : null;
+  const newCashCoveredBySalesKrw = checkedBudget != null && orderBudgetKrw !== null ? checkedBudget - reservedKrw - orderBudgetKrw : 0;
   const orders = new Map(sizing?.orders.map(order => [order.key, order]));
   const rows = strategy.rows.map((row): ContributionOrderRow => {
     const quote = quotes.get(row.allocationKey);
     const order = orders.get(row.allocationKey);
     let issue: ContributionOrderRow["issue"] = null;
-    if (row.allocationKrw > 0 && !order) {
+    const conditional = afterSale.get(row.allocationKey);
+    const plannedPrincipalKrw = sizing && quote ? (order?.principalKrw ?? 0) + (conditional?.principalKrw ?? 0) : null;
+    if (row.allocationKrw > 0 && !order?.principalMinor && !conditional?.principalMinor) {
       if (!basis) issue = "basis_unavailable";
       else if (!quote) issue = "quote_unavailable";
-      else if (afterSale.has(row.allocationKey) || (checkedBudget === 0 && hasGeneralSale)) issue = "awaiting_sale";
-      else if (outcome?.status === "unavailable" && outcome.reason === "no_feasible_combination") issue = "no_feasible_combination";
+      else if (orderBudgetKrw === 0 && saleAccounts.size && !saleAccounts.has(contributionWalletAccount(quote.walletKey))) issue = "no_matching_sale_account";
+      else if (sizing) issue = "no_sized_buy";
       else issue = "check_terms";
     }
-    return {row, quote, order, conditional: afterSale.get(row.allocationKey), issue};
+    return {row, quote, order, conditional, plannedPrincipalKrw, issue};
   }).sort((a, b) =>
-    (b.order?.principalKrw ?? -1) - (a.order?.principalKrw ?? -1) ||
+    (b.plannedPrincipalKrw ?? -1) - (a.plannedPrincipalKrw ?? -1) ||
     b.row.allocationKrw - a.row.allocationKrw ||
     b.row.strategicAllocationKrw - a.row.strategicAllocationKrw ||
     (a.row.allocationKey ?? "").localeCompare(b.row.allocationKey ?? "")
   );
-  const orderBudgetKrw = sizing ? checkedBudget ?? null : null;
+  const settlementPrincipalKrw = conditionalBuys.reduce((sum, order) => sum + order.principalKrw, 0);
+  const settlementFeesKrw = conditionalBuys.reduce((sum, order) => sum + order.feeKrw, 0);
+  const saleFees = {KRW:0, USD:0};
+  for (const sale of projection?.sales ?? []) {
+    const seller = quotes.get(sale.key);
+    if (seller) saleFees[seller.currency] += sale.feeMinor ?? 0;
+  }
+  const plannedPrincipalKrw = sizing ? sizing.principalKrw + settlementPrincipalKrw : null;
   return {
-    rows, sizing, orderBudgetKrw, useCashLimits,
-    reinvestmentRemainders: projection?.reinvestmentRemainders ?? [], approximateReinvestment: projection?.approximateReinvestment ?? false,
-    reservedKrw: projection?.reservedKrw ?? 0, conditionalBuys: projection?.conditionalBuys ?? [], sales: projection?.sales ?? [], relaxed: projection?.relaxed ?? false,
-    heldBackKrw: orderBudgetKrw === null ? null : strategy.cashAmountKrw - orderBudgetKrw,
+    rows, sizing, orderBudgetKrw, remainingOrderBudgetKrw, newCashCoveredBySalesKrw, plannedPrincipalKrw,
+    settlementPrincipalKrw, settlementFeesKrw, saleFees, useCashLimits,
+    conversions: projection?.conversions ?? [],
+    settlementRemainders,
+    approximateReinvestment: projection?.approximateReinvestment ?? false,
+    reservedKrw, conditionalBuys, sales: projection?.sales ?? [], relaxed: projection?.relaxed ?? false,
+    heldBackKrw: sizing && checkedBudget != null ? strategy.cashAmountKrw - checkedBudget : null,
   };
 }

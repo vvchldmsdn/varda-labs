@@ -7,7 +7,7 @@ import { contributionJourneyHref, type ContributionJourney } from '@/lib/contrib
 import { betaHref } from '@/lib/cairn-v2/navigation';
 import { Button as CairnButton, Field as CairnField, Form as CairnForm, FormActions as CairnFormActions, Input, Status as CairnStatus, InfoDisclosure } from "@/components/cairn-ui";
 
-import { ContributionOrderOptions } from "./contribution-order-options";
+import { cashWalletsForOptions, ContributionOrderOptions } from "./contribution-order-options";
 import { useContributionOrderPlan } from "./contribution-order-context";
 import { validContributionOrderRule, validContributionWalletAmount, type ContributionOrderSettings } from "@/lib/cairn-v2/contribution-order-plan";
 import {parseSaleExclusionKeys} from "@/lib/additional-contribution-sale-exclusions";
@@ -117,8 +117,8 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
       setOrderError(t(`${invalidOption.label}의 주문 단위, 최소 매수액과 수수료를 확인해 주세요.`, `Check order increments, minimum purchase and fees for ${invalidOption.label}.`));
       return;
     }
-    const invalidWallet = orders.useCashLimits && read?.orderOptions?.find(option =>
-      option.canBuy && option.currency && option.unit && !validContributionWalletAmount(orders.cashByWallet[option.walletKey], option.currency));
+    const invalidWallet = orders.useCashLimits && cashWalletsForOptions(read?.orderOptions ?? [], read?.orderBasis?.usdKrw !== null)
+      .find(wallet => !validContributionWalletAmount(orders.cashByWallet[wallet.walletKey], wallet.currency));
     if (invalidWallet) {
       setOrderError(t(`${invalidWallet.accountName}의 ${invalidWallet.currency} 가용 현금을 확인해 주세요.`, `Check available cash in ${invalidWallet.currency} for ${invalidWallet.accountName}.`));
       return;
@@ -177,7 +177,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
       <ContributionOrderOptions signs={signs} onSigns={value => {
         setSignDraft({key: queryKey, value});
         onEdit?.(true);
-      }} options={read?.orderOptions ?? []} settings={orders} excluded={excludedSales}
+      }} options={read?.orderOptions ?? []} allowFx={read?.orderBasis?.usdKrw !== null} settings={orders} excluded={excludedSales}
         onSettings={next => {
           setOrderDraft({key:queryKey, settings:next});
           setOrderError("");
@@ -226,7 +226,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
         <ContributionOrderPreview basis={read.orderBasis} preview={result} formatWon={formatWon}
           onIncludeCash={updated => {
             onEdit?.(false);
-            if (onCalculate) onCalculate(updated, committedKeys, submittedFloor || undefined);
+            if (onCalculate) onCalculate(updated, committedKeys, submittedFloor || undefined, context.pnl);
             else setContext({...context,cashAmountKrw:updated});
           }} />
       </details>}
