@@ -80,8 +80,8 @@ export const contributionMethod = {
       id: "whole-krw-allocation",
       title: { ko: "2. 목표까지 부족한 금액에 비례해 배분합니다", en: "2. Allocate the budget in proportion to target shortfalls" },
       lead: {
-        ko: "전량매도·손실 부분매도 대금 A를 목표 부족액에 비례해 먼저 배분합니다. 신규 투자금과 일반 매도대금 B는 남은 부족액에 배분합니다. 매도 종목과 목표 0% 종목은 제외합니다.",
-        en: "Allocate A from exits and loss trims in proportion to target gaps. Allocate new cash and ordinary proceeds B to the remaining gaps. Exclude holdings being sold and explicit zero targets.",
+        ko: "손실 부분매도와 수익이 확인되지 않은 전량매도 대금(A)을 목표 부족액에 비례해 먼저 배분합니다. 수익이 확인된 전량매도는 매도대금 전체가 B에 들어가며, 신규 투자금과 함께 남은 부족액에 배분합니다. 매도 종목과 목표 0% 종목은 제외합니다.",
+        en: "Allocate loss trims and full exits without a confirmed gain (A) in proportion to target gaps. The entire proceeds of profitable exits go into B. Allocate B and new cash to the remaining gaps. Exclude holdings being sold and explicit zero targets.",
       },
       equations: [
         {
@@ -169,8 +169,8 @@ export const contributionMethod = {
         {
           expression: "Aᵢ = round(aᵢ × mᵢ)",
           reading: {
-            ko: "신규 투자금과 B의 기본 배분액 a에 추세 배수 m을 곱해 원 단위로 반올림합니다. 이어서 확인된 환율·위험기여·성과 배수를 적용합니다. A 배분액에는 감액이 없습니다.",
-            en: "Multiply the ordinary allocation a by the trend multiplier m and round to whole KRW. Apply verified FX, risk contribution and performance multipliers to this amount. Pool A is exempt.",
+            ko: "신규 투자금과 B의 기본 배분액 a에 추세 배수 m을 곱해 원 단위로 반올림합니다. 이어서 확인된 환율·위험기여 배수를 적용합니다. A 배분액에는 감액이 없습니다.",
+            en: "Multiply the ordinary allocation a by the trend multiplier m and round to whole KRW. Apply verified FX, and risk contribution multipliers to this amount. Pool A is exempt.",
           },
         },
       ],

@@ -50,7 +50,7 @@ export async function runContributionUiCases({page,check,admin,owner,account,ass
     await expect(result).toContainText('10,000');
     await result.getByText('감액·보충 계산 근거',{exact:true}).click();
     const evidence = result.locator('details[open]');
-    for(const label of ['환율','위험기여','성과'])await expect(evidence).toContainText(label);
+    for(const label of ['환율','위험기여'])await expect(evidence).toContainText(label);
     for(const label of ['시장 국면','뉴스'])await expect(evidence).not.toContainText(label);
     await expect(result.locator('details[open]')).toContainText('근거 부족 · 미적용');
     for (const width of [1440,390,320]) {
@@ -76,10 +76,10 @@ export async function runContributionUiCases({page,check,admin,owner,account,ass
     await expect(result.getByRole('heading',{name:'저장된 계획 · KRW',exact:true})).toBeVisible();
     await expect(planner.getByRole('alert')).toContainText('최신 기준으로 저장했어요');
     const stored=(await admin.query('select document_json from native_contribution_plans where owner_user_id=$1 and id=$2',[owner,savedId])).rows[0].document_json;
-    assert.equal(stored.result.context.policyVersion,'gyeol_fin_explainable_rebalance_v5');assert.equal(stored.result.buys,10000);
+    assert.equal(stored.result.context.policyVersion,'gyeol_fin_explainable_rebalance_v6');assert.equal(stored.result.buys,10000);
     assert.equal(stored.basis.input.minimumExecutionRatioPct,newMinimum);
     assert.equal(stored.result.minimumExecutionTarget,10_000*newMinimum/100);
-    assert.deepEqual(Object.keys(stored.result.rows[0].modifierBreakdown.multipliers).sort(),['fx','penaltyMult','performance','rc']);
+    assert.deepEqual(Object.keys(stored.result.rows[0].modifierBreakdown.multipliers).sort(),['fx','penaltyMult','rc']);
     // Saving is not a purchase: the known position and cash stay exactly as before.
     const state=(await admin.query('select native_state from accounts where id=$1',[account])).rows[0].native_state;
     assert.equal(state.positions[0].quantity,'10');assert.equal(state.cash.KRW,'101000');

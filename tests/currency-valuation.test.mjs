@@ -61,15 +61,20 @@ it('USD allocation conserves cents and matches legacy KRW proportional policy',(
   const krw=calculatePlan({currency:'KRW',amount:500000,rows:[{name:'A',value:3000000,targetBps:5000},{name:'B',value:1000000,targetBps:3000},{name:'C',value:1000000,targetBps:2000}]});
   assert.deepEqual(krw.rows.map(row=>row.allocation),[0,433333,66667]);
 });
-it('explicit zero exits use A independently of profit currency and cost availability',()=>{
+it('assigns a full exit to B only for positive P&L in the reporting currency before rounding',()=>{
   const row={allocationKey:'a',assetType:'stock',buyable:true,ma120Evidence:{status:'unavailable',distanceFromMaPct:null},maAssetClass:'broad_index',maRuleEnabled:true,metadata:null,targetWeightBps:0,value:{amount:'1100',currency:'USD',at:t1,source:'test'},cost:{amount:'1000',currency:'USD',at:t0,source:'trade'}};
   const second={...row,allocationKey:'b',targetWeightBps:10000,value:{...row.value,amount:'10'},cost:null};
   const run=(reportingCurrency,rows=[row,second])=>calculateCurrencyContribution({reportingCurrency,asOf:t1,fx,maxFxAgeMs:0,rows,funds:[{amount:'10',currency:reportingCurrency,at:t1,source:'user'}],trimDriftThresholdPct:12,minimumExecutionRatioPct:0});
   const usd=run('USD'), krw=run('KRW'); assert.equal(usd.status,'ready'); assert.equal(krw.status,'ready');
-  assert.equal(usd.rows[0].sell,1100); assert.equal(krw.rows[0].saleBucket,'A'); assert.equal(usd.context.profitCurrency,'USD');
-  assert.equal(run('USD',[{...row,cost:null},second]).rows[0].sell,1100);
-  const tinyLoss=run('USD',[{...row,cost:{...row.cost,amount:'1100.00000000000001'}},second]);
-  assert.equal(tinyLoss.rows[0].sell,1100); assert.equal(tinyLoss.rows[0].trimReason,'eligible_zero_target_exit');
+  assert.equal(usd.generalProceeds,1100);
+  assert.equal(krw.rows[0].saleBucket,'A'); // 1,386,000 KRW value vs. 1,400,000 KRW cost
+  assert.equal(usd.context.profitCurrency,'USD');
+  for (const [amount,expected] of [[null,'A'],['1100','A'],['1100.00000000000001','A'],['1099.99999999999999','B']]) {
+    const result=run('USD',[{...row,cost:amount===null ? null : {...row.cost,amount}},second]);
+    assert.equal(result.status,'ready');
+    assert.equal(result.rows[0].sell,1100);
+    assert.equal(result.rows[0].saleBucket,expected);
+  }
   assert.equal(moneyMinor(usd.buys,'USD')+moneyMinor(usd.remainingCash,'USD'),moneyMinor(usd.available,'USD'));
 });
 it('preserves Modified Dietz definition and excludes deposits, internal transfers and conversions from profit',()=>{

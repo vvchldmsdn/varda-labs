@@ -30,7 +30,7 @@ export function knownContributionEvidence<T>(value: T, source: string, asOf: str
   return { status: 'ready', value, source, asOf };
 }
 type Multiplier = { value: number; status: 'ready' | 'unavailable' | 'not_applicable'; reason?: string };
-export const contributionModifierOrder = ['fx', 'rc', 'performance'] as const;
+export const contributionModifierOrder = ['fx', 'rc'] as const;
 export function roundedContributionPenalty(product: number) {
   return Math.round(product * 10_000) / 10_000;
 }
@@ -59,8 +59,7 @@ export function resolveContributionMultipliers(input: { modifiers: ContributionM
       return risk.compare(target.mul('1.5')) >= 0 ? .85 : risk.compare(target.mul('1.2')) >= 0 ? .9 : 1;
     } catch { return null; }
   });
-  const performance = multiplier(m.performance, v => [v.alpha90Pct,v.alpha252Pct,v.mddPct].every(Number.isFinite) && v.mddPct >= -100 && v.mddPct <= 0 ? v.alpha90Pct < 0 && v.alpha252Pct < 0 && v.mddPct <= -10 ? .9 : 1 : null);
-  return { fx, rc, performance, penaltyMult:roundedContributionPenalty(fx.value * rc.value * performance.value) };
+  return { fx, rc, penaltyMult:roundedContributionPenalty(fx.value * rc.value) };
 }
 
 /** Daily observations are deduplicated and admitted by the caller; no invented MA120. */

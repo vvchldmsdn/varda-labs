@@ -42,7 +42,7 @@ it('retains the basic allocation exactly when all observed multipliers are neutr
   const a=calculate(undefined,{modifiers:evidence('안정')}),b=calculate(undefined,{modifiers:undefined});
   assert.equal(a.totalAllocatedKrw,100000);assert.equal(a.residualCashKrw,0);
   assert.deepEqual(a.rows.map(row=>row.allocationKrw),b.rows.map(row=>row.allocationKrw));
-  assert.equal(a.policy.version,'gyeol_fin_explainable_rebalance_v5');assert.equal(b.policy.version,'gyeol_fin_explainable_rebalance_base_v5');
+  assert.equal(a.policy.version,'gyeol_fin_explainable_rebalance_v6');assert.equal(b.policy.version,'gyeol_fin_explainable_rebalance_base_v6');
 });
 it('reconciles each rule to the approved baseline and final allocation, including redistribution and rounding', () => {
   const modifiers = {...evidence('안정'), fx: known({multiplier:.744, hot:false, observationCount:252}),
@@ -54,7 +54,7 @@ it('reconciles each rule to the approved baseline and final allocation, includin
   assert.equal(result.effectiveMinimumRatioPct,53);
   for (const row of result.rows) {
     const steps = row.ruleSteps;
-    assert.deepEqual(steps.map(step=>step.rule),['ma120','fx','rc','performance','minimum']);
+    assert.deepEqual(steps.map(step=>step.rule),['ma120','fx','rc','minimum']);
     assert.equal(steps[0].beforeKrw,row.strategicAllocationKrw);
     assert.equal(steps[0].afterKrw,row.rawAllocationKrw);
     assert.equal(steps.at(-2).afterKrw,row.modifierBreakdown.penalizedAllocationKrw);
@@ -81,7 +81,7 @@ it('tops up an eligible holding with missing evidence and preserves a known MA r
   assert.equal(reduced.effectiveTargetWeightBps,4000);
   assert.deepEqual(reduced.ruleSteps[0],{rule:'ma120',beforeKrw:50000,afterKrw:25000,deltaKrw:-25000});
   assert.deepEqual(reduced.modifierBreakdown.topupBlockers,[]);
-  for (const rule of ['fx','rc','performance']) {
+  for (const rule of ['fx','rc']) {
     assert.equal(eligible.modifierBreakdown.multipliers[rule].status,'unavailable');
     assert.equal(eligible.modifierBreakdown.multipliers[rule].value,1);
   }
@@ -102,7 +102,7 @@ it('uses the raw 60-to-251 observation count, skips unavailable MA120 and clamps
 it('applies known FX, MDD and RC reductions while retaining the configured minimum',()=>{
   const m={...evidence('안정'),fx:known({multiplier:.55,hot:true,observationCount:252}),eventScore:known(39),performance:known({alpha90Pct:-1,alpha252Pct:-1,mddPct:-10})};
   const resolved=resolveContributionMultipliers({modifiers:m,exposure:'US_LISTED',riskContribution:known(.75),targetFraction:.5});
-  assert.equal(resolved.fx.value,.55);assert.equal(resolved.rc.value,.85);assert.equal(Object.hasOwn(resolved,'event'),false);assert.equal(resolved.performance.value,.9);assert.equal(resolved.penaltyMult,.4208);
+  assert.equal(resolved.fx.value,.55);assert.equal(resolved.rc.value,.85);assert.equal(Object.hasOwn(resolved,'event'),false);assert.equal(Object.hasOwn(resolved,"performance"),false);assert.equal(resolved.penaltyMult,.4675);
   const result=calculate(undefined,{modifiers:m});assert.equal(result.minimumExecutionTargetKrw,85000);
 });
 it('caps topup at each remaining gap and redistributes only to eligible candidates',()=>{

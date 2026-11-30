@@ -23,7 +23,7 @@ function scenario(rows, holdingRows, options = {}) {
 
 test("A requires a matching settlement wallet and a feasible lot before releasing the sale", () => {
   const exit = allocation("EXIT",0,{trimAmountKrw:100,requestedTrimKrw:100,trimReason:"eligible_zero_target_exit",saleBucket:"A",targetWeightPct:0});
-  for (const [price,account,currency,allowed] of [[25,"account","KRW",true],[30,"account","KRW",false],
+  for (const [price,account,currency,allowed] of [[25,"account","KRW",true],[30,"account","KRW",true],
     [25,"elsewhere","KRW",false],[0.01,"account","USD",false]]) {
     const buy = allocation("BUY",100,{priorityBuyKrw:100,accountCode:account,currency});
     const basis = scenario([exit,buy],[holding(exit,100,1),holding(buy,price,0)],{cashAmountKrw:0,priorityProceedsKrw:100});
@@ -31,8 +31,79 @@ test("A requires a matching settlement wallet and a feasible lot before releasin
     assert.equal(projected.sales.length, allowed ? 1 : 0);
     assert.equal(projected.result.principalKrw,0);
     assert.equal(basis.budgetKrw,0);
+    if (price === 30) {
+      assert.equal(projected.conditionalBuys[0].quantity,"3");
+      assert.equal(projected.reinvestmentRemainders[0].minor,10);
+    }
   }
 });
+test("a profitable B exit can sell every unit without a feasible reinvestment or upfront buying power", () => {
+  const policyRow = {
+    assetType: "stock", maRuleEnabled:false, maAssetClass:"other", metadata:null,
+    ma120Evidence:{status:"unavailable",distanceFromMaPct:null},
+  };
+  const policy = {
+    cashAmountKrw:0, minimumExecutionRatioPct:80, trimDriftThresholdPct:12,
+    rows:[
+      {...policyRow, allocationKey:"EXIT", currentValueKrw:100, costBasisKrw:80, targetWeightBps:0, buyable:true},
+      {...policyRow, allocationKey:"LOCK", currentValueKrw:200, costBasisKrw:null, targetWeightBps:10000, buyable:false},
+    ],
+  };
+  const preview = calculateExplainableAdditionalContribution(policy);
+  assert.equal(preview.status,"ready");
+  const rows = preview.rows.map(row => allocation(row.allocationKey,row.allocationKrw,{...row,targetWeightPct:row.targetWeightBps/100}));
+  const basis = scenario(rows, rows.map(row=>holding(row,50,row.allocationKey==="EXIT"?2:4)), {
+    ...preview, rows, executionPolicy:policy,
+  });
+  const projected = projectContributionOrderPlan(basis,defaultContributionOrderSettings);
+  assert.equal(projected.status,"ready");
+  assert.equal(projected.sales.length,1);
+  assert.equal(projected.sales[0].quantity,2);
+  assert.equal(projected.sales[0].principalKrw,100);
+  assert.equal(projected.orderBudgetKrw,0);
+  assert.deepEqual(projected.conditionalBuys,[]);
+});
+test("keeps USD residuals in cents and returns the conditional prices in KRW", () => {
+  const exit = allocation("EXIT",0,{currency:"USD",trimAmountKrw:1500,requestedTrimKrw:1500,saleBucket:"A",targetWeightPct:0});
+  const buy = allocation("BUY",1500,{currency:"USD",priorityBuyKrw:1500,baseNeedKrw:1500});
+  const basis = scenario([exit,buy],[holding(exit,1),holding(buy,.33,0)],{cashAmountKrw:0,priorityProceedsKrw:1500});
+  const plan=projectContributionOrderPlan(basis,defaultContributionOrderSettings);
+  const [order]=plan.conditionalBuys;
+  assert.deepEqual([order.quantity,order.principalMinor,order.principalKrw,order.currency],["3",99,1485,"USD"]);
+  assert.equal(plan.reinvestmentRemainders[0].minor,1);
+});
+
+test("A chooses the highest investable whole-lot combination within each target gap", () => {
+  for (const net of [87, 100, 119, 121]) {
+    const exit = allocation("EXIT",0,{trimAmountKrw:net,requestedTrimKrw:net,trimReason:"eligible_zero_target_exit",saleBucket:"A",targetWeightPct:0});
+    const a = allocation("A",net-10,{priorityBuyKrw:net-10,baseNeedKrw:net});
+    const b = allocation("B",10,{priorityBuyKrw:10,baseNeedKrw:80});
+    const basis = scenario([exit,a,b],[holding(exit,net),holding(a,31,0),holding(b,20,0)],{cashAmountKrw:0, priorityProceedsKrw:net});
+    const plan = projectContributionOrderPlan(basis,defaultContributionOrderSettings);
+    let highest = 0;
+    for (let i=0; i*31<=net; i++) for (let j=0; j*20<=80; j++) {
+      const amount = i*31+j*20;
+      if (amount<=net) highest = Math.max(highest,amount);
+    }
+    assert.equal(plan.conditionalBuys.reduce((sum,row)=>sum+row.principalMinor,0), highest);
+    assert.equal(plan.reinvestmentRemainders[0].minor,net-highest);
+    assert.equal(plan.reservedKrw,0);
+    assert.equal(plan.result.principalKrw,0);
+  }
+});
+
+test("buy minimum does not veto a sale, and both sale buckets require positive net proceeds", () => {
+  for (const bucket of ["A","B"]) {
+    const exit = allocation("EXIT",0,{trimAmountKrw:100,requestedTrimKrw:100,saleBucket:bucket,targetWeightPct:0});
+    const buy = allocation("BUY",100,{priorityBuyKrw:bucket==="A"?100:0});
+    const basis = scenario([exit,buy],[holding(exit,100),holding(buy,30,0)],{cashAmountKrw:0,priorityProceedsKrw:buy.priorityBuyKrw});
+    const plan = (fee) => projectContributionOrderPlan(basis,{...defaultContributionOrderSettings,rules:{EXIT:{...defaultContributionOrderRule,minimum:"200",fee}}});
+    assert.equal(plan("1").sales.length,1);
+    assert.equal(plan("100").sales.length,0);
+    if (bucket==="A") assert.equal(plan("1").reinvestmentRemainders[0].minor,9);
+  }
+});
+
 test("combines both pools for one whole unit after settlement without counting today's cash twice", () => {
   const exit = allocation("EXIT",0,{trimAmountKrw:50,requestedTrimKrw:50,trimReason:"eligible_zero_target_exit",saleBucket:"A",targetWeightPct:0});
   const buy = allocation("BUY",100,{priorityBuyKrw:50});

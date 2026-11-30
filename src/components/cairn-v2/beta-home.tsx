@@ -318,12 +318,12 @@ export function BetaHome({
               historyRead={read}
               onAllHistoryAccounts={() => setContext({ ...context, scope: "all" })}
               onContributionEdit={setContributionDirty}
-              onContributionCalculate={(amount, keys, minBuyPct) =>
+              onContributionCalculate={(amount, keys, minBuyPct, pnl) =>
                 setContext({
                   ...context,
                   cashAmountKrw: amount,
                   excludeSell: keys?.length ? keys : undefined,
-                  minBuyPct,
+                  minBuyPct, pnl,
                 })
               }
             />

@@ -197,17 +197,19 @@ function checkPrioritySales(basis: ContributionOrderBasis, settings: Contributio
   const validPrioritySale = new Set<string>();
   for (const sale of sales) {
     const row = byKey.get(sale.key)!;
-    if (!row.prioritySale) { approved.add(row.key); continue; }
     const terms = parseOrderTerms(settings.rules[row.key] ?? defaultContributionOrderRule, row.currency, row.unit);
     const gross = Number(Decimal.from(row.price).mul(sale.quantity).minor(row.currency, "floor"));
     const fee = Math.max(terms.fee.minimumMinor, terms.fee.fixedMinor + Math.ceil(gross * terms.fee.rateBps / 10000));
-    if (gross < terms.minPrincipalMinor || gross <= fee) continue;
+    if (gross <= fee) continue;
+    if (!row.prioritySale) { approved.add(row.key); continue; }
     validPrioritySale.add(row.key);
     proceeds.set(row.walletKey, (proceeds.get(row.walletKey) ?? 0) + gross - fee);
   }
   const approvedWallets = new Set<string>();
   const conditionalBuys = [];
   const reservedMinor: Record<string, number> = {};
+  const reinvestmentRemainders: {wallet: string; accountName: string; currency: Currency; minor: number}[] = [];
+  let approximateReinvestment = false;
   let freeKrw = basis.budgetKrw;
   for (const [wallet, net] of [...proceeds].sort(([a],[b]) => a.localeCompare(b))) {
     const buys = assets.filter(asset => asset.walletKey === wallet && (byKey.get(asset.key)?.priorityBuyKrw ?? 0) > 0);
@@ -216,28 +218,66 @@ function checkPrioritySales(basis: ContributionOrderBasis, settings: Contributio
     const rate = Decimal.from(first.krwPerCurrency ?? 1);
     const freeMinor = Math.min(wallets[wallet], Number(Decimal.from(freeKrw).div(rate).minor(first.currency, "floor")));
     const toKrw = (minor: number) => Decimal.from(minor).mul(rate).div(10 ** MINOR_DIGITS[first.currency]).toNumber();
-    // Try proceeds alone first. If one whole lot needs both pools, only the
-    // unspent current cash and the remaining policy allocation can supplement A.
-    for (const supplement of new Set([0, freeMinor])) {
-      const spendLimit = net + supplement;
-      const pending = buys.map(asset => {
-        const targetKrw = supplement > 0 ? asset.targetKrw : byKey.get(asset.key)!.priorityBuyKrw!;
-        return {...asset, targetKrw};
+    const pending = buys.map(asset => ({
+      ...asset,
+      targetKrw: byKey.get(asset.key)!.priorityBuyKrw!,
+      order: asset.order.kind === "whole" ? {...asset.order, upToGap: true} : asset.order,
+    }));
+    // Within one wallet search in its native minor unit so per-order KRW
+    // rounding cannot change the ranking of competing USD combinations.
+    const factor = 10 ** MINOR_DIGITS[first.currency];
+    const nativeAssets = pending.map(asset => ({
+      ...asset, currency: "KRW" as const, krwPerCurrency: 1,
+      targetKrw: Number(Decimal.from(asset.targetKrw).div(rate).minor(first.currency, "nearest")),
+      maxPrincipalKrw: Number(Decimal.from(asset.maxPrincipalKrw).div(rate).minor(first.currency, "floor")),
+      order: asset.order.kind === "fractional-amount" ? asset.order :
+        {...asset.order, unitPrice: Decimal.from(asset.order.unitPrice).mul(factor).toExactString()},
+    }));
+    function candidate(supplement: number) {
+      const limit = net + supplement;
+      const result = sizeAdditionalContributionOrders({
+        budgetKrw: limit, wallets: {[wallet]: limit}, assets: nativeAssets,
       });
-      const allocation = pending.reduce((sum, asset) => sum + asset.targetKrw, 0);
-      const budget = Math.min(allocation, Math.ceil(toKrw(spendLimit)) + pending.length * 2);
-      const {result} = sizeOrders(budget, {[wallet]:spendLimit}, pending);
-      if (result.status === "unavailable" || result.principalKrw === 0) continue;
-      const spentMinor = result.orders.reduce((sum, order) => sum + order.spentMinor, 0);
-      if (spentMinor < net) continue;
-      approvedWallets.add(wallet);
-      conditionalBuys.push(...result.orders.filter(order => order.principalMinor > 0));
-      reservedMinor[wallet] = spentMinor - net;
-      freeKrw -= Math.ceil(toKrw(reservedMinor[wallet]));
-      break;
+      if (result.status === "unavailable" || !result.principalKrw) return null;
+      const principal = result.orders.reduce((sum, order) => sum + order.principalMinor, 0);
+      const spent = result.orders.reduce((sum, order) => sum + order.spentMinor, 0);
+      return {result, invested: Math.min(net, principal), spent};
     }
+
+    let best = candidate(0);
+    // Ordinary funds may complete a lot only within their approved local allocation.
+    const ordinaryKrw = buys.reduce((sum, asset, i) => sum + Math.max(0, asset.targetKrw - pending[i].targetKrw), 0);
+    const extra = Math.min(freeMinor, Number(Decimal.from(ordinaryKrw).div(rate).minor(first.currency, "floor")));
+    if (extra > 0 && (!best || best.spent < net)) {
+      const combined = candidate(extra);
+      if (combined && combined.invested > (best?.invested ?? 0)) {
+        best = combined;
+        // Find a smaller cash supplement that achieves the same A investment.
+        let low = 0, high = Math.max(0, combined.spent - net);
+        while (high - low > 1) {
+          const mid = low + Math.floor((high - low) / 2);
+          const trial = candidate(mid);
+          if (trial && trial.invested >= combined.invested) {
+            high = mid;
+            best = trial;
+          } else low = mid;
+        }
+      }
+    }
+    if (!best) continue;
+    approvedWallets.add(wallet);
+    for (const order of best.result.orders.filter(order => order.principalMinor > 0)) {
+      const principalKrw = Math.ceil(toKrw(order.principalMinor));
+      const feeKrw = Math.ceil(toKrw(order.feeMinor));
+      conditionalBuys.push({...order, currency: first.currency, principalKrw, feeKrw, spentKrw: principalKrw + feeKrw,
+        nextWholeOverCap: undefined});
+    }
+    approximateReinvestment ||= best.result.status === "approximate";
+    reinvestmentRemainders.push({wallet, accountName: byKey.get(first.key)!.accountName, currency: first.currency, minor: Math.max(0, net - best.spent)});
+    reservedMinor[wallet] = Math.max(0, best.spent - net);
+    freeKrw -= Math.ceil(toKrw(reservedMinor[wallet]));
   }
-  return {conditionalBuys, reservedMinor, reservedKrw:basis.budgetKrw - freeKrw, sales: sales.filter(sale => approved.has(sale.key) ||
+  return {conditionalBuys, reinvestmentRemainders, approximateReinvestment, reservedMinor, reservedKrw:basis.budgetKrw - freeKrw, sales: sales.filter(sale => approved.has(sale.key) ||
     (validPrioritySale.has(sale.key) && approvedWallets.has(byKey.get(sale.key)!.walletKey)))};
 }
 
@@ -298,7 +338,7 @@ function sizePlan(basis: ContributionOrderBasis, settings: ContributionOrderSett
       {...sized.result, remainingKrw: sized.result.remainingKrw + contingent.reservedKrw};
     return {status:"ready" as const, ...sized, result, ...contingent};
   } catch {
-    return {status:"invalid" as const, result:null, sales:[] as typeof sales, conditionalBuys:[], reservedKrw:0, relaxed:false};
+    return {status:"invalid" as const, result:null, sales:[] as typeof sales, conditionalBuys:[], reinvestmentRemainders:[], approximateReinvestment:false, reservedKrw:0, relaxed:false};
   }
 }
 
@@ -323,7 +363,7 @@ export function projectContributionOrderPlan(basis: ContributionOrderBasis, sett
     const replay = calculateExplainableAdditionalContribution({...input, saleCapsKrw: caps});
     if (replay.status !== "ready") {
       // A blocked allocation cannot supply an executable order.
-      return {status: "invalid" as const, result: null, sales: [], conditionalBuys: [], reservedKrw: 0, relaxed: false, orderBudgetKrw: 0};
+      return {status: "invalid" as const, result: null, sales: [], conditionalBuys: [], reinvestmentRemainders: [], approximateReinvestment:false, reservedKrw: 0, relaxed: false, orderBudgetKrw: 0};
     }
     const amounts = new Map(replay.rows.map(row => [row.allocationKey, row]));
     current = {...basis,

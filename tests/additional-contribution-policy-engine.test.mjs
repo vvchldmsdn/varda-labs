@@ -21,6 +21,65 @@ describe("explainable additional contribution policy", () => {
     ]);
   });
 
+  it("uses the selected sign for partial sales without overwriting cost", () => {
+    for (const [cost, sign, target, expected] of [
+      [null, "loss", 5000, "A"], [null, undefined, 5000, "B"],
+      [950000, "nonnegative", 5000, "B"], [700000, "loss", 5000, "A"],
+    ]) {
+      const result = calculate([row("a", 900000, cost, target), row("b", 100000, null, 10000 - target)], {
+        cashAmountKrw: 0, pnlSigns: sign ? {a: sign} : undefined,
+      });
+      assert.equal(result.status, "ready");
+      assert.equal(result.rows[0].saleBucket, expected);
+      assert.equal(result.rows[0].costBasisKrw, cost);
+      assert.equal(result.rows[0].manualPnlSign, sign);
+      assertConservation(result);
+    }
+  });
+
+  it("sends a confirmed profitable full exit to B at its entire sale value", () => {
+    const receiver = row("buy", 500_000, null, 10000, {
+      maAssetClass: "thematic", ma120Evidence: {status: "below_ma", distanceFromMaPct: -5},
+    });
+    const result = calculate([row("exit", 1_000_000, 800_000, 0), receiver], {
+      cashAmountKrw: 0, minimumExecutionRatioPct: 80,
+    });
+    assert.equal(result.status, "ready");
+    const exit = result.rows.find(r => r.allocationKey === "exit");
+    assert.deepEqual([exit.saleBucket, exit.trimAmountKrw, exit.allocationKrw], ["B", 1_000_000, 0]);
+    assert.deepEqual([result.generalProceedsKrw, result.priorityProceedsKrw], [1_000_000, 0]);
+    assert.deepEqual([result.totalAllocatedKrw, result.residualCashKrw], [800_000, 200_000]);
+    assertConservation(result);
+
+    const noBuys = calculate([row("exit", 1_000_000, 800_000, 0), {...receiver, buyable:false}], {
+      cashAmountKrw: 0, minimumExecutionRatioPct: 80,
+    });
+    assert.equal(noBuys.status, "ready");
+    assert.deepEqual([noBuys.totalTrimProceedsKrw, noBuys.totalAllocatedKrw, noBuys.residualCashKrw],
+      [1_000_000, 0, 1_000_000]);
+  });
+
+  it("classifies explicit exits using manual, exact or admitted cost evidence", () => {
+    for (const [cost, manualSign, exact, bucket] of [
+      [null, "gain", {}, "B"], [110, "gain", {}, "B"],
+      [90, "loss", {}, "A"], [90, "flat", {}, "A"],
+      [null, "nonnegative", {}, "A"],
+      [100, undefined, {}, "A"], [null, undefined, {}, "A"],
+      [101, undefined, {}, "A"], [99, undefined, {}, "B"],
+      [100, undefined, {hasExactGain:true}, "B"],
+    ]) {
+      const result = calculate([row("exit", 100, cost, 0, exact), row("keep", 100, null, 10000)], {
+        cashAmountKrw: 0, pnlSigns: manualSign ? {exit:manualSign} : undefined,
+      });
+      assert.equal(result.status, "ready");
+      const exit = result.rows.find(r => r.allocationKey === "exit");
+      assert.equal(exit.saleBucket, bucket, JSON.stringify({cost,manualSign,exact}));
+      assert.equal(exit.trimAmountKrw, 100);
+      assert.equal(exit.costBasisKrw, cost);
+      assertConservation(result);
+    }
+  });
+
   it("rebalances from profitable sale proceeds without adding new cash", () => {
     const result = calculate([
       row("a", 900_000, 400_000, 5_000),
@@ -114,7 +173,7 @@ describe("explainable additional contribution policy", () => {
   });
 
   it("reserves A before applying the regular reductions and minimum to new cash plus B", () => {
-    const rows = [row("exit", 200000, 100000, 0), row("trim", 500000, 450000, 3000),
+    const rows = [row("exit", 200000, 300000, 0), row("trim", 500000, 450000, 3000),
       row("buy", 300000, 300000, 7000, {maAssetClass:"thematic", ma120Evidence:{status:"below_ma",distanceFromMaPct:-5}})];
     const missing = {status:"unavailable", reason:"missing"};
     const result = calculate(rows, {cashAmountKrw:100000, minimumExecutionRatioPct:80,

@@ -1,4 +1,5 @@
 import { projectReviewedHeatmap, unavailableHeatmap, type BetaHeatmapRead } from "./heatmap-contract";
+import type { ContributionPnlSign } from "../additional-contribution-policy-engine.ts";
 import { parseSaleExclusionKeys } from "../additional-contribution-sale-exclusions.ts";
 import { buildContributionOrderOptions } from "./contribution-order-plan.ts";
 import type { BetaContext, BetaCurrency } from "./navigation";
@@ -49,7 +50,7 @@ export type BetaReadPorts = {
   history: (args: ReadArgs & {currency:BetaCurrency}) => Promise<BetaHistoryRead>;
   targets?: (args: ReadArgs) => Promise<TargetModel>;
   contribution?: (
-    args: ReadArgs & { cashAmountKrw: number; now: Date; excludedSellKeys?: readonly string[]; minimumBuyPct?: number },
+    args: ReadArgs & { cashAmountKrw: number; now: Date; pnlSigns?: Record<string, ContributionPnlSign>; excludedSellKeys?: readonly string[]; minimumBuyPct?: number },
   ) => Promise<ContributionPreview>;
   legacyPolicy?: (args: ReadArgs) => Promise<TenantApprovedTargetPolicyReadResult>;
   now?: () => Date;
@@ -62,6 +63,7 @@ export function domainContext(params: Params): BetaContext {
     fixture: "standard",
     cashAmountKrw: params.cashAmountKrw,
     ...(params.minBuyPct !== undefined ? { minBuyPct: params.minBuyPct } : {}),
+    ...(typeof params.pnl === "string" ? { pnl: params.pnl } : {}),
     ...(params.excludeSell !== undefined ? { excludeSell: params.excludeSell } : {}),
     ...(params.analysis !== undefined ? { analysis: params.analysis } : {}),
     ...(params.window !== undefined ? { window: params.window } : {}),
@@ -82,6 +84,7 @@ export function domainQueryContext(query: string) {
     "cashAmountKrw",
     "minBuyPct",
     "excludeSell",
+    "pnl",
     "analysis",
     "window",
     "horizon",
@@ -212,6 +215,14 @@ export async function readBetaDomain(params: Params, ports: BetaReadPorts): Prom
                 .join(" · "),
             }))
         : [];
+    const pnlSigns: Record<string, ContributionPnlSign> = {};
+    const validSigns = params.pnl === undefined || (typeof params.pnl === "string" && params.pnl.split(",").every(entry => {
+      const [key, sign, extra] = entry.split("=");
+      if (extra !== undefined || (sign !== "gain" && sign !== "loss" && sign !== "flat" && sign !== "nonnegative") || Object.hasOwn(pnlSigns, key) || !selectionRows.some(row => row.key === key)) return false;
+      pnlSigns[key] = sign;
+      return true;
+    }));
+    if (!validSigns) contribution = { ...contribution, state: "invalid", message: "손익 선택을 확인해 주세요.", blockers: ["invalid_pnl_sign"] };
     const validSaleSelection =
       saleSelection.ok &&
       saleSelection.keys.every((key) =>
@@ -229,7 +240,7 @@ export async function readBetaDomain(params: Params, ports: BetaReadPorts): Prom
       ...contribution, state:"invalid", message:"최소 매수비율은 0~100%에서 소수 둘째 자리까지 입력해 주세요.", blockers:["invalid_minimum_buy_pct"],
     };
     if (
-      minimum.ok &&
+      validSigns && minimum.ok &&
       validSaleSelection &&
       saleSelection.ok &&
       input.state === "ready" &&
@@ -246,6 +257,7 @@ export async function readBetaDomain(params: Params, ports: BetaReadPorts): Prom
           legacyNeeded && ports.legacyPolicy ? await ports.legacyPolicy(args) : null;
         const preview = await ports.contribution({
           ...args,
+          ...(params.pnl ? { pnlSigns } : {}),
           cashAmountKrw: input.amount,
           ...(minimum.value !== undefined ? { minimumBuyPct:minimum.value } : {}),
           now,

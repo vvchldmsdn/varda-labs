@@ -45,7 +45,7 @@ export function TargetDetail({view}: {view: BetaView}) {
     {target?.state === "ready" && target.rows.length > 0 && <div className={styles.planningTableViewport}><table className={styles.planningTable}><caption>승인 목표와 비교 가능한 현재 비중</caption><thead><tr><th>종목 · 계좌</th><th>현재</th><th>승인 목표</th><th>편차</th></tr></thead><tbody>{target.rows.map(row => <tr key={row.key}><th>{instrumentLabel(row)}<small>{instrumentLabel(row)} · {row.account} · {row.currency}{row.plannedOnly ? " · 미보유 계획" : ""}</small></th><td>{row.currentWeightPct.toFixed(2)}%</td><td>{row.effectiveTargetPct?.toFixed(2) ?? "—"}%</td><td>{driftNumber(row.driftPct, 2)}%p</td></tr>)}</tbody></table></div>}
   </div>;
 }
-export function ContributionDetail({view, context, onEdit, onCalculate}: {view: BetaView; context: BetaContext; onEdit?: (dirty: boolean) => void; onCalculate?: (amount: string, keys?: string[], minBuyPct?: string) => void}) {
+export function ContributionDetail({view, context, onEdit, onCalculate}: {view: BetaView; context: BetaContext; onEdit?: (dirty: boolean) => void; onCalculate?: (amount: string, keys?: string[], minBuyPct?: string, pnl?: string) => void}) {
   const inputId = useId();
   const { locale, t } = useI18n();
   const available = useBetaExistingCrudAvailable();
@@ -62,13 +62,15 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
   const amount = draft.key === queryKey ? draft.amount : submitted;
   const excludedSales = draft.key === queryKey ? draft.keys : committedKeys;
   const floor = draft.key === queryKey ? draft.floor : submittedFloor;
+  const [signDraft, setSignDraft] = useState<{key: string; value: string} | null>(null);
+  const signs = signDraft?.key === queryKey ? signDraft.value : context.pnl ?? "";
   const read = view.domain?.planning?.contribution;
   const {settings, setSettings} = useContributionOrderPlan(read?.orderBasis);
   const [orderDraft, setOrderDraft] = useState<{key: string; settings: ContributionOrderSettings} | null>(null);
   const orders = orderDraft?.key === queryKey ? orderDraft.settings : settings;
   const ordersChanged = orders !== settings;
   const [orderError, setOrderError] = useState("");
-  const changedInputs = amount !== submitted || floor !== submittedFloor || JSON.stringify(excludedSales) !== JSON.stringify(committedKeys);
+  const changedInputs = signs !== (context.pnl ?? "") || amount !== submitted || floor !== submittedFloor || JSON.stringify(excludedSales) !== JSON.stringify(committedKeys);
   const dirty = changedInputs || ordersChanged;
   const input = parseContributionInput(submitted);
   const pending = context.currency === "KRW" && input.state === "ready" &&
@@ -91,7 +93,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
 
   function edit(nextAmount: string, keys: string[], nextFloor = floor) {
     setDraft({ key: queryKey, amount: nextAmount, keys, floor: nextFloor });
-    onEdit?.(ordersChanged || nextAmount !== submitted || nextFloor !== submittedFloor || JSON.stringify(keys) !== JSON.stringify(committedKeys));
+    onEdit?.(signs !== (context.pnl ?? "") || ordersChanged || nextAmount !== submitted || nextFloor !== submittedFloor || JSON.stringify(keys) !== JSON.stringify(committedKeys));
   }
 
   function calculate(event: FormEvent) {
@@ -122,17 +124,18 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
       return;
     }
     if (ordersChanged) setSettings(orders);
+    setSignDraft(null);
     setOrderDraft(null);
     setOrderError("");
     const minBuyPct = parsedFloor.value?.toString();
-    const nextContext = { ...context, cashAmountKrw: amount, excludeSell: excludedSales.length ? excludedSales : undefined, minBuyPct };
+    const nextContext = { ...context, pnl: signs || undefined, cashAmountKrw: amount, excludeSell: excludedSales.length ? excludedSales : undefined, minBuyPct };
     const nextKey = requestKey(nextContext);
     setDraft({ key: nextKey, amount, keys: excludedSales, floor: minBuyPct ?? "" });
     focusAfterCalculate.current = nextKey;
     setEditorKey(null);
     setValidate(false);
     onEdit?.(false);
-    if (onCalculate) onCalculate(amount, excludedSales, minBuyPct);
+    if (onCalculate) onCalculate(amount, excludedSales, minBuyPct, signs || undefined);
     else setContext(nextContext);
   }
 
@@ -171,7 +174,10 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
           ? t("0~100 사이의 비율을 소수 둘째 자리까지 입력해 주세요.", "Enter 0–100 with up to two decimal places.")
           : t("신규 투자금과 일반 매도대금(B)에 적용해요. 비워 두면 저장된 비율을 사용해요.", "Applies to new cash and ordinary sale proceeds (B). Leave blank to use your saved ratio.")}</p>
       </div>
-      <ContributionOrderOptions options={read?.orderOptions ?? []} settings={orders} excluded={excludedSales}
+      <ContributionOrderOptions signs={signs} onSigns={value => {
+        setSignDraft({key: queryKey, value});
+        onEdit?.(true);
+      }} options={read?.orderOptions ?? []} settings={orders} excluded={excludedSales}
         onSettings={next => {
           setOrderDraft({key:queryKey, settings:next});
           setOrderError("");
@@ -182,6 +188,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
       <CairnFormActions className={presentation.submitRow}>
         <CairnButton variant="primary" className={presentation.calculate} type="submit" disabled={context.currency !== "KRW"}>{t("배분 계산", "Calculate allocation")}</CairnButton>
         {read?.state === "ready" && <CairnButton variant="bare" type="button" onClick={() => {
+          setSignDraft(null);
           edit(submitted, committedKeys, submittedFloor);
           setOrderDraft(null);
           setOrderError("");

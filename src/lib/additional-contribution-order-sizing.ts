@@ -1,7 +1,7 @@
 import { Decimal, isCurrency, MINOR_DIGITS, type Currency } from "./money.ts";
 
 type OrderSize =
-  | { kind: "whole"; unitPrice: number | string; allowOmit?: boolean; allowLower?: boolean }
+  | { kind: "whole"; unitPrice: number | string; allowOmit?: boolean; allowLower?: boolean; upToGap?: boolean }
   | { kind: "fractional-shares"; unitPrice: number | string; quantityStep: number | string }
   | { kind: "fractional-amount"; amountStepMinor: number };
 
@@ -136,7 +136,7 @@ function prepare(asset: OrderSizingAsset, wallet: number, availableMinor: number
   const minNative = BigInt(Math.max(1, asset.minPrincipalMinor ?? 0));
   const minLots = ((minNative - ONE) * lotMinor.d) / lotMinor.n + ONE;
   let wholeOptions: Quote[] | null = null;
-  if (asset.order.kind === "whole") {
+  if (asset.order.kind === "whole" && !asset.order.upToGap) {
     const lotKrw = lotMinor.mul(krwPerMinor);
     const target = BigInt(asset.targetKrw) * lotKrw.d;
     const upper = ceil(target, lotKrw.n);

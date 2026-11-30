@@ -1,4 +1,4 @@
-import type { calculateExplainableAdditionalContribution, AllocationRuleStep } from './additional-contribution-policy-engine';
+import type { calculateExplainableAdditionalContribution, AllocationRuleStep, ContributionPnlSign } from './additional-contribution-policy-engine';
 import type { ContributionModifiers, resolveContributionMultipliers } from "./additional-contribution-modifiers";
 
 export type AdditionalContributionViewInput = Readonly<{
@@ -57,6 +57,7 @@ export type AdditionalContributionResultRow = AdditionalContributionViewInputRow
     ruleSteps?: readonly AllocationRuleStep[];
     requestedTrimKrw?: number;
     buyExcluded?: boolean;
+    manualPnlSign?: ContributionPnlSign;
     saleBucket?: "A" | "B" | null;
     modifierBreakdown?: Readonly<{
       multipliers: ReturnType<typeof resolveContributionMultipliers>;
@@ -166,7 +167,7 @@ export function contributionPreviewRow(row: CalculatedContribution["rows"][numbe
     postTrimValueKrw: row.postTrimValueKrw, strategicAllocationKrw: row.strategicAllocationKrw,
     targetWeightPct: row.targetWeightBps / 100, trimAmountKrw: row.trimAmountKrw, trimReason: row.trimReason,
     buyExcluded: row.buyExcluded, priorityBuyKrw: row.priorityBuyKrw, requestedTrimKrw: row.requestedTrimKrw,
-    saleBucket: row.saleBucket, unrealizedReturnPct: row.unrealizedReturnPct,
+    manualPnlSign: row.manualPnlSign, saleBucket: row.saleBucket, unrealizedReturnPct: row.unrealizedReturnPct,
   };
 }
 
