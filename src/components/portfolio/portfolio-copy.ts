@@ -31,6 +31,7 @@ export const PORTFOLIO_COPY: Readonly<Record<string, string>> = {
   "최종 매수 배분": "Final purchases",
   "남는 현금": "Remaining cash",
   "매수 재원 잔액": "Unspent buying funds",
+  "현금으로 보관할 매도대금": "Sale proceeds kept in cash",
   "재투자 매도대금": "Recycled sale proceeds",
   "1. 초과 종목 정리": "1. Trim overweight holdings",
   "2. MA120 매수 강도": "2. MA120 purchase intensity",
