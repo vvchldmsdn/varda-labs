@@ -3,21 +3,20 @@
   container-type: inline-size;
 }
 
-.receiptHead, .fundingTotal, .fundingSelection {
+.conditions, .fundingTotal, .fundingSelection {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
-.receiptHead {
-  position: relative;
-  padding-block: 2px;
-  border-bottom: 1px solid var(--line);
+.conditions {
+  padding-block: 4px;
+  border-top: 1px solid var(--line);
   color: var(--muted);
   font-size: 13px;
 }
-.receiptHead strong { color: var(--ink); font-weight: 550; font-variant-numeric: tabular-nums; }
-.surface .receiptHead button[data-cairn-button] {
+.conditions strong { color: var(--ink); font-weight: 550; font-variant-numeric: tabular-nums; }
+.surface .conditions button[data-cairn-button] {
   flex: none;
   min-height: 44px;
   padding: 0 10px;
@@ -27,7 +26,11 @@
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-.receiptHead button:hover { background: var(--wash); }
+.conditions button:hover { background: var(--wash); }
+.allocationBasis { display: grid; gap: 8px; margin: 12px 0; }
+.allocationBasis div { display: flex; justify-content: space-between; gap: 12px; }
+.allocationBasis dt { color: var(--muted); }
+.allocationBasis dd { margin: 0; font-variant-numeric: tabular-nums; }
 .fundingSelection strong { font-size: 15px; font-weight: 550; font-variant-numeric: tabular-nums; }
 .surface [data-cairn-disclosure] > div { max-width: none; }
 .resultActions {

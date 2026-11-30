@@ -81,6 +81,9 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
   const showForm = !result || editorKey === queryKey;
   const invalid = validate && parseContributionInput(amount).state !== "ready";
   const invalidFloor = validate && !parseMinimumBuyPct(floor || undefined).ok;
+  const hasValuationFx = read?.orderBasis?.usdKrw != null;
+  const calculatedFloor = read?.result?.calculationParameters?.minimumExecutionRatioPct;
+  const savedFloor = !submittedFloor ? calculatedFloor : undefined;
   const receiptRef = useRef<HTMLHeadingElement>(null);
   const focusAfterCalculate = useRef<string | null>(null);
 
@@ -117,7 +120,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
       setOrderError(t(`${invalidOption.label}의 주문 단위, 최소 매수액과 수수료를 확인해 주세요.`, `Check order increments, minimum purchase and fees for ${invalidOption.label}.`));
       return;
     }
-    const invalidWallet = orders.useCashLimits && cashWalletsForOptions(read?.orderOptions ?? [], read?.orderBasis?.usdKrw !== null)
+    const invalidWallet = orders.useCashLimits && cashWalletsForOptions(read?.orderOptions ?? [], hasValuationFx)
       .find(wallet => !validContributionWalletAmount(orders.cashByWallet[wallet.walletKey], wallet.currency));
     if (invalidWallet) {
       setOrderError(t(`${invalidWallet.accountName}의 ${invalidWallet.currency} 가용 현금을 확인해 주세요.`, `Check available cash in ${invalidWallet.currency} for ${invalidWallet.accountName}.`));
@@ -146,6 +149,9 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
     name: instrumentLabel(row), account: context.scope === "all" ? row.accountName : undefined,
     sell: row.trimAmountKrw, buy: row.allocationKrw,
   }));
+  const baseAllocation = result?.rows.reduce((sum, row) => sum + row.strategicAllocationKrw, 0) ?? 0;
+  const minimumTopup = result?.rows.reduce((sum, row) =>
+    sum + (row.ruleSteps?.find(step => step.rule === "minimum")?.deltaKrw ?? 0), 0) ?? 0;
 
   return <div className={`${styles.planningDetail} ${presentation.surface}`} data-contribution-state={pending ? "loading" : dirty ? "edited" : read?.state ?? view.domain?.state}>
     {showForm && !pending && <CairnForm className={presentation.form} noValidate onSubmit={calculate}>
@@ -167,7 +173,8 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
       </div>
       <div className={presentation.floorInput}>
         <CairnField htmlFor={inputId + "-floor"}>{t("이번 계산의 최소 매수비율 (%)", "Minimum buy ratio for this calculation (%)")}</CairnField>
-        <Input id={inputId + "-floor"} inputMode="decimal" autoComplete="off" placeholder={t("저장된 설정", "Saved setting")}
+        <Input id={inputId + "-floor"} inputMode="decimal" autoComplete="off"
+          placeholder={savedFloor != null ? String(savedFloor) : t("저장된 설정", "Saved setting")}
           value={floor} onChange={event => edit(amount, excludedSales, event.target.value)}
           aria-invalid={invalidFloor || undefined} aria-describedby={inputId + "-floor-help"} />
         <p id={inputId + "-floor-help"}>{invalidFloor
@@ -177,7 +184,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
       <ContributionOrderOptions signs={signs} onSigns={value => {
         setSignDraft({key: queryKey, value});
         onEdit?.(true);
-      }} options={read?.orderOptions ?? []} allowFx={read?.orderBasis?.usdKrw !== null} settings={orders} excluded={excludedSales}
+      }} options={read?.orderOptions ?? []} allowFx={hasValuationFx} settings={orders} excluded={excludedSales}
         onSettings={next => {
           setOrderDraft({key:queryKey, settings:next});
           setOrderError("");
@@ -206,23 +213,19 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
       : !dirty && !result && read?.state !== "idle" && <CairnStatus as="p" role="status" className={styles.muted}>{read?.message ?? t("계산 조건 확인 중", "Checking inputs")}</CairnStatus>}
 
     {!showForm && result && trades && <>
-      <div className={presentation.receiptHead}>
-        <h3 ref={receiptRef} tabIndex={-1} className={styles.visuallyHidden}>{t("예상 배분", "Projected allocation")}</h3>
+      <h3 ref={receiptRef} tabIndex={-1} className={styles.visuallyHidden}>{t("매수 계획", "Purchase plan")}</h3>
+      <ContributionFundingBar result={result} basis={read?.orderBasis} />
+      <ContributionRuleReceipt result={result} basis={read?.orderBasis} showAccount={context.scope === "all"} formatWon={formatWon} />
+
+      <div className={presentation.conditions}>
         <span>{t("새 투자금", "New investment")} <strong>{formatWon(result.cashAmountKrw)}</strong>{excludedSales.length > 0 && ` · ${t(`매도 제외 ${excludedSales.length}건`, `${excludedSales.length} excluded from sales`)}`}</span>
         <CairnButton type="button" variant="bare" onClick={() => {
           setEditorKey(queryKey);
           requestAnimationFrame(() => document.getElementById(inputId)?.focus());
         }}>{t("조건 변경", "Edit inputs")}</CairnButton>
       </div>
-      <ContributionFundingBar result={result} basis={read?.orderBasis} />
-
-      <ContributionRuleReceipt result={result} basis={read?.orderBasis} showAccount={context.scope === "all"} formatWon={formatWon}
-        onEditRatio={() => {
-          setEditorKey(queryKey);
-          requestAnimationFrame(() => document.getElementById(inputId + "-floor")?.focus());
-        }} />
       {read?.orderBasis && <details className={presentation.evidence}>
-        <summary>{t("주문 수량·예상 비용", "Order quantities and fees")}</summary>
+        <summary>{result.totalTrimProceedsKrw > 0 ? t("매도 계획·수수료·남는 현금", "Sales, fees and remaining cash") : t("수수료와 남는 현금", "Fees and remaining cash")}</summary>
         <ContributionOrderPreview basis={read.orderBasis} preview={result} formatWon={formatWon}
           onIncludeCash={updated => {
             onEdit?.(false);
@@ -230,11 +233,28 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
             else setContext({...context,cashAmountKrw:updated});
           }} />
       </details>}
-      {result.totalTrimProceedsKrw > 0 && <details className={presentation.evidence}>
-        <summary>{t("매도 계획과 재투자 배분", "Planned sales and reinvestment")}</summary>
-        <PlannedTrades rows={trades} totalSell={result.totalTrimProceedsKrw} totalBuy={result.totalAllocatedKrw}
-          available={result.totalAvailableFundsKrw} remainingCash={result.residualCashKrw} formatAmount={formatWon} english={locale === "en"} />
-      </details>}
+      <details className={presentation.evidence}>
+        <summary>{t("배분 기준과 목표 비중", "Allocation rules and target weights")}</summary>
+        <dl className={presentation.allocationBasis}>
+          {calculatedFloor != null && <div><dt>{t("최소 매수비율", "Minimum buy ratio")}</dt><dd>{calculatedFloor}%</dd></div>}
+          <div><dt>{t("기본 배분", "Base allocation")}</dt><dd>{formatWon(baseAllocation)}</dd></div>
+          <div><dt>{t("규칙 감액", "Rule reductions")}</dt><dd>{formatWon(result.totalAllocatedKrw - minimumTopup - baseAllocation)}</dd></div>
+          <div><dt>{t("최소비율 보충", "Minimum top-up")}</dt><dd>{formatWon(minimumTopup)}</dd></div>
+          <div><dt>{t("목표 매수액", "Target buy amount")}</dt><dd>{formatWon(result.totalAllocatedKrw)}</dd></div>
+        </dl>
+        <p>{t("최소 매수비율은 새 투자금과 일반 재투자 매도대금(B)에 적용해요.", "The minimum buy ratio applies to new cash and general sale proceeds (B).")}</p>
+        {result.totalTrimProceedsKrw > 0 && <PlannedTrades rows={trades} totalSell={result.totalTrimProceedsKrw} totalBuy={result.totalAllocatedKrw}
+          available={result.totalAvailableFundsKrw} remainingCash={result.residualCashKrw} formatAmount={formatWon} english={locale === "en"} />}
+        <AdditionalContributionAllocationTable preview={result} />
+        <p>{result.policyLabel} · {result.policyVersion}
+          {read?.approvalRevision != null && ` · ${t("승인", "Revision")} ${read.approvalRevision}`}
+          {result.source === "legacy_account_policy" && ` · ${t("기존 계좌 정책", "Legacy account policy")}`}
+        </p>
+        <p>{t("적용일", "Effective date")} {result.effectiveServiceDate ?? "—"} · {t("평가 기준일", "Valuation date")} {result.serviceDate}</p>
+        <p>{t("투입 후 비중은 남는 현금을 포함한 총액을 기준으로 계산해요.", "Weights use the projected total including remaining cash.")} {formatWon(result.postTopupTotalKrw)}</p>
+        <p>{t("이 표의 목표 배분은 수량 조정 전 기준이에요.", "This table shows target amounts before order sizing.")}</p>
+        {view.domain?.planning?.targets.rows.some(row => row.plannedOnly) && <p>{t("미보유 계획 종목은 현재 보유액 0으로 계산합니다.", "Planned holdings start with zero current value.")}</p>}
+      </details>
       {available && <nav className={presentation.resultActions} aria-label={t("투자 계획 이어가기", "Continue your plan")}>
         <RecoveryJourneyLink className={presentation.primaryLink} prefetch={false} href={contributionJourneyHref("plan", journey)}>
           {t("계획 편집기 열기", "Open plan editor")} <span aria-hidden="true">→</span>
@@ -247,18 +267,6 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
           </div>
         </details>
       </nav>}
-      <details className={presentation.evidence}>
-        <summary>{t("전체 비중 비교와 계산 기준", "All weights and calculation basis")}</summary>
-        <AdditionalContributionAllocationTable preview={result} />
-        <p>{result.policyLabel} · {result.policyVersion}
-          {read?.approvalRevision != null && ` · ${t("승인", "Revision")} ${read.approvalRevision}`}
-          {result.source === "legacy_account_policy" && ` · ${t("기존 계좌 정책", "Legacy account policy")}`}
-        </p>
-        <p>{t("적용일", "Effective date")} {result.effectiveServiceDate ?? "—"} · {t("평가 기준일", "Valuation date")} {result.serviceDate}</p>
-        <p>{t("투입 후 비중은 남는 현금을 포함한 총액을 기준으로 계산해요.", "Weights use the projected total including remaining cash.")} {formatWon(result.postTopupTotalKrw)}</p>
-        <p>{t("이 표의 목표 배분은 수량 조정 전 기준이에요.", "This table shows target amounts before order sizing.")}</p>
-        {view.domain?.planning?.targets.rows.some(row => row.plannedOnly) && <p>{t("미보유 계획 종목은 현재 보유액 0으로 계산합니다.", "Planned holdings start with zero current value.")}</p>}
-      </details>
     </>}
   </div>;
 }

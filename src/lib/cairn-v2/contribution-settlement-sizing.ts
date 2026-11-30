@@ -23,8 +23,8 @@ const max = (a:bigint, b:bigint) => a > b ? a : b;
 const ceil = (n:bigint, d:bigint) => n <= zero ? zero : (n+d-one)/d;
 const clamp = (n:bigint, lower:bigint, upper:bigint) => max(lower,min(n,upper));
 
-/** Native cash is drawn only after the combined basket is chosen. Determine how
- * many cents each source can supply at its share of the basket, then use held
+/** Settle the combined basket once per account. Determine how many cents
+ * each source can supply at its share of the basket, then use held
  * dollars first and convert the single net shortfall. Reverse FX yields whole
  * won and may leave small change when an entire cent has to be exchanged. */
 function accountDebits(input:AccountInput, rate:Decimal, cost:SettlementAmounts, aValue:bigint, bValue:bigint) {
@@ -82,8 +82,16 @@ export function sizeSettlementAccount(input:AccountInput) {
       order:asset.order.kind === "whole" && !input.immediate ? {...asset.order,upToGap:true} : asset.order}];
   });
   if (!candidates.length) return null;
+  function debits(cost:SettlementAmounts, spent:bigint, mandatoryB:bigint) {
+    const bValue = max(mandatoryB, spent-a);
+    return {bValue, ...accountDebits(input,rate,cost,spent-bValue,bValue)};
+  }
   const solverInput = {budgetKrw,wallets,assets:candidates,funding:{
     priority:a,ordinary:b,unitsPerKrw:rate.d,byKey,preferMinimalSupplement:input.preferMinimalSupplement,
+    debitKey(krw:number, cents:number, spent:bigint, mandatoryB:bigint) {
+      const {usedA,usedB,change} = debits({KRW:krw,USD:cents},spent,mandatoryB);
+      return [usedA.KRW-change.aKrw,usedA.USD,usedB.KRW-change.bKrw,usedB.USD].join(",");
+    },
   }};
   const {result:sized, relaxed} = input.immediate ? sizeImmediateContributionOrders(solverInput)
     : {result:sizeAdditionalContributionOrders(solverInput), relaxed:false};
@@ -98,7 +106,8 @@ export function sizeSettlementAccount(input:AccountInput) {
       mandatoryB += BigInt(order.spentMinor)*units(order.currency);
     }
   }
-  const spent = value(cost), bValue = max(mandatoryB,spent-a), aValue = spent-bValue;
+  const spent = value(cost);
+  const {bValue, ...settlement} = debits(cost,spent,mandatoryB);
   // Apportion the single translated basket value over its rows, including fees.
   let cumulative = zero;
   function display(value:bigint) {
@@ -118,5 +127,5 @@ export function sizeSettlementAccount(input:AccountInput) {
   return {orders,approximate:sized.status === "approximate", relaxed, spentKrw,
     principalKrw:orders.reduce((sum,row) => sum+row.principalKrw,0),
     usedAKrw:spentKrw-usedBKrw, usedBKrw,
-    ...accountDebits(input,rate,cost,aValue,bValue)};
+    ...settlement};
 }

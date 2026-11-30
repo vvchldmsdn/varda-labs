@@ -98,6 +98,32 @@ function domestic(key, price, target, cap=target) {
 }
 const noCash = {KRW:0,USD:0};
 
+test("equal settled wallet balances prefer the nearer target over a sub-won valuation difference in either direction", () => {
+  const usd = {...whole("foreign",0.01,14,0),targetKrw:13.5};
+  const solve = (cash,assets) => sizeSettlementAccount({accountKey:"broker",usdKrw:1350,a:cash,b:noCash,ordinaryLimitKrw:0,assets});
+  const won = domestic("local",14,0,14);
+  for (const assets of [[won,usd],[usd,won]]) {
+    const fromWon = solve({KRW:14,USD:0},assets);
+    assert.deepEqual(fromWon.orders.map(order=>order.key),["foreign"]);
+    assert.deepEqual(fromWon.usedA,{KRW:14,USD:0});
+    // Spending the held cent on the USD target would leave one actual won;
+    // spending all of the native cash on the domestic lot keeps precedence.
+    assert.deepEqual(solve({KRW:1,USD:1},assets).orders.map(order=>order.key),["local"]);
+  }
+  const fromCents = solve({KRW:0,USD:1},[domestic("local",13,13),{...usd,targetKrw:0}]);
+  assert.deepEqual(fromCents.orders.map(order=>order.key),["local"]);
+  assert.deepEqual(fromCents.usedA,{KRW:0,USD:1});
+  assert.equal(fromCents.change.aKrw,0);
+});
+
+test("a more expensive fee cannot win a settled cash tie by improving allocation error", () => {
+  const kr = {...domestic("local",13,13),fee:{fixedMinor:1}};
+  const usd = {...whole("foreign",0.01,14,0),targetKrw:0};
+  const plan = wonWallet({usdKrw:1350,aKrw:14,bKrw:0,assets:[kr,usd]});
+  assert.deepEqual(plan.orders.map(order=>order.key),["foreign"]);
+  assert.equal(plan.orders[0].feeMinor,0);
+});
+
 test("the original domestic and foreign targets break ties among fully invested portfolios", () => {
   const assets = [domestic("local",50000,50000,100000),
     {...whole("foreign",50,100000,0),targetKrw:50000}];
@@ -140,17 +166,36 @@ test("mixed-currency baskets match small exhaustive searches, conserve native ca
     const a={KRW:seed%23,USD:(seed*5)%8}, b={KRW:(seed*13)%19,USD:(seed*7)%5};
     const ordinaryLimitKrw=(seed*11)%55;
     const availableA=a.KRW*2+a.USD*7, availableB=Math.min(b.KRW*2+b.USD*7,2*ordinaryLimitKrw);
-    let best=[0,0,Infinity];
+    const candidates=[];
+    function nativeRemainder(i,j,k,spent) {
+      // Enumerate the feasible source debits in cents. Fund actual USD orders
+      // first, then take priority dollars first if the net exchange ties.
+      const ordinary=Math.max(k*14,spent-availableA), priority=spent-ordinary;
+      const draws = (balance,amount) => Array.from({length:balance.USD+1},(_,cents)=>({
+        cents,won:Math.max(0,Math.ceil((amount-7*cents)/2)),
+      })).filter(draw=>draw.won<=balance.KRW && (draw.cents===0 || 7*draw.cents<=amount || 7*(draw.cents-1)+2*balance.KRW<amount));
+      const pairs = draws(a,priority).flatMap(ad=>draws(b,ordinary).map(bd=>({ad,bd,net:ad.cents+bd.cents-3*j})));
+      const {ad,bd,net}=pairs.sort((x,y)=>Math.abs(x.net)-Math.abs(y.net) || y.ad.cents-x.ad.cents)[0];
+      const change=ad.won+bd.won+Math.floor(net*3.5)-i*8-k*7;
+      const bChange=Math.min(change,Math.ceil((bd.won*2+bd.cents*7-ordinary)/2));
+      return [ad.won-(change-bChange),ad.cents,bd.won-bChange,bd.cents].join(",");
+    }
     for(let i=0;i<=4;i++) for(let j=0;j<=4;j++) for(let k=0;k<=2;k++) {
       const p=i*16+j*21, spend=p+14*k;
       if (spend>availableA+availableB || Math.max(0,j*21-21)>availableA || k*14>availableB) continue;
-      const score=[Math.min(p,availableA),spend,Math.abs(i*16-34)+Math.abs(j*21-42)+Math.abs(k*14-28)];
-      if(score[0]>best[0] || score[0]===best[0]&&(score[1]>best[1]||score[1]===best[1]&&score[2]<best[2])) best=score;
+      candidates.push({priority:Math.min(p,availableA),spend,error:Math.abs(i*16-34)+Math.abs(j*21-42)+Math.abs(k*14-28),
+        native:nativeRemainder(i,j,k,spend)});
     }
+    candidates.sort((x,y)=>y.priority-x.priority || y.spend-x.spend || x.error-y.error);
+    const best=candidates[0];
     const plan = sizeSettlementAccount({accountKey:"broker",usdKrw:rate,a,b,ordinaryLimitKrw,assets});
     const positions = Object.fromEntries(plan?.orders.map(row=>[row.key,Number(row.quantity)]) ?? []);
     const [x,y,z]=["everyday","foreign","general"].map(key=>positions[key] ?? 0);
-    assert.deepEqual([Math.min(x*16+y*21,availableA),16*x+21*y+14*z,Math.abs(x*16-34)+Math.abs(y*21-42)+Math.abs(z*14-28)],best,`seed ${seed}`);
+    const spent=16*x+21*y+14*z, native=nativeRemainder(x,y,z,spent);
+    const budgetClass=candidates.filter(candidate=>candidate.native===native && Math.abs(candidate.priority-best.priority)<2 &&
+      Math.abs(candidate.spend-best.spend)<2);
+    assert.ok(budgetClass.some(row=>row.priority===best.priority && row.spend===best.spend && row.error===best.error),`native debits, seed ${seed}`);
+    assert.equal(Math.abs(x*16-34)+Math.abs(y*21-42)+Math.abs(z*14-28),Math.min(...budgetClass.map(row=>row.error)),`target error, seed ${seed}`);
     if (!plan) continue;
     const fx = plan.conversion;
     assert.equal(plan.usedA.USD+plan.usedB.USD + (fx?.from==="KRW" ? fx.toMinor : -(fx?.fromMinor ?? 0)),y*3);

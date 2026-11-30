@@ -64,6 +64,28 @@ test("a profitable B exit can sell every unit without a feasible reinvestment or
   assert.equal(projected.orderBudgetKrw,0);
   assert.deepEqual(projected.conditionalBuys,[]);
 });
+
+test("a zero-cash plan needs a buyer quote to distinguish unknown quantities from an unaffordable lot", () => {
+  const exit = allocation("EXIT",0,{trimAmountKrw:100,requestedTrimKrw:100,saleBucket:"A",targetWeightPct:0});
+  const buy = allocation("BUY",100,{priorityBuyKrw:100});
+  const strategy = {rows:[exit,buy],cashAmountKrw:0,priorityProceedsKrw:100,totalAllocatedKrw:100};
+  const display = (preview, quotes) => {
+    const basis = scenario(preview.rows,quotes,preview);
+    const projection = projectContributionOrderPlan(basis,defaultContributionOrderSettings);
+    return buildContributionOrderResult(preview,basis,projection,false);
+  };
+  for (const quotes of [[],[holding(exit,100)]]) {
+    const missing = display(strategy,quotes);
+    assert.equal(missing.plannedPrincipalKrw,null);
+    assert.equal(missing.rows.find(item => item.row === buy).issue,"quote_unavailable");
+    assert.equal(missing.deferredPrioritySales[0].remainingKrw,100);
+  }
+  const unaffordable = display(strategy,[holding(exit,100),holding(buy,300)]);
+  assert.equal(unaffordable.plannedPrincipalKrw,0);
+  assert.equal(unaffordable.rows.find(item => item.row === buy).issue,"no_sized_buy");
+  assert.equal(unaffordable.deferredPrioritySales[0].remainingKrw,100);
+  assert.equal(display({rows:[],cashAmountKrw:0,totalAllocatedKrw:0},[]).plannedPrincipalKrw,0);
+});
 test("keeps USD residuals in cents and returns the conditional prices in KRW", () => {
   const exit = allocation("EXIT",0,{currency:"USD",trimAmountKrw:1500,requestedTrimKrw:1500,saleBucket:"A",targetWeightPct:0});
   const buy = allocation("BUY",1500,{currency:"USD",priorityBuyKrw:1500,baseNeedKrw:1500});
@@ -543,31 +565,36 @@ test("home and detail render the same executable orders from the shared calculat
     const bar = markup => markup.match(/role="img" aria-label="([^"]+)"/)?.[1];
     assert.ok(bar(home));
     assert.equal(bar(detail), bar(home));
-    for (const [label, amount] of [["예상 매수 원금",sized.principalKrw], ["주문 후 잔액",sized.remainingKrw], ["전략 유보금",200_000]]) {
-      for (const markup of [home, detail]) assert.ok(markup.includes("<dt>" + label + "</dt><dd>" + won(amount) + "</dd>"));
+    for (const markup of [home, detail]) {
+      assert.ok(markup.includes("지금 매수할 수 있는 금액</span><strong>" + won(sized.principalKrw) + "</strong>"));
+      for (const [label, amount] of [["주문 후 잔액",sized.remainingKrw],["전략 유보금",200_000]]) {
+        if (amount > 0) assert.ok(markup.includes("<dt>" + label + "</dt><dd>" + won(amount) + "</dd>"));
+      }
     }
     assert.equal(sized.principalKrw + sized.feesKrw + sized.remainingKrw + 200_000, 1_000_000);
     const homeRows = [...home.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map(match => match[1]);
-    const detailRows = [...detail.matchAll(/<summary\b[^>]*>([\s\S]*?)<\/summary>/g)]
-      .map(match => match[1]).filter(row => row.includes("<small>예상 매수 원금</small>"));
+    const detailRows = [...detail.matchAll(/<summary data-holding-key="([^"]+)">([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/g)]
+      .map(([,key,summary,breakdown])=>({key,summary,breakdown}));
     assert.equal(homeRows.length, 2);
     assert.equal(detailRows.length, rows.length);
     // Compare by account-specific executable order; the largest target does not dictate the order sizes.
     const ranked = sized.orders.toSorted((a,b) => b.principalKrw - a.principalKrw);
     for (const [i, order] of ranked.filter(order => order.principalKrw > 0).slice(0, 2).entries()) {
       const ticker = "<strong>" + order.key + "</strong>";
-      assert.ok(homeRows[i].includes(ticker) && detailRows[i].includes(ticker));
-      for (const row of [homeRows[i],detailRows[i]]) {
+      assert.equal(detailRows[i].key,order.key);
+      assert.ok(homeRows[i].includes(ticker) && detailRows[i].summary.includes(ticker));
+      for (const row of [homeRows[i],detailRows[i].summary]) {
         assert.ok(row.includes(order.quantity + "주"));
         assert.ok(row.includes(won(order.principalKrw)));
       }
-      assert.ok(detailRows[i].includes("<small>예상 매수 원금</small>" + won(order.principalKrw)));
+      assert.doesNotMatch(detailRows[i].summary,/목표 매수액|주문 수량 조정/);
     }
-    const missingRow = detailRows.find(row => row.includes("<strong>MISSING</strong>"));
-    assert.match(missingRow, /단가·환율·단위 확인 필요/);
-    assert.doesNotMatch(missingRow, /0주|<small>예상 매수 원금<\/small>0원/);
-    const fractionRow = detailRows.find(row => row.includes("<strong>FRACTION</strong>"));
-    assert.ok(fractionRow.includes(rules.FRACTION ? "0.9주" : "예산·주문 단위 적용 후 매수 수량 없음"));
-    assert.ok(fractionRow.includes("<small>목표 배분</small>125,000원"));
+    const missingRow = detailRows.find(row => row.key==="MISSING");
+    assert.match(missingRow.summary, /단가·환율·단위 확인 필요/);
+    assert.match(missingRow.summary, /수량 미확정/);
+    assert.doesNotMatch(missingRow.summary, /0주|>0원</);
+    const fractionRow = detailRows.find(row => row.key==="FRACTION");
+    assert.ok(fractionRow.summary.includes(rules.FRACTION ? "0.9주" : "예산·주문 단위 적용 후 매수 수량 없음"));
+    assert.ok(fractionRow.breakdown.includes("<dt>목표 매수액</dt><dd>125,000원"));
   }
 });
