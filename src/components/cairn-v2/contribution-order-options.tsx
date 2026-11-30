@@ -31,7 +31,8 @@ function NumericField({label, value, onChange}: {label: string; value: string; o
   </Field>;
 }
 
-export function ContributionOrderOptions({options, settings, excluded, onSettings, onExclude}: {
+export function ContributionOrderOptions({options, settings, excluded, onSettings, onExclude, signs, onSigns}: {
+  signs: string; onSigns: (value: string) => void;
   options: readonly ContributionOrderOption[]; settings: ContributionOrderSettings; excluded: readonly string[];
   onSettings: (settings: ContributionOrderSettings) => void; onExclude: (keys: string[]) => void;
 }) {
@@ -44,6 +45,7 @@ export function ContributionOrderOptions({options, settings, excluded, onSetting
   const activeRule = active && (settings.rules[active.key] ?? defaultContributionOrderRule);
   const wallets = [...new Map(editable.map(option => [option.walletKey, option])).values()];
   const excludedKeys = new Set(excluded);
+  const pnlSigns = new Map(signs.split(",").filter(Boolean).map(entry => { const [key, sign] = entry.split("="); return [key, sign] as const; }));
   const query = search.trim().toLowerCase();
   const visible = options.filter(option => [nameOf(option), option.label, option.accountName, option.ticker].join(" ").toLowerCase().includes(query));
   const fractionalCount = options.filter(option =>
@@ -66,6 +68,7 @@ export function ContributionOrderOptions({options, settings, excluded, onSetting
           "증권사에서 소수점 거래가 가능한 종목을 체크하세요. 매수와 매도에 함께 적용되며, 배분을 계산하면 이 기기에 저장돼요.",
           "Select holdings your broker supports for fractional trading. Each selection applies to buys and sells and is saved on this device when you calculate."
         )}</p>
+        <p className={styles.hint}>{t("손익은 계좌 자료로 판단해요. 이번 매도대금의 재투자 기준으로 쓸 평가손익을 직접 선택할 수 있어요.", "Unrealized P&L defaults to account data. Override it for this calculation to classify sale proceeds.")}</p>
         {options.length >= 8 && <Field className={styles.search}><Search size={15} aria-hidden="true" />
           <Input aria-label={t("종목·계좌 검색", "Search holdings or accounts")} type="search" value={search}
             placeholder={t("종목·계좌 검색", "Search holdings or accounts")} onChange={event => setSearch(event.target.value)}
@@ -78,7 +81,19 @@ export function ContributionOrderOptions({options, settings, excluded, onSetting
             const label = nameOf(option);
             const identity = label + " · " + option.accountName;
             const skip = excludedKeys.has(key);
-            return <tr key={key}><th scope="row"><b>{label}</b><small>{option.accountName}{option.unit === "gram" && " · 1g"}</small></th>
+            return <tr key={key}><th scope="row"><b>{label}</b><small>{option.accountName}{option.unit === "gram" && " · 1g"}</small>{option.canSell && <Select aria-label={t(identity + " 평가손익", identity + " unrealized P&L")}
+                value={pnlSigns.get(key) ?? ""} onChange={event => {
+                  const next = new Map(pnlSigns);
+                  if (event.target.value) next.set(key, event.target.value);
+                  else next.delete(key);
+                  onSigns(Array.from(next, ([id, sign]) => id + "=" + sign).sort().join(","));
+                }}>
+                <option value="">{t("손익 자동", "Auto P&L")}</option>
+                <option value="loss">{t("평가손실", "Loss")}</option>
+                <option value="gain">{t("평가수익", "Gain")}</option>
+                <option value="flat">{t("보합", "Flat")}</option>
+                {pnlSigns.get(key) === "nonnegative" && <option value="nonnegative">{t("수익·보합 (이전 선택)", "Gain or flat (previous selection)")}</option>}
+              </Select>}</th>
               <td>{canUseFractionalOrders(option) ? <OptionCheck label={t(`${identity} 소수점 가능`, `${identity} fractional trading`)}
                 checked={rule.kind !== "whole"} onChange={enabled => updateRule(key, withFractionalOrders(rule, enabled))} /> : <span aria-label={t("해당 없음", "Not applicable")}>—</span>}</td>
               <td>{option.canSell ? <OptionCheck name="excludeSell" value={key} label={t(`${identity} 매도 제외`, `${identity} exclude from sales`)} checked={skip}

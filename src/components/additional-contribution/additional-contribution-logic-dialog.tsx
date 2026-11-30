@@ -128,8 +128,8 @@ export function AdditionalContributionLogicDialog({
               <p><PortfolioText ko={"목표액 = (현재 총평가액 + 신규 투입금) × 승인 목표비중"} /></p>
               <p><PortfolioText ko={"종목별 부족액 = 목표액 − 매도 후 평가액 (0 미만이면 0)"} /></p>
               <p><PortfolioText ko={"전액 재투자 매도대금 A를 목표 부족액 비례로 먼저 배분합니다. 신규 투자금과 일반 매도대금 B에는 남은 부족액을 기준으로 감액과 보충을 적용합니다. 매도 종목은 다시 매수하지 않습니다. 원 단위 최대잔여 방식으로 결정하며 매도는 보유 평가액, 매수는 목표 부족액을 넘지 않습니다."} /></p>
-              {preview.modifierEvidence ? <p><T ko="최종 매수금은 A 배분액, 신규 투자금과 B의 정량 감액 후 금액, 최소비율 보충액을 합산합니다. 일반 배분에 120일선·환율·위험기여·성과 배수를 적용합니다." en="Final buys combine priority funds A, ordinary buys after reductions and minimum top-ups. MA120, FX, risk contribution and performance multipliers apply to ordinary buys." /></p> : null}
-              <p><PortfolioText ko={"명시적 목표 0%는 전량매도 대상으로 두고 재투자 여력을 확인합니다. 원 단위로 표현할 수 없는 1원 미만 평가액은 남을 수 있습니다. 수수료·세금·주문 단위는 반영하지 않은 금액 계획입니다."} /></p>
+              {preview.modifierEvidence ? <p><T ko="최종 매수금은 A 배분액, 신규 투자금과 B의 정량 감액 후 금액, 최소비율 보충액을 합산합니다. 일반 배분에 120일선·환율·위험기여 배수를 적용합니다." en="Final buys combine priority funds A, ordinary buys after reductions and minimum top-ups. MA120, FX, and risk contribution multipliers apply to ordinary buys." /></p> : null}
+              <p><PortfolioText ko={"목표를 0%로 설정하면 전량매도를 계획합니다. 수익이 확인되면 매도대금 전체가 일반 재투자 B에 들어갑니다. 손실·보합·손익 미확인이면 A로 분류해 재투자 여력을 확인합니다. 원 단위로 표현할 수 없는 1원 미만 평가액은 남을 수 있습니다. 수수료·세금·주문 단위는 반영하지 않은 금액 계획입니다."} /></p>
               <p><T ko="MA120 감액 합계는 기본 배분액에서 추세 배수로 줄인 금액의 합입니다. 이후 적격 종목에 더한 금액은 보충액으로 따로 표시합니다." en="Total MA120 reductions add up the trend cuts to the base buys. Subsequent top-ups appear separately." /></p>
             </details>
 
@@ -201,7 +201,7 @@ function FlowStep({ index, label, value }: { index: string; label: string; value
 function ModifierDetails({ row }: { row: AdditionalContributionResultPreview["rows"][number] }) {
   const detail = row.modifierBreakdown;
   if (!detail) return null;
-  const labels = [["fx", "환율", "FX"], ["rc", "위험 기여", "Risk contribution"], ["performance", "성과", "Performance"]] as const;
+  const labels = [["fx", "환율", "FX"], ["rc", "위험 기여", "Risk contribution"]] as const;
   return <details className="mt-3 border-t border-[var(--line)] pt-1">
     <summary className="min-h-11 cursor-pointer py-3 font-medium"><T ko="감액·추가 배분 근거" en="Reduction and top-up evidence" /></summary>
     <p><T ko="MA120 반영 매수금" en="Buy after MA120" /> {formatKrw(row.rawAllocationKrw ?? 0)}</p>

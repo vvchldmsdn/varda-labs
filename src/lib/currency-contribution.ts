@@ -12,7 +12,7 @@ export type CurrencyContributionInput = {
   reportingCurrency: Currency; asOf: string; fx: readonly FxEvidence[]; maxFxAgeMs: number;
   funds: readonly MoneyEvidence[]; trimDriftThresholdPct: number; minimumExecutionRatioPct: number;
   modifiers?:ContributionModifiers;
-  rows: (Omit<AdditionalContributionPolicyRow<unknown>, "currentValueKrw" | "costBasisKrw" | "hasExactLoss"> & {
+  rows: (Omit<AdditionalContributionPolicyRow<unknown>, "currentValueKrw" | "costBasisKrw" | "hasExactLoss" | "hasExactGain"> & {
     value: MoneyEvidence; cost: MoneyEvidence | null; costLots?: readonly NativeCostLot[] | null;
     maBasis?: { priceCurrency: Currency; averageCurrency: Currency; priceBasis: string; averageBasis: string };
   })[];
@@ -52,7 +52,8 @@ function calculateCurrencyContributionChecked(input: CurrencyContributionInput) 
     if (cost?.ok && (cost.value.compare(0) < 0 || cost.value.mul(scale).compare(Number.MAX_SAFE_INTEGER) > 0)) return { status: "blocked" as const, reason: "invalid_cost_basis" };
     const validMa = row.maBasis && row.maBasis.priceCurrency === row.maBasis.averageCurrency && row.maBasis.priceBasis === row.maBasis.averageBasis;
     rows.push({ ...row, currentValueKrw: scaledValue.toNumber(), costBasisKrw: cost?.ok ? cost.value.mul(scale).toNumber() : null,
-      hasExactLoss: cost?.ok ? value.value.compare(cost.value) < 0 : false,
+      hasExactLoss: cost?.ok && value.value.compare(cost.value) < 0,
+      hasExactGain: cost?.ok && cost.value.compare(0) > 0 && value.value.compare(cost.value) > 0,
       ma120Evidence: validMa ? row.ma120Evidence : { status: "unavailable", distanceFromMaPct: null } });
   }
   // TRIM precedes the overlay. Its proceeds are funds too, and can be USD even

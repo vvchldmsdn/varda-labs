@@ -75,7 +75,7 @@ it('fails closed on stale or mixed-source FX, unknown exposures and USD-only RC 
   const before=riskCalls.length,usd=await run({reportingCurrency:'USD'});assert.equal(riskCalls.length,before);
   assert.equal(usd.rows.a.riskContribution.status,'unavailable');
 });
-it('connects admitted aligned KRW history to the actual modifier query and shared performance multiplier',async()=>{
+it('connects admitted aligned KRW history to the actual modifier query and monitoring evidence without a buy multiplier',async()=>{
   performancePrices=['AAA','BBB','069500'].flatMap(ticker=>Array.from({length:253},(_,i)=>({
     ticker,market:'korea',currency:'KRW',priceDate:new Date(now.getTime()-(253-i)*86400000).toISOString().slice(0,10),
     closePrice:'100',adjustedClosePrice:100*Math.exp((ticker==='069500'?0:-.002)*i+(i%2===0?0:.01)),
@@ -86,7 +86,7 @@ it('connects admitted aligned KRW history to the actual modifier query and share
   assert.equal(result.modifiers.performance.status,'ready');
   assert.deepEqual(result.modifiers.performance.value,{alpha90Pct:-16.47,alpha252Pct:-39.59,mddPct:-17.14});
   const calculation=calculateExplainableAdditionalContribution({cashAmountKrw:100000,trimDriftThresholdPct:12,minimumExecutionRatioPct:85,modifiers:result.modifiers,rows:rows().map(row=>({allocationKey:row.key,fxExposureType:'DOMESTIC',currentValueKrw:row.currentValue,costBasisKrw:null,targetWeightBps:5000,buyable:true,maRuleEnabled:false,assetType:'etf',metadata:null}))});
-  assert.ok(calculation.rows.every(row=>row.modifierBreakdown.multipliers.performance.value===.9));
+  assert.ok(calculation.rows.every(row=>!Object.hasOwn(row.modifierBreakdown.multipliers,"performance")));
 });
 
 

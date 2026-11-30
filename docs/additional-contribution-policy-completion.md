@@ -2,11 +2,13 @@
 
 This completes the additional-contribution policy on top of the presentation UI merged in PR #160. The original dirty `codex/analysis-holding-authority` worktree remains preserved. The current master already contains a first implementation of that policy, so integration extends the connected implementation instead of replacing it with the older page/query copies.
 
-## Current calculation policy (v5, November 29, 2026)
+## Current calculation policy (v6, November 30, 2026)
 
 A zero contribution runs the same calculation. The engine first provisionally distributes new money and proceeds from eligible explicit 0% exits across target gaps. It checks the 12% relative overweight threshold on the resulting weights. The denominator is the opening portfolio value plus new money. An unset target cannot trigger an exit. The 105% landing point and user sale exclusions apply to partial trims.
 
-Proceeds from explicit exits and loss trims (A) fill eligible target gaps first, without reductions. New money and other partial trim proceeds (B, including unknown cost basis) fill the remaining gaps. Only this second pool uses MA120, measured FX exposure, risk contribution and historical performance reductions. Market-regime labels and news scores are excluded. The minimum buy ratio uses new money plus B. Top-ups go first to the least reduced eligible asset, then the largest remaining gap, with a stable allocation key breaking ties. Order sizing checks available cash by account and currency and handles unsettled sales separately.
+Loss-making partial sales and explicit zero-target exits with a loss, a flat return or unknown profit status fund A. Their proceeds fill eligible target gaps first, without reductions. A confirmed profitable zero-target exit sends its entire proceeds to B. B also includes partial sales with a gain, a flat return or unknown cost. New money and B fill the remaining gaps. Only this second pool uses MA120, measured FX exposure and risk contribution. Portfolio performance remains available for monitoring. A run-specific holding-level profit/loss selection takes precedence over the automatically determined sign. A legacy combined gain/flat selection alone does not confirm a gain on exit. Market-regime labels and news scores are excluded. The minimum buy ratio uses new money plus B. Top-ups go first to the least reduced eligible asset, then the largest remaining gap, with a stable allocation key breaking ties. Order sizing checks available cash by account and currency and handles unsettled sales separately.
+
+For A sales, order sizing maximizes investable principal in the settlement wallet within target gaps, then compares allocation error. A positive feasible buy permits the sale even when some proceeds remain. Show this remainder separately from the ordinary strategy reserve. The bounded search identifies approximate plans.
 
 ## September 2026 calculation authority (historical)
 

@@ -15,7 +15,7 @@ type Row = ReadyContribution["rows"][number];
 type Rule = Row["ruleSteps"][number]["rule"];
 type Translate = (ko: string, en: string) => string;
 type Amount = (value: number) => string;
-const ruleNames: Record<Rule | "regime" | "event", [string, string]> = {
+const ruleNames: Record<Rule | "performance" | "regime" | "event", [string, string]> = {
   regime: ["시장 국면", "Market conditions"],
   event: ["뉴스·이벤트", "News and events"],
   ma120: ["120일선 감액", "120-day MA adjustment"],
@@ -93,6 +93,13 @@ function evidenceForStep(rule: Rule, row: Row, result: ReadyContribution, t: Tra
   return multiple(factor.value);
 }
 
+const manualSignLabels: Record<"loss" | "gain" | "flat" | "nonnegative", [string, string]> = {
+  loss: ["직접 선택 · 평가손실", "Manual selection · loss"],
+  gain: ["직접 선택 · 평가수익", "Manual selection · gain"],
+  flat: ["직접 선택 · 보합", "Manual selection · breakeven"],
+  nonnegative: ["직접 선택 · 수익 또는 보합", "Manual selection · gain or flat"],
+};
+
 const orderIssues: Record<NonNullable<ContributionOrderRow["issue"]>, [string, string]> = {
   awaiting_sale: ["매도 결제 후 재투자 검토", "Reinvestment subject to sale settlement"],
   basis_unavailable: ["주문 기준 미확인", "Order basis unavailable"],
@@ -105,7 +112,7 @@ function AllocationRow({holding, result, showAccount, formatWon}: {
   holding: ContributionOrderRow; result: ReadyContribution; showAccount: boolean; formatWon: Amount;
 }) {
   const { t } = useI18n();
-  const {row, quote, order, issue} = holding;
+  const {row, quote, order, conditional, issue} = holding;
   const steps = row.ruleSteps ?? [];
   const topup = steps.find(step => step.rule === "minimum")?.deltaKrw ?? 0;
   const reduction = row.allocationKrw - topup - row.strategicAllocationKrw;
@@ -126,14 +133,17 @@ function AllocationRow({holding, result, showAccount, formatWon}: {
       {row.allocationKrw > 0 && <span className={styles.order}>
         {quote && order
           ? <span>{t("예상 매수", "Estimated buy")} <strong>{formatBuyQuantity(order, quote, t)}</strong></span>
-          : <span>{t(...orderIssues[issue ?? "check_terms"])}</span>}
+          : !conditional && <span>{t(...orderIssues[issue ?? "check_terms"])}</span>}
+        {conditional && quote && <span>{t("매도 결제 후", "After sale settlement")} <strong>{formatBuyQuantity(conditional, quote, t)}</strong> · {formatWon(conditional.principalKrw)}</span>}
         {quote && <span>{formatOrderUnitPrice(quote, t)}</span>}
       </span>}
     </summary>
     <div className={styles.body}>
       {row.buyExcluded && row.targetWeightPct > 0 && row.trimAmountKrw === 0 && <p>{t("같은 종목이 이번 회차의 매도 또는 목표 0% 대상이에요.", "This instrument has a sale or zero target in this run.")}</p>}
       {row.priorityBuyKrw > 0 && <p>{t("A 매도대금 우선 배분 · 감액 면제", "Priority sale proceeds · exempt from reductions")} {formatWon(row.priorityBuyKrw)}</p>}
-      {row.saleBucket === "B" && row.unrealizedReturnPct === null && <p>{t("원가 미확인 · 일반 재투자 B", "Unknown cost · general reinvestment B")}</p>}
+      {row.manualPnlSign && <p>{t(...manualSignLabels[row.manualPnlSign])}</p>}
+      {row.trimReason === "eligible_zero_target_exit" && row.saleBucket && <p>{row.saleBucket === "B" ? t("전량매도 대금 전체를 일반 재투자 B로 배분해요.", "All exit proceeds go to general reinvestment B.") : t("전량매도 대금을 전액 재투자 A로 배분해요.", "Exit proceeds go to priority reinvestment A.")}</p>}
+      {!row.manualPnlSign && row.trimReason !== "eligible_zero_target_exit" && row.saleBucket === "B" && row.unrealizedReturnPct === null && <p>{t("원가 미확인 · 일반 재투자 B", "Unknown cost · general reinvestment B")}</p>}
       <ol className={styles.steps}>{visibleSteps.map(stepLine)}</ol>
       {neutralSteps.length > 0 && <details className={styles.neutral}><summary>{t("그 밖의 적용 근거", "Other rule details")}</summary><ol className={styles.steps}>{neutralSteps.map(stepLine)}</ol></details>}
       {(row.trimAmountKrw > 0 || row.trimReason !== "not_overweight") && <p>{t(...saleReasons[row.trimReason])} {row.trimAmountKrw > 0 && formatWon(row.trimAmountKrw)}</p>}
@@ -145,7 +155,7 @@ export function ContributionRuleReceipt({result, basis, showAccount, formatWon, 
   result: ReadyContribution; basis?: ContributionOrderBasis; showAccount: boolean; formatWon: Amount; onEditRatio: () => void;
 }) {
   const { t } = useI18n();
-  const {rows, sizing} = useContributionOrderResult(result, basis);
+  const {rows, sizing, conditionalBuys = []} = useContributionOrderResult(result, basis);
   const active = rows.filter(({row}) => row.strategicAllocationKrw > 0 || row.allocationKrw > 0);
   const other = rows.filter(({row}) => row.strategicAllocationKrw === 0 && row.allocationKrw === 0);
   const base = result.rows.reduce((sum,row) => sum + row.strategicAllocationKrw, 0);
@@ -156,6 +166,7 @@ export function ContributionRuleReceipt({result, basis, showAccount, formatWon, 
   const heading = t("종목별 예상 매수", "Estimated buys by holding");
   return <section className={styles.receipt} aria-label={heading}>
     <header className={styles.title}><h3>{heading}</h3><strong>{sizing ? formatWon(sizing.principalKrw) : t("수량 미확정", "Sizing unavailable")}</strong></header>
+    {conditionalBuys.length > 0 && <p className={styles.note}>{t("위 금액은 지금 주문할 원금이에요. 매도 결제 후 추가 매수", "The amount above is orderable now. Additional buys after settlement")} · {formatWon(conditionalBuys.reduce((sum, order) => sum + order.principalKrw, 0))}</p>}
     <dl className={styles.totals}>
       <div><dt>{t("기본 배분", "Base allocation")}</dt><dd>{formatWon(base)}</dd></div>
       <div><dt>{t("규칙 감액", "Reductions")}</dt><dd className={styles.cut} data-changed={reduction !== 0}>{signedAmount(reduction, formatWon)}</dd></div>

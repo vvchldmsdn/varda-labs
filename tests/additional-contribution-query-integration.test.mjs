@@ -148,7 +148,7 @@ describe("additional contribution query to policy integration", () => {
     assert.ok(value.blockers.includes("valuation_identity_missing"));
   });
 
-  it("admits zero new money through the request and query paths for an approved exit", async () => {
+  it("admits zero new money and assigns a profitable approved exit to ordinary funds", async () => {
     const fixture = makeFixture();
     fixture.model.rows[0].targetWeightBps = 0;
     fixture.model.rows[1].targetWeightBps = 10000;
@@ -157,8 +157,9 @@ describe("additional contribution query to policy integration", () => {
     const preview = await run(await loadQuery(fixture), input.amount);
     assert.equal(preview.status,"ready");
     assert.equal(preview.cashAmountKrw,0);
-    assert.ok(preview.priorityProceedsKrw > 0);
-    assert.equal(preview.totalAllocatedKrw,preview.priorityProceedsKrw);
+    assert.equal(preview.priorityProceedsKrw,0);
+    assert.equal(preview.generalProceedsKrw,fixture.model.rows[0].currentValueKrw);
+    assert.equal(preview.totalAllocatedKrw,preview.generalProceedsKrw);
   });
 
   it("bridges a valid legacy vector to exact account and asset UUIDs including zero targets", async () => {
@@ -171,6 +172,7 @@ describe("additional contribution query to policy integration", () => {
     assert.deepEqual(result.rows.map(row=>row.assetType), fixture.model.rows.map(row=>row.assetType));
     assert.deepEqual(result.rows.map((row) => row.targetWeightPct), [100, 0]);
     assert.equal(result.rows[1].trimReason, "eligible_zero_target_exit");
+    assert.equal(result.rows[1].saleBucket, "B");
     assert.deepEqual(result.rows.map((row) => row.allocationKey), fixture.model.rows.map((row) => `${accountId}:${row.assetId}`));
     assert.equal(fixture.calls.filter((call) => call.kind === "universe").length, 1);
     assert.equal(fixture.calls.filter((call) => call.kind === "structure").length, 0);

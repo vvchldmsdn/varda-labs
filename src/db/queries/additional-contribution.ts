@@ -15,7 +15,7 @@ import {
   type AdditionalContributionMa120ReadPort,
 } from "@/lib/additional-contribution-preview";
 import type { AdditionalContributionMa120OverlayMode } from "@/lib/additional-contribution-ma120-overlay";
-import { calculateExplainableAdditionalContribution } from "@/lib/additional-contribution-policy-engine";
+import { calculateExplainableAdditionalContribution, type ContributionPnlSign } from "@/lib/additional-contribution-policy-engine";
 import {
   additionalContributionInstrumentKey as instrumentKey,
   additionalContributionMaAssetClass,
@@ -115,6 +115,7 @@ async function buildLegacyPreviewFromEvidence({
 }
 
 export async function getReadOnlyTenantAdditionalContributionPreviewForScope({
+  pnlSigns,
   excludedSellKeys,
   minimumBuyPct,
   cashAmountKrw,
@@ -122,6 +123,7 @@ export async function getReadOnlyTenantAdditionalContributionPreviewForScope({
   tenantContext,
   now = new Date(),
 }: {
+  pnlSigns?: Readonly<Record<string, ContributionPnlSign>>;
   excludedSellKeys?: readonly string[];
   minimumBuyPct?: number;
   cashAmountKrw: number;
@@ -200,6 +202,7 @@ export async function getReadOnlyTenantAdditionalContributionPreviewForScope({
       now,
     });
     return adaptLegacyPreview({
+    pnlSigns,
     excludedSellKeys,
       model,
       policyParameters,
@@ -226,6 +229,7 @@ export async function getReadOnlyTenantAdditionalContributionPreviewForScope({
     ma120Read = additionalContributionMa120ReadFailure(model.rows.length);
   }
   const result = calculateWithOrderEvidence({
+    pnlSigns,
     excludedSellKeys,
     cashAmountKrw,
     minimumExecutionRatioPct: policyParameters.minimumExecutionRatioPct,
@@ -256,6 +260,7 @@ export async function getReadOnlyTenantAdditionalContributionPreviewForScope({
 }
 
 function adaptLegacyPreview({
+  pnlSigns,
   excludedSellKeys,
   model,
   policyParameters,
@@ -263,6 +268,7 @@ function adaptLegacyPreview({
   scope,
   modifierRead,
 }: {
+  pnlSigns?: Readonly<Record<string, ContributionPnlSign>>;
   excludedSellKeys?: readonly string[];
   model: Awaited<ReturnType<typeof getReadOnlyTenantPortfolioTargetPolicyModel>>;
   policyParameters: ReturnType<typeof resolvePolicyParameters>;
@@ -287,6 +293,7 @@ function adaptLegacyPreview({
   });
   if (match.status !== "ready") return scopedBlocked(scope, preview.serviceDate, match.blockers);
   const result = calculateWithOrderEvidence({
+    pnlSigns,
     excludedSellKeys,
     cashAmountKrw: preview.cashAmountKrw,
     minimumExecutionRatioPct: policyParameters.minimumExecutionRatioPct,

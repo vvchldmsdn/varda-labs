@@ -19,7 +19,7 @@ export function ContributionOrderPreview({basis, preview, formatWon, onIncludeCa
   onIncludeCash: (updatedTotal: string) => void;
 }) {
   const {t} = useI18n();
-  const {rows, sizing: result, orderBudgetKrw, sales: saleRows, conditionalBuys = [], reservedKrw, relaxed, useCashLimits} = useContributionOrderResult(preview, basis);
+  const {rows, sizing: result, orderBudgetKrw, sales: saleRows, conditionalBuys = [], reinvestmentRemainders = [], approximateReinvestment, reservedKrw, relaxed, useCashLimits} = useContributionOrderResult(preview, basis);
   const [message, setMessage] = useState("");
   const [additionalCash, setAdditionalCash] = useState("");
   const id = useId();
@@ -34,7 +34,7 @@ export function ContributionOrderPreview({basis, preview, formatWon, onIncludeCa
     if (!basis.rows.some(buy => buy.walletKey === seller.walletKey && (buy.priorityBuyKrw ?? 0) > 0)) {
       return t("같은 계좌·통화에 가격이 확인된 재투자 대상 없음", "No priced reinvestment in the same wallet");
     }
-    return t("주문 단위·비용·현금 한도에서 전액 재투자 확인 불가", "Full reinvestment unconfirmed under lot, fee and cash limits");
+    return t("주문 단위·비용·현금 한도에서 매수 가능한 조합 없음", "No feasible reinvestment under lot, fee and cash limits");
   }
 
   function quantityText(quantity: string | number, unit: "share" | "gram") {
@@ -111,6 +111,9 @@ export function ContributionOrderPreview({basis, preview, formatWon, onIncludeCa
       {result.status === "approximate" && <Status as="p" role="status">{t("탐색 한도 안에서 찾은 주문 조합이에요.", "Best order combination found within the search limit.")}</Status>}
       {relaxed && <p>{t("예산과 잔액에 맞는 더 적은 정수 수량도 비교했어요.", "Smaller whole-unit orders were also considered to meet the cash limits.")}</p>}
     </> : <Status as="p" role="status">{t("예상 주문 수량을 확인할 수 없어요.", "Order quantities are unavailable.")}</Status>}
+    {reinvestmentRemainders.filter(r => r.minor > 0).map(r =>
+      <p key={r.wallet}>{t("매도 결제 후 재투자 대기금", "Uninvested proceeds after settlement")} · {r.accountName} · {displayOrderNativeAmount(r.minor,r.currency)} {r.currency}</p>)}
+    {approximateReinvestment && <p>{t("재투자 금액은 탐색 한도 안에서 찾은 조합 기준이에요.", "Reinvestment uses the best combination found within the search limit.")}</p>}
     {conditionalBuys.length > 0 && <details className={styles.sales}><summary>{t("A 매도 결제 후 재투자", "Reinvestment after A sales settle")}</summary>
       <ul className={styles.orderList}>{conditionalBuys.map(order => {
         const row = rowsByKey.get(order.key)!;

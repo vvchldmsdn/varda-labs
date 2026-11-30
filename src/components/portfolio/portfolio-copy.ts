@@ -42,7 +42,7 @@ export const PORTFOLIO_COPY: Readonly<Record<string, string>> = {
   "목표액 = (현재 총평가액 + 신규 투입금) × 승인 목표비중": "Target value = (current portfolio value + new contribution) × approved target weight",
   "종목별 부족액 = 목표액 − 매도 후 평가액 (0 미만이면 0)": "Holding shortfall = target value − post-sale value (floored at zero)",
   "전액 재투자 매도대금 A를 목표 부족액 비례로 먼저 배분합니다. 신규 투자금과 일반 매도대금 B에는 남은 부족액을 기준으로 감액과 보충을 적용합니다. 매도 종목은 다시 매수하지 않습니다. 원 단위 최대잔여 방식으로 결정하며 매도는 보유 평가액, 매수는 목표 부족액을 넘지 않습니다.": "Priority sale proceeds fill target gaps first. New money and general proceeds then use the remaining gaps and applicable adjustments. Sold holdings are not repurchased. Whole-won amounts use the largest-remainder method; sales cannot exceed holding value and purchases cannot exceed the target shortfall.",
-  "명시적 목표 0%는 전량매도 대상으로 두고 재투자 여력을 확인합니다. 원 단위로 표현할 수 없는 1원 미만 평가액은 남을 수 있습니다. 수수료·세금·주문 단위는 반영하지 않은 금액 계획입니다.": "Explicit zero targets trigger a full exit subject to reinvestment capacity. Values below one won can remain. Fees, taxes and order-lot constraints are not included.",
+  "목표를 0%로 설정하면 전량매도를 계획합니다. 수익이 확인되면 매도대금 전체가 일반 재투자 B에 들어갑니다. 손실·보합·손익 미확인이면 A로 분류해 재투자 여력을 확인합니다. 원 단위로 표현할 수 없는 1원 미만 평가액은 남을 수 있습니다. 수수료·세금·주문 단위는 반영하지 않은 금액 계획입니다.": "A 0% target calls for a full exit. The entire proceeds of a profitable exit go to general reinvestment pool B. Loss-making, breakeven and unconfirmed exits enter A and are checked for reinvestment capacity. Values below one won can remain. Fees, taxes and order-lot constraints are not included.",
   "종목별 계산 근거": "Calculation evidence by holding",
   "원래 목표로 계산한 금액과 MA120 반영 후 최종 금액을 함께 비교합니다.": "Compare the original target-based purchase plan with the final MA120-adjusted amounts.",
   "개 종목": " holdings",

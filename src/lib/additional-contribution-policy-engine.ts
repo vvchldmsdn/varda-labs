@@ -3,7 +3,7 @@ import { Decimal } from './money.ts';
 import { unavailableContributionModifiers, contributionModifierOrder, resolveContributionMultipliers, roundedContributionPenalty, type ContributionEvidence, type ContributionFxExposure, type ContributionModifiers } from './additional-contribution-modifiers.ts';
 
 export const ADDITIONAL_CONTRIBUTION_REBALANCE_POLICY = Object.freeze({
-  version: "gyeol_fin_explainable_rebalance_base_v5",
+  version: "gyeol_fin_explainable_rebalance_base_v6",
   targetWeightTotalBps: 10_000,
   trimLandingTargetMultiplier: 1.05,
   trimDriftThresholdPct: 12,
@@ -34,9 +34,9 @@ export const ADDITIONAL_CONTRIBUTION_REBALANCE_POLICY = Object.freeze({
 } as const);
 export const ADDITIONAL_CONTRIBUTION_MODIFIER_POLICY = Object.freeze({
   ...ADDITIONAL_CONTRIBUTION_REBALANCE_POLICY,
-  version: 'gyeol_fin_explainable_rebalance_v5',
+  version: 'gyeol_fin_explainable_rebalance_v6',
   minimumExecution: 'configured_ratio_topup_to_eligible_target_gaps',
-  unsupportedDynamicModifiers: Object.freeze(["market_regime", "news_event"]),
+  unsupportedDynamicModifiers: Object.freeze(["market_regime", "news_event", "performance_watch"]),
   missingModifierEvidence: 'unapplied_with_explicit_status',
   groupExecution: 'unavailable_without_verified_member_execution_policy',
   fxFunding: 'krw_funded_usd_exposure_only',
@@ -63,14 +63,18 @@ export type AdditionalContributionPolicyBlocker =
   | "invalid_policy_parameter"
   | "allocation_invariant_failed";
 
+// "nonnegative" is retained for older calculation links that grouped gains and flat positions.
+export type ContributionPnlSign = "gain" | "loss" | "flat" | "nonnegative";
+
 export type AdditionalContributionPolicyRow<T> = Readonly<{
   allocationKey: string;
   instrumentKey?: string | null;
   assetType: string | null;
   buyable: boolean;
   costBasisKrw: number | null;
-  /** Preserve exact losses when classifying sale proceeds. */
+  /** Exact comparisons before conversion to floating-point reporting units. */
   hasExactLoss?: boolean;
+  hasExactGain?: boolean;
   currentValueKrw: number;
   ma120Evidence: Readonly<{
     distanceFromMaPct: number | null;
@@ -135,6 +139,7 @@ type WorkingRow<T> = AdditionalContributionPolicyRow<T> & {
 export function calculateExplainableAdditionalContribution<T>({
   cashAmountKrw,
   excludedSellKeys,
+  pnlSigns,
   minimumExecutionRatioPct,
   rows: inputs,
   trimDriftThresholdPct,
@@ -144,6 +149,7 @@ export function calculateExplainableAdditionalContribution<T>({
 }: {
   cashAmountKrw: number;
   excludedSellKeys?: readonly string[];
+  pnlSigns?: Readonly<Record<string, ContributionPnlSign>>;
   buyOnly?: boolean;
   saleCapsKrw?: Readonly<Record<string, number>>;
   minimumExecutionRatioPct: number;
@@ -205,6 +211,10 @@ export function calculateExplainableAdditionalContribution<T>({
     const unrealizedReturnPct = row.costBasisKrw !== null && row.costBasisKrw > 0
       ? ((row.currentValueKrw - row.costBasisKrw) / row.costBasisKrw) * 100
       : null;
+    const observedReturn = unrealizedReturnPct ?? 0;
+    const atLoss = row.hasExactLoss ?? observedReturn < 0;
+    const atGain = row.hasExactGain ?? observedReturn > 0;
+    const pnlSign = pnlSigns?.[row.allocationKey] ?? (atLoss ? "loss" : atGain ? "gain" : undefined);
     const trim = buyOnly || excludedSales.has(row.allocationKey) ? trimResult(0, "user_sale_excluded") : row.targetExplicit === false ? trimResult(0, "target_unset") : resolveTrim({
       currentValueKrw: row.currentValueKrw,
       driftRatioPct,
@@ -212,6 +222,8 @@ export function calculateExplainableAdditionalContribution<T>({
       targetWeightBps: row.targetWeightBps,
       trimDriftThresholdPct: ADDITIONAL_CONTRIBUTION_REBALANCE_POLICY.trimDriftThresholdPct,
     });
+    // Only a confirmed gain releases a zero-target sale from priority reinvestment.
+    const prioritySale = trim.reason === "eligible_zero_target_exit" ? pnlSign !== "gain" : pnlSign === "loss";
     const ma = resolveMaAdjustment(row);
     const strategicTargetValueKrw =
       (row.targetWeightBps / ADDITIONAL_CONTRIBUTION_REBALANCE_POLICY.targetWeightTotalBps) *
@@ -238,7 +250,7 @@ export function calculateExplainableAdditionalContribution<T>({
       priorityBuyKrw: 0,
       buyExcluded: false,
       requestedTrimKrw: trim.amountKrw,
-      saleBucket: trim.amountKrw === 0 ? null : trim.reason === "eligible_zero_target_exit" || row.hasExactLoss || (unrealizedReturnPct ?? 0) < 0 ? "A" : "B",
+      saleBucket: trim.amountKrw === 0 ? null : prioritySale ? "A" : "B",
       strategicAllocationKrw: 0,
       strategicNeedKrw: targetGapKrw,
       strategicTargetValueKrw,
@@ -285,8 +297,9 @@ export function calculateExplainableAdditionalContribution<T>({
   if (!Number.isSafeInteger(totalAvailableFundsKrw)) {
     return blocked(new Set(["allocation_invariant_failed"]));
   }
+  const hasGeneralExit = rows.some(row => row.saleBucket === "B" && row.trimReason === "eligible_zero_target_exit" && row.trimAmountKrw > 0);
   for (const row of rows) {
-    if (!prioritySales.length && !row.trimTriggered && row.baseNeedKrw > EPSILON_KRW && !row.buyable) {
+    if (!hasGeneralExit && !prioritySales.length && !row.trimTriggered && row.baseNeedKrw > EPSILON_KRW && !row.buyable) {
       blockers.add("unallocatable_target_deficit");
     }
   }
@@ -357,6 +370,7 @@ export function calculateExplainableAdditionalContribution<T>({
       buyExcluded: row.buyExcluded,
       allocationKey: row.allocationKey,
       allocationKrw: row.allocationKrw,
+      manualPnlSign: pnlSigns?.[row.allocationKey],
       saleBucket: row.saleBucket, requestedTrimKrw: row.requestedTrimKrw, priorityBuyKrw: row.priorityBuyKrw,
       rawAllocationKrw: row.priorityBuyKrw + (afterMaByKey.get(row.allocationKey) ?? 0),
       ruleSteps: allocationRuleSteps(row.strategicAllocationKrw, afterMaByKey.get(row.allocationKey) ?? 0, modifiers ? modifierRows.details.get(row.allocationKey)?.multipliers : undefined, row.allocationKrw - row.priorityBuyKrw).map(step => ({ ...step, beforeKrw: step.beforeKrw + row.priorityBuyKrw, afterKrw: step.afterKrw + row.priorityBuyKrw })),
@@ -405,6 +419,7 @@ function validateInputs<T>({ cashAmountKrw, minimumExecutionRatioPct, rows, trim
     keys.add(row.allocationKey);
     if (!validMoney(row.currentValueKrw)) blockers.add("invalid_current_value");
     if (row.costBasisKrw !== null && !validMoney(row.costBasisKrw)) blockers.add("invalid_cost_basis");
+    if (row.hasExactGain !== undefined && (typeof row.hasExactGain !== "boolean" || (row.hasExactGain && row.hasExactLoss))) blockers.add("invalid_cost_basis");
     if (row.hasExactLoss !== undefined && typeof row.hasExactLoss !== "boolean") blockers.add("invalid_cost_basis");
     if (row.targetExplicit === false && row.targetWeightBps > 0) blockers.add('target_policy_incomplete');
     if (row.trimDriftThresholdPct !== undefined && !validPercent(row.trimDriftThresholdPct)) blockers.add('invalid_policy_parameter');
