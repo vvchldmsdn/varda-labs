@@ -123,7 +123,7 @@ it('shows one fractional setting per eligible account holding independently of s
   function render(excluded) {
     return renderToStaticMarkup(createElement(ContributionOrderOptions, {
       options:[a, b, planned, sellOnly, gold], settings:{rules, useCashLimits:false, cashByWallet:{}}, excluded,
-      onSettings:() => {}, onExclude:() => {},
+      onSettings:() => {}, onExclude:() => {}, signs:'a:voo=gain', onSigns:() => {},
     }));
   }
   function checkbox(html, label) {
@@ -131,6 +131,7 @@ it('shows one fractional setting per eligible account holding independently of s
   }
   const html = render([]);
   assert.equal([...html.matchAll(/aria-label="[^"]* 소수점 가능"/g)].length, 4);
+  assert.match(html, /aria-label="VOO · A 평가손익"[^>]*>.*?<option value="gain" selected=""/s);
   assert.match(checkbox(html, 'VOO · A 소수점 가능'), /checked/);
   assert.ok(checkbox(html, 'VOO · B 소수점 가능'));
   assert.doesNotMatch(checkbox(html, 'VOO · B 소수점 가능'), /checked/);
