@@ -76,7 +76,7 @@ export async function runContributionUiCases({page,check,admin,owner,account,ass
     await expect(result.getByRole('heading',{name:'저장된 계획 · KRW',exact:true})).toBeVisible();
     await expect(planner.getByRole('alert')).toContainText('최신 기준으로 저장했어요');
     const stored=(await admin.query('select document_json from native_contribution_plans where owner_user_id=$1 and id=$2',[owner,savedId])).rows[0].document_json;
-    assert.equal(stored.result.context.policyVersion,'gyeol_fin_explainable_rebalance_v6');assert.equal(stored.result.buys,10000);
+    assert.equal(stored.result.context.policyVersion,'gyeol_fin_explainable_rebalance_v7');assert.equal(stored.result.buys,10000);
     assert.equal(stored.basis.input.minimumExecutionRatioPct,newMinimum);
     assert.equal(stored.result.minimumExecutionTarget,10_000*newMinimum/100);
     assert.deepEqual(Object.keys(stored.result.rows[0].modifierBreakdown.multipliers).sort(),['fx','penaltyMult','rc']);
