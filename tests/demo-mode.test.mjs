@@ -51,7 +51,9 @@ describe("public demo is an isolated deterministic product projection", () => {
     const equal = contribution.buildDemoContribution(holdingRows, 1_000_000, true);
     for (const plan of [first, second, equal]) {
       assert.ok(plan);
-      assert.equal(plan.totalAllocatedKrw + plan.residualCashKrw, plan.cashAmountKrw + plan.totalTrimProceedsKrw);
+      assert.equal(plan.totalAvailableFundsKrw, plan.cashAmountKrw + plan.priorityProceedsKrw);
+      assert.equal(plan.totalAllocatedKrw + plan.residualCashKrw, plan.totalAvailableFundsKrw);
+      assert.equal(plan.postTopupTotalKrw, plan.currentPortfolioTotalKrw + plan.cashAmountKrw - plan.generalProceedsKrw);
       assert.equal(plan.totalTrimProceedsKrw, plan.priorityProceedsKrw + plan.generalProceedsKrw);
       assert.equal(plan.ma120Evidence.usableCount, 0);
       assert.ok(plan.rows.every(row => (row.trimAmountKrw === 0 || row.allocationKrw === 0) && row.maEffectiveMultiplier === 1));
@@ -59,6 +61,7 @@ describe("public demo is an isolated deterministic product projection", () => {
     }
     assert.notDeepEqual(first.rows.map(row => row.allocationKrw), second.rows.map(row => row.allocationKrw));
     assert.notDeepEqual(first.rows.map(row => row.allocationKrw), equal.rows.map(row => row.allocationKrw));
+    assert.ok(equal.generalProceedsKrw > 0, "unknown-cost partial sale proceeds are retained");
   });
   it("retains execution and rule receipts in both public preview projections", () => {
     const { holdingRows } = demo.buildDemoPortfolio();
@@ -71,12 +74,13 @@ describe("public demo is an isolated deterministic product projection", () => {
     for (const plan of [replay, designPreview]) {
       assert.equal(plan.minimumExecutionEvidenceAvailable, true);
       assert.equal(plan.effectiveMinimumRatioPct, 85);
-      assert.equal(plan.minimumExecutionTargetKrw, Math.ceil((plan.cashAmountKrw + plan.generalProceedsKrw) * .85));
+      assert.equal(plan.minimumExecutionTargetKrw, plan.priorityProceedsKrw + Math.ceil(plan.cashAmountKrw * 85 / 100));
+      assert.equal(plan.rows.reduce((sum, row) => sum + row.priorityBuyKrw, 0), Math.min(plan.priorityProceedsKrw, plan.totalAllocatedKrw));
       assert.equal(plan.ma120Evidence.totalReductionKrw, plan.rows.reduce((sum,row)=>sum + row.ma120ReductionKrw,0));
       for (const row of plan.rows) {
         assert.equal(row.ruleSteps.at(-1).afterKrw, row.allocationKrw);
         assert.equal(row.ma120ReductionKrw, row.strategicAllocationKrw - row.rawAllocationKrw);
-        assert.equal(row.allocationKrw, row.priorityBuyKrw + row.modifierBreakdown.penalizedAllocationKrw + row.modifierBreakdown.topupAllocationKrw);
+        assert.equal(row.allocationKrw, row.modifierBreakdown.penalizedAllocationKrw + row.modifierBreakdown.topupAllocationKrw);
       }
     }
   });

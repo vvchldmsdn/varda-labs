@@ -1,9 +1,23 @@
 import type { SizedContributionOrder } from "@/lib/additional-contribution-order-sizing";
-import type { ContributionOrderBasis } from "@/lib/cairn-v2/contribution-order-plan";
+import { displayOrderNativeAmount, type ContributionOrderBasis } from "@/lib/cairn-v2/contribution-order-plan";
+import type { buildContributionOrderResult } from "@/lib/cairn-v2/contribution-order-result";
 import { moneyFromMinor } from "@/lib/money";
 
 type Quote = ContributionOrderBasis["rows"][number];
 type Translate = (ko: string, en: string) => string;
+
+export function settlementCashNotes(wallets: ReturnType<typeof buildContributionOrderResult>["settlementRemainders"], t: Translate) {
+  return wallets.flatMap(wallet => {
+    const amount = (minor: number) => {
+      const value = displayOrderNativeAmount(minor, wallet.currency);
+      return wallet.currency === "USD" ? "$" + value : t(value + "원", "₩" + value);
+    };
+    return [
+      wallet.bMinor > 0 && {key: wallet.wallet + ":cash", text: t("현금화할 매도대금", "Sale proceeds kept in cash") + " · " + wallet.accountName + " · " + amount(wallet.bMinor)},
+      wallet.aMinor > 0 && {key: wallet.wallet + ":unspent", text: t("주문 조건을 적용하고 남는 재투자금", "Reinvestment cash left under order limits") + " · " + wallet.accountName + " · " + amount(wallet.aMinor)},
+    ].filter(note => !!note);
+  });
+}
 
 export function formatOrderUnitPrice(quote: Quote, t: Translate): string {
   const price = quote.price.toLocaleString("en-US", {

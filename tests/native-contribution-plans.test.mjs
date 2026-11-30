@@ -57,15 +57,16 @@ it('preserves native funds, cost lots, planned sales and USD cents with the exis
   for(const amount of ['1.001','NaN','1e3','1,000','-1']) assert.equal(validNativeContributionRequest(input({newMoney:{amount,currency:'USD'}})),false);
   assert.equal(validNativeContributionRequest({...input(),rows:[]}),false);
 });
-it('previews and saves a zero-new-money rebalance funded only by profitable sales',async()=>{
+it('saves profitable-sale proceeds as cash when a rebalance has zero new funding',async()=>{
   context.input.rows.forEach(row=>{row.maRuleEnabled=false;});
   const command=input({newMoney:{amount:'0',currency:'USD'},useAvailableCash:false});
   assert.equal(validNativeContributionRequest(command),true);
   const preview=buildNativeContributionPlan(context,command);
   assert.equal(preview.status,'ready');
   // USD 900 + 100, with a 50% target and 105% landing: sell 900 - 525 = 375.
-  assert.deepEqual(preview.document.result.rows.map(row=>[row.sell,row.buy]),[[375,0],[0,375]]);
-  assert.equal(preview.document.result.available,375);
+  assert.deepEqual(preview.document.result.rows.map(row=>[row.sell,row.buy]),[[375,0],[0,0]]);
+  assert.equal(preview.document.result.available,0);
+  assert.equal(preview.document.result.generalProceeds,375);
   assert.equal(preview.document.result.remainingCash,0);
   const saved=await queries.saveNativeContributionPlan({ownerUserId:owner},command);
   assert.equal(saved.status,'created');

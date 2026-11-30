@@ -275,10 +275,7 @@ export function buildAdditionalContributionView(
           input.residualCashKrw - strategicResidualCashKrw,
         ),
         targetWeightPct: 0,
-        postTopupWeightPct:
-          input.postTopupTotalKrw > 0
-            ? (input.residualCashKrw / input.postTopupTotalKrw) * 100
-            : 0,
+        postTopupWeightPct: 0,
         aggregatedHoldingCount: 0,
         kind: "cash" as const,
       }),
@@ -291,19 +288,9 @@ export function buildAdditionalContributionView(
       targetPct: row.targetWeightPct,
     })),
   );
-  const targetDistanceAfterPct = totalVariationDistance([
-    ...input.rows.map((row) => ({
-      actualPct: row.postTopupWeightPct,
-      targetPct: row.targetWeightPct,
-    })),
-    {
-      actualPct:
-        input.postTopupTotalKrw > 0
-          ? (input.residualCashKrw / input.postTopupTotalKrw) * 100
-          : 0,
-      targetPct: 0,
-    },
-  ]);
+  const targetDistanceAfterPct = totalVariationDistance(
+    input.rows.map(row => ({actualPct: row.postTopupWeightPct, targetPct: row.targetWeightPct})),
+  );
 
   return Object.freeze({
     allocatedPct:

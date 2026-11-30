@@ -8,7 +8,10 @@ export type SettlementAmounts = {KRW:number; USD:number};
 type AccountInput = {
   accountKey:string;
   usdKrw:number;
+  /** Loss-sale proceeds available only after settlement. */
   a:SettlementAmounts;
+  /** Approved new cash available in this account at this phase. A profitable
+   * sale is a withdrawal and never enters either solver wallet. */
   b:SettlementAmounts;
   ordinaryLimitKrw:number;
   assets:readonly SettlementAsset[];

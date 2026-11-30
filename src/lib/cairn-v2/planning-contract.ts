@@ -183,10 +183,18 @@ export function adaptContribution({ preview, before, after, legacyBefore, legacy
   }))return blocked("매도 제외 조건과 계산 결과가 일치하지 않습니다",["planning_sale_exclusion_mismatch"]);
   // Verify engine invariants; never recalculate allocations, effective weights, or rounding.
   const sameMoney = (a: number, b: number) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a-b) <= Math.max(1, Math.abs(a), Math.abs(b)) * Number.EPSILON * 8;
-  if (!sameMoney(preview.cashAmountKrw + preview.totalTrimProceedsKrw, preview.totalAvailableFundsKrw) || !sameMoney(preview.totalAllocatedKrw + preview.residualCashKrw, preview.totalAvailableFundsKrw) || !sameMoney(preview.rows.reduce((sum,row)=>sum+row.allocationKrw,0), preview.totalAllocatedKrw) || !sameMoney(preview.rows.reduce((sum,row)=>sum+row.trimAmountKrw,0), preview.totalTrimProceedsKrw)) return blocked("계산 결과 합계 검증 실패", ["planning_funding_invariant"]);
-  if (/_v[456]$/.test(preview.calculationPolicy?.version ?? "") && (
-    preview.priorityProceedsKrw + preview.generalProceedsKrw !== preview.totalTrimProceedsKrw ||
-    preview.rows.reduce((sum,row) => sum + row.priorityBuyKrw, 0) !== preview.priorityProceedsKrw ||
+  const version = preview.calculationPolicy?.version ?? "";
+  const separatesCashOut = version.endsWith("_v7");
+  const buyFunding = preview.cashAmountKrw + (separatesCashOut ? preview.priorityProceedsKrw : preview.totalTrimProceedsKrw);
+  if (!sameMoney(buyFunding, preview.totalAvailableFundsKrw) || !sameMoney(preview.totalAllocatedKrw + preview.residualCashKrw, preview.totalAvailableFundsKrw) || !sameMoney(preview.rows.reduce((sum,row)=>sum+row.allocationKrw,0), preview.totalAllocatedKrw) || !sameMoney(preview.rows.reduce((sum,row)=>sum+row.trimAmountKrw,0), preview.totalTrimProceedsKrw)) return blocked("계산 결과 합계 검증 실패", ["planning_funding_invariant"]);
+  if (separatesCashOut && (
+    !sameMoney(preview.currentPortfolioTotalKrw + preview.cashAmountKrw - preview.generalProceedsKrw, preview.postTopupTotalKrw) ||
+    !sameMoney(preview.rows.filter(row => row.saleBucket === "B").reduce((sum,row) => sum + row.trimAmountKrw, 0), preview.generalProceedsKrw) ||
+    !sameMoney(preview.rows.filter(row => row.saleBucket === "A").reduce((sum,row) => sum + row.trimAmountKrw, 0), preview.priorityProceedsKrw)
+  )) return blocked("매도대금과 투자 기준금액 불일치", ["planning_funding_invariant"]);
+  if (/_v[4567]$/.test(version) && (
+    !sameMoney(preview.priorityProceedsKrw + preview.generalProceedsKrw, preview.totalTrimProceedsKrw) ||
+    !sameMoney(preview.rows.reduce((sum,row) => sum + row.priorityBuyKrw, 0), preview.priorityProceedsKrw) ||
     preview.rows.some(row => (row.trimAmountKrw > 0 || row.targetWeightPct === 0) && row.allocationKrw > 0)
   )) return blocked("매도 재원과 매수 배분 불일치", ["planning_funding_invariant"]);
   const approved = before.approvedPolicy.policy;

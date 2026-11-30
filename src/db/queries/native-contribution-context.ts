@@ -10,6 +10,7 @@ import { Decimal, isCurrency, type Currency } from "@/lib/money";
 import type { NativeContributionContextResult } from "@/lib/native-contribution-plan";
 import type { TenantContext } from "@/lib/session-resolver-contract";
 import { createHash } from 'node:crypto';
+import { CURRENCY_CONTRIBUTION_VERSION } from '@/lib/currency-contribution';
 import { readAdditionalContributionModifiers } from '@/db/queries/additional-contribution-modifiers';
 import { readNativeLedger } from './native-portfolio-ledger';
 import { contributionInvestmentEvidence, type ContributionHoldingGuard } from '@/lib/contribution-investment-evidence';
@@ -82,6 +83,6 @@ export async function readNativeContributionContext(tenant: TenantContext, scope
   for(const cash of comparable.availableCash)delete cash.at;
   for(const kind of ['fx'])if(comparable.input.modifiers?.[kind]?.status==='ready')delete comparable.input.modifiers[kind].asOf;
   for(const row of comparable.input.rows)if(row.riskContribution?.status==='ready')delete row.riskContribution.asOf;
-  context.evidenceVersion=createHash('sha256').update(JSON.stringify(comparable)).digest('hex');
+  context.evidenceVersion=createHash('sha256').update(CURRENCY_CONTRIBUTION_VERSION).update(JSON.stringify(comparable)).digest('hex');
   return context;
 }

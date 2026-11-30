@@ -63,9 +63,7 @@ function evidenceForStep(step: Row["ruleSteps"][number], row: Row, result: Ready
       return [
         reason ? t(...reason) : "",
         ma?.distanceFromMaPct == null ? "" : t(`120일선 대비 ${ma.distanceFromMaPct.toFixed(2)}%`, `${ma.distanceFromMaPct.toFixed(2)}% vs MA`),
-        !Number.isFinite(row.maEffectiveMultiplier) ? "" : row.priorityBuyKrw > 0
-          ? t(`일반 재투자 배분에 ${multiple(row.maEffectiveMultiplier)} 적용`, `Ordinary allocation ${multiple(row.maEffectiveMultiplier)}`)
-          : t(`기본 배분에 ${multiple(row.maEffectiveMultiplier)} 적용`, `Base allocation ${multiple(row.maEffectiveMultiplier)}`),
+        Number.isFinite(row.maEffectiveMultiplier) ? t(`기본 배분에 ${multiple(row.maEffectiveMultiplier)} 적용`, `Base allocation ${multiple(row.maEffectiveMultiplier)}`) : "",
         ma?.ma120 == null ? "" : t(`120일선 ${ma.ma120.toLocaleString("ko-KR", {maximumFractionDigits:4})} ${row.currency ?? ""}`, `MA ${ma.ma120.toLocaleString("en-US", {maximumFractionDigits:4})} ${row.currency ?? ""}`),
         ma?.latestWindowPriceDate ?? "",
       ].filter(Boolean).join(" · ") || t("120일선 계산 근거 미확인", "MA details unavailable");
@@ -73,9 +71,9 @@ function evidenceForStep(step: Row["ruleSteps"][number], row: Row, result: Ready
     case "minimum":
       if (deltaKrw > 0) {
         const pct = result.calculationParameters?.minimumExecutionRatioPct ?? result.effectiveMinimumRatioPct;
-        return Number.isFinite(pct)
-          ? t(`최소 매수비율 ${pct}%에 맞춰 보충`, `Top-up toward the ${pct}% minimum buy ratio`)
-          : t("최소 매수비율에 맞춰 보충", "Top-up toward the minimum buy ratio");
+        return result.priorityProceedsKrw > 0
+          ? t("재투자할 매도대금과 새 투자금의 최소 매수액을 채우도록 보충", "Top-up toward reinvesting the sale proceeds and the minimum share of new money")
+          : Number.isFinite(pct) ? t(`최소 매수비율 ${pct}%에 맞춰 보충`, `Top-up toward the ${pct}% minimum buy ratio`) : t("최소 매수비율에 맞춰 보충", "Top-up toward the minimum buy ratio");
       }
       if (!result.modifierEvidence && !breakdown) return t("추가 배분 없음", "No top-up");
       if (breakdown?.topupEligible) return t("보충 대상 · 감액 비율이 낮은 순, 동률이면 남은 부족액 순", "Smaller percentage reductions first, then larger remaining gaps");
@@ -168,10 +166,11 @@ function AllocationRow({holding, result, showAccount, showTiming, formatWon, ris
         </>}
       </dl>}
       {row.buyExcluded && row.targetWeightPct > 0 && row.trimAmountKrw === 0 && <p>{t("같은 종목이 이번 회차의 매도 또는 목표 0% 대상이에요.", "This instrument has a sale or zero target in this run.")}</p>}
-      {row.priorityBuyKrw > 0 && <p>{t("A 매도대금 우선 배분 · 감액 면제", "Priority sale proceeds · exempt from reductions")} {formatWon(row.priorityBuyKrw)}</p>}
       {row.manualPnlSign && manualSignLabels[row.manualPnlSign] && <p>{t(...manualSignLabels[row.manualPnlSign])}</p>}
-      {row.trimReason === "eligible_zero_target_exit" && row.saleBucket && <p>{row.saleBucket === "B" ? t("전량매도 대금 전체를 일반 재투자 B로 배분해요.", "All exit proceeds go to general reinvestment B.") : t("전량매도 대금을 전액 재투자 A로 배분해요.", "Exit proceeds go to priority reinvestment A.")}</p>}
-      {!row.manualPnlSign && row.trimReason !== "eligible_zero_target_exit" && row.saleBucket === "B" && row.unrealizedReturnPct === null && <p>{t("원가 미확인 · 일반 재투자 B", "Unknown cost · general reinvestment B")}</p>}
+      {row.saleBucket && <p>{row.saleBucket === "B"
+        ? t("이 매도대금은 결제 후 현금으로 남겨요.", "These sale proceeds stay in cash after settlement.")
+        : t("이 매도대금은 결제 후 재투자할 예산에 더해요.", "These sale proceeds fund purchases after settlement.")}</p>}
+      {!row.manualPnlSign && row.saleBucket === "B" && row.unrealizedReturnPct === null && <p>{t("매입원가 미확인", "Cost basis unavailable")}</p>}
       {(row.trimAmountKrw > 0 || (saleReason && row.trimReason !== "not_overweight")) &&
         <p>{saleReason ? t(...saleReason) : t("매도 예정액", "Planned sale")} {row.trimAmountKrw > 0 && formatWon(row.trimAmountKrw)}</p>}
       {unchanged.length > 0 && <details className={styles.neutral}>

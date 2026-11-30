@@ -69,7 +69,7 @@ export function AdditionalContributionFlowScene({
       <AdditionalContributionFlowMap
         cashAmountKrw={preview.cashAmountKrw}
         availableFundsKrw={preview.totalAvailableFundsKrw}
-        trimProceedsKrw={preview.totalTrimProceedsKrw}
+        reinvestedProceedsKrw={preview.priorityProceedsKrw ?? preview.totalTrimProceedsKrw}
         rows={view.flowRows}
       />
       <LocalizedElement aria-label="배분 요약" className="mt-7 border-y border-[var(--line)]" as="section" en={{"aria-label": portfolioEnglish("배분 요약")}}>
@@ -80,7 +80,7 @@ export function AdditionalContributionFlowScene({
             detail={`배분 재원의 ${formatPercent(view.allocatedPct)}`}
           />
           <SummaryMetric
-            label="현금 보류"
+            label="매수 재원 잔액"
             value={formatKrw(preview.residualCashKrw)}
             detail="기본 배분·감액·보충 후 남은 재원"
           />
@@ -101,6 +101,7 @@ export function AdditionalContributionFlowScene({
             }
           />
         </div>
+        {preview.generalProceedsKrw != null && preview.generalProceedsKrw > 0 && <p className="py-3 text-sm text-[var(--muted)]"><PortfolioText ko="현금으로 보관할 매도대금" /> · {formatKrw(preview.generalProceedsKrw)}</p>}
       </LocalizedElement>
     </div>
   );

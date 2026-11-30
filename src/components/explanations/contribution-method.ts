@@ -10,8 +10,8 @@ import type { MethodGuide } from "./method-types";
 export const contributionMethod = {
   title: { ko: "추가투입은 어떻게 계산하나요?", en: "How is a contribution calculated?" },
   intro: {
-    ko: "목표에서 벗어난 보유액을 먼저 점검하고, 필요한 경우 일부를 줄인 뒤, 새 돈과 매도대금을 목표 부족액에 나눕니다. 아래 숫자는 계산을 따라 해 볼 수 있는 가상 예시입니다. 결과는 원 단위 금액 계획이며 실제 주문을 실행하지 않습니다.",
-    en: "First check how far holdings have moved from their targets, trim eligible positions, then share new cash and sale proceeds across target shortfalls. The numbers below are hypothetical worked examples. Results are whole-KRW allocation plans; they do not place orders.",
+    ko: "목표 비중보다 커진 종목의 매도액을 구한 뒤, 새 돈과 재투자할 매도대금을 목표 부족액에 배분합니다. 수익 실현 등으로 보관할 매도대금은 현금으로 남습니다. 아래 예시는 가상 금액입니다.",
+    en: "Calculate sales of overweight holdings, then allocate new money and reinvested proceeds across target shortfalls. Set aside the proceeds designated for cash. The examples use hypothetical amounts.",
   },
   sections: [
     {
@@ -23,10 +23,10 @@ export const contributionMethod = {
       },
       equations: [
         {
-          expression: "V = Σvᵢ,  T = V + C,  wᵢ = v′ᵢ / T",
+          expression: "V = Σvᵢ,  T₀ = V + C,  wᵢ = v′ᵢ / T₀",
           reading: {
-            ko: "현재 보유액 V와 신규 투자금 C를 더하면 총액 T입니다. 매도 판단 비중은 가배분 후 보유액 v′를 T로 나눈 값입니다. 매도는 보유액을 현금으로 바꾸므로 총액에 매도대금을 두 번 더하지 않습니다.",
-            en: "Add new cash C to current holdings V to obtain T. For the trim test, divide projected holdings v′ by T. Selling converts holdings into cash and does not increase T.",
+            ko: "매도 판단의 기준 총액 T₀는 현재 보유액 V와 신규 투자금 C의 합입니다. 가배분 후 보유액 v′를 이 총액으로 나눠 매도 여부를 판단합니다.",
+            en: "For the trim test, add new cash C to opening holdings V, then divide projected holdings v′ by the resulting total T₀.",
           },
         },
         {
@@ -37,17 +37,17 @@ export const contributionMethod = {
           },
         },
         {
-          expression: "sᵢ = max(0, floor(vᵢ − 1.05 × tᵢ × T))",
+          expression: "sᵢ = max(0, floor(vᵢ − 1.05 × tᵢ × T₀))",
           reading: {
-            ko: "목표 비중이 있는 부분매도는 투입 후 목표액의 105%를 남기도록 매도액을 원 단위로 내립니다. 명시적 목표 0%인 종목은 손익에 관계없이 전량 정리가 목표입니다.",
+            ko: "목표 비중이 있는 부분매도는 가배분 기준 목표액의 105%를 남기고 나머지를 매도합니다. 목표 0% 종목은 전량매도 대상으로 봅니다.",
             en: "Trim an eligible holding to 105% of its post-contribution target and round the sale down to whole KRW. Explicit zero targets call for a full exit at any gain or loss.",
           },
         },
         {
-          expression: "pᵢ = vᵢ − sᵢ,  S = Σsᵢ,  F = C + S",
+          expression: "pᵢ = vᵢ − sᵢ,  S = A + B,  F = C + A,  T = T₀ − B",
           reading: {
-            ko: "매도 후 보유액 p와 총 매도대금 S를 구합니다. 이후 매수에 사용할 재원 F는 새 돈과 매도대금의 합입니다.",
-            en: "Compute post-trim holdings p and total sale proceeds S. The buying budget F is new cash plus those sale proceeds.",
+            ko: "매도대금 S 중 재투자할 금액 A만 새 돈 C와 합쳐 매수 재원 F를 구합니다. 보관할 매도대금 B를 뺀 T로 최종 목표액을 계산합니다.",
+            en: "Of total sale proceeds S, only recycled proceeds A join new cash C in the buy budget F. Subtract held proceeds B from T₀ to find the final target base T.",
           },
         },
       ],
@@ -55,15 +55,15 @@ export const contributionMethod = {
         { symbol: "vᵢ, kᵢ, pᵢ", meaning: { ko: "종목 i의 현재 평가액·매입원가·매도 후 보유액, 모두 원화", en: "Current value, cost basis and post-trim value of position i, all in KRW" } },
         { symbol: "wᵢ, tᵢ", meaning: { ko: "가배분 후 비중과 목표비중, 수식에서는 20%를 0.20으로 입력", en: "Projected and target weights; write 20% as 0.20 in the equations" } },
         { symbol: "dᵢ, uᵢ", meaning: { ko: "목표 대비 상대 드리프트와 평가수익률, %", en: "Relative target drift and unrealized return, in percent" } },
-        { symbol: "C, sᵢ, S, F", meaning: { ko: "신규 투입금·종목 매도액·총 매도대금·매수 재원, 원 단위 정수", en: "New cash, position sale, total proceeds and buying budget, in whole KRW" } },
+        { symbol: "C, A, B, F", meaning: { ko: "신규 투입금·재투자 매도대금·현금 보관 매도대금·매수 재원, 원 단위", en: "New cash, recycled sale proceeds, retained proceeds and buying budget, in whole KRW" } },
         { symbol: "floor(x)", meaning: { ko: "x를 넘지 않는 가장 큰 정수. 양수 금액의 원 미만을 버림", en: "The greatest integer no larger than x; discard fractional KRW for positive amounts" } },
       ],
       figure: {
         kind: "flow",
         caption: { ko: "가상 예시 · 총 보유액 1,000만원, 신규 투입 100만원, 이 종목 목표 20%", en: "Example · KRW 10m holdings, KRW 1m new cash, 20% target for this position" },
         nodes: [
-          { label: { ko: "현재 300만원", en: "Current: KRW 3m" }, detail: { ko: "비중 30% · 원가 250만원", en: "30% weight · KRW 2.5m cost" } },
-          { label: { ko: "69만원 매도", en: "Sell: KRW 690,000" }, detail: { ko: "가배분 후 드리프트 36.36% · 평가수익률 20%", en: "36.36% projected drift · 20% unrealized return" } },
+          { label: { ko: "현재 300만원", en: "Current KRW 3m" }, detail: { ko: "비중 30% · 원가 350만원", en: "30% weight · KRW 3.5m cost" } },
+          { label: { ko: "69만원 매도", en: "Sell KRW 690,000" }, detail: { ko: "가배분 후 드리프트 36.36% · 평가수익률 −14.29%", en: "36.36% projected drift · −14.29% unrealized return" } },
           { label: { ko: "231만원 유지", en: "Retain: KRW 2.31m" }, detail: { ko: "1,100만원 × 20% × 105%", en: "KRW 11m × 20% × 105%" } },
         ],
       },
@@ -72,16 +72,16 @@ export const contributionMethod = {
         en: "With no other sales, the buying budget is KRW 1m + KRW 690,000 = KRW 1.69m. This position has a positive sale amount, so it cannot be bought again in this calculation. If sufficient new cash instead makes the calculated sale zero, passing the overweight threshold alone does not exclude it from buying.",
       },
       caveat: {
-        ko: "목표 미설정은 전량매도 사유가 아닙니다. 원가가 불명확한 부분매도는 일반 매도대금 B로 분류합니다. 같은 계좌·통화에서 재투자할 수 없는 A 매도는 주문 단계에서 줄이거나 보류합니다.",
-        en: "An unset target does not trigger an exit. Partial trims with unknown cost belong to ordinary proceeds B. When A cannot be reinvested in the same account and currency, reduce or defer the executable sale.",
+        ko: "목표 미설정 종목은 전량매도 대상에서 제외합니다. 원가가 불명확한 부분매도 대금은 현금으로 보관합니다. 주문 단계에서 계좌별 현금과 환전 가능 여부, 주문 단위를 확인합니다.",
+        en: "An unset target does not trigger an exit. Proceeds from partial sales with unknown cost stay in cash. The order plan checks account balances, available currency conversion and lot sizes.",
       },
     },
     {
       id: "whole-krw-allocation",
       title: { ko: "2. 목표까지 부족한 금액에 비례해 배분합니다", en: "2. Allocate the budget in proportion to target shortfalls" },
       lead: {
-        ko: "손실 부분매도와 수익이 확인되지 않은 전량매도 대금(A)을 목표 부족액에 비례해 먼저 배분합니다. 수익이 확인된 전량매도는 매도대금 전체가 B에 들어가며, 신규 투자금과 함께 남은 부족액에 배분합니다. 매도 종목과 목표 0% 종목은 제외합니다.",
-        en: "Allocate loss trims and full exits without a confirmed gain (A) in proportion to target gaps. The entire proceeds of profitable exits go into B. Allocate B and new cash to the remaining gaps. Exclude holdings being sold and explicit zero targets.",
+        ko: "손실 부분매도와 수익이 확인되지 않은 목표 0% 전량매도 대금은 새 돈과 합쳐 한 번에 배분합니다. 나머지 매도대금은 현금으로 보관합니다. 매도 종목과 목표 0% 종목은 매수 후보에서 제외합니다.",
+        en: "Pool new cash with proceeds from loss-making trims and zero-target exits without a confirmed gain. Allocate this pool once, keeping other sale proceeds in cash. Exclude sold holdings and zero targets from purchases.",
       },
       equations: [
         {
@@ -169,8 +169,8 @@ export const contributionMethod = {
         {
           expression: "Aᵢ = round(aᵢ × mᵢ)",
           reading: {
-            ko: "신규 투자금과 B의 기본 배분액 a에 추세 배수 m을 곱해 원 단위로 반올림합니다. 이어서 확인된 환율·위험기여 배수를 적용합니다. A 배분액에는 감액이 없습니다.",
-            en: "Multiply the ordinary allocation a by the trend multiplier m and round to whole KRW. Apply verified FX, and risk contribution multipliers to this amount. Pool A is exempt.",
+            ko: "새 돈과 재투자 매도대금을 합친 기본 배분액에 추세 배수를 곱해 원 단위로 반올림합니다. 이어서 근거가 있는 환율·위험기여 배수를 적용합니다.",
+            en: "Apply the trend multiplier to base buys from pooled new money and recycled sales, rounding to whole KRW. Then apply FX and risk contribution multipliers supported by evidence.",
           },
         },
       ],
@@ -195,8 +195,8 @@ export const contributionMethod = {
         en: "For a large-growth holding 1.5% below MA120, the multiplier is 0.85. A base allocation of KRW 200,000 becomes KRW 170,000, a KRW 30,000 reduction.",
       },
       caveat: {
-        ko: "신규 투자금 100만원과 일반 매도대금 B 20만원에 최소매수비율 80%를 적용하면 기준은 96만원입니다. 일반 배분이 60만원으로 줄었다면 36만원을 보충합니다. A는 전액 별도로 배분합니다. 감액 비율이 작은 종목부터, 비율이 같으면 목표 부족액이 큰 종목부터 채웁니다. 목표까지 여유가 부족하면 잔액은 현금으로 남습니다.",
-        en: "With KRW 1m new cash, KRW 200,000 in B and an 80% minimum, the ordinary buy target is KRW 960,000. If ordinary buys fell to KRW 600,000, top up by KRW 360,000. Allocate A separately in full. Prioritize smaller percentage reductions, then larger remaining gaps. Cash remains when eligible targets are full.",
+        ko: "신규 투자금 100만원, 재투자 매도대금 20만원, 최소매수비율 80%이면 최소 매수 목표는 20만원 + 100만원 × 80% = 100만원입니다. 감액 후 매수가 60만원이면 적격 종목에 최대 40만원을 보충합니다. 감액 비율이 작은 종목부터, 동률이면 목표 부족액이 큰 종목부터 채웁니다.",
+        en: "With KRW 1m new cash, KRW 200,000 recycled proceeds and an 80% minimum, the floor is KRW 200,000 + 80% of KRW 1m, or KRW 1m. If reductions leave KRW 600,000, top up eligible holdings by up to KRW 400,000. Favor smaller percentage reductions, then larger target gaps.",
       },
     },
     {
@@ -208,10 +208,10 @@ export const contributionMethod = {
       },
       equations: [
         {
-          expression: "nᵢ ≈ C × (Bᵢ − Uᵢ) / (C + B),  nL ≈ C × L / (C + B)",
+          expression: "nᵢ = Bᵢ − Uᵢ,  nL = C − Σnᵢ",
           reading: {
-            ko: "전액 재투자분 Uᵢ를 빼고, 일반 매수액과 잔여 현금에 신규 투자금 C를 비례로 귀속합니다. 원 단위 최대잔여 방식이므로 귀속 합은 C와 같습니다.",
-            en: "Subtract each priority allocation Uᵢ, then attribute new cash C proportionally to ordinary buys and remaining cash. Whole-KRW largest remainders preserve the total C.",
+            ko: "최종 매수액 Bᵢ에서 재투자 매도대금 귀속분 Uᵢ를 빼면 종목별 신규 투입분입니다. 신규 투자금에서 그 합을 빼면 신규 자금 중 현금으로 남는 금액입니다.",
+            en: "Subtract each buy’s recycled-sale attribution Uᵢ from the final buy Bᵢ to find its new-money portion. Unspent new money equals C less the sum of those portions.",
           },
         },
         {
@@ -245,12 +245,12 @@ export const contributionMethod = {
       ],
       figure: {
         kind: "flow",
-        caption: { ko: "가상 예시 · 새 돈 100만원 + 일반 매도대금 B 50만원, 신규 투입금 50% 유보", en: "Example · KRW 1m new cash + KRW 500,000 ordinary proceeds (B), with a 50% new-cash reserve" },
+        caption: { ko: "가상 예시 · 신규 100만원 + 재투자 매도대금 40만원, 신규 투입금 50% 유보", en: "Example · KRW 1m new cash plus KRW 400,000 recycled proceeds, reserving 50% of new cash" },
         nodes: [
-          { label: { ko: "기본 결과", en: "Baseline" }, detail: { ko: "매수 120만원 · 현금 30만원", en: "Buy KRW 1.2m · cash KRW 300,000" } },
+          { label: { ko: "기본 결과", en: "Baseline" }, detail: { ko: "매수 120만원 · 현금 20만원", en: "Buy KRW 1.2m · cash KRW 200,000" } },
           { label: { ko: "기존 현금 인정", en: "Credit existing cash" }, detail: { ko: "현금 중 신규 투입분 20만원", en: "KRW 200,000 cash attributed to new money" } },
           { label: { ko: "추가 30만원 유보", en: "Reserve another KRW 300,000" }, detail: { ko: "신규 투입금 현금 목표 50만원", en: "KRW 500,000 new-cash reserve target" } },
-          { label: { ko: "가정 결과", en: "Scenario" }, detail: { ko: "매수 90만원 · 현금 60만원", en: "Buy KRW 900,000 · cash KRW 600,000" } },
+          { label: { ko: "가정 결과", en: "Scenario" }, detail: { ko: "매수 90만원 · 현금 50만원", en: "Buy KRW 900,000 · cash KRW 500,000" } },
         ],
       },
       example: {

@@ -75,10 +75,10 @@ export function AdditionalContributionLogicDialog({
               <CairnSectionTitle level="h3" id="calculation-flow-title" className="text-sm font-medium"><PortfolioText ko={"금액 흐름"} /></CairnSectionTitle>
               <div className="mt-3 grid gap-px overflow-hidden rounded-md border border-[var(--line)] bg-[var(--line)] sm:grid-cols-5">
                 <FlowStep index="01" label="신규 투입금" value={formatKrw(preview.cashAmountKrw)} />
-                <FlowStep index="02" label="계산상 매도" value={`+${formatKrw(preview.totalTrimProceedsKrw)}`} />
+                <FlowStep index="02" label="재투자 매도대금" value={`+${formatKrw(preview.priorityProceedsKrw ?? preview.totalTrimProceedsKrw)}`} />
                 <FlowStep index="03" label="매수 가능 재원" value={formatKrw(preview.totalAvailableFundsKrw)} />
                 <FlowStep index="04" label="최종 매수 배분" value={formatKrw(preview.totalAllocatedKrw)} />
-                <FlowStep index="05" label="남는 현금" value={formatKrw(preview.residualCashKrw)} />
+                <FlowStep index="05" label="매수 재원 잔액" value={formatKrw(preview.residualCashKrw)} />
               </div>
             </section>
 
@@ -102,8 +102,8 @@ export function AdditionalContributionLogicDialog({
                 labelEn="3. Minimum buy ratio"
                 value={preview.minimumExecutionEvidenceAvailable === false ? "근거 부족 · 미적용" : `${formatKrw(preview.minimumExecutionTargetKrw)} · ${preview.minimumExecutionSatisfied ? "충족" : "미충족"}`}
                 valueEn={preview.minimumExecutionEvidenceAvailable === false ? "Missing evidence · not applied" : `${formatKrw(preview.minimumExecutionTargetKrw)} · ${preview.minimumExecutionSatisfied ? "Met" : "Not met"}`}
-                detail="신규 투자금과 일반 매도대금(B)의 감액 후 합계가 최소비율에 못 미치면 종목별 목표까지 보충합니다. 감액 비율이 작은 종목부터, 동률이면 남은 목표 부족액이 큰 종목부터 채웁니다."
-                detailEn="If reduced buys fall below the minimum share of new cash plus B, top up eligible holdings within their target gaps. Prioritize smaller percentage reductions, then larger remaining gaps."
+                detail="최소 매수 목표는 재투자 매도대금 전액과 신규 투자금에 최소비율을 곱한 금액의 합입니다. 감액 후 부족한 금액은 적격 종목의 남은 목표 부족액 안에서 보충합니다."
+                detailEn="The minimum equals recycled sale proceeds plus the chosen share of new money. After reductions, eligible holdings can receive top-ups up to their remaining target gaps."
               />
             </section>
 
@@ -125,11 +125,11 @@ export function AdditionalContributionLogicDialog({
 
             <details className="border-b border-[var(--line)] pb-5 text-sm leading-7 text-[var(--muted)]">
               <summary className="min-h-11 cursor-pointer py-3 font-medium text-[var(--ink)]"><T ko="정확한 계산식과 조정 규칙" en="Exact formulas and adjustment rules" /></summary>
-              <p><PortfolioText ko={"목표액 = (현재 총평가액 + 신규 투입금) × 승인 목표비중"} /></p>
+              <p><PortfolioText ko={"목표액 = (현재 보유 평가액 + 신규 투자금 − 현금으로 보관할 매도대금) × 목표 비중"} /></p>
               <p><PortfolioText ko={"종목별 부족액 = 목표액 − 매도 후 평가액 (0 미만이면 0)"} /></p>
-              <p><PortfolioText ko={"전액 재투자 매도대금 A를 목표 부족액 비례로 먼저 배분합니다. 신규 투자금과 일반 매도대금 B에는 남은 부족액을 기준으로 감액과 보충을 적용합니다. 매도 종목은 다시 매수하지 않습니다. 원 단위 최대잔여 방식으로 결정하며 매도는 보유 평가액, 매수는 목표 부족액을 넘지 않습니다."} /></p>
-              {preview.modifierEvidence ? <p><T ko="최종 매수금은 A 배분액, 신규 투자금과 B의 정량 감액 후 금액, 최소비율 보충액을 합산합니다. 일반 배분에 120일선·환율·위험기여 배수를 적용합니다." en="Final buys combine priority funds A, ordinary buys after reductions and minimum top-ups. MA120, FX, and risk contribution multipliers apply to ordinary buys." /></p> : null}
-              <p><PortfolioText ko={"목표를 0%로 설정하면 전량매도를 계획합니다. 수익이 확인되면 매도대금 전체가 일반 재투자 B에 들어갑니다. 손실·보합·손익 미확인이면 A로 분류해 재투자 여력을 확인합니다. 원 단위로 표현할 수 없는 1원 미만 평가액은 남을 수 있습니다. 수수료·세금·주문 단위는 반영하지 않은 금액 계획입니다."} /></p>
+              <p><PortfolioText ko={"신규 자금과 재투자 매도대금을 합쳐 목표 부족액 비례로 배분합니다. 매도할 종목과 목표 0% 종목은 매수에서 제외합니다."} /></p>
+              {preview.modifierEvidence ? <p><T ko="합산한 매수금에 120일선·환율·위험기여 배수를 적용한 뒤 최소 매수 목표까지 보충합니다." en="Apply MA120, FX and risk contribution adjustments to the pooled buys, then top up toward the minimum." /></p> : null}
+              <p><PortfolioText ko={"목표 0% 전량매도에서 수익이 확인되면 매도대금 전체를 현금으로 보관합니다. 손실·보합·손익 미확인이면 재투자할 금액에 포함합니다."} /></p>
               <p><T ko="MA120 감액 합계는 기본 배분액에서 추세 배수로 줄인 금액의 합입니다. 이후 적격 종목에 더한 금액은 보충액으로 따로 표시합니다." en="Total MA120 reductions add up the trend cuts to the base buys. Subsequent top-ups appear separately." /></p>
             </details>
 

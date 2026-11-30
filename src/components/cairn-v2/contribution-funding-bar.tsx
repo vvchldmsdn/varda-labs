@@ -8,7 +8,7 @@ import { formatLiveValuationTime } from "@/lib/cairn-v2/history-date";
 import type { ReadyContribution } from "@/lib/cairn-v2/planning-contract";
 import { instrumentLabel } from "@/lib/instrument-display";
 import { useContributionOrderResult } from "./contribution-order-context";
-import { formatBuyQuantity } from "./contribution-order-display";
+import { formatBuyQuantity, settlementCashNotes } from "./contribution-order-display";
 import styles from "./contribution-funding-bar.module.css";
 
 type OrderResult = ReturnType<typeof useContributionOrderResult>;
@@ -57,8 +57,8 @@ export function ContributionFundingBar({ result, basis, showLeadingBuys = false 
 }) {
   const { t } = useI18n();
   const {
-    rows, sizing, remainingOrderBudgetKrw, newCashCoveredBySalesKrw, heldBackKrw, settlementPrincipalKrw,
-    settlementFeesKrw, plannedPrincipalKrw, settlementRemainders, conversions, deferredPrioritySales,
+    rows, sizing, remainingOrderBudgetKrw, heldBackKrw, settlementPrincipalKrw,
+    settlementFeesKrw, plannedPrincipalKrw, settlementRemainders, conversions, deferredSales, reservedKrw, minimumShortfallKrw,
   } = useContributionOrderResult(result, basis);
   const won = (value: number) => t(value.toLocaleString("ko-KR") + "원", "₩" + value.toLocaleString("en-US"));
   const now = sizing?.principalKrw ?? 0;
@@ -124,7 +124,7 @@ export function ContributionFundingBar({ result, basis, showLeadingBuys = false 
       ? t("현재 예산과 주문 조건으로 살 수 있는 종목이 없어요.", "No buy fits the current budget and order terms.")
       : t("이번 계획에서 매수에 배분한 금액이 없어요.", "This plan has no money allocated to purchases.")}</p>}
     {noSaleAccount && <p className={styles.note}>{t("일부 종목은 다른 계좌의 매도대금을 사용할 수 없어요.", "Some holdings cannot use proceeds from a different account.")}</p>}
-    {deferredPrioritySales.map(({row, remainingKrw}) => <p key={row.allocationKey} className={styles.note}>
+    {deferredSales.map(({row, remainingKrw}) => <p key={row.allocationKey} className={styles.note}>
       {t("매도 보류", "Sale deferred")} · {instrumentLabel(row)} · {won(remainingKrw)}
     </p>)}
 
@@ -139,10 +139,10 @@ export function ContributionFundingBar({ result, basis, showLeadingBuys = false 
     {!!basis?.usdKrw && (conversions.length > 0 || hasUsdOrder) && <ExchangeEstimate usdKrw={basis.usdKrw} observedAt={basis.usdKrwObservedAt} conversions={conversions} mixed={mixed} won={won} t={t} />}
     {hasSettlement && fees > 0 && <p className={styles.note}>{t("지금 매수 수수료", "Buy fees now")} {won(fees)}</p>}
     {settlementFeesKrw > 0 && <p className={styles.note}>{t("결제 후 매수 수수료", "Buy fees after settlement")} {won(settlementFeesKrw)}</p>}
-    {settlementRemainders.map(wallet =>
-      <p key={wallet.wallet} className={styles.note}>{t("결제 후 남는 매도대금", "Sale proceeds left after settlement")} · {wallet.accountName} · {wallet.currency === "KRW" ? won(wallet.minor) : "$" + displayOrderNativeAmount(wallet.minor, "USD")}</p>)}
+    {settlementCashNotes(settlementRemainders, t).map(note => <p key={note.key} className={styles.note}>{note.text}</p>)}
+    {reservedKrw > 0 && <p className={styles.note}>{t("결제 후 매수에 배정한 새 투자금", "New funds reserved for orders after settlement")} {won(reservedKrw)}</p>}
+    {minimumShortfallKrw !== null && minimumShortfallKrw > 0 && <p className={styles.note}>{t(`결제 후 주문까지 합쳐도 처음 계획한 최소 매수액보다 ${won(minimumShortfallKrw)} 부족해요.`, `Including settlement orders, purchases fall ${won(minimumShortfallKrw)} short of the original minimum.`)}</p>}
     {hasSettlement && unspent > 0 && <p className={styles.note}>{t("주문 후 남는 새 투자금", "Unspent new-money order budget")} {won(unspent)}</p>}
-    {newCashCoveredBySalesKrw > 0 && <p className={styles.note}>{t("매도대금으로 충당해 남는 새 투자금", "New funds left because sales cover the purchases")} {won(newCashCoveredBySalesKrw)}</p>}
     {hasSettlement && reserve > 0 && <p className={styles.note}>{t("새 투자금 중 전략 유보금", "New funds held back by strategy")} {won(reserve)}</p>}
 
     {leading.length > 0 && <ul className={styles.leading} aria-label={t("주요 추가 매수", "Leading buy allocations")}>

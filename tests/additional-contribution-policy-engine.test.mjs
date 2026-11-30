@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { calculateExplainableAdditionalContribution } from "../src/lib/additional-contribution-policy-engine.ts";
 
 describe("explainable additional contribution policy", () => {
-  it("trims a profitable overweight holding and reuses the proceeds", () => {
+  it("trims a profitable overweight holding and holds the entire proceeds outside the investment portfolio", () => {
     const result = calculateExplainableAdditionalContribution({
       cashAmountKrw: 200_000,
       minimumExecutionRatioPct: 85,
@@ -14,10 +14,10 @@ describe("explainable additional contribution policy", () => {
 
     assert.equal(result.status, "ready");
     assert.equal(result.totalTrimProceedsKrw, 70_000);
-    assert.equal(result.totalAvailableFundsKrw, 270_000);
+    assert.equal(result.totalAvailableFundsKrw, 200_000);
     assert.deepEqual(result.rows.map((item) => [item.allocationKey, item.action, item.trimAmountKrw, item.allocationKrw]), [
       ["a", "trim", 70_000, 0],
-      ["b", "buy", 0, 270_000],
+      ["b", "buy", 0, 200_000],
     ]);
   });
 
@@ -48,7 +48,7 @@ describe("explainable additional contribution policy", () => {
     const exit = result.rows.find(r => r.allocationKey === "exit");
     assert.deepEqual([exit.saleBucket, exit.trimAmountKrw, exit.allocationKrw], ["B", 1_000_000, 0]);
     assert.deepEqual([result.generalProceedsKrw, result.priorityProceedsKrw], [1_000_000, 0]);
-    assert.deepEqual([result.totalAllocatedKrw, result.residualCashKrw], [800_000, 200_000]);
+    assert.deepEqual([result.totalAllocatedKrw, result.residualCashKrw], [0, 0]);
     assertConservation(result);
 
     const noBuys = calculate([row("exit", 1_000_000, 800_000, 0), {...receiver, buyable:false}], {
@@ -56,7 +56,7 @@ describe("explainable additional contribution policy", () => {
     });
     assert.equal(noBuys.status, "ready");
     assert.deepEqual([noBuys.totalTrimProceedsKrw, noBuys.totalAllocatedKrw, noBuys.residualCashKrw],
-      [1_000_000, 0, 1_000_000]);
+      [1_000_000, 0, 0]);
   });
 
   it("classifies explicit exits using manual, exact or admitted cost evidence", () => {
@@ -80,7 +80,7 @@ describe("explainable additional contribution policy", () => {
     }
   });
 
-  it("rebalances from profitable sale proceeds without adding new cash", () => {
+  it("withdraws profitable sale proceeds without adding a buy order when new cash is zero", () => {
     const result = calculate([
       row("a", 900_000, 400_000, 5_000),
       row("b", 100_000, 50_000, 5_000),
@@ -89,12 +89,12 @@ describe("explainable additional contribution policy", () => {
     assert.equal(result.status, "ready");
     // 1,000,000 × 50% × 105% = 525,000 retained in A; sell 375,000.
     assert.equal(result.totalTrimProceedsKrw, 375_000);
-    assert.equal(result.totalAvailableFundsKrw, 375_000);
-    assert.equal(result.totalAllocatedKrw, 375_000);
+    assert.equal(result.totalAvailableFundsKrw, 0);
+    assert.equal(result.totalAllocatedKrw, 0);
     assert.equal(result.residualCashKrw, 0);
     assert.deepEqual(result.rows.map(item => [item.allocationKey, item.trimAmountKrw, item.allocationKrw, item.postTradeValueKrw]), [
       ["a", 375_000, 0, 525_000],
-      ["b", 0, 375_000, 475_000],
+      ["b", 0, 0, 100_000],
     ]);
     assertConservation(result);
   });
@@ -134,7 +134,7 @@ describe("explainable additional contribution policy", () => {
     }
   });
 
-  it("allocates 1,360,000 of 1,600,000 when A is 400,000 and the general minimum is 80%", () => {
+  it("pools 400,000 recycled with one million in new funds, withdraws 200,000 and buys at least 1,200,000", () => {
     const rows = [row("exit", 400_000, null, 0), row("trim", 2_510_000, 2_000_000, 2_000),
       row("buy", 7_090_000, null, 8_000, { maAssetClass: "thematic",
         ma120Evidence: { status: "below_ma", distanceFromMaPct: -5 } })];
@@ -142,11 +142,39 @@ describe("explainable additional contribution policy", () => {
     assert.equal(result.status, "ready");
     assert.deepEqual([result.priorityProceedsKrw, result.generalProceedsKrw], [400_000, 200_000]);
     const buy = result.rows.find(r => r.allocationKey === "buy");
-    assert.equal(buy.modifierBreakdown.penalizedAllocationKrw, 600_000);
-    assert.equal(buy.modifierBreakdown.topupAllocationKrw, 360_000);
-    assert.equal(result.minimumExecutionTargetKrw, 960_000);
-    assert.equal(result.totalAllocatedKrw, 1_360_000);
-    assert.equal(result.residualCashKrw, 240_000);
+    assert.equal(buy.modifierBreakdown.penalizedAllocationKrw, 700_000);
+    assert.equal(buy.modifierBreakdown.topupAllocationKrw, 500_000);
+    assert.equal(result.minimumExecutionTargetKrw, 1_200_000);
+    assert.equal(result.totalAllocatedKrw, 1_200_000);
+    assert.equal(result.residualCashKrw, 200_000);
+    assertConservation(result);
+  });
+
+  it("separates all four sale types and excludes idle cash from projected holding weights", () => {
+    const result = calculate([
+      row("loss-exit",100,120,0), row("gain-exit",100,80,0),
+      row("loss-trim",300,320,2000), row("gain-trim",300,280,2000),
+      row("buy",200,200,6000,{maAssetClass:"thematic",ma120Evidence:{status:"below_ma",distanceFromMaPct:-5}}),
+    ], {cashAmountKrw:100, minimumExecutionRatioPct:80});
+    assert.equal(result.status,"ready");
+    assert.deepEqual([result.totalTrimProceedsKrw,result.priorityProceedsKrw,result.generalProceedsKrw],[338,169,169]);
+    assert.deepEqual([result.postContributionTotalKrw,result.totalAvailableFundsKrw,result.minimumExecutionTargetKrw],[931,269,249]);
+    assert.deepEqual([result.totalAllocatedKrw,result.residualCashKrw],[249,20]);
+    const buy = result.rows.find(r => r.allocationKey === "buy");
+    assert.ok(Math.abs(buy.postTradeWeightPct - 449 / 911 * 100) < 1e-10);
+    assertConservation(result);
+  });
+
+  it("uses a 1.5m floor for 1m new cash plus 500k from a loss exit and 200k from a loss trim", () => {
+    const result = calculate([
+      row("loss-exit",500_000,600_000,0), row("profit-exit",300_000,200_000,0),
+      row("loss-trim",2_300_000,2_500_000,2000), row("profit-trim",2_500_000,2_400_000,2000),
+      row("buyer",3_400_000,3_400_000,6000,{maAssetClass:"thematic",ma120Evidence:{status:"below_ma",distanceFromMaPct:-5}}),
+    ], {cashAmountKrw:1_000_000,minimumExecutionRatioPct:80});
+    assert.equal(result.status,"ready");
+    assert.deepEqual([result.priorityProceedsKrw,result.generalProceedsKrw],[700_000,700_000]);
+    assert.deepEqual([result.totalAvailableFundsKrw,result.minimumExecutionTargetKrw,result.totalAllocatedKrw],
+      [1_700_000,1_500_000,1_500_000]);
     assertConservation(result);
   });
 
@@ -172,16 +200,16 @@ describe("explainable additional contribution policy", () => {
     assert.equal(unknown.totalTrimProceedsKrw, 70_000);
   });
 
-  it("reserves A before applying the regular reductions and minimum to new cash plus B", () => {
+  it("applies reductions to the pool and tops up to recycled proceeds plus the new cash minimum", () => {
     const rows = [row("exit", 200000, 300000, 0), row("trim", 500000, 450000, 3000),
       row("buy", 300000, 300000, 7000, {maAssetClass:"thematic", ma120Evidence:{status:"below_ma",distanceFromMaPct:-5}})];
     const missing = {status:"unavailable", reason:"missing"};
     const result = calculate(rows, {cashAmountKrw:100000, minimumExecutionRatioPct:80,
       modifiers:{fundingBasis:"KRW", fx:missing, regime:missing, eventScore:missing, performance:missing}});
     assert.equal(result.status, "ready");
-    assert.deepEqual([result.priorityProceedsKrw,result.generalProceedsKrw,result.minimumExecutionTargetKrw],[200000,153500,202800]);
+    assert.deepEqual([result.priorityProceedsKrw,result.generalProceedsKrw,result.minimumExecutionTargetKrw],[200000,153500,280000]);
     const buy = result.rows.find(row => row.allocationKey === "buy");
-    assert.deepEqual([buy.priorityBuyKrw,buy.allocationKrw,result.residualCashKrw],[200000,402800,50700]);
+    assert.deepEqual([buy.priorityBuyKrw,buy.allocationKrw,result.residualCashKrw],[200000,280000,20000]);
     assert.equal(result.minimumExecutionSatisfied,true);
     assertConservation(result);
   });
@@ -336,7 +364,7 @@ describe("explainable additional contribution policy", () => {
     const result = calculate([row("a", 700_000.75, 500_000, 5_000), row("b", 300_000.25, 300_000, 5_000)]);
     assert.equal(result.status, "ready");
     const trimmed = result.rows[0];
-    const landing = result.postContributionTotalKrw * 0.5 * 1.05;
+    const landing = (result.currentPortfolioTotalKrw + result.cashAmountKrw) * 0.5 * 1.05;
     assert.equal(trimmed.trimAmountKrw, 70_000);
     assert.ok(trimmed.postTrimValueKrw >= landing);
     assert.ok(trimmed.postTrimValueKrw - landing < 1);
@@ -489,7 +517,7 @@ describe("explainable additional contribution policy", () => {
       const rows = Array.from({ length: 10 }, (_, holding) => row(String(holding), next() * 2e9, null, 1_000));
       const result = calculate(rows, { cashAmountKrw: 10_000_000 });
       assert.equal(result.status, "ready", `portfolio ${index}`);
-      assert.equal(result.totalAllocatedKrw + result.residualCashKrw, 10_000_000 + result.generalProceedsKrw);
+      assert.equal(result.totalAllocatedKrw + result.residualCashKrw, 10_000_000 + result.priorityProceedsKrw);
       assert.ok(result.rows.every((item) => item.allocationKrw <= item.baseNeedKrw && Number.isSafeInteger(item.allocationKrw)));
       const difference = Math.abs(result.rows.reduce((total, item) => total + item.postTradeValueKrw, 0) + result.residualCashKrw - result.postContributionTotalKrw);
       assert.ok(difference < 0.001, `portfolio ${index}: ${difference}`);
@@ -519,7 +547,8 @@ function calculate(rows, overrides = {}) {
 
 function assertConservation(result) {
   assert.equal(result.totalAllocatedKrw + result.residualCashKrw, result.totalAvailableFundsKrw);
-  assert.equal(result.cashAmountKrw + result.totalTrimProceedsKrw, result.totalAvailableFundsKrw);
+  assert.equal(result.cashAmountKrw + result.priorityProceedsKrw, result.totalAvailableFundsKrw);
+  assert.equal(result.generalProceedsKrw + result.postContributionTotalKrw, result.currentPortfolioTotalKrw + result.cashAmountKrw);
   assert.ok(Math.abs(result.rows.reduce((total, item) => total + item.postTradeValueKrw, 0) + result.residualCashKrw - result.postContributionTotalKrw) < 1e-6);
   for (const item of result.rows) {
     assert.ok(Number.isSafeInteger(item.allocationKrw) && item.allocationKrw >= 0);

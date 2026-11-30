@@ -150,6 +150,8 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
     sell: row.trimAmountKrw, buy: row.allocationKrw,
   }));
   const baseAllocation = result?.rows.reduce((sum, row) => sum + row.strategicAllocationKrw, 0) ?? 0;
+  const gapReserve = result ? Math.max(0, result.totalAvailableFundsKrw - baseAllocation) : 0;
+  const ruleReserve = result ? Math.max(0, baseAllocation - result.totalAllocatedKrw) : 0;
   const minimumTopup = result?.rows.reduce((sum, row) =>
     sum + (row.ruleSteps?.find(step => step.rule === "minimum")?.deltaKrw ?? 0), 0) ?? 0;
 
@@ -179,7 +181,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
           aria-invalid={invalidFloor || undefined} aria-describedby={inputId + "-floor-help"} />
         <p id={inputId + "-floor-help"}>{invalidFloor
           ? t("0~100 사이의 비율을 소수 둘째 자리까지 입력해 주세요.", "Enter 0–100 with up to two decimal places.")
-          : t("신규 투자금과 일반 매도대금(B)에 적용해요. 비워 두면 저장된 비율을 사용해요.", "Applies to new cash and ordinary sale proceeds (B). Leave blank to use your saved ratio.")}</p>
+          : t("새 투자금 중 매수할 최소 비율이에요. 재투자할 매도대금은 전액을 더해요.", "This is the minimum share of new money to invest. Reinvestable sale proceeds are added in full.")}</p>
       </div>
       <ContributionOrderOptions signs={signs} onSigns={value => {
         setSignDraft({key: queryKey, value});
@@ -241,18 +243,19 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
           <div><dt>{t("규칙 감액", "Rule reductions")}</dt><dd>{formatWon(result.totalAllocatedKrw - minimumTopup - baseAllocation)}</dd></div>
           <div><dt>{t("최소비율 보충", "Minimum top-up")}</dt><dd>{formatWon(minimumTopup)}</dd></div>
           <div><dt>{t("목표 매수액", "Target buy amount")}</dt><dd>{formatWon(result.totalAllocatedKrw)}</dd></div>
+          {gapReserve > 0 && <div><dt>{t("종목별 목표까지 배분하고 남은 금액", "Cash beyond eligible target gaps")}</dt><dd>{formatWon(gapReserve)}</dd></div>}
+          {ruleReserve > 0 && <div><dt>{t("규칙 감액·보충 후 남긴 금액", "Cash retained after reductions and top-ups")}</dt><dd>{formatWon(ruleReserve)}</dd></div>}
         </dl>
-        <p>{t("최소 매수비율은 새 투자금과 일반 재투자 매도대금(B)에 적용해요.", "The minimum buy ratio applies to new cash and general sale proceeds (B).")}</p>
+        <p>{t("최소 매수액은 재투자할 매도대금 전액에 새 투자금의 최소 매수비율을 적용한 금액을 더해요.", "The minimum purchase adds all reinvestable sale proceeds to the chosen share of new money.")}</p>
         {result.totalTrimProceedsKrw > 0 && <PlannedTrades rows={trades} totalSell={result.totalTrimProceedsKrw} totalBuy={result.totalAllocatedKrw}
           available={result.totalAvailableFundsKrw} remainingCash={result.residualCashKrw} formatAmount={formatWon} english={locale === "en"} />}
-        <AdditionalContributionAllocationTable preview={result} />
+        <AdditionalContributionAllocationTable preview={result} basis={read?.orderBasis} />
         <p>{result.policyLabel} · {result.policyVersion}
           {read?.approvalRevision != null && ` · ${t("승인", "Revision")} ${read.approvalRevision}`}
           {result.source === "legacy_account_policy" && ` · ${t("기존 계좌 정책", "Legacy account policy")}`}
         </p>
         <p>{t("적용일", "Effective date")} {result.effectiveServiceDate ?? "—"} · {t("평가 기준일", "Valuation date")} {result.serviceDate}</p>
-        <p>{t("투입 후 비중은 남는 현금을 포함한 총액을 기준으로 계산해요.", "Weights use the projected total including remaining cash.")} {formatWon(result.postTopupTotalKrw)}</p>
-        <p>{t("이 표의 목표 배분은 수량 조정 전 기준이에요.", "This table shows target amounts before order sizing.")}</p>
+        <p>{t(`목표 비중은 현재 투자자산에 새 투자금을 더하고 현금화할 매도대금을 뺀 ${formatWon(result.postTopupTotalKrw)}을 기준으로 계산해요.`, `Target weights use ${formatWon(result.postTopupTotalKrw)} in current holdings and new money after subtracting sales kept in cash.`)}</p>
         {view.domain?.planning?.targets.rows.some(row => row.plannedOnly) && <p>{t("미보유 계획 종목은 현재 보유액 0으로 계산합니다.", "Planned holdings start with zero current value.")}</p>}
       </details>
       {available && <nav className={presentation.resultActions} aria-label={t("투자 계획 이어가기", "Continue your plan")}>

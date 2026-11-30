@@ -23,12 +23,14 @@ export function ContributionAdjustmentPanel({ preview, context }: {
   const baseline = useMemo(() => ({
     cashAmountKrw: preview.cashAmountKrw,
     totalTrimProceedsKrw: preview.totalTrimProceedsKrw,
+    generalProceedsKrw: preview.generalProceedsKrw,
     totalAllocatedKrw: preview.totalAllocatedKrw,
     residualCashKrw: preview.residualCashKrw,
     rows: preview.rows.map((row, index) => ({
       allocationKey: row.allocationKey ?? `${row.accountCode}:${row.market}:${row.currency}:${row.ticker ?? row.name}:${index}`,
       allocationKrw: row.allocationKrw,
       trimAmountKrw: row.trimAmountKrw,
+      priorityBuyKrw: row.priorityBuyKrw,
     })),
   }), [preview]);
   const holdingsByKey = useMemo(() => new Map(baseline.rows.map((row, index) => [row.allocationKey, preview.rows[index]])), [baseline, preview.rows]);
@@ -61,7 +63,7 @@ export function ContributionAdjustmentPanel({ preview, context }: {
         <p className={styles.resultNote}>{t("추가로 남기는 현금", "Additional cash retained")} <strong>{money(reserve.totalAdditionalReserveKrw)}</strong></p>
         <details className={styles.details}>
           <summary>{t("종목별 변화와 계산 근거", "Holding changes and calculation")}<ArrowDown aria-hidden="true" size={15} /></summary>
-          <p className={styles.note}>{t("기본 매수금과 남은 현금을 신규금·매도금 비율로 나눠 자금 출처를 계산합니다. 실제 자금 이동을 추적한 값은 아닙니다. 보류 목표액은 1원 미만을 버리고, 이미 남는 신규 현금부터 인정합니다. 부족한 보류액만 신규금으로 살 부분에서 원 단위로 줄이며 다른 종목으로 옮기지 않습니다.", "Funding is attributed proportionately to new money and calculated sale proceeds; this does not trace actual cash transfers. The reserve target is rounded down to whole won. Existing unspent new money counts first; only the remaining reserve reduces new-money-funded purchases. Reductions are not reassigned to other holdings.")}</p>
+          <p className={styles.note}>{t("최종 매수액에서 재투자 매도대금으로 배정된 부분을 빼면 신규 투자금으로 살 금액입니다. 이미 남은 신규 자금부터 유보액에 포함하고, 부족한 만큼만 신규 자금으로 살 금액에서 줄입니다.", "Subtract the recycled-sale portion of final buys to find the amount funded by new money. Count unspent new money toward the reserve first, then reduce only the new-money portion of purchases to cover the difference.")}</p>
           <ul className={styles.holdings}>{reserve.rows.map((row) => <li key={row.allocationKey}><div><strong>{holdingsByKey.get(row.allocationKey)?.name}</strong><small>{holdingsByKey.get(row.allocationKey)?.accountName}</small></div><div><span>{money(row.baselineAllocationKrw)} → {money(row.scenarioAllocationKrw)}</span><small>{t("보류", "Retained")} {money(row.reserveKrw)}</small></div></li>)}</ul>
         </details>
       </> : <CairnStatus as="p" tone="neutral" role="status" className={styles.note}>{t("자금 합계를 검증하지 못해 비교를 표시하지 않습니다. 기본 배분안은 유지됩니다.", "The funding totals could not be verified. The base allocation remains available.")}</CairnStatus>}

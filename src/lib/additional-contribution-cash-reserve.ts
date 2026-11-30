@@ -1,8 +1,8 @@
 export const ADDITIONAL_CONTRIBUTION_CASH_RESERVE_POLICY = Object.freeze({
-  version: "additional_contribution_user_cash_reserve_v1",
+  version: "additional_contribution_user_cash_reserve_v2",
   authority: "explicit_user_assumption_comparison_only",
   defaultMode: "off",
-  fundingAttribution: "pooled_funds_proportional_integer_krw_largest_remainder",
+  fundingAttribution: "recycled_sale_attribution_then_new_cash",
   attributionMeaning: "calculation_convention_not_observed_cash_provenance",
   reserveBasis: "minimum_share_of_new_cash_including_existing_new_cash_residual",
   reserveRounding: "floor_integer_krw",
@@ -16,6 +16,7 @@ export const ADDITIONAL_CONTRIBUTION_CASH_RESERVE_POLICY = Object.freeze({
 export type AdditionalContributionCashReserveBaseline = Readonly<{
   cashAmountKrw: number;
   totalTrimProceedsKrw: number;
+  generalProceedsKrw?: number;
   totalAllocatedKrw: number;
   residualCashKrw: number;
   rows: readonly Readonly<{
@@ -49,15 +50,15 @@ export function compareAdditionalContributionCashReserve<T extends AdditionalCon
   if (!Number.isInteger(reserveRatioPct) || reserveRatioPct < 0 || reserveRatioPct > 100) blockers.add("invalid_reserve_ratio");
   if (blockers.size > 0) return blocked(baseline, blockers);
 
-  // Every baseline destination, including unspent cash, receives a share of
-  // each funding source. This is an explicit calculation convention; actual
-  // banknotes are fungible and this does not claim to track real transactions.
-  const sources = apportion(baseline.cashAmountKrw, [
-    ...baseline.rows.map((row) => ({ key: `buy:${row.allocationKey}`, weightKrw: row.allocationKrw - (row.priorityBuyKrw ?? 0) })),
-    { key: "residual", weightKrw: baseline.residualCashKrw },
-  ]);
+  // Current plans already attribute recycled proceeds to final buys. Historical
+  // baselines without separate sale pools use proportional source attribution.
+  const buySources = baseline.rows.map(row => ({key: `buy:${row.allocationKey}`, weightKrw: row.allocationKrw - (row.priorityBuyKrw ?? 0)}));
+  const sources = baseline.generalProceedsKrw != null
+    ? new Map([...buySources.map(row => [row.key, row.weightKrw] as const), ["residual", baseline.cashAmountKrw - sum(buySources, row => row.weightKrw)]])
+    : apportion(baseline.cashAmountKrw, [...buySources, {key: "residual", weightKrw: baseline.residualCashKrw}]);
   const baselineNewCashResidualKrw = sources.get("residual") ?? 0;
   const baselineTrimCashResidualKrw = baseline.residualCashKrw - baselineNewCashResidualKrw;
+  if (baselineNewCashResidualKrw < 0 || baselineTrimCashResidualKrw < 0) return blocked(baseline, new Set<CashReserveBlocker>(["invalid_baseline_totals"]));
   const requestedNewCashReserveKrw = mode === "enabled"
     ? Number(BigInt(baseline.cashAmountKrw) * BigInt(reserveRatioPct) / BigInt(100))
     : 0;
@@ -84,12 +85,13 @@ export function compareAdditionalContributionCashReserve<T extends AdditionalCon
   const scenarioAllocatedKrw = sum(rows, (row) => row.scenarioAllocationKrw);
   const scenarioResidualCashKrw = baseline.residualCashKrw + totalAdditionalReserveKrw;
   const scenarioNewCashResidualKrw = baselineNewCashResidualKrw + totalAdditionalReserveKrw;
-  const totalAvailableFundsKrw = baseline.cashAmountKrw + baseline.totalTrimProceedsKrw;
+  const reinvestedSalesKrw = baseline.totalTrimProceedsKrw - (baseline.generalProceedsKrw ?? 0);
+  const totalAvailableFundsKrw = baseline.cashAmountKrw + reinvestedSalesKrw;
 
   if (scenarioAllocatedKrw + scenarioResidualCashKrw !== totalAvailableFundsKrw ||
     sum(rows, (row) => row.reserveKrw) !== totalAdditionalReserveKrw ||
     sum(rows, (row) => row.scenarioNewCashFundedBuyKrw) + scenarioNewCashResidualKrw !== baseline.cashAmountKrw ||
-    sum(rows, (row) => row.trimFundedBuyKrw) + baselineTrimCashResidualKrw !== baseline.totalTrimProceedsKrw ||
+    sum(rows, (row) => row.trimFundedBuyKrw) + baselineTrimCashResidualKrw !== reinvestedSalesKrw ||
     rows.some((row) => row.reserveKrw < 0 || row.reserveKrw > row.newCashFundedBuyKrw ||
       row.scenarioAllocationKrw < 0 || row.scenarioAllocationKrw > row.baselineAllocationKrw)) {
     return blocked(baseline, new Set<CashReserveBlocker>(["cash_reserve_invariant_failed"]));
@@ -119,8 +121,9 @@ function validateBaseline(baseline: AdditionalContributionCashReserveBaseline) {
   const blockers = new Set<CashReserveBlocker>();
   const totals = [baseline.cashAmountKrw, baseline.totalTrimProceedsKrw, baseline.totalAllocatedKrw, baseline.residualCashKrw];
   if (!totals.every(validKrw)) blockers.add("invalid_baseline_totals");
-  const totalAvailableFundsKrw = baseline.cashAmountKrw + baseline.totalTrimProceedsKrw;
-  if (!validKrw(totalAvailableFundsKrw) ||
+  const retainedSaleCashKrw = baseline.generalProceedsKrw ?? 0;
+  const totalAvailableFundsKrw = baseline.cashAmountKrw + (baseline.totalTrimProceedsKrw - retainedSaleCashKrw);
+  if (!validKrw(retainedSaleCashKrw) || retainedSaleCashKrw > baseline.totalTrimProceedsKrw || !validKrw(totalAvailableFundsKrw) ||
     baseline.totalAllocatedKrw + baseline.residualCashKrw !== totalAvailableFundsKrw ||
     sum(baseline.rows, (row) => row.allocationKrw) !== baseline.totalAllocatedKrw ||
     sum(baseline.rows, (row) => row.trimAmountKrw) !== baseline.totalTrimProceedsKrw) {

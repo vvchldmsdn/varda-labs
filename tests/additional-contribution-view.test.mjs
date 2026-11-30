@@ -48,7 +48,7 @@ describe("additional contribution presentation view", () => {
       10,
     );
   });
-  it("measures target-distance improvement while treating residual cash as zero-target weight", () => {
+  it("measures target distance among invested holdings after leaving cash unspent", () => {
     const view = buildAdditionalContributionView({
       cashAmountKrw: 20,
       currentPortfolioTotalKrw: 100,
@@ -65,7 +65,7 @@ describe("additional contribution presentation view", () => {
           allocationKrw: 0,
           strategicAllocationKrw: 0,
           postTopupValueKrw: 60,
-          postTopupWeightPct: 50,
+          postTopupWeightPct: 100 * 60 / 115,
         }),
         row({
           ticker: "BBB",
@@ -77,7 +77,7 @@ describe("additional contribution presentation view", () => {
           strategicAllocationKrw: 20,
           ma120ReductionKrw: 5,
           postTopupValueKrw: 55,
-          postTopupWeightPct: 55 / 1.2,
+          postTopupWeightPct: 100 * 55 / 115,
         }),
       ],
     });
@@ -87,9 +87,9 @@ describe("additional contribution presentation view", () => {
     assert.equal(view.totalReductionKrw, 5);
     assert.equal(view.allocatedPct, 75);
     assert.equal(view.targetDistanceBeforePct, 10);
-    assert.ok(Math.abs(view.targetDistanceAfterPct - 4.1666666667) < 1e-8);
+    assert.ok(Math.abs(view.targetDistanceAfterPct - 2.1739130435) < 1e-8);
     assert.ok(
-      Math.abs(view.targetDistanceImprovementPct - 5.8333333333) < 1e-8,
+      Math.abs(view.targetDistanceImprovementPct - 7.8260869565) < 1e-8,
     );
     assert.deepEqual(
       view.flowRows.map((flow) => [flow.id, flow.allocationKrw]),

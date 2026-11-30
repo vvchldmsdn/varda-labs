@@ -128,7 +128,8 @@ export function ContributionFundingVisual({ cash, trims, priority, general, tota
   const signature = segments.map(row => `${row.key}:${row.amount}`).join("|");
   return (
     <div className={styles.fundingVisual}>
-      <div className={styles.fundingSources}><span><PortfolioText ko={"신규"} />{" "}{formatKrw(cash)}</span><i aria-hidden="true">+</i><span><PortfolioText ko={"계산상 매도"} />{" "}{formatKrw(trims)}</span>{trims > 0 && priority != null && general != null && <span>A {formatKrw(priority)} · B {formatKrw(general)}</span>}</div>
+      <div className={styles.fundingSources}><span><PortfolioText ko={"신규"} />{" "}{formatKrw(cash)}</span><i aria-hidden="true">+</i><span><PortfolioText ko="재투자 매도대금" en="Reinvested sales" />{" "}{formatKrw(priority ?? trims)}</span></div>
+      {!!general && <p><PortfolioText ko="현금으로 보관할 매도대금" en="Sale proceeds kept in cash" />{" "}{formatKrw(general)}</p>}
       <div className={styles.fundingTotal}><span><PortfolioText ko={"매수 가능 재원"} /></span><strong>{formatKrw(total)}</strong></div>
       <CompositionBar key={signature} className={styles.fundingBar} label={pt("매수 가능 재원의 배분")}
         selectedKey={selected} hoveredKey={hovered} onHover={setHovered} onSelect={setSelected}
