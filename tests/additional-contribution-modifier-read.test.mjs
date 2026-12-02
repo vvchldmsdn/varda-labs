@@ -51,9 +51,9 @@ it('feeds owner-scoped risk and FX evidence into the shared policy independently
   assert.equal(result.modifiers.eventScore.status,'not_applicable');assert.equal(result.modifiers.performance.status,'unavailable');
   assert.equal(riskCalls[0].tenantContext.ownerUserId,owner);assert.equal(riskCalls[0].scope,scope);
   const calculation=calculateExplainableAdditionalContribution({cashAmountKrw:100000,trimDriftThresholdPct:12,minimumExecutionRatioPct:85,modifiers:result.modifiers,rows:rows().map(row=>({allocationKey:row.key,...result.rows[row.key],currentValueKrw:row.currentValue,costBasisKrw:null,targetWeightBps:5000,buyable:true,maRuleEnabled:false,assetType:'etf',metadata:null}))});
-  // USD starts at 31,700 with FX x .634. Domestic is full, so the remaining 3,300 minimum goes to USD.
+  // N0 reaches the 85k floor. Each final 50% target has 42,500 of headroom.
   assert.equal(calculation.totalAllocatedKrw,85000);assert.equal(calculation.residualCashKrw,15000);
-  assert.deepEqual(calculation.rows.map(row=>row.modifierBreakdown.topupAllocationKrw),[3300,0]);
+  assert.deepEqual(calculation.rows.map(row=>row.modifierBreakdown.topupAllocationKrw),[15555,0]);
 });
 it('reweights risk covariance using this valuation instead of borrowing stale portfolio weights',async()=>{
   const result=await run({rows:rows().map((row,i)=>({...row,currentValue:i===0?750000:250000}))});
@@ -134,10 +134,10 @@ it('keeps reader exposure, portfolio FX, row reduction and native UI DTO consist
   assert.equal(plan.status,'ready');
   const dto=JSON.parse(JSON.stringify(plan.document));
   const first=dto.result.rows.find(row=>row.key==='a'), domestic=dto.result.rows.find(row=>row.key==='b');
-  assert.equal(first.modifierBreakdown.multipliers.fx.value,.835);
-  assert.equal(first.modifierBreakdown.multipliers.fx.status,'ready');
+  assert.equal(first.modifierBreakdown.multipliers.fx.value,1);
+  assert.equal(first.modifierBreakdown.multipliers.fx.reason,'no_new_conversion_required');
   assert.equal(domestic.modifierBreakdown.multipliers.fx.status,'not_applicable');
-  assert.equal(first.buy,41750); assert.equal(domestic.buy,50000);
+  assert.equal(first.buy,45875); assert.equal(domestic.buy,45875);
   assert.equal(dto.result.buys,91750);assert.equal(dto.result.remainingCash,8250);
   assert.equal(dto.result.modifierEvidence.eventScore.status,'not_applicable');
   assert.ok(dto.result.rows.every(row=>row.modifierBreakdown.topupAllocationKrw===0));

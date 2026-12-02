@@ -79,8 +79,8 @@ describe("explicit new-cash reserve comparison", () => {
     assert.equal(baseline.totalTrimProceedsKrw, 70000);
     const result = compare({ baseline, mode: "enabled", reserveRatioPct: 100 });
     assert.equal(result.status, "ready");
-    assert.equal(baseline.generalProceedsKrw, 70000);
-    assert.equal(result.scenarioAllocatedKrw, 0);
+    assert.equal(baseline.netSaleProceedsKrw, 70000);
+    assert.equal(result.scenarioAllocatedKrw, 70000);
     assert.equal(result.scenarioResidualCashKrw, 200000);
     assert.equal(result.baseline, baseline);
     assert.equal(result.rows.find(row => row.allocationKey === "a").trimAmountKrw, 70000);

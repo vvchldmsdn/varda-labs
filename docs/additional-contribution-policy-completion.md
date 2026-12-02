@@ -2,7 +2,15 @@
 
 This completes the additional-contribution policy on top of the presentation UI merged in PR #160. The original dirty `codex/analysis-holding-authority` worktree remains preserved. The current master already contains a first implementation of that policy, so integration extends the connected implementation instead of replacing it with the older page/query copies.
 
-## Current calculation policy (v7, November 30, 2026)
+## Input budget and rebalancing (v8, December 2, 2026)
+
+Start with the entered budget and current investment values. Compute reference gaps at holdings plus the full input, apply the existing quantitative preferences, then top up toward the configured minimum within eligible gaps. This gives the planned new budget before proceeds. Missing active signals cannot give a holding priority over verified peers. A persistent, account-specific buy hold prevents purchases at every stage and preserves targets and sale exclusions.
+
+An explicit zero target requests liquidation, even without buyers. Ordinary trims require relative excess strictly above 12% and aim to retain 105% of target. A larger input allocation may avoid a whole ordinary trim if costs and final sized holdings pass the checks. Remaining ordinary trims depend on reinvestment capacity. The input budget is counted once. Net proceeds fund purchases inside the plan, independent of the seller's unrealized P&L.
+
+The amount preview uses capped gap-proportional allocations. At equal preference, top-ups share remaining room proportionally. The order estimate checks trading increments, configured fees, settlement timing and account-specific FX funding, then verifies purchased positions against the total value of the actual projected quantities. Unused funds include unspent exit proceeds. No amount is carried to another calculation. Blank fees are explicitly excluded, and FX spread and taxes are outside the estimate.
+
+## Previous calculation policy (v7, November 30, 2026)
 
 A zero contribution runs the same calculation. The engine first provisionally distributes new money and proceeds from explicit 0% exits whose gain is not confirmed (loss, flat or unknown), respecting exclusions and sellable quantities across target gaps. It checks the 12% relative overweight threshold on the resulting weights. The denominator is the opening portfolio value plus new money. An unset target cannot trigger an exit. The 105% landing point and user sale exclusions apply to partial trims.
 

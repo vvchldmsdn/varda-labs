@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { contributionBuyHoldKey, readContributionBuyHold } from '../src/lib/contribution-buy-hold.ts';
+import { UPDATE_CONTRIBUTION_BUY_HOLD } from '../src/db/contribution-buy-hold-sql.ts';
 import { migrationManifest } from '../scripts/krw-usd-rc-rehearsal.mjs';
 import { importWithPorts } from './helpers/import-with-ports.mjs';
 import { runBrokerSecuritiesCases } from '../scripts/broker-securities-rehearsal-cases.mjs';
@@ -100,6 +103,25 @@ describe('broker securities recovery against the complete isolated SQL schema', 
     return { owner, other, account, nativeAccount, asset, fresh, cash, code, plan, before, snapshot };
   }
   const apply = (f, plan = f.plan) => recoverBrokerSecurities(client, plan, { write: true, confirmation: recoveryHash(plan), restoreVerified: true });
+
+  it('preserves an existing instrument preference through broker re-import and asset price/quantity PATCH', async () => {
+    const f = await fixture(), row = {...f.plan.holdings[0], assetId:f.asset};
+    await db.query(UPDATE_CONTRIBUTION_BUY_HOLD, [f.owner,f.account,contributionBuyHoldKey(row),true]);
+    const plan = {...f.plan,expectedStateHash:recoveryHash(await readBrokerRecoveryState(client,f.owner,f.account))};
+    assert.equal((await apply(f,plan)).status,'applied');
+    const [endpoint] = await importWithPorts(['src/app/api/entities/assets/[id]/route.ts'],{
+      '@/db/client':{db:drizzle(db)}, '@/lib/api-guards':{requireAdminJob:()=>null},
+      'next/server':{NextResponse:Response},
+    });
+    const request = new Request('http://localhost/api/entities/assets/'+f.asset,{
+      method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({quantity:'0',currentPrice:'29999'}),
+    });
+    const response = await endpoint.PATCH(request,{params:Promise.resolve({id:f.asset})});
+    assert.equal(response.status,200);
+    assert.equal(Number((await response.json()).quantity),0);
+    const {rows} = await db.query('select contribution_buy_holds from accounts where id=$1',[f.account]);
+    assert.equal(readContributionBuyHold(rows[0].contribution_buy_holds,row),true);
+  });
 
   it('executes the real dry-run writes and constraints then rolls back every row', async () => {
     const f = await fixture(), before = await f.snapshot(), queries = [];

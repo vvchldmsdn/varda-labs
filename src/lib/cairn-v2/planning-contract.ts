@@ -15,7 +15,8 @@ export type TargetModel = Omit<Awaited<ReturnType<typeof getReadOnlyTenantPortfo
  plannedMaRows?: readonly {accountId?:string;assetId?:string;market:string;currency:string;ticker:string|null;currentPrice:number|null;priceSource:string|null;priceAsOf:string|null;priceFetchedAt:string|null}[];
 };
 export type ContributionPreview = Awaited<ReturnType<typeof getReadOnlyTenantAdditionalContributionPreviewForScope>>;
-export type ReadyContribution = Extract<ContributionPreview, { status: "ready" }>;
+type ReadyQuery = Extract<ContributionPreview, { status: "ready" }>;
+export type ReadyContribution = Omit<ReadyQuery, "executionPolicy"> & Partial<Pick<ReadyQuery, "executionPolicy">>;
 export type BetaTargetRow = {
   plannedOnly?: true;
   key: string; account: string; market: string; currency: string; ticker: string | null; name: string;
@@ -72,7 +73,7 @@ export function targetFingerprint(model: TargetModel) {
   // This is an observation-coherence check, not a database snapshot/transaction guarantee.
   return JSON.stringify([model.scope.key, model.serviceDate, model.status, model.policyValidation.status, model.startingWeightSource,
     model.approvedPolicy.status !== "available" && model.approvedPolicy.explicitlyRevoked === true, model.targetPlanRead ?? null, model.exactPolicyUniverse, model.currentUniverseHash, policy && [policy.approvalRevision, policy.policyVersion, policy.effectiveServiceDate, policy.universeHash, policy.vectorHash],
-    model.rows.map(row => [row.accountId, row.assetId, row.market, row.currency, row.ticker, row.targetWeightBps, row.currentValueKrw, row.costBasisKrw, row.maAssetClass, row.maRuleEnabled, row.assetType, row.accountCode]), model.plannedTargetRows ?? [], model.plannedMaRows ?? [], valuationVector(model.structure), model.structure.exclusions,
+    model.rows.map(row => [row.accountId, row.assetId, row.market, row.currency, row.ticker, row.targetWeightBps, row.currentValueKrw, row.costBasisKrw, row.maAssetClass, row.maRuleEnabled, row.assetType, row.accountCode, row.buyHold === true]), model.plannedTargetRows ?? [], model.plannedMaRows ?? [], valuationVector(model.structure), model.structure.exclusions,
     model.structure.usdKrwRate, model.structure.usdKrwObservedAt, model.structure.holdingRows.map(row => [portfolioStructureHoldingIdentityKey(row), row.quantity, row.currentPrice, row.priceEvidenceSource, row.priceFetchedAt])]);
 }
 export function legacyFingerprint(read: TenantApprovedTargetPolicyReadResult | null) {
@@ -113,6 +114,8 @@ function safeReadyPreview(preview: ReadyContribution): ReadyContribution {
   return { status: preview.status, source: preview.source, scopeKey: preview.scopeKey, serviceDate: preview.serviceDate, policyVersion: preview.policyVersion,
     policyLabel: preview.policyLabel, effectiveServiceDate: preview.effectiveServiceDate,
     calculationPolicy: preview.calculationPolicy, modifierEvidence: preview.modifierEvidence, minimumExecutionEvidenceAvailable: preview.minimumExecutionEvidenceAvailable, effectiveMinimumRatioPct: preview.effectiveMinimumRatioPct, calculationParameters: preview.calculationParameters, cashAmountKrw: preview.cashAmountKrw,
+    initialNewBudgetKrw: preview.initialNewBudgetKrw, newBudgetKrw: preview.newBudgetKrw,
+    buyBudgetKrw: preview.buyBudgetKrw, netSaleProceedsKrw: preview.netSaleProceedsKrw,
     currentPortfolioTotalKrw: preview.currentPortfolioTotalKrw, postTopupTotalKrw: preview.postTopupTotalKrw, totalTrimProceedsKrw: preview.totalTrimProceedsKrw,
     priorityProceedsKrw: preview.priorityProceedsKrw, generalProceedsKrw: preview.generalProceedsKrw,
     totalAvailableFundsKrw: preview.totalAvailableFundsKrw, totalBaseNeedKrw: preview.totalBaseNeedKrw, minimumExecutionTargetKrw: preview.minimumExecutionTargetKrw,
@@ -123,7 +126,7 @@ function safeReadyPreview(preview: ReadyContribution): ReadyContribution {
       accountCode: row.accountCode, accountName: row.accountName, name: row.name, assetType: row.assetType, market: row.market, currency: row.currency, ticker: row.ticker,
       action: row.action, currentValueKrw: row.currentValueKrw, costBasisKrw: row.costBasisKrw, unrealizedReturnPct: row.unrealizedReturnPct,
       currentWeightPct: row.currentWeightPct, targetWeightPct: row.targetWeightPct, allocationKey: row.allocationKey, driftRatioPct: row.driftRatioPct, strategicAllocationKrw: row.strategicAllocationKrw,
-      buyExcluded: row.buyExcluded, priorityBuyKrw: row.priorityBuyKrw, requestedTrimKrw: row.requestedTrimKrw, saleBucket: row.saleBucket, manualPnlSign: row.manualPnlSign,
+      buyHold: row.buyHold === true, buyExcluded: row.buyExcluded, priorityBuyKrw: row.priorityBuyKrw, requestedTrimKrw: row.requestedTrimKrw, saleBucket: row.saleBucket, manualPnlSign: row.manualPnlSign,
       trimReason: row.trimReason, trimAmountKrw: row.trimAmountKrw, postTrimValueKrw: row.postTrimValueKrw,
       maEffectiveMultiplier: row.maEffectiveMultiplier, maAdjustmentReason: row.maAdjustmentReason,
       effectiveTargetWeightPct: row.effectiveTargetWeightPct, baseNeedKrw: row.baseNeedKrw,
@@ -165,8 +168,8 @@ export function adaptContribution({ preview, before, after, legacyBefore, legacy
   if (preview.source === "portfolio_target_policy") {
     const policy = before.approvedPolicy.policy;
     if (targets.state !== "ready" || !policy || preview.policyVersion !== policy.policyVersion || preview.effectiveServiceDate !== policy.effectiveServiceDate) return blocked("승인 정책과 계산 출처가 일치하지 않습니다", ["planning_policy_mismatch"]);
-    const expected = before.rows.map(row => [portfolioStructureHoldingIdentityKey(row), row.targetWeightBps / 100, row.currentValueKrw, admittedContributionCostBasisKrw(row)]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
-    const actual = preview.rows.map(row => [portfolioStructureHoldingIdentityKey({ ...row, market: row.market ?? "", currency: row.currency ?? "" }), row.targetWeightPct, row.currentValueKrw, row.costBasisKrw]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
+    const expected = before.rows.map(row => [portfolioStructureHoldingIdentityKey(row), row.targetWeightBps / 100, row.currentValueKrw, admittedContributionCostBasisKrw(row), row.buyHold === true]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
+    const actual = preview.rows.map(row => [portfolioStructureHoldingIdentityKey({ ...row, market: row.market ?? "", currency: row.currency ?? "" }), row.targetWeightPct, row.currentValueKrw, row.costBasisKrw, row.buyHold === true]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
     if (JSON.stringify(expected) !== JSON.stringify(actual)) return blocked("계산 종목·목표·평가 근거 불일치", ["planning_vector_mismatch"]);
   } else {
     const policy = legacyBefore?.status === "available" ? legacyBefore.policy : null;
@@ -185,8 +188,16 @@ export function adaptContribution({ preview, before, after, legacyBefore, legacy
   const sameMoney = (a: number, b: number) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a-b) <= Math.max(1, Math.abs(a), Math.abs(b)) * Number.EPSILON * 8;
   const version = preview.calculationPolicy?.version ?? "";
   const separatesCashOut = version.endsWith("_v7");
-  const buyFunding = preview.cashAmountKrw + (separatesCashOut ? preview.priorityProceedsKrw : preview.totalTrimProceedsKrw);
+  const revised = version.endsWith("_v8");
+  const buyFunding = preview.cashAmountKrw + (revised ? preview.netSaleProceedsKrw : separatesCashOut ? preview.priorityProceedsKrw : preview.totalTrimProceedsKrw);
   if (!sameMoney(buyFunding, preview.totalAvailableFundsKrw) || !sameMoney(preview.totalAllocatedKrw + preview.residualCashKrw, preview.totalAvailableFundsKrw) || !sameMoney(preview.rows.reduce((sum,row)=>sum+row.allocationKrw,0), preview.totalAllocatedKrw) || !sameMoney(preview.rows.reduce((sum,row)=>sum+row.trimAmountKrw,0), preview.totalTrimProceedsKrw)) return blocked("계산 결과 합계 검증 실패", ["planning_funding_invariant"]);
+  if (revised && (
+    !(preview.initialNewBudgetKrw >= 0 && preview.initialNewBudgetKrw <= preview.newBudgetKrw && preview.newBudgetKrw <= preview.cashAmountKrw) ||
+    !sameMoney(preview.currentPortfolioTotalKrw + preview.newBudgetKrw, preview.postTopupTotalKrw) ||
+    !sameMoney(preview.newBudgetKrw + preview.netSaleProceedsKrw, preview.buyBudgetKrw) ||
+    preview.totalAllocatedKrw > preview.buyBudgetKrw ||
+    preview.rows.some(row => (row.buyHold || row.buyExcluded || row.trimAmountKrw > 0 || row.targetWeightPct === 0) && row.allocationKrw > 0)
+  )) return blocked("투입 예산·매매 제한과 계산 결과가 일치하지 않습니다", ["planning_funding_invariant"]);
   if (separatesCashOut && (
     !sameMoney(preview.currentPortfolioTotalKrw + preview.cashAmountKrw - preview.generalProceedsKrw, preview.postTopupTotalKrw) ||
     !sameMoney(preview.rows.filter(row => row.saleBucket === "B").reduce((sum,row) => sum + row.trimAmountKrw, 0), preview.generalProceedsKrw) ||

@@ -1,5 +1,6 @@
 import { SAVE_EFFECT_SQL, LINK_EFFECT_SQL } from '@/db/contribution-effect-sql';
 import 'server-only';
+import { contributionPlanHoldSnapshot } from '../../lib/contribution-buy-hold.ts';
 import { getTenantSqlClient } from '@/db/tenant-client';
 import { readNativeContributionContext } from '@/db/queries/native-contribution-context';
 import { readNativeLedger } from '@/db/queries/native-portfolio-ledger';
@@ -30,6 +31,8 @@ export async function saveContributionEffect(tenant: TenantContext, request: { i
   if (context.evidenceVersion !== request.evidenceVersion) return { status: 'blocked' as const, reason: 'basis_changed' };
   const basis = prepareContributionComparison(context);
   if (basis.status !== 'ready') return basis;
+  const expectedHolds = contributionPlanHoldSnapshot(context.input.rows);
+  if (!expectedHolds) return {status:'blocked' as const,reason:'holding_identity_missing'};
   const comparison = compareContribution(basis, request.amount, request.currency);
   if (comparison.status !== 'ready') return comparison;
   const quotes = context.input.rows.flatMap(row => {
@@ -41,7 +44,7 @@ export async function saveContributionEffect(tenant: TenantContext, request: { i
   const [, , rows] = await getTenantSqlClient().transaction(tx => [
     tx.query("select set_config('app.current_user_id',$1,true)", [tenant.ownerUserId]),
     tx.query("select pg_advisory_xact_lock(hashtextextended($1,0))", [`varda.portfolio_mutation.v1:${tenant.ownerUserId}`]),
-    tx.query(SAVE_EFFECT_SQL, [tenant.ownerUserId, request.id, request.accountId, JSON.stringify(document), JSON.stringify(context.nativeSequences), JSON.stringify(context.policy), JSON.stringify(context.holdingGuard)]),
+    tx.query(SAVE_EFFECT_SQL, [tenant.ownerUserId, request.id, request.accountId, JSON.stringify(document), JSON.stringify(context.nativeSequences), JSON.stringify(context.policy), JSON.stringify(context.holdingGuard), JSON.stringify(expectedHolds)]),
   ]);
   return rows.length ? { status: 'created' as const, id: request.id } : { status: 'blocked' as const, reason: 'save_conflict_or_limit' };
 }

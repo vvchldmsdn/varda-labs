@@ -3,6 +3,8 @@ import "server-only";
 import { resolveOnboardingInstrumentById } from "@/db/queries/onboarding-instrument-search";
 import { TARGET_PLAN_VERSION, targetPlanRowId, targetInstrumentIdentity } from "@/lib/portfolio-target-plan";
 import { normalizePortfolioTargetUniverse } from "@/lib/portfolio-target-policy";
+import { readContributionBuyHoldEdits, type ContributionBuyHoldEdit } from "@/lib/contribution-buy-hold";
+import { UPDATE_CONTRIBUTION_BUY_HOLD } from "@/db/contribution-buy-hold-sql";
 
 import { randomUUID } from "node:crypto";
 
@@ -57,7 +59,7 @@ export async function writeSessionPortfolioTargetPolicy(
   const serviceDate = resolveSnapshotCycle(new Date()).snapshotDate;
   const scope = scopeContext.resolution.scope;
   const intent = formData.get("intent") ?? "approve";
-  if (intent !== "approve" && intent !== "revoke") return state("invalid", "목표 변경 방법을 확인해 주세요.");
+  if (intent !== "approve" && intent !== "revoke" && intent !== "buy-hold") return state("invalid", "목표 변경 방법을 확인해 주세요.");
   if (intent === "revoke") {
     const revision = formData.get("approvalRevision");
     const approvalId = formData.get("approvalId");
@@ -132,6 +134,23 @@ export async function writeSessionPortfolioTargetPolicy(
     return state("conflict", "보유종목 구성이 변경되었습니다. 화면을 새로고침해 주세요.");
   }
   const submittedRows = [...model.universe.rows, ...added];
+  const buyHoldEdits = readContributionBuyHoldEdits(submittedRows, formData);
+  if (!buyHoldEdits) return state("invalid", "추가매수 보류 설정을 다시 확인해 주세요.");
+  const ownerUserId = resolution.tenantContext.ownerUserId;
+  if (buyHoldEdits.length > 0) {
+    const context = prepareTenantWriteContext({ mode: "active", source: "session", targetClassification: "user_owned", canonicalOwnerUserId: ownerUserId, canonicalOwnerStatus: "active", canonicalOwnerVerified: true });
+    assertActiveTenantWriteAllowed({ context, operation: "update", referencedOwnerUserIds: [ownerUserId] });
+  }
+  if (intent === "buy-hold") {
+    if (added.length || removed.length || !buyHoldEdits.length) return state("invalid", "설정할 종목을 확인해 주세요.");
+    try {
+      await sqlClient.transaction(tx => buyHoldEdits.map(edit =>
+        tx.query(UPDATE_CONTRIBUTION_BUY_HOLD, [ownerUserId, edit.accountId, edit.key, edit.value])));
+      return state("success", "추가매수 설정을 저장했습니다.");
+    } catch {
+      return state("error", "추가매수 설정을 저장하지 못했습니다.");
+    }
+  }
   const decisions = submittedRows.map((row, index) => ({
     assetId: row.assetId,
     targetWeightBps: parseTargetWeightPercent(
@@ -156,7 +175,6 @@ export async function writeSessionPortfolioTargetPolicy(
     return state("invalid", blockerMessage(record.blockers));
   }
 
-  const ownerUserId = resolution.tenantContext.ownerUserId;
   const writeContext = prepareTenantWriteContext({
     mode: "active",
     source: "session",
@@ -177,6 +195,7 @@ export async function writeSessionPortfolioTargetPolicy(
       record,
       scope,
       expectedRevision: policyRevision,
+      buyHoldEdits,
     });
     if (!writeResult) {
       return state("error", "목표비중 저장 결과를 확인하지 못했습니다.");
@@ -198,7 +217,9 @@ async function recordPortfolioTargetPolicy({
   record,
   scope,
   expectedRevision,
+  buyHoldEdits,
 }: {
+  buyHoldEdits: readonly ContributionBuyHoldEdit[];
   expectedRevision: number;
   ownerUserId: string;
   record: Extract<ReturnType<typeof buildPortfolioTargetPolicyRecord>, { status: "ready" }>;
@@ -234,6 +255,8 @@ async function recordPortfolioTargetPolicy({
       rowsJson,
       expectedRevision,
     ]),
+    ...buyHoldEdits.map(edit => transaction.query(UPDATE_CONTRIBUTION_BUY_HOLD,
+      [ownerUserId, edit.accountId, edit.key, edit.value])),
   ], { isolationLevel: "ReadCommitted" });
   const result = results[3]?.[0] as
     | {
@@ -412,7 +435,7 @@ const ATOMIC_REPLACE_V2_QUERY = ATOMIC_REPLACE_QUERY
 
 function blockerMessage(blockers: readonly string[]) {
   if (blockers.includes("target_weight_total_invalid")) {
-    return "목표비중 합계는 정확히 100%여야 합니다.";
+    return "목표비중의 합계를 100%로 맞추거나, 전체 청산은 모든 목표를 0%로 입력해 주세요.";
   }
   if (blockers.includes("positive_target_not_buyable")) {
     return "현재 매수 대상으로 지원하지 않는 자산은 목표비중을 0%로 두어야 합니다.";

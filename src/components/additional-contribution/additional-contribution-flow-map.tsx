@@ -5,7 +5,7 @@ import { PortfolioText, usePortfolioText } from "@/components/portfolio/portfoli
 
 import { useMemo, useState } from "react";
 
-import type { AdditionalContributionFlowRow } from "@/lib/additional-contribution-view";
+import { formatContributionPercent as formatPercent, type AdditionalContributionFlowRow } from "@/lib/additional-contribution-view";
 import { Button as CairnButton, SectionTitle as CairnSectionTitle } from "@/components/cairn-ui";
 
 
@@ -314,8 +314,4 @@ function formatCompactKrw(value: number) {
     return `${new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 }).format(value / 10_000)}만`;
   }
   return new Intl.NumberFormat("ko-KR").format(value);
-}
-
-function formatPercent(value: number) {
-  return `${value.toFixed(2)}%`;
 }

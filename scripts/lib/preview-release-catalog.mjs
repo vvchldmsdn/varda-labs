@@ -53,7 +53,7 @@ export async function readPreviewProtectedContent(query, realizedReviewsInstalle
   const rows = await query(PREVIEW_PROTECTED_TABLES.map(name =>
     name === 'account_realized_profit_reviews' && !realizedReviewsInstalled
       ? `select '${name}' as table_name, '0' as row_count, md5('') as content_hash`
-      : `select '${name}' as table_name, count(*)::text as row_count, md5(coalesce(string_agg(row_hash, '' order by row_hash),'')) as content_hash from (select md5(to_jsonb(t)::text) as row_hash from public.${name} t) protected_rows`
+      : `select '${name}' as table_name, count(*)::text as row_count, md5(coalesce(string_agg(row_hash, '' order by row_hash),'')) as content_hash from (select md5((${name === 'accounts' ? "case when to_jsonb(t)->'contribution_buy_holds'='{}'::jsonb then to_jsonb(t)-'contribution_buy_holds' else to_jsonb(t) end" : "to_jsonb(t)"})::text) as row_hash from public.${name} t) protected_rows`
   ).join(' union all ') + ' order by table_name');
   return rows;
 }

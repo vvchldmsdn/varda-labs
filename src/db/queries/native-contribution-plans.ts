@@ -1,4 +1,6 @@
 import "server-only";
+import { contributionPlanHoldSnapshot } from "../../lib/contribution-buy-hold.ts";
+import { contributionHoldsUnchanged } from "../contribution-buy-hold-sql.ts";
 import { getTenantSqlClient } from "@/db/tenant-client";
 import { readNativeContributionContext } from "@/db/queries/native-contribution-context";
 import { canonicalNativeContributionRequest, buildNativeContributionPlan, isNativeContributionPlanId, validNativeContributionRequest, type NativeContributionRequest, type SavedNativeContributionPlan } from "@/lib/native-contribution-plan";
@@ -20,13 +22,15 @@ export async function saveNativeContributionPlan(tenant: TenantContext, request:
   const context = await readNativeContributionContext(tenant, request.scopeKey, request.reportingCurrency);
   const planned = buildNativeContributionPlan(context, request);
   if (planned.status !== "ready") return planned;
+  const expectedHolds = contributionPlanHoldSnapshot(planned.document.basis.input.rows);
+  if (!expectedHolds) return {status: "blocked" as const, reason: "holding_identity_missing"};
   const document = JSON.stringify(planned.document);
   if (Buffer.byteLength(document) > 500_000) return { status: "blocked" as const, reason: "evidence_window_exceeded" };
   const [, , , rows] = await getTenantSqlClient().transaction(tx => [
     tx.query("select set_config('app.current_user_id',$1,true)", [tenant.ownerUserId]),
     tx.query("select set_config('lock_timeout','3000',true),set_config('statement_timeout','5000',true)"),
     tx.query("select pg_advisory_xact_lock(hashtextextended($1,0))", [`varda.portfolio_mutation.v1:${tenant.ownerUserId}`]),
-    tx.query(SAVE_SQL, [tenant.ownerUserId, request.id, request.scopeKey, request.reportingCurrency, JSON.stringify(request), document, JSON.stringify(planned.document.basis.nativeSequences),context.status==='ready'&&context.evidenceVersion?JSON.stringify(context.policy):null]),
+    tx.query(SAVE_SQL, [tenant.ownerUserId, request.id, request.scopeKey, request.reportingCurrency, JSON.stringify(request), document, JSON.stringify(planned.document.basis.nativeSequences),context.status==='ready'&&context.evidenceVersion?JSON.stringify(context.policy):null,JSON.stringify(expectedHolds)]),
   ], { isolationLevel: "ReadCommitted" });
   const status = rows[0]?.status;
   if (!["created", "existing", "conflict", "limit", "inactive"].includes(status)) throw new Error("native_plan_save_unavailable");
@@ -51,7 +55,8 @@ const SAVE_SQL = `with existing as materialized (
 ), unchanged as materialized (
  select not exists(select 1 from jsonb_each_text($7::jsonb) expected where not exists (
    select 1 from accounts a where a.id=expected.key::uuid and a.canonical_owner_user_id=$1::uuid and a.is_active and a.native_state->>'sequence'=expected.value))
-   and ($8::jsonb is null or (select count(*)=1 from portfolio_target_policy_revisions p where p.lifecycle_status='approved'
+   and ${contributionHoldsUnchanged('$9')}
+   and ($8::jsonb is null or (select count(*)=1 from portfolio_target_policy_revisions p where p.canonical_owner_user_id=$1::uuid and p.lifecycle_status='approved'
      and p.scope_kind=case when $3='all' then 'all' when $3 like 'account:%' then 'account' else 'portfolio_group' end
      and p.scope_account_id is not distinct from case when $3 like 'account:%' then split_part($3,':',2)::uuid else null end
      and p.scope_portfolio_group_id is not distinct from case when $3 like 'portfolio:%' then split_part($3,':',2)::uuid else null end

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { importUiWithPorts } from "./helpers/import-ui-with-ports.mjs";
 
-import { buildAdditionalContributionView } from "../src/lib/additional-contribution-view.ts";
+import { buildAdditionalContributionView, formatContributionPercent } from "../src/lib/additional-contribution-view.ts";
 
 describe("additional contribution presentation view", () => {
   it("keeps identical tickers in separate account UUIDs independently selectable", () => {
@@ -98,6 +101,31 @@ describe("additional contribution presentation view", () => {
         ["residual-cash", 5],
       ],
     );
+  });
+
+  it("leaves final weights and distance blank after liquidating every holding", async () => {
+    const exit = row({currentValueKrw:100, currentWeightPct:100, postTopupValueKrw:0, postTopupWeightPct:null,
+      action:"trim", trimAmountKrw:100});
+    const view = buildAdditionalContributionView({
+      cashAmountKrw: 0, currentPortfolioTotalKrw: 100, postTopupTotalKrw: 100,
+      totalAllocatedKrw: 0, residualCashKrw: 100,
+      rows: [exit],
+    });
+    assert.equal(view.targetDistanceBeforePct,null);
+    assert.equal(view.targetDistanceAfterPct,null);
+    assert.equal(view.targetDistanceImprovementPct,null);
+    assert.equal(view.flowRows[0].postTopupWeightPct,null);
+    assert.equal(formatContributionPercent(null),"—");
+    assert.equal(formatContributionPercent(0),"0.00%");
+    const [{AdditionalContributionAllocationTable, AdditionalContributionWeightScene}] = await importUiWithPorts([
+      "src/components/additional-contribution/additional-contribution-result.tsx",
+    ], {"next/navigation":{useSearchParams:()=>new URLSearchParams(),usePathname:()=>"/additional-contribution"},
+      "next/link":{default:()=>null}});
+    const render = component => renderToStaticMarkup(createElement(component,{preview:{rows:[exit]}}));
+    assert.match(render(AdditionalContributionAllocationTable), /<strong>—<\/strong>/);
+    const weights = render(AdditionalContributionWeightScene);
+    assert.match(weights,/투입 후 —/);
+    assert.doesNotMatch(weights,/title="투입 후|NaN|Infinity/);
   });
 
   it("keeps the graph bounded by aggregating only the smallest overflow rows", () => {

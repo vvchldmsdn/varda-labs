@@ -22,7 +22,7 @@ const ruleNames: Record<Rule | "performance" | "regime" | "event", [string, stri
   fx: ["원·달러 환율", "USD/KRW"],
   rc: ["종목 위험 기여도", "Holding risk contribution"],
   performance: ["성과 점검", "Performance"],
-  minimum: ["최소 매수비율 보충", "Minimum-ratio top-up"],
+  minimum: ["목표 여력 보충", "Allocation top-up"],
 };
 const movingAverageReasons: Record<Row["maAdjustmentReason"], [string, string]> = {
   above_or_at_ma120: ["현재가가 120일선 이상", "Price at or above the 120-day MA"],
@@ -48,6 +48,8 @@ const fxReasons: Record<string, [string, string]> = {
   fx_less_than_60_observations: ["환율 관측 60회 미만", "Fewer than 60 FX observations"],
   fx_stale_or_missing: ["최근 환율 자료 부족", "Recent FX data unavailable"],
   funding_currency_policy_undefined: ["투자금의 환율 기준 미확인", "No FX basis for this funding currency"],
+  no_new_conversion_required: ["같은 통화로 매수", "Funded in the same currency"],
+  reverse_conversion_policy_unavailable: ["달러를 원화로 바꿀 때의 감액 기준 없음", "No reduction rule for converting USD to KRW"],
   exposure_unclassified: ["종목의 환노출 분류 미확인", "Holding currency exposure unclassified"],
 };
 const multiple = (n: number) => "×" + n.toLocaleString("ko-KR", {minimumFractionDigits: 2, maximumFractionDigits: 4});
@@ -69,6 +71,7 @@ function evidenceForStep(step: Row["ruleSteps"][number], row: Row, result: Ready
       ].filter(Boolean).join(" · ") || t("120일선 계산 근거 미확인", "MA details unavailable");
     }
     case "minimum":
+      if (result.calculationPolicy?.version.endsWith("_v8")) return t("남은 목표 여력 안에서 보충해요. 감액이 적은 종목이 우선이고, 같은 배수면 남은 여력에 비례해요.", "Top up within target headroom. Smaller reductions go first, with peers sharing in proportion to remaining room.");
       if (deltaKrw > 0) {
         const pct = result.calculationParameters?.minimumExecutionRatioPct ?? result.effectiveMinimumRatioPct;
         return result.priorityProceedsKrw > 0
@@ -165,7 +168,8 @@ function AllocationRow({holding, result, showAccount, showTiming, formatWon, ris
           <div className={styles.sum}><dt>{t("예상 매수 원금", "Estimated buy principal")}</dt><dd>{formatWon(plannedPrincipalKrw)}</dd></div>
         </>}
       </dl>}
-      {row.buyExcluded && row.targetWeightPct > 0 && row.trimAmountKrw === 0 && <p>{t("같은 종목이 이번 회차의 매도 또는 목표 0% 대상이에요.", "This instrument has a sale or zero target in this run.")}</p>}
+      {row.buyHold && <p>{t("추가매수 보류가 설정되어 있어요.", "Additional purchases are on hold for this holding.")}</p>}
+      {!row.buyHold && row.buyExcluded && row.targetWeightPct > 0 && row.trimAmountKrw === 0 && <p>{t("이번 회차의 매수 대상에서 제외했어요.", "This holding is excluded from purchases in this plan.")}</p>}
       {row.manualPnlSign && manualSignLabels[row.manualPnlSign] && <p>{t(...manualSignLabels[row.manualPnlSign])}</p>}
       {row.saleBucket && <p>{row.saleBucket === "B"
         ? t("이 매도대금은 결제 후 현금으로 남겨요.", "These sale proceeds stay in cash after settlement.")
@@ -187,7 +191,7 @@ export function ContributionRuleReceipt({result, basis, showAccount, formatWon}:
   result: ReadyContribution; basis?: ContributionOrderBasis; showAccount: boolean; formatWon: Amount;
 }) {
   const { t } = useI18n();
-  const {rows, sizing, settlementPrincipalKrw} = useContributionOrderResult(result, basis);
+  const {strategy, rows, sizing, settlementPrincipalKrw} = useContributionOrderResult(result, basis);
   const showTiming = (sizing?.principalKrw ?? 0) > 0 && settlementPrincipalKrw > 0;
   const isActive = ({row, plannedPrincipalKrw}: ContributionOrderRow) =>
     row.strategicAllocationKrw > 0 || row.allocationKrw > 0 || (plannedPrincipalKrw ?? 0) > 0;
@@ -196,11 +200,11 @@ export function ContributionRuleReceipt({result, basis, showAccount, formatWon}:
   const riskByKey = new Map((basis?.executionPolicy?.rows ?? result.executionPolicy?.rows ?? [])
     .map(input => [input.allocationKey, input.riskContribution]));
   const renderHolding = (holding: ContributionOrderRow) => <AllocationRow key={holding.row.allocationKey} holding={holding}
-    result={result} showAccount={showAccount} showTiming={showTiming} formatWon={formatWon} risk={riskByKey.get(holding.row.allocationKey)} />;
+    result={strategy} showAccount={showAccount} showTiming={showTiming} formatWon={formatWon} risk={riskByKey.get(holding.row.allocationKey)} />;
   const heading = t("종목별 예상 매수", "Estimated buys by holding");
   return <section className={styles.receipt} aria-label={heading}>
     <h3>{heading}</h3>
-    {result.minimumExecutionSatisfied === false &&
+    {strategy.minimumExecutionSatisfied === false &&
       <p className={styles.note}>{t("보충 가능한 종목의 매수 한도까지 배분했어요.", "Eligible holdings have reached their top-up capacity.")}</p>}
     <div className={styles.holdings}>{active.map(renderHolding)}</div>
     {other.length > 0 && <details className={styles.other}><summary>{t(`매수 배분이 없는 종목 ${other.length}개`, `Holdings without buys (${other.length})`)}</summary>{other.map(renderHolding)}</details>}

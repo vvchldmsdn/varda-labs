@@ -74,7 +74,7 @@ async function run() {
   const expectedCatalog = JSON.parse(readFileSync(new URL('./fixtures/preview-release-catalog.json', import.meta.url), 'utf8'));
   await verifyPublishedIdentityGuard({query: async text => ({rows:await query(text)})}, plan.latestAppliedTag);
   assertPreviewReleaseCatalog(await readPreviewReleaseCatalog(query), expectedCatalog);
-  const hasRealizedReviews = plan.latestAppliedTag === realizedReviewMigration;
+  const hasRealizedReviews = localMigrations.slice(0, plan.appliedCount).some(entry => entry.tag === realizedReviewMigration);
   await verifyRealizedReviewSchema(query, hasRealizedReviews);
   const protectedContent = await readPreviewProtectedContent(query, hasRealizedReviews);
 

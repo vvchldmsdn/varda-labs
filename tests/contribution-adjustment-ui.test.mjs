@@ -43,7 +43,7 @@ describe("contribution assumption display", () => {
     assert.doesNotMatch(summaries.A + summaries.B, /기본 배분|보충|예상 매수 원금/);
     const details = visibleText(html);
     assert.match(details, /기본 배분 600원 120일선 감액 −300원 .*기본 배분에 ×0.50 적용 .*목표 매수액 300원/);
-    assert.match(details, /기본 배분 400원 최소 매수비율 보충 \+100원 .*80%에 맞춰 보충 목표 매수액 500원/);
+    assert.match(details, /기본 배분 400원 목표 여력 보충 \+100원 .*80%에 맞춰 보충 목표 매수액 500원/);
     assert.match(details, /금액이 바뀌지 않은 규칙 .*원·달러 환율 자료 부족 · 배수 미적용/);
   });
   it("shows sized shares, unit quotes and the reason when no gold unit fits", async () => {
@@ -116,7 +116,7 @@ describe("contribution assumption display", () => {
     assert.doesNotMatch(html, /종목별 예상 매수<\/h3><strong>100원/);
     const detail = renderToStaticMarkup(createElement(ContributionOrderPreview,{preview,basis,formatWon,onIncludeCash(){}}));
     assert.match(detail, /목표 0% 전량매도 · 평가수익률 미확인/);
-    assert.match(detail, /재투자 · 100원/);
+    assert.match(detail, /목표 0% 전량매도.*100원/s);
     assert.match(detail, /매도 결제 후 매수 원금<\/dt><dd>100원/);
     assert.doesNotMatch(detail, /조건에 맞는 매수 수량이 없어요/);
   });
@@ -144,7 +144,7 @@ describe("contribution assumption display", () => {
       }))};
       for (const showLeadingBuys of [true,false]) {
         const bar = renderToStaticMarkup(createElement(ContributionFundingBar,{result:preview,basis,showLeadingBuys}));
-        assert.equal(headline(bar), shares ? "매도대금이 들어오면 " + target + "원 1개 종목 매수 예정" : "지금 매수할 수 있는 금액 0원");
+        assert.equal(headline(bar), shares ? "매도대금이 들어오면 " + target + "원 1개 종목 매수 예정" : "결제 전 예상 매수액 0원");
         assert.doesNotMatch(bar, /data-funding-amount/);
         if (showLeadingBuys && shares) assert.ok(bar.includes("결제 후 " + shares + "주"));
         if (secondSale) assert.match(bar, /현금화할 매도대금 · Test · 50원/);
@@ -270,8 +270,8 @@ describe("contribution assumption display", () => {
     const detail = renderToStaticMarkup(createElement(ContributionFundingBar, { result, basis }));
     const home = renderToStaticMarkup(createElement(ContributionFundingBar, { result, basis, showLeadingBuys: true }));
     for (const html of [home, detail]) {
-      assert.equal(headline(html), "지금 매수할 수 있는 금액 0원");
-      assert.match(visibleText(html), /현재 예산과 주문 조건으로 살 수 있는 종목이 없어요/);
+      assert.equal(headline(html), "결제 전 예상 매수액 0원");
+      assert.match(visibleText(html), /예산과 비중 상한을 지키는 예상 매수 수량을 찾지 못했어요/);
       assert.match(visibleText(html), /주문 후 잔액 800원/);
       assert.match(visibleText(html), /전략 유보금 200원/);
       assert.doesNotMatch(html, /FUND 800원/);

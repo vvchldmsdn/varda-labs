@@ -3,6 +3,7 @@ import type { PortfolioTargetBuyability } from "@/lib/portfolio-target-policy";
 export type PortfolioTargetEditorRow = Readonly<{
   accountId?: string;
   assetId?: string;
+  buyHold?: boolean;
   heldAssetId?: string | null;
   accountName: string;
   assetName: string;

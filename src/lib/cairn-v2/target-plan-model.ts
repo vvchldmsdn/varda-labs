@@ -19,7 +19,7 @@ export function targetPlanHashes(model: TargetModel, rows: TargetModel["rows"], 
     scopeKey: model.scope.key, effectiveServiceDate, rows: rows.map(row => ({ ...identity(row), targetWeightBps: row.targetWeightBps })) }) };
 }
 export const targetPlanIdentity=(r:{accountId:string;market:string;currency:string;ticker:string|null;assetId:string})=>JSON.stringify([r.accountId,r.market,r.currency,r.ticker??r.assetId]);
-export type TargetPlanSupport={scope:PortfolioAnalysisScopeTargets;rows:readonly {planRowId:string;accountId:string;accountCode:string;accountName:string;assetType:string|null;hasHolding:boolean;currentPrice:number|null;priceSource:string|null;priceAsOf:string|null;priceFetchedAt:string|null}[]};
+export type TargetPlanSupport={scope:PortfolioAnalysisScopeTargets;rows:readonly {planRowId:string;accountId:string;accountCode:string;accountName:string;assetType:string|null;buyHold?:boolean;hasHolding:boolean;currentPrice:number|null;priceSource:string|null;priceAsOf:string|null;priceFetchedAt:string|null}[]};
 export function applyTargetPlanRead(base: TargetModel, read: TenantPortfolioTargetPolicyRead, support?: TargetPlanSupport): TargetModel {
   if (base.approvedPolicy.policy?.policyVersion !== "portfolio_target_policy_v2") return base;
   const marker = { targetPlanRead: "v2_held_identity_v1" as const };
@@ -48,7 +48,7 @@ export function applyTargetPlanRead(base: TargetModel, read: TenantPortfolioTarg
     if(normalized.status!=="ready")return blocked("invalid_target_plan_row");
     const row=normalized.rows[0];
     if(row.buyability!==plan.buyability)return blocked("target_plan_buyability_unsupported");
-    plannedRows.push({...row,assetType:evidence.assetType,costBasisKrw:null,maAssetClass:null,maRuleEnabled:true,targetExplicit:true,targetWeightBps:plan.targetWeightBps,editorTargetWeightBps:plan.targetWeightBps});
+    plannedRows.push({...row,assetType:evidence.assetType,buyHold:evidence.buyHold??false,costBasisKrw:null,maAssetClass:null,maRuleEnabled:true,targetExplicit:true,targetWeightBps:plan.targetWeightBps,editorTargetWeightBps:plan.targetWeightBps});
     plannedMaRows.push({accountId:row.accountId,assetId:row.assetId,market:row.market,currency:row.currency,ticker:row.ticker,currentPrice:evidence.currentPrice,priceSource:evidence.priceSource,priceAsOf:evidence.priceAsOf,priceFetchedAt:evidence.priceFetchedAt});
   }
   const rows = policy.rows.map(row => {

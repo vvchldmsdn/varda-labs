@@ -308,6 +308,8 @@ function adaptLegacyPreview({
         ...modifierRead.rows[`${row.accountId}:${row.assetId}`],
         assetType: row.assetType ?? null,
         buyable: row.buyability === "buyable",
+        buyHold: row.buyHold,
+        ...fundingCurrency(row),
         // Legacy foreign average costs have no acquisition-FX evidence. Native
         // plans use dated cost lots; this path cannot infer a KRW sale profit.
         costBasisKrw: row.currency === 'KRW' ? row.costBasisKrw ?? null : null,
@@ -329,6 +331,7 @@ function adaptLegacyPreview({
           ticker: row.ticker,
         }),
         targetWeightBps: Math.round(target.targetWeightPct * 100),
+        targetExplicit: true,
       });
     }),
   });
@@ -376,6 +379,8 @@ function buildPolicyRows({
       ...modifierRead.rows[`${row.accountId}:${row.assetId}`],
       assetType: row.assetType ?? null,
       buyable: row.buyability === "buyable",
+      buyHold: row.buyHold,
+      ...fundingCurrency(row),
       costBasisKrw: admittedContributionCostBasisKrw(row),
       currentValueKrw: row.currentValueKrw ?? Number.NaN,
       ma120Evidence: Object.freeze({
@@ -399,16 +404,23 @@ function buildPolicyRows({
   });
 }
 
+function fundingCurrency(row: {accountId:string; currency:string}) {
+  const currency = row.currency;
+  return currency === "KRW" || currency === "USD"
+    ? { settlementCurrency: currency as "KRW" | "USD", fundingGroup: JSON.stringify([row.accountId, currency]) }
+    : {};
+}
+
 // Keep only typed policy inputs for replay after account-specific order checks.
 function calculateWithOrderEvidence<T>(input: Parameters<typeof calculateExplainableAdditionalContribution<T>>[0]) {
   const result = calculateExplainableAdditionalContribution(input);
   if (result.status !== "ready") return result;
   return {
     ...result,
-    ...(result.totalTrimProceedsKrw > 0 ? { executionPolicy: {
+    executionPolicy: {
       ...input,
       rows: input.rows.map(row => ({ ...row, metadata: null })),
-    } } : {}),
+    },
   };
 }
 
@@ -455,7 +467,7 @@ function mapPolicyResult<T extends Readonly<{
     policyLabel,
     effectiveServiceDate,
     ...contributionPreviewAmounts(result),
-    ...(result.executionPolicy ? {executionPolicy: result.executionPolicy} : {}),
+    executionPolicy: result.executionPolicy,
     ma120Evidence: Object.freeze({
       mode,
       status: mode === "off" ? ("ready" as const) : ma120Read.status,

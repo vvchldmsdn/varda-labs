@@ -1,4 +1,5 @@
 import "server-only";
+import { readContributionBuyHold } from "@/lib/contribution-buy-hold";
 import { runTenantReadTransaction } from "@/db/tenant-transaction-context";
 import { getPortfolioAnalysisScopeTargets } from "@/db/queries/portfolio-analysis-scope-targets";
 import type { getReadOnlyTenantPortfolioTargetPolicyModel } from "@/db/queries/portfolio-target-policy";
@@ -8,7 +9,8 @@ import type { TargetPlanSupport } from "./target-plan-model";
 // Bounded to the already admitted owner's exact approved revision. No providers.
 export const TARGET_PLAN_SUPPORT_SQL = `
  select plan.plan_row_id::text as plan_row_id, plan.account_id::text as account_id,
- account.code as account_code, account.name as account_name, plan.asset_type,
+ account.code as account_code, account.name as account_name, account.contribution_buy_holds,
+ plan.asset_type, plan.market, plan.currency, plan.ticker,
  exists(select 1 from public.assets held where held.canonical_owner_user_id=$1::uuid
  and held.account_id=plan.account_id and held.archived_at is null
  and (held.quantity>0 or coalesce(held.fractional_krw_value,0)>0)
@@ -36,6 +38,7 @@ export async function readTargetPlanSupport(args: Parameters<typeof getReadOnlyT
   const price=r.price===null?null:Number(r.price);
   if(price!==null&&(!Number.isFinite(price)||price<=0))throw Error("Invalid stored quote");
   return {planRowId:text(r.plan_row_id),accountId:text(r.account_id),accountCode:text(r.account_code),accountName:text(r.account_name),
+   buyHold:readContributionBuyHold(r.contribution_buy_holds,{market:text(r.market),currency:text(r.currency),ticker:r.ticker==null?null:text(r.ticker),assetId:text(r.plan_row_id)}),
    assetType:r.asset_type===null?null:text(r.asset_type),hasHolding:r.has_holding,currentPrice:price,
    priceSource:r.price_source===null?null:text(r.price_source),priceAsOf:r.price_as_of===null?null:text(r.price_as_of),
    priceFetchedAt:r.price_fetched_at===null?null:text(r.price_fetched_at)};

@@ -21,8 +21,8 @@ export async function verifyRealizedReviewSchema(query, installed) {
 
 export async function migrateBrokerRealizedStatements(client, apply = false) {
   const sql = readFileSync(new URL("../drizzle/" + realizedReviewMigration + ".sql", import.meta.url), "utf8");
-  const artifact = PREVIEW_DATABASE_TARGET_GUARD_POLICY.latestReviewedMigration;
-  assert.equal(artifact.tag, realizedReviewMigration);
+  const artifact = PREVIEW_DATABASE_TARGET_GUARD_POLICY.allowedPendingMigrations.find(entry => entry.tag === realizedReviewMigration);
+  assert.equal(artifact?.tag, realizedReviewMigration);
   assert.equal(createHash("sha256").update(sql).digest("hex"), artifact.sha256);
   const previous = PREVIEW_DATABASE_TARGET_GUARD_POLICY.allowedPendingMigrations.find(entry => entry.tag === "0069_reviewed_identity_native_rebuy");
   await client.query(apply ? "begin" : "begin isolation level repeatable read read only");

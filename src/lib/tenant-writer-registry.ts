@@ -705,8 +705,9 @@ export const TENANT_WRITER_REGISTRY = [
     classification: "user_owned",
     authorization: "server_verified_session",
     entrypoints: ["/portfolio/targets"],
-    implementationPaths: ["src/lib/portfolio-target-policy-write.ts"],
+    implementationPaths: ["src/lib/portfolio-target-policy-write.ts", "src/db/contribution-buy-hold-sql.ts"],
     targets: [
+      userTarget("accounts", "update"),
       userTarget("portfolio_target_policy_revisions", "insert", "update"),
       userTarget("portfolio_target_policy_rows", "insert"),
       userTarget("portfolio_target_plan_rows", "insert"),

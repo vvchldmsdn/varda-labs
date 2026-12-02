@@ -57,7 +57,7 @@ export function ContributionFundingBar({ result, basis, showLeadingBuys = false 
 }) {
   const { t } = useI18n();
   const {
-    rows, sizing, remainingOrderBudgetKrw, heldBackKrw, settlementPrincipalKrw,
+    strategy, revised, unusedAmountKrw, rows, sizing, remainingOrderBudgetKrw, heldBackKrw, settlementPrincipalKrw,
     settlementFeesKrw, plannedPrincipalKrw, settlementRemainders, conversions, deferredSales, reservedKrw, minimumShortfallKrw,
   } = useContributionOrderResult(result, basis);
   const won = (value: number) => t(value.toLocaleString("ko-KR") + "원", "₩" + value.toLocaleString("en-US"));
@@ -68,20 +68,20 @@ export function ContributionFundingBar({ result, basis, showLeadingBuys = false 
   const buys = candidates.filter(item => (item.plannedPrincipalKrw ?? 0) > 0);
   const count = new Set(buys.map(({ row }) => row.ticker
     ? [row.market, row.currency, row.ticker].join(":") : row.allocationKey)).size;
-  const amount = plannedPrincipalKrw ?? result.totalAllocatedKrw;
+  const amount = plannedPrincipalKrw ?? strategy.totalAllocatedKrw;
   const awaitingBasis = plannedPrincipalKrw === null;
   const title = awaitingBasis ? t("목표 매수액", "Target purchases")
     : mixed ? t("지금과 매도 결제 후", "Now and after settlement")
     : hasSettlement ? t("매도대금이 들어오면", "After the sale settles")
-    : t("지금 매수할 수 있는 금액", "Available to buy now");
+    : t("결제 전 예상 매수액", "Estimated buys before settlement");
   const knownSubtotal = !!sizing && candidates.some(item => item.plannedPrincipalKrw === null);
   const hasUnpricedUsd = basis?.usdKrw === null && result.rows.some(row =>
     row.currency === "USD" && (row.allocationKrw > 0 || row.trimAmountKrw > 0));
   const hasUsdOrder = buys.some(({ quote }) => quote?.currency === "USD");
   const noSaleAccount = candidates.some(item => item.issue === "no_matching_sale_account");
-  const unspent = remainingOrderBudgetKrw ?? result.residualCashKrw;
+  const unspent = revised && unusedAmountKrw !== null ? unusedAmountKrw : remainingOrderBudgetKrw ?? strategy.residualCashKrw;
   const fees = sizing?.feesKrw ?? 0;
-  const reserve = heldBackKrw ?? 0;
+  const reserve = revised ? 0 : heldBackKrw ?? 0;
 
   const parts = hasSettlement ? [
     {key:"buy", label:t("지금 매수", "Buy now"), amount:now},
@@ -89,7 +89,7 @@ export function ContributionFundingBar({ result, basis, showLeadingBuys = false 
   ] : [
     {key:"buy", label:awaitingBasis ? t("목표 매수 배분", "Target purchases") : t("예상 매수 원금", "Estimated purchases"), amount},
     {key:"fees", label:t("예상 비용", "Estimated fees"), amount:fees},
-    {key:"remaining", label:sizing ? t("주문 후 잔액", "Unspent order budget") : t("남는 현금", "Remaining cash"), amount:unspent},
+    {key:"remaining", label:revised ? t("이번 미사용 금액", "Unused in this plan") : sizing ? t("주문 후 잔액", "Unspent order budget") : t("남는 현금", "Remaining cash"), amount:unspent},
     {key:"reserve", label:t("전략 유보금", "Held back by strategy"), amount:reserve},
   ];
   const positiveParts = parts.filter(part => part.amount > 0);
@@ -120,8 +120,8 @@ export function ContributionFundingBar({ result, basis, showLeadingBuys = false 
     {knownSubtotal && <p className={styles.note}>{t("주문 조건이 확인된 종목의 합계예요.", "This total includes only holdings with verified order terms.")}</p>}
     {hasUnpricedUsd && <p className={styles.note}>{t("최신 평가환율이 확인되면 달러 주문 수량을 계산할 수 있어요.", "USD order quantities need a current reference rate.")}</p>}
     {!hasUnpricedUsd && !!basis?.unavailable.length && <p className={styles.note}>{t("주문 가격·단위 확인 필요", "Price or order unit needed")} · {basis.unavailable.join(", ")}</p>}
-    {!awaitingBasis && amount === 0 && !knownSubtotal && !noSaleAccount && <p className={styles.note}>{result.totalAllocatedKrw > 0
-      ? t("현재 예산과 주문 조건으로 살 수 있는 종목이 없어요.", "No buy fits the current budget and order terms.")
+    {!awaitingBasis && amount === 0 && !knownSubtotal && !noSaleAccount && <p className={styles.note}>{strategy.totalAllocatedKrw > 0
+      ? t("예산과 비중 상한을 지키는 예상 매수 수량을 찾지 못했어요.", "No purchase quantities were found within the budget and target caps.")
       : t("이번 계획에서 매수에 배분한 금액이 없어요.", "This plan has no money allocated to purchases.")}</p>}
     {noSaleAccount && <p className={styles.note}>{t("일부 종목은 다른 계좌의 매도대금을 사용할 수 없어요.", "Some holdings cannot use proceeds from a different account.")}</p>}
     {deferredSales.map(({row, remainingKrw}) => <p key={row.allocationKey} className={styles.note}>
@@ -142,7 +142,7 @@ export function ContributionFundingBar({ result, basis, showLeadingBuys = false 
     {settlementCashNotes(settlementRemainders, t).map(note => <p key={note.key} className={styles.note}>{note.text}</p>)}
     {reservedKrw > 0 && <p className={styles.note}>{t("결제 후 매수에 배정한 새 투자금", "New funds reserved for orders after settlement")} {won(reservedKrw)}</p>}
     {minimumShortfallKrw !== null && minimumShortfallKrw > 0 && <p className={styles.note}>{t(`결제 후 주문까지 합쳐도 처음 계획한 최소 매수액보다 ${won(minimumShortfallKrw)} 부족해요.`, `Including settlement orders, purchases fall ${won(minimumShortfallKrw)} short of the original minimum.`)}</p>}
-    {hasSettlement && unspent > 0 && <p className={styles.note}>{t("주문 후 남는 새 투자금", "Unspent new-money order budget")} {won(unspent)}</p>}
+    {hasSettlement && unspent > 0 && <p className={styles.note}>{revised ? t("이번 미사용 금액", "Unused in this plan") : t("주문 후 남는 새 투자금", "Unspent new-money order budget")} {won(unspent)}</p>}
     {hasSettlement && reserve > 0 && <p className={styles.note}>{t("새 투자금 중 전략 유보금", "New funds held back by strategy")} {won(reserve)}</p>}
 
     {leading.length > 0 && <ul className={styles.leading} aria-label={t("주요 추가 매수", "Leading buy allocations")}>

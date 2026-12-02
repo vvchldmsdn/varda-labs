@@ -6,7 +6,7 @@ export type ContributionEvidence<T> =
   | Readonly<{ status: 'unavailable' | 'not_applicable'; reason: string }>;
 export type ContributionFxExposure = 'US_LISTED' | 'KR_UNHEDGED_GLOBAL' | 'DOMESTIC' | 'HEDGED' | 'UNKNOWN';
 export type ContributionModifiers = Readonly<{
-  fundingBasis: 'KRW' | 'unsupported';
+  fundingBasis: 'KRW' | 'USD' | 'mixed' | 'unsupported';
   fx: ContributionEvidence<{
     multiplier: number;
     hot: boolean;
@@ -42,14 +42,28 @@ function multiplier<T>(evidence: ContributionEvidence<T> | undefined, select: (v
   const value = select(evidence.value);
   return value !== null && Number.isFinite(value) && value >= 0 && value <= 1 ? { value, status:'ready' } : { value:1, status:'unavailable', reason:'invalid_evidence' };
 }
-export function resolveContributionMultipliers(input: { modifiers: ContributionModifiers; exposure?: ContributionFxExposure; riskContribution?: ContributionEvidence<number>; targetFraction: number }) {
+type CurrencyFunding = { currency: 'KRW' | 'USD'; sameCurrencyFraction: number; phase: 'reference' | 'final' };
+export function resolveContributionMultipliers(input: { modifiers: ContributionModifiers; exposure?: ContributionFxExposure; riskContribution?: ContributionEvidence<number>; targetFraction: number; funding?: CurrencyFunding }) {
   const { modifiers: m, exposure } = input;
   const strength = exposure === 'US_LISTED' ? 1 : exposure === 'KR_UNHEDGED_GLOBAL' ? 0.5 : 0;
   let fx: Multiplier;
   if (exposure === 'DOMESTIC' || exposure === 'HEDGED') fx = { value:1, status:'not_applicable' };
-  else if (m.fundingBasis !== 'KRW') fx = { value:1, status:'unavailable', reason:'funding_currency_policy_undefined' };
+  else if (!input.funding && m.fundingBasis !== 'KRW') fx = { value:1, status:'unavailable', reason:'funding_currency_policy_undefined' };
   else if (!exposure || exposure === 'UNKNOWN') fx = { value:1, status:'unavailable', reason:'exposure_unclassified' };
   else fx = multiplier(m.fx, v => Number.isFinite(v.multiplier) && v.multiplier >= 0.55 && v.multiplier <= 1 && v.observationCount >= 60 ? 1 - (1-v.multiplier)*strength : null);
+  if (input.funding) {
+    const { currency, sameCurrencyFraction: local, phase } = input.funding;
+    if (currency === 'KRW' && local < 1) {
+      // The configured USD entry signal has no calibrated USD-to-KRW counterpart.
+      // In the reference only, preserve exposure preference for the KRW-funded part.
+      fx = { value: phase === 'reference' ? 1 - local * (1 - fx.value) : 1,
+        status: 'unavailable', reason: 'reverse_conversion_policy_unavailable' };
+    } else if (local >= 1 && (phase === 'final' || currency === 'USD')) {
+      fx = { value: 1, status: 'not_applicable', reason: 'no_new_conversion_required' };
+    } else if (currency === 'USD' && local > 0) {
+      fx = {...fx, value: 1 - (1 - local) * (1 - fx.value)};
+    }
+  }
   const rc = multiplier(input.riskContribution, value => {
     if (!Number.isFinite(value) || !Number.isFinite(input.targetFraction) || input.targetFraction <= 0) return null;
     // Compare the decimal inputs directly: binary division makes .30/.20 fall below 1.5.

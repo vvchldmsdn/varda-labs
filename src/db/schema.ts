@@ -622,6 +622,7 @@ export const accounts = pgTable(
     accountType: varchar("account_type", { length: 50 }).notNull(),
     currency: varchar("currency", { length: 10 }).default("KRW").notNull(),
     nativeState: jsonb("native_state"),
+    contributionBuyHolds: jsonb("contribution_buy_holds").$type<Record<string, true>>().notNull().default({}),
 
     isActive: boolean("is_active").default(true).notNull(),
     sortOrder: integer("sort_order").default(0).notNull(),
@@ -631,6 +632,7 @@ export const accounts = pgTable(
   },
   (table) => ({
     nativeStateCheck: check("accounts_native_state_check", sql`${table.nativeState} is null or (${table.nativeState}->>'version' = '1' and ${table.nativeState}->>'accountId' = ${table.id}::text and octet_length(${table.nativeState}::text) <= 1000000)`),
+    contributionBuyHoldsCheck: check("accounts_contribution_buy_holds_object", sql`jsonb_typeof(${table.contributionBuyHolds}) = 'object'`),
     ownerCodeUnique: uniqueIndex("accounts_owner_code_unique").on(
       table.ownerUserId,
       table.code,

@@ -1,4 +1,5 @@
 import "server-only";
+import { readContributionBuyHold } from "@/lib/contribution-buy-hold";
 
 import {
   and,
@@ -143,7 +144,7 @@ async function loadPortfolioTargetPolicyModel({
       tenantContext,
     }),
     readCurrentApprovedPolicy({ scope, tenantContext }),
-    db.select({id:accounts.id,code:accounts.code,name:accounts.name}).from(accounts).where(and(eq(accounts.canonicalOwnerUserId,tenantContext.ownerUserId),eq(accounts.isActive,true))),
+    db.select({id:accounts.id,code:accounts.code,name:accounts.name,buyHolds:accounts.contributionBuyHolds}).from(accounts).where(and(eq(accounts.canonicalOwnerUserId,tenantContext.ownerUserId),eq(accounts.isActive,true))),
     db.select({assetId:assets.id,accountId:assets.accountId,market:assets.market,currency:assets.currency,ticker:assets.ticker}).from(assets).where(and(eq(assets.canonicalOwnerUserId,tenantContext.ownerUserId),isNull(assets.archivedAt),sql<boolean>`(${assets.quantity}>0 or coalesce(${assets.fractionalKrwValue},0)>0)`)),
 
   ]);
@@ -172,7 +173,8 @@ async function loadPortfolioTargetPolicyModel({
         additionalContributionFallbackValueKrw(row, structure.usdKrwRate),
   }));
   const currentPolicyRows = approvedPolicy.policy?.rows ?? [];
-  const selectableAccounts = ownedAccounts.filter(a=>targets.includesAllOwnedAccounts || targets.wholeAccountIds.includes(a.id) || assetRows.some(row=>row.accountId===a.id));
+  const buyHoldsByAccount = new Map(ownedAccounts.map(account => [account.id, account.buyHolds]));
+  const selectableAccounts = ownedAccounts.filter(a=>targets.includesAllOwnedAccounts || targets.wholeAccountIds.includes(a.id) || assetRows.some(row=>row.accountId===a.id)).map(({id,code,name})=>({id,code,name}));
   const outsideScope = new Set(currentPolicyRows.filter(plan=>allHeldIdentities.some(holding=>holding.accountId && targetInstrumentIdentity({...holding,accountId:holding.accountId})===targetInstrumentIdentity(plan) && !holdingInput.some(row=>row.assetId===holding.assetId))).map(row=>row.assetId));
   for (const row of currentPolicyRows) {
     if (!selectableAccounts.some(account=>account.id===row.accountId)) outsideScope.add(row.assetId);
@@ -287,6 +289,7 @@ async function loadPortfolioTargetPolicyModel({
           maAssetClass: null as string | null,
           maRuleEnabled: true,
           ...allocationMetadata.get(row.assetId),
+          buyHold: readContributionBuyHold(buyHoldsByAccount.get(row.accountId), row),
           targetExplicit: policyValidation.status === 'available' && startingWeights.has(row.assetId),
           targetWeightBps: startingWeights.get(row.assetId) ?? 0,
           editorTargetWeightBps: retainedDraft ? retainedDraft.get(row.assetId) ?? null : startingWeights.get(row.assetId) ?? 0,

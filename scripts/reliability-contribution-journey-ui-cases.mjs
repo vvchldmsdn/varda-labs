@@ -19,7 +19,6 @@ export async function runContributionJourneyUiCases({page,check,admin,owner,acco
     const planner=page.getByRole('region',{name:'추가 투자 계획',exact:true});
     await planner.getByRole('combobox',{name:'투자금 통화',exact:true}).selectOption('USD');
     await planner.getByRole('textbox',{name:'새 투자금',exact:true}).fill('237.75');
-    await planner.getByRole('checkbox',{name:/^보유 현금도 사용/}).check();
     const picker=planner.locator('details').filter({has:page.locator('summary').filter({hasText:/^매도 제외 종목/})});
     await picker.locator('summary').click();
     await picker.locator('input[name="excludeSell"]').check();
@@ -28,7 +27,7 @@ export async function runContributionJourneyUiCases({page,check,admin,owner,acco
     await back().click();
     await expect(planner.getByRole('textbox',{name:'새 투자금',exact:true})).toHaveValue('237.75');
     await expect(planner.getByRole('combobox',{name:'투자금 통화',exact:true})).toHaveValue('USD');
-    await expect(planner.getByRole('checkbox',{name:/^보유 현금도 사용/})).toBeChecked();
+    await expect(planner.getByRole('checkbox',{name:/^보유 현금도 사용/})).toHaveCount(0);
     assert.deepEqual(new URL(page.url()).searchParams.getAll('excludeSell'),[asset]);
     // Account choice remains reachable even when the aggregate cannot accept funding.
     await expect(planner.getByRole('navigation',{name:'투자할 계좌 선택'}).getByRole('link')).toHaveCount(1);

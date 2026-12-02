@@ -85,9 +85,9 @@ export function AdditionalContributionLogicDialog({
             <section className="mt-5 grid gap-4 border-y border-[var(--line)] py-5 md:grid-cols-3">
               <PolicyFact
                 label="1. 초과 종목 정리"
-                value={`목표 대비 +${formatNumber(preview.calculationParameters.trimDriftThresholdPct)}% 이상`}
-                detail={`신규 투자금과 목표 0% 종목의 재투자 가능 매도대금을 먼저 가배분합니다. 그래도 기준 이상 초과하면 목표액의 ${formatNumber(preview.calculationPolicy.trimLandingTargetMultiplier * 100)}%까지 남기도록 계산합니다.`}
-                detailEn={`Project purchases using new cash and reinvestable zero-target sale proceeds first. If drift still meets the threshold, trim to ${formatNumber(preview.calculationPolicy.trimLandingTargetMultiplier * 100)}% of the target value.`}
+                value={`목표 대비 +${formatNumber(preview.calculationParameters.trimDriftThresholdPct)}% 초과`}
+                detail={`이번 입력 예산의 투입 목표를 먼저 정합니다. 상대 초과율이 기준을 넘으면 목표액의 ${formatNumber(preview.calculationPolicy.trimLandingTargetMultiplier * 100)}%까지 남기도록 계산합니다.`}
+                detailEn={`Size the input budget first. If relative drift exceeds the threshold, trim to ${formatNumber(preview.calculationPolicy.trimLandingTargetMultiplier * 100)}% of the target value.`}
               />
               <PolicyFact
                 label="2. 가격 추세 반영"
@@ -118,18 +118,18 @@ export function AdditionalContributionLogicDialog({
                 </table>
               </div>
               <p><T ko="평균선 바로 아래에서 갑자기 크게 바뀌지 않도록, 0~3% 아래 구간에서는 배율을 서서히 낮춥니다. 예를 들어 광범위 지수형은 평균선에서 1.0, 1.5% 아래에서 0.9, 3% 이상 아래에서 0.8입니다." en="Between 0% and 3% below the average, the multiplier decreases gradually. For a broad index holding, it is 1.0 at the average, 0.9 at 1.5% below, and 0.8 at 3% or more below." /></p>
-              <p className="mt-2"><T ko="금·채권·예적금·연금형 자산, 추세 규칙을 끈 종목, 가격 근거가 부족한 종목은 1배를 적용합니다." en="Gold, bonds, savings and pensions use 1×. So do holdings with the rule disabled or insufficient price evidence." /></p>
+              <p className="mt-2"><T ko="적용 제외 자산과 규칙을 끈 종목은 추세 감액을 건너뜁니다. 활성 규칙의 근거가 부족하면 우선 매수 근거로 사용하지 않습니다." en="Exempt holdings and disabled rules skip trend reductions. Missing data for an active rule gives no buy preference." /></p>
               <p className="mt-2"><T ko="기본 매수금액이 10만원이고 배수가 0.8이면 2만원 감액해 8만원을 배분합니다." en="A KRW 100,000 base buy at 0.8× is reduced by KRW 20,000 to KRW 80,000." /></p>
               <p className="mt-2 text-xs"><T ko="이 배율과 3% 구간은 기존 서비스에서 이어온 정책값입니다. 자산별 최적 배율이나 손실 방지 효과가 검증되었다는 뜻은 아닙니다. 금·채권의 적용 제외도 안전한 자산이라는 판정은 아닙니다." en="These multipliers and the 3% range are inherited policy settings, not proven optimal values or a guarantee against loss. Exemption does not mean that gold or bonds are risk-free." /></p>
             </details>
 
             <details className="border-b border-[var(--line)] pb-5 text-sm leading-7 text-[var(--muted)]">
               <summary className="min-h-11 cursor-pointer py-3 font-medium text-[var(--ink)]"><T ko="정확한 계산식과 조정 규칙" en="Exact formulas and adjustment rules" /></summary>
-              <p><PortfolioText ko={"목표액 = (현재 보유 평가액 + 신규 투자금 − 현금으로 보관할 매도대금) × 목표 비중"} /></p>
+              <p><PortfolioText ko={"계획 목표액 = (현재 투자상품 평가액 + 신규 투입 목표) × 목표 비중"} /></p>
               <p><PortfolioText ko={"종목별 부족액 = 목표액 − 매도 후 평가액 (0 미만이면 0)"} /></p>
               <p><PortfolioText ko={"신규 자금과 재투자 매도대금을 합쳐 목표 부족액 비례로 배분합니다. 매도할 종목과 목표 0% 종목은 매수에서 제외합니다."} /></p>
-              {preview.modifierEvidence ? <p><T ko="합산한 매수금에 120일선·환율·위험기여 배수를 적용한 뒤 최소 매수 목표까지 보충합니다." en="Apply MA120, FX and risk contribution adjustments to the pooled buys, then top up toward the minimum." /></p> : null}
-              <p><PortfolioText ko={"목표 0% 전량매도에서 수익이 확인되면 매도대금 전체를 현금으로 보관합니다. 손실·보합·손익 미확인이면 재투자할 금액에 포함합니다."} /></p>
+              {preview.modifierEvidence ? <p><T ko="합산 후에는 종목별 신호와 남은 목표 여력으로 배분합니다. 매수 예산의 총액에 신호를 다시 곱하지 않습니다." en="Allocate the combined budget by preference and remaining target headroom. Signals do not reduce the combined budget again." /></p> : null}
+              <p><PortfolioText ko={"목표 0% 전량매도와 일반 부분매도는 손익 부호와 관계없이 이번 매수 재원에 포함합니다. 추가매수 보류 종목은 보충에서도 제외합니다."} /></p>
               <p><T ko="MA120 감액 합계는 기본 배분액에서 추세 배수로 줄인 금액의 합입니다. 이후 적격 종목에 더한 금액은 보충액으로 따로 표시합니다." en="Total MA120 reductions add up the trend cuts to the base buys. Subsequent top-ups appear separately." /></p>
             </details>
 

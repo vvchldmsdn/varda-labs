@@ -137,7 +137,7 @@ test('native planner and beta simulation deliver the causes to recovery while pr
   const [{ NativeContributionPlanner }, { BetaSimulation }] = await importUiWithPorts(['src/components/native-contribution-planner.tsx', 'src/components/cairn-v2/beta-simulation.tsx'], ports);
   const native = walk(NativeContributionPlanner({ scopeKey: scope, currency: 'KRW' })).find(node => node.type === Notice);
   assert.deepEqual(native.props.reasons, ['cash_not_observed', 'valuation_incomplete']);
-  assert.equal(native.props.draft.amount, '321.50'); assert.equal(native.props.draft.fundingCurrency, 'USD'); assert.equal(native.props.draft.useCash, '1');
+  assert.equal(native.props.draft.amount, '321.50'); assert.equal(native.props.draft.fundingCurrency, 'USD'); assert.equal(native.props.draft.useCash, undefined);
   planner = false;
   const read = { context, state: 'unavailable', message: 'Insufficient evidence', scopes: [], model: { execution: { status: 'unavailable', reason: 'historical_evidence_not_admitted' }, candidate: { blockers: [], instruments: [{ admissionStatus: 'fx_incomplete', storedCoverage: { reasons: ['missing_fx'] }, provenance: { issues: [] } }] } } };
   const beta = walk(BetaSimulation({ read })).find(node => node.type === Notice);

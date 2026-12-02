@@ -37,14 +37,14 @@ export function BetaTargetEditor({read}:{read:TargetEditorRead}){
    <DetailHeader title="목표비중" headingProps={{ref:heading,tabIndex:-1}} actions={<><RecoveryJourneyLink prefetch={false} href={href('/beta/portfolio/structure')}>포트 구조 ↗</RecoveryJourneyLink><RecoveryBackLink href={href('/beta','#beta-contribution')}>추가 투자 계산 ↗</RecoveryBackLink><RecoveryJourneyLink prefetch={false} href={originalHref('/portfolio/targets',context)}>기존 목표 화면 ↗</RecoveryJourneyLink></>} />
    {(blocked||read.state!=='ready')&&<CairnStatus as="p" role="status">{blocked?'불러오는 중…':read.message}</CairnStatus>}
    {readable&&<p className={styles.muted}>KRW 기준 · {read.rows.length}종목 · {read.policyStatus==='available'?'저장된 목표': '저장 전'}</p>}
-   {readable&&read.policyStatus!=='available'&&<p className={styles.warning}>{read.startingWeightSource==='current_allocation_starting_point'?'현재 비중에서 시작해요. 원하는 비중으로 바꾼 뒤 저장하세요.':'종목별 비중을 확인한 뒤 합계 100%로 저장하세요.'}</p>}
+   {readable&&read.policyStatus!=='available'&&<p className={styles.warning}>{read.startingWeightSource==='current_allocation_starting_point'?'현재 비중에서 시작해요. 원하는 비중으로 바꾼 뒤 저장하세요.':'종목별 비중을 확인하세요. 전체 청산은 모든 목표를 0%로 저장하면 됩니다.'}</p>}
    {readable&&notice&&notice.epoch===read.readEpoch&&<CairnStatus as="p" role="status">{notice.message}</CairnStatus>}
    {!blocked&&read.state==='unavailable'&&<CairnButton variant="secondary" type="button" className={styles.retry} onClick={()=>refresh()}>목표 자료 다시 조회</CairnButton>}
    {!blocked&&read.state==='blocked'&&available&&<RecoveryNotice beta kind="holdings" scope={context.scope} />}
    <div key={generation} hidden={!readable} inert={!enabled} aria-hidden={!readable} onSubmitCapture={(event:FormEvent)=>{if(!enabled)event.preventDefault()}}>
     {readable&&read.universeHash&&<TargetPolicyEditor rows={read.rows} accounts={read.accounts} scopeKey={context.scope} universeHash={read.universeHash} approvalId={read.approvalId} approvalRevision={read.approvalRevision} policyRevision={read.policyRevision} action={action}/>}
    </div>
-   {!blocked&&<details className={styles.evidence}><summary>승인·계산 근거</summary><p>정책 {read.policyVersion??'승인본 없음'} · 적용일 {read.effectiveDate??'—'} · 상태 {read.policyStatus}. 합계 100%, 현재 구성과 승인본 번호는 기존 v2 백엔드가 저장 시 다시 확인합니다. 이전 승인본은 이력으로 남으며 목표 승인은 거래·자산·시세를 생성하지 않습니다.</p><p>구성 기준: {read.universeHash??'—'} · 화면 갱신 {read.readAt??'—'}</p></details>}
+   {!blocked&&<details className={styles.evidence}><summary>승인·계산 근거</summary><p>정책 {read.policyVersion??'승인본 없음'} · 적용일 {read.effectiveDate??'—'} · 상태 {read.policyStatus}. 합계 100% 또는 전체 청산 목표, 현재 구성과 승인본 번호는 기존 v2 백엔드가 저장 시 다시 확인합니다. 이전 승인본은 이력으로 남으며 목표 승인은 거래·자산·시세를 생성하지 않습니다.</p><p>구성 기준: {read.universeHash??'—'} · 화면 갱신 {read.readAt??'—'}</p></details>}
   </section>
  </BetaShell></div>;
 }

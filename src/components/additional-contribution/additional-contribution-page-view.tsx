@@ -17,7 +17,7 @@ import { PortfolioRefreshButton } from "@/components/home/portfolio-refresh-butt
 import { PortfolioAnalysisScopeTabs } from "@/components/portfolio-analysis-scope-tabs";
 import { PortfolioPrimaryNavigation } from "@/components/portfolio-primary-navigation";
 import { PresentationDialog } from "@/components/presentation/presentation-dialog";
-import type { AdditionalContributionResultPreview } from "@/lib/additional-contribution-view";
+import { formatContributionPercent, type AdditionalContributionResultPreview } from "@/lib/additional-contribution-view";
 import { buildPortfolioAnalysisScopeHref, type PortfolioAnalysisScope } from "@/lib/portfolio-analysis-scope";
 import { buildPortfolioTargetNavigation } from "@/lib/portfolio-target-navigation";
 import styles from "./contribution-stage.module.css";
@@ -80,7 +80,7 @@ function FeaturedAllocation({ preview }: { preview: AdditionalContributionResult
   const featured = ranked.slice(0,4);
   return <div className={styles.featured}>
     <div className={styles.featuredHeading}><span>ALLOCATION</span><CairnSectionTitle><PortfolioText ko={"주요 배분"} /></CairnSectionTitle><p><PortfolioText ko={"금액 순"} />{" "}{featured.length}<PortfolioText ko={"종목 · 전체"} />{" "}{preview.rows.length}<PortfolioText ko="종목" en=" holdings" /></p></div>
-    <ul>{featured.map((row,index) => <li key={row.allocationKey ?? `${row.accountCode}:${row.ticker ?? row.name}:${index}`}><div><strong>{instrumentLabel(row)}</strong><span>{row.accountName} · {row.currentWeightPct.toFixed(1)}% → {row.postTopupWeightPct.toFixed(1)}%</span></div><p data-action={row.action}><small><PortfolioText ko={row.action === "trim" ? "매도" : "매수"} /></small>{formatKrw(row.action === "trim" ? row.trimAmountKrw : row.allocationKrw)}</p></li>)}</ul>
+    <ul>{featured.map((row,index) => <li key={row.allocationKey ?? `${row.accountCode}:${row.ticker ?? row.name}:${index}`}><div><strong>{instrumentLabel(row)}</strong><span>{row.accountName} · {formatContributionPercent(row.currentWeightPct, 1)} → {formatContributionPercent(row.postTopupWeightPct, 1)}</span></div><p data-action={row.action}><small><PortfolioText ko={row.action === "trim" ? "매도" : "매수"} /></small>{formatKrw(row.action === "trim" ? row.trimAmountKrw : row.allocationKrw)}</p></li>)}</ul>
     {featured.length === 0 ? <p className={styles.modalNote}><PortfolioText ko={"계산된 매수·매도 종목이 없습니다. 재원은 현금으로 유지합니다."} /></p> : null}
   </div>;
 }

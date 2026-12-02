@@ -16,32 +16,32 @@ import { readNativeLedger } from './native-portfolio-ledger';
 import { contributionInvestmentEvidence, type ContributionHoldingGuard } from '@/lib/contribution-investment-evidence';
 
 /** Target/MA metadata is reused. Legacy KRW valuations and average costs never cross this boundary. */
-export async function readNativeContributionContext(tenant: TenantContext, scopeKey: string, reporting: Currency, investmentsOnly = false): Promise<NativeContributionContextResult & { holdingGuard?: ContributionHoldingGuard; unavailableHoldings?: string[] }> {
+export async function readNativeContributionContext(tenant: TenantContext, scopeKey: string, reporting: Currency, verifyHoldingGuard = false): Promise<NativeContributionContextResult & { holdingGuard?: ContributionHoldingGuard; unavailableHoldings?: string[] }> {
   const scoped = await getReadOnlyTenantPortfolioAnalysisScopeContext({ tenantContext: tenant, scope: scopeKey });
   if (scoped.state !== "ready" || scoped.resolution.state !== "resolved") return { status: "blocked", reason: "scope_unavailable" };
   const scope = scoped.resolution.scope;
   if (scope.kind !== "account") return { status: "blocked", reason: "choose_account_for_funding" };
   const now = new Date(), serviceDate = resolveSnapshotCycle(now).snapshotDate;
   const [rawEvidence, model, comparisonLedger] = await Promise.all([
-    getTrackedCurrencyEvidence(tenant, scope, reporting, { asOf: now, investmentsOnly, ...(investmentsOnly ? {collect:false} : {}) }),
+    getTrackedCurrencyEvidence(tenant, scope, reporting, { asOf: now, investmentsOnly: true, collect: false }),
     getReadOnlyTenantPortfolioTargetPolicyModel({ tenantContext: tenant, scope, serviceDate }),
-    investmentsOnly && scope.kind === 'account' ? readNativeLedger(tenant, scope.accountId) : null,
+    verifyHoldingGuard && scope.kind === 'account' ? readNativeLedger(tenant, scope.accountId) : null,
   ]);
-  const investment = investmentsOnly && comparisonLedger && scope.kind === 'account' ? contributionInvestmentEvidence(rawEvidence, comparisonLedger, scope.accountId) : null;
-  if (investmentsOnly && !investment) return { status: 'blocked', reason: 'holding_evidence_incomplete' };
+  const investment = verifyHoldingGuard && comparisonLedger && scope.kind === 'account' ? contributionInvestmentEvidence(rawEvidence, comparisonLedger, scope.accountId) : null;
+  if (verifyHoldingGuard && !investment) return { status: 'blocked', reason: 'holding_evidence_incomplete' };
   const evidence = investment ? { ...rawEvidence, ...investment.evidence } : rawEvidence;
   const current = buildTrackedCurrencyPortfolio(evidence).current;
   const unavailable = current?.positions.filter(row => row.value === null) ?? [];
-  if (!current?.complete || !investmentsOnly && !evidence.ledgerComplete) return {
+  if (!current?.complete || !verifyHoldingGuard && !evidence.ledgerComplete) return {
     status: "blocked", reason: "valuation_incomplete",
-    evidenceReasons: [...new Set([...(current?.issues.map(issue => issue.code) ?? []), ...(!investmentsOnly && !evidence.ledgerComplete ? ['ledger_incomplete'] : [])])],
-    ...(investmentsOnly ? { unavailableHoldings: unavailable.map(row => row.name), unavailablePositions: unavailable.map(row => ({name:row.name, reason:row.reason ?? "valuation_incomplete"})) } : {}),
+    evidenceReasons: [...new Set([...(current?.issues.map(issue => issue.code) ?? []), ...(!verifyHoldingGuard && !evidence.ledgerComplete ? ['ledger_incomplete'] : [])])],
+    ...(verifyHoldingGuard ? { unavailableHoldings: unavailable.map(row => row.name), unavailablePositions: unavailable.map(row => ({name:row.name, reason:row.reason ?? "valuation_incomplete"})) } : {}),
   };
   if (model.status !== "ready" || model.policyValidation.status !== "available" || !model.approvedPolicy.policy) return { status: "blocked", reason: "approved_targets_required" };
   const holdings = evidence.current.positions.filter(row => row.kind !== "cash" && row.observation && Decimal.from(row.observation.quantity).compare(0) > 0);
   if (holdings.some(row => !model.rows.some(target => (target.heldAssetId ?? target.assetId) === row.id && target.accountId === row.accountId && target.currency === row.observation!.currency)) || model.rows.some(target=>target.heldAssetId!==null && !holdings.some(row=>row.id===(target.heldAssetId ?? target.assetId)))) return { status: "blocked", reason: "target_universe_changed" };
   const policy = model.approvedPolicy.policy;
-  const currentAccounts = new Set([...holdings.map(row => row.accountId), ...evidence.current.positions.filter(row => row.kind === "cash" && row.observation?.source === "native_ledger_cash").map(row => row.accountId)]);
+  const currentAccounts = new Set(holdings.map(row => row.accountId));
   // Evaluate native current quotes against the admitted historical series in that same currency/basis.
   const ma = await getReadOnlyTenantAdditionalContributionMa120Evidence({
     holdings: [...holdings.map(row => ({ market: row.market ?? "", ticker: row.ticker ?? null, currency: row.observation!.currency, currentPrice: Number(row.observation!.price), priceSource: row.observation!.source, priceAsOf: row.observation!.priceObservedAt ?? row.observation!.at })), ...(model.ma120HoldingRows ?? []).filter(row=>model.rows.some(target=>target.heldAssetId===null && target.market===row.market && target.currency===row.currency && target.ticker===row.ticker))], serviceDate, now,
@@ -52,7 +52,7 @@ export async function readNativeContributionContext(tenant: TenantContext, scope
     policy: { version: policy.policyVersion, revision: policy.approvalRevision, universeHash: policy.universeHash, vectorHash: policy.vectorHash, effectiveServiceDate: policy.effectiveServiceDate },
     nativeSequences: investment?.sequences ?? Object.fromEntries(Object.entries(evidence.nativeSequences ?? {}).filter(([id]) => currentAccounts.has(id))), names: Object.fromEntries(model.rows.map(row => [row.assetId, row.assetName])),
     ...(investment ? { holdingGuard: investment.guard } : {}),
-    availableCash: evidence.current.positions.filter(row => row.kind === "cash" && row.observation && Decimal.from(row.observation.quantity).compare(0) > 0).map(row => ({ amount: row.observation!.quantity, currency: row.observation!.currency, at: evidence.current.at, source: row.observation!.source, kind: "native_cash", accountId: row.accountId })),
+    availableCash: [],
     input: {
       reportingCurrency: reporting, asOf: evidence.current.at, fx: evidence.fx, maxFxAgeMs: evidence.maxFxAgeMs,
       trimDriftThresholdPct: evidence.contributionPolicy.trimDriftThresholdPct, minimumExecutionRatioPct: evidence.contributionPolicy.minimumExecutionRatioPct,
@@ -63,7 +63,7 @@ export async function readNativeContributionContext(tenant: TenantContext, scope
         const trend = ma?.rows.find(item => item.instrumentKey === additionalContributionInstrumentKey(target));
         const rawCompatible = trend?.priceBasis === "private_kis_raw_close" && (target.heldAssetId===null || observed?.basis === "raw" && observed.source.startsWith("kis")) && isCurrency(target.currency);
         return {
-          instrumentKey: additionalContributionInstrumentKey(target), allocationKey: target.assetId, assetType: target.assetType ?? null, buyable: target.buyability === "buyable", targetExplicit: target.targetExplicit, targetWeightBps: target.targetWeightBps,
+          instrumentKey: additionalContributionInstrumentKey(target), allocationKey: target.assetId, assetType: target.assetType ?? null, buyable: target.buyability === "buyable", buyHold: target.buyHold, targetExplicit: target.targetExplicit, targetWeightBps: target.targetWeightBps,
           ...modifierRead.rows[target.assetId],
           maAssetClass: additionalContributionMaAssetClass({ ...target, maAssetClass: target.maAssetClass ?? null }), maRuleEnabled: evidence.contributionPolicy.useTrendFilter && (target.maRuleEnabled ?? true),
           ma120Evidence: rawCompatible && trend ? { status: trend.status, distanceFromMaPct: trend.evidence?.distanceFromMaPct ?? null } : { status: "unavailable", distanceFromMaPct: null },
@@ -80,7 +80,6 @@ export async function readNativeContributionContext(tenant: TenantContext, scope
   const comparable=JSON.parse(JSON.stringify(context));
   delete comparable.input.asOf;
   for(const row of comparable.input.rows){delete row.value.at;if(row.metadata?.maEvidence)delete row.metadata.maEvidence.evaluatedAt;}
-  for(const cash of comparable.availableCash)delete cash.at;
   for(const kind of ['fx'])if(comparable.input.modifiers?.[kind]?.status==='ready')delete comparable.input.modifiers[kind].asOf;
   for(const row of comparable.input.rows)if(row.riskContribution?.status==='ready')delete row.riskContribution.asOf;
   context.evidenceVersion=createHash('sha256').update(CURRENCY_CONTRIBUTION_VERSION).update(JSON.stringify(comparable)).digest('hex');

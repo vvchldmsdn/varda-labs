@@ -161,6 +161,7 @@ export function buildAdditionalContributionPreview({
     );
   }
 
+  const investedAfterKrw = allocation.currentPortfolioTotalKrw + allocation.totalAllocatedKrw;
   return Object.freeze({
     status: "ready",
     account,
@@ -190,11 +191,11 @@ export function buildAdditionalContributionPreview({
           allocationKrw: row.allocationKrw,
           postTopupValueKrw: row.currentValueKrw + row.allocationKrw,
           postTopupWeightPct:
-            allocation.postTopupTotalKrw > 0
+            investedAfterKrw > 0
               ? ((row.currentValueKrw + row.allocationKrw) /
-                  allocation.postTopupTotalKrw) *
+                  investedAfterKrw) *
                 100
-              : 0,
+              : null,
           allocationStatus: row.allocationStatus,
         }),
       ),
@@ -225,7 +226,7 @@ type AdditionalContributionMa120AttachableRow = Readonly<{
   currentValueKrw: number;
   allocationKrw: number;
   postTopupValueKrw: number;
-  postTopupWeightPct: number;
+  postTopupWeightPct: number | null;
 }>;
 
 type AdditionalContributionMa120AttachablePreview = Readonly<{
@@ -251,7 +252,7 @@ type AdditionalContributionMa120AppliedRow<
     ma120ReductionKrw: number;
     ma120Decision: AdditionalContributionMa120OverlayDecision | "overlay_blocked";
     postTopupValueKrw: number;
-    postTopupWeightPct: number;
+    postTopupWeightPct: number | null;
     ma120Evidence: ReturnType<typeof compactMa120Evidence>;
   }
 >;
@@ -327,6 +328,7 @@ export function applyAdditionalContributionMa120Overlay<
   const totalAllocatedKrw = overlayApplied
     ? overlay.overlayAllocatedKrw
     : preview.totalAllocatedKrw;
+  const investedAfterKrw = preview.rows.reduce((total, row) => total + row.currentValueKrw, totalAllocatedKrw);
   const residualCashKrw = overlayApplied
     ? overlay.overlayResidualCashKrw
     : preview.residualCashKrw;
@@ -365,11 +367,11 @@ export function applyAdditionalContributionMa120Overlay<
           ma120Decision: overlayRow?.decision ?? "overlay_blocked",
           postTopupValueKrw: row.currentValueKrw + allocationKrw,
           postTopupWeightPct:
-            preview.postTopupTotalKrw > 0
+            investedAfterKrw > 0
               ? ((row.currentValueKrw + allocationKrw) /
-                  preview.postTopupTotalKrw) *
+                  investedAfterKrw) *
                 100
-              : 0,
+              : null,
           ma120Evidence: evidence
             ? compactMa120Evidence(evidence)
             : Object.freeze({

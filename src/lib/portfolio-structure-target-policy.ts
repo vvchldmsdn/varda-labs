@@ -70,7 +70,7 @@ export function projectPortfolioStructureEffectiveTargets({
     targetByIdentity.set(key, target.targetWeightBps);
     totalTargetWeightBps += target.targetWeightBps;
   }
-  if (targets.length === 0 || totalTargetWeightBps !== 10_000) {
+  if (targets.length === 0 || (totalTargetWeightBps !== 10_000 && totalTargetWeightBps !== 0)) {
     return invalidProjection(structure, "invalid_target_total");
   }
 

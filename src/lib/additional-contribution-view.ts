@@ -1,6 +1,10 @@
 import type { calculateExplainableAdditionalContribution, AllocationRuleStep, ContributionPnlSign } from './additional-contribution-policy-engine';
 import type { ContributionModifiers, resolveContributionMultipliers } from "./additional-contribution-modifiers";
 
+export function formatContributionPercent(value: number | null, decimals = 2) {
+  return value === null ? "—" : `${value.toFixed(decimals)}%`;
+}
+
 export type AdditionalContributionViewInput = Readonly<{
   cashAmountKrw: number;
   currentPortfolioTotalKrw: number;
@@ -22,7 +26,7 @@ export type AdditionalContributionViewInputRow = Readonly<{
   market: string | null;
   name: string;
   postTopupValueKrw: number;
-  postTopupWeightPct: number;
+  postTopupWeightPct: number | null;
   strategicAllocationKrw: number;
   targetWeightPct: number;
   ticker: string | null;
@@ -57,6 +61,7 @@ export type AdditionalContributionResultRow = AdditionalContributionViewInputRow
     ruleSteps?: readonly AllocationRuleStep[];
     requestedTrimKrw?: number;
     buyExcluded?: boolean;
+    buyHold?: boolean;
     manualPnlSign?: ContributionPnlSign;
     saleBucket?: "A" | "B" | null;
     modifierBreakdown?: Readonly<{
@@ -107,6 +112,10 @@ export type AdditionalContributionResultPreview = Omit<
     totalBaseNeedKrw: number;
     totalTrimProceedsKrw: number;
     priorityProceedsKrw?: number;
+    initialNewBudgetKrw?: number;
+    newBudgetKrw?: number;
+    buyBudgetKrw?: number;
+    netSaleProceedsKrw?: number;
     generalProceedsKrw?: number;
     minimumExecutionTargetKrw: number;
     minimumExecutionSatisfied: boolean;
@@ -137,6 +146,8 @@ type CalculatedContribution = Extract<ReturnType<typeof calculateExplainableAddi
 
 export function contributionPreviewAmounts(result: CalculatedContribution) {
   return {
+    initialNewBudgetKrw: result.initialNewBudgetKrw, newBudgetKrw: result.newBudgetKrw,
+    buyBudgetKrw: result.buyBudgetKrw, netSaleProceedsKrw: result.netSaleProceedsKrw,
     cashAmountKrw: result.cashAmountKrw,
     currentPortfolioTotalKrw: result.currentPortfolioTotalKrw,
     postTopupTotalKrw: result.postContributionTotalKrw,
@@ -166,7 +177,7 @@ export function contributionPreviewRow(row: CalculatedContribution["rows"][numbe
     postTopupValueKrw: row.postTradeValueKrw, postTopupWeightPct: row.postTradeWeightPct,
     postTrimValueKrw: row.postTrimValueKrw, strategicAllocationKrw: row.strategicAllocationKrw,
     targetWeightPct: row.targetWeightBps / 100, trimAmountKrw: row.trimAmountKrw, trimReason: row.trimReason,
-    buyExcluded: row.buyExcluded, priorityBuyKrw: row.priorityBuyKrw, requestedTrimKrw: row.requestedTrimKrw,
+    buyHold: row.buyHold ?? false, buyExcluded: row.buyExcluded, priorityBuyKrw: row.priorityBuyKrw, requestedTrimKrw: row.requestedTrimKrw,
     manualPnlSign: row.manualPnlSign, saleBucket: row.saleBucket, unrealizedReturnPct: row.unrealizedReturnPct,
   };
 }
@@ -180,7 +191,7 @@ export type AdditionalContributionFlowRow = Readonly<{
   strategicAllocationKrw: number;
   reductionKrw: number;
   targetWeightPct: number;
-  postTopupWeightPct: number;
+  postTopupWeightPct: number | null;
   aggregatedHoldingCount: number;
   kind: "holding" | "other" | "cash";
 }>;
@@ -190,9 +201,9 @@ export type AdditionalContributionView = Readonly<{
   recipientCount: number;
   reducedHoldingCount: number;
   totalReductionKrw: number;
-  targetDistanceBeforePct: number;
-  targetDistanceAfterPct: number;
-  targetDistanceImprovementPct: number;
+  targetDistanceBeforePct: number | null;
+  targetDistanceAfterPct: number | null;
+  targetDistanceImprovementPct: number | null;
   flowRows: readonly AdditionalContributionFlowRow[];
 }>;
 
@@ -243,10 +254,8 @@ export function buildAdditionalContributionView(
         ),
         reductionKrw: sum(overflowRows, (row) => row.ma120ReductionKrw),
         targetWeightPct: sum(overflowRows, (row) => row.targetWeightPct),
-        postTopupWeightPct: sum(
-          overflowRows,
-          (row) => row.postTopupWeightPct,
-        ),
+        postTopupWeightPct: overflowRows.some(row => row.postTopupWeightPct === null) ? null :
+          sum(overflowRows, row => row.postTopupWeightPct ?? 0),
         aggregatedHoldingCount: overflowRows.length,
         kind: "other" as const,
       }),
@@ -275,20 +284,20 @@ export function buildAdditionalContributionView(
           input.residualCashKrw - strategicResidualCashKrw,
         ),
         targetWeightPct: 0,
-        postTopupWeightPct: 0,
+        postTopupWeightPct: null,
         aggregatedHoldingCount: 0,
         kind: "cash" as const,
       }),
     );
   }
 
-  const targetDistanceBeforePct = totalVariationDistance(
+  const targetDistanceBeforePct = input.currentPortfolioTotalKrw === 0 ? null : totalVariationDistance(
     input.rows.map((row) => ({
       actualPct: row.currentWeightPct,
       targetPct: row.targetWeightPct,
     })),
   );
-  const targetDistanceAfterPct = totalVariationDistance(
+  const targetDistanceAfterPct = input.rows.every(row => row.postTopupValueKrw === 0) ? null : totalVariationDistance(
     input.rows.map(row => ({actualPct: row.postTopupWeightPct, targetPct: row.targetWeightPct})),
   );
 
@@ -304,16 +313,22 @@ export function buildAdditionalContributionView(
     totalReductionKrw: sum(input.rows, (row) => row.ma120ReductionKrw),
     targetDistanceBeforePct,
     targetDistanceAfterPct,
-    targetDistanceImprovementPct:
+    targetDistanceImprovementPct: targetDistanceAfterPct === null || targetDistanceBeforePct === null ? null :
       targetDistanceBeforePct - targetDistanceAfterPct,
     flowRows: Object.freeze(flowRows),
   });
 }
 
 function totalVariationDistance(
-  rows: readonly Readonly<{ actualPct: number; targetPct: number }>[],
+  rows: readonly Readonly<{ actualPct: number | null; targetPct: number }>[],
 ) {
-  return sum(rows, (row) => Math.abs(row.actualPct - row.targetPct)) / 2;
+  if (!rows.some(row => row.targetPct > 0)) return null;
+  let total = 0;
+  for (const {actualPct, targetPct} of rows) {
+    if (actualPct === null) return null;
+    total += Math.abs(actualPct - targetPct);
+  }
+  return total / 2;
 }
 
 function stableRowId(row: AdditionalContributionViewInputRow) {

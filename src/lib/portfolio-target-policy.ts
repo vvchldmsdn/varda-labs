@@ -189,7 +189,8 @@ export function buildPortfolioTargetPolicyRecord({
     (total, row) => total + Math.max(0, row.targetWeightBps),
     0,
   );
-  if (totalWeightBps !== PORTFOLIO_TARGET_POLICY.targetWeightTotalBps) {
+  const explicitLiquidation = rows.length > 0 && rows.every(row => row.targetWeightBps === 0);
+  if (totalWeightBps !== PORTFOLIO_TARGET_POLICY.targetWeightTotalBps && !explicitLiquidation) {
     blockers.add("target_weight_total_invalid");
   }
 

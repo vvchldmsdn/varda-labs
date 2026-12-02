@@ -1,37 +1,47 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
-import { Button, Field, Form, Input, Status } from "@/components/cairn-ui";
+import { useId } from "react";
+import { Status } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { instrumentLabel } from "@/lib/instrument-display";
 import {
   contributionWalletAccount, displayOrderNativeAmount, type ContributionOrderBasis,
 } from "@/lib/cairn-v2/contribution-order-plan";
-import { parseContributionInput, type ReadyContribution } from "@/lib/cairn-v2/planning-contract";
+import type { ReadyContribution } from "@/lib/cairn-v2/planning-contract";
 import { useContributionOrderResult } from "./contribution-order-context";
 import { formatBuyQuantity, formatOrderUnitPrice, settlementCashNotes } from "./contribution-order-display";
 import styles from "./contribution-order-preview.module.css";
 
-export function ContributionOrderPreview({basis, preview, formatWon, onIncludeCash}: {
+const constraintText = {
+  missing_order_data: ["가격·환율·주문 단위를 확인하기 어려운 종목이 있어요.", "Some holdings lack price, FX or order data."],
+  buy_hold: ["추가매수 보류 종목은 배분에서 제외했어요.", "Holdings on buy hold were excluded from purchases."],
+  purchase_cap: ["종목별 매수 한도를 적용해 목표 부족액의 일부만 배분할 수 있어요.", "A purchase limit restricts how much of a target gap can be filled."],
+  sale_excluded: ["목표 0%와 매도 제외가 겹쳐 해당 보유분을 유지해요.", "A sale exclusion prevents a zero-target exit."],
+  lot_or_target_cap: ["주문 단위와 예상 최종 비중 상한 때문에 예산이 남았어요.", "Order increments and final weight caps leave funds unused."],
+  partial_sale_deferred: ["재투자할 수 있는 범위까지 일반 부분매도를 줄였어요.", "Ordinary trims were limited to reinvestable proceeds."],
+  quantity_search_limit: ["제한된 탐색에서 확인한 수량 조합이에요.", "Quantities were verified within a bounded search."],
+  net_proceeds_unallocated: ["이번 매도대금 중 배분할 수 없는 금액이 있어요.", "Some sale proceeds could not be reinvested in this plan."],
+  minimum_new_budget_unmet: ["거래 제약으로 신규 예산 투입 목표에 미달했어요.", "Trading constraints prevented full use of the planned new budget."],
+} satisfies Record<string, [string, string]>;
+
+export function ContributionOrderPreview({basis, preview, formatWon}: {
   basis: ContributionOrderBasis;
   preview: ReadyContribution;
   formatWon: (value: number) => string;
-  onIncludeCash: (updatedTotal: string) => void;
 }) {
   const {t} = useI18n();
   const {
-    rows, sizing: result, orderBudgetKrw, remainingOrderBudgetKrw,
+    strategy, constraints, unusedAmountKrw, netSaleProceedsKrw, rows, sizing: result, orderBudgetKrw, remainingOrderBudgetKrw,
     sales: saleRows, deferredSales, saleFees, conditionalBuys, settlementPrincipalKrw, settlementFeesKrw, settlementRemainders,
-    approximateReinvestment, reservedKrw, relaxed, useCashLimits, conversions, minimumShortfallKrw,
+    approximateReinvestment, reservedKrw, relaxed, conversions, minimumShortfallKrw,
   } = useContributionOrderResult(preview, basis);
-  const [message, setMessage] = useState("");
-  const [additionalCash, setAdditionalCash] = useState("");
   const id = useId();
   const orders = rows.flatMap(({order}) => order && order.principalMinor > 0 ? [order] : []);
   const cappedOrders = rows.flatMap(({order}) => order?.nextWholeOverCap ? [order] : []);
   const rowsByKey = new Map(basis.rows.map(row => [row.key, row]));
 
   function saleLimitReason(row: ReadyContribution["rows"][number]) {
+    if (row.trimReason === "eligible_zero_target_exit") return t("청산할 수량·거래 단위·비용 확인 필요", "Check available exit quantity, increments and fees");
     if (row.saleBucket === "A" && row.requestedTrimKrw > row.trimAmountKrw) return t("매수 가능한 목표 부족액 부족", "Insufficient eligible target gaps");
     const seller = rowsByKey.get(row.allocationKey);
     if (!seller || seller.quantity == null) return t("매도 수량·가격·환율 미확인", "Missing sale quantity, price or FX");
@@ -39,7 +49,7 @@ export function ContributionOrderPreview({basis, preview, formatWon, onIncludeCa
     if (!basis.rows.some(buy => contributionWalletAccount(buy.walletKey) === contributionWalletAccount(seller.walletKey) && buy.targetKrw > 0)) {
       return t("같은 계좌에 가격이 확인된 재투자 대상 없음", "No priced reinvestment in this account");
     }
-    return t("주문 단위·비용·현금 한도에서 매수 가능한 조합 없음", "No feasible reinvestment under lot, fee and cash limits");
+    return t("주문 단위·비용·예산을 지키며 남은 매도대금을 재투자할 조합을 찾지 못했어요.", "No combination was found to reinvest the rest within the order increments, fees and budget.");
   }
 
   function saleClassification(row: ReadyContribution["rows"][number]) {
@@ -63,42 +73,27 @@ export function ContributionOrderPreview({basis, preview, formatWon, onIncludeCa
     if (unit === "gram") return `${quantity}g`;
     return t(`${quantity}주`, `${quantity} shares`);
   }
-  function includeCash(event: FormEvent) {
-    event.preventDefault();
-    const parsed = parseContributionInput(additionalCash.trim());
-    const total = parsed.amount === null ? null : String(parsed.amount + preview.cashAmountKrw);
-    if (total === null || parseContributionInput(total).state !== "ready") {
-      setMessage(t("예비비를 뺀 금액을 원 단위로 입력해 주세요.", "Enter available cash after reserves in whole won."));
-      return;
-    }
-    setAdditionalCash("");
-    setMessage("");
-    onIncludeCash(total);
-  }
-
   return <section className={styles.orderPanel} aria-labelledby={id}>
     <div className={styles.head}>
-      <h3 id={id}>{t("수량으로 환산한 주문", "Orders at executable sizes")}</h3>
-      <span>{useCashLimits ? t("입력한 통화별 잔액", "Entered cash by currency") : t("입력한 투자금 기준", "Based on entered funding")}</span>
+      <h3 id={id}>{t("수량으로 환산한 주문", "Estimated order quantities")}</h3>
+      <span>{t("입력한 투자금 기준", "Based on entered funding")}</span>
     </div>
-    {preview.priorityProceedsKrw != null && (preview.totalTrimProceedsKrw > 0 || preview.rows.some(row => row.requestedTrimKrw > 0)) && <>
+    {strategy.priorityProceedsKrw != null && (strategy.totalTrimProceedsKrw > 0 || strategy.rows.some(row => row.requestedTrimKrw > 0)) && <>
       <dl className={styles.totals}>
-        <div><dt>{t("신규 투자금", "New contribution")}</dt><dd>{formatWon(preview.cashAmountKrw)}</dd></div>
-        <div><dt>{t("재투자할 매도대금", "Sale proceeds for reinvestment")}</dt><dd>{formatWon(preview.priorityProceedsKrw)}</dd></div>
-        <div><dt>{t("현금화할 매도대금", "Sale proceeds kept in cash")}</dt><dd>{formatWon(preview.generalProceedsKrw)}</dd></div>
-        <div><dt>{t("총 매도 계획", "Planned sales")}</dt><dd>{formatWon(preview.totalTrimProceedsKrw)}</dd></div>
+        <div><dt>{t("신규 투자금", "New contribution")}</dt><dd>{formatWon(strategy.cashAmountKrw)}</dd></div>
+        <div><dt>{t("예상 순매도대금", "Estimated net proceeds")}</dt><dd>{netSaleProceedsKrw === null ? "—" : formatWon(netSaleProceedsKrw)}</dd></div>
+        <div><dt>{t("총 매도 계획", "Planned sales")}</dt><dd>{formatWon(strategy.totalTrimProceedsKrw)}</dd></div>
         <div><dt>{t("수량 검증 후 매도", "Sales after order checks")}</dt><dd>{formatWon(saleRows.reduce((sum,sale) => sum + sale.principalKrw, 0))}</dd></div>
         {(saleFees.KRW > 0 || saleFees.USD > 0) && <div><dt>{t("매도 수수료", "Sale fees")}</dt><dd>{[
           saleFees.KRW > 0 && formatWon(saleFees.KRW),
           saleFees.USD > 0 && "USD " + displayOrderNativeAmount(saleFees.USD, "USD"),
         ].filter(Boolean).join(" · ")}</dd></div>}
-        <div><dt>{t("총 매수 배분", "Planned buys")}</dt><dd>{formatWon(preview.totalAllocatedKrw)}</dd></div>
-        <div><dt>{t("매수 예산에서 남는 금액", "Unallocated purchase funds")}</dt><dd>{formatWon(preview.residualCashKrw)}</dd></div>
+        <div><dt>{t("총 매수 배분", "Planned buys")}</dt><dd>{formatWon(strategy.totalAllocatedKrw)}</dd></div>
       </dl>
       <ul className={styles.orderList} aria-label={t("종목별 매도대금 분류", "Sale proceeds by holding")}>
-        {preview.rows.filter(row => row.saleBucket && row.trimAmountKrw > 0).map(row =>
+        {rows.map(item => item.row).filter(row => row.saleBucket && row.trimAmountKrw > 0).map(row =>
           <li key={row.allocationKey}><span>{instrumentLabel(row)}<small>{row.accountName} · {saleClassification(row)}</small></span>
-            <span>{row.saleBucket === "A" ? t("재투자", "Reinvest") : t("현금화", "Keep in cash")} · {formatWon(row.trimAmountKrw)}</span></li>)}
+            <span>{formatWon(row.trimAmountKrw)}</span></li>)}
       </ul>
       {deferredSales.map(({row, remainingKrw}) =>
         <p key={row.allocationKey}>{instrumentLabel(row)} · {t("매도 목표", "Sale target")} {formatWon(row.requestedTrimKrw)} · {t("실행 보류", "Deferred")} {formatWon(remainingKrw)} · {saleLimitReason(row)}</p>)}
@@ -106,20 +101,19 @@ export function ContributionOrderPreview({basis, preview, formatWon, onIncludeCa
     {result ? <>
       <dl className={styles.totals}>
         <div><dt>{t("결제 전 주문 예산", "Order budget before settlement")}</dt><dd>{orderBudgetKrw === null ? "—" : formatWon(orderBudgetKrw)}</dd></div>
-        <div><dt>{t("현재 주문 가능 원금", "Currently orderable principal")}</dt><dd>{formatWon(result.principalKrw)}</dd></div>
+        <div><dt>{t("결제 전 예상 매수 원금", "Estimated buy principal before settlement")}</dt><dd>{formatWon(result.principalKrw)}</dd></div>
         {settlementPrincipalKrw > 0 && <div><dt>{t("매도 결제 후 매수 원금", "Buy principal after settlement")}</dt><dd>{formatWon(settlementPrincipalKrw)}</dd></div>}
         <div><dt>{t("지금 주문 예상 비용", "Estimated fees now")}</dt><dd>{formatWon(result.feesKrw)}</dd></div>
         {settlementFeesKrw > 0 && <div><dt>{t("결제 후 매수 수수료", "Buy fees after settlement")}</dt><dd>{formatWon(settlementFeesKrw)}</dd></div>}
         <div><dt>{t("주문 후 잔액", "Unspent order budget")}</dt><dd>{remainingOrderBudgetKrw === null ? "—" : formatWon(remainingOrderBudgetKrw)}</dd></div>
-        {Number.isFinite(preview.minimumExecutionTargetKrw) && preview.minimumExecutionTargetKrw > 0 && <>
-          <div><dt>{t("처음 계획한 최소 매수액", "Original minimum purchase target")}</dt><dd>{formatWon(preview.minimumExecutionTargetKrw)}</dd></div>
+        {unusedAmountKrw !== null && <div><dt>{t("이번 미사용 금액", "Unused in this plan")}</dt><dd>{formatWon(unusedAmountKrw)}</dd></div>}
+        {Number.isFinite(strategy.minimumExecutionTargetKrw) && strategy.minimumExecutionTargetKrw > 0 && <>
+          <div><dt>{t("처음 계획한 최소 매수액", "Original minimum purchase target")}</dt><dd>{formatWon(strategy.minimumExecutionTargetKrw)}</dd></div>
           <div><dt>{t("결제 후 주문까지 반영한 부족액", "Shortfall including settlement orders")}</dt><dd>{minimumShortfallKrw == null ? "—" : formatWon(minimumShortfallKrw)}</dd></div>
         </>}
       </dl>
       {reservedKrw > 0 && <p>{t("결제 후 매수에 배정한 새 투자금", "New funds reserved for orders after settlement")} {formatWon(reservedKrw)}</p>}
-      {(remainingOrderBudgetKrw ?? 0) > 0 && <p>{useCashLimits
-        ? t("남은 주문 예산은 계좌·통화별 현금, 주문 단위와 비용을 반영한 뒤의 금액이에요.", "Unspent budget reflects wallet balances, lot sizes and costs.")
-        : t("가격·수량 단위와 매수 한도 안에서 주문하고 남은 예산이에요.", "This budget remains after applying prices, order increments and buy caps.")}</p>}
+      {(remainingOrderBudgetKrw ?? 0) > 0 && <p>{t("가격·수량 단위와 매수 상한을 적용하고 남은 주문 예산이에요.", "The order budget left after applying unit prices, increments and caps.")}</p>}
       {orders.length ? <ul className={styles.orderList}>{orders.map(order => {
         const row = rowsByKey.get(order.key)!;
         return <li key={row.key}><span>{instrumentLabel(row)}<small>{row.accountName}</small></span>
@@ -159,22 +153,8 @@ export function ContributionOrderPreview({basis, preview, formatWon, onIncludeCa
           <span>{quantityText(sale.quantity,row.unit)}<small>{formatWon(sale.principalKrw)}</small></span></li>;
       })}</ul><p>{t("설정한 매도 단위와 보유 수량을 적용했어요.", "Estimated sales use your sell increments and available holdings.")}</p>
     </details>}
+    {constraints.length > 0 && <ul>{constraints.map(reason => <li key={reason}>{t(...constraintText[reason])}</li>)}</ul>}
     {basis.unavailable.length > 0 && <p>{t("주문 단가·단위 확인 필요", "Order prices or increments needed")} · {basis.unavailable.join(", ")}</p>}
-    <p className={styles.basis}>{t("평가 단가와 환율 기준 · 기본 정수 주문 · 미입력 수수료 0 가정", "Uses valuation prices and FX · whole units by default · blank fees assumed zero")}{conversions.length > 0 && t(" · 환전 수수료·스프레드 미포함", " · excludes FX fees and spread")}</p>
-    <details className={styles.settings}>
-      <summary>{t("기존 현금 더하기", "Add available cash")}</summary>
-      <Form className={styles.addCash} onSubmit={includeCash}>
-        <NumericField label={t("예산에 더 쓸 기존 현금 (원)", "Existing cash to add (KRW)")} value={additionalCash} onChange={setAdditionalCash} />
-        <Button type="submit" variant="secondary">{t("합산 후 다시 배분", "Add and reallocate")}</Button>
-      </Form>
-      {message && <Status as="p" role="status">{message}</Status>}
-    </details>
+    <p className={styles.basis}>{t("평가 단가·환율 기준 추정 · 미입력 수수료는 0원 가정 · 세금 미반영", "At valuation prices and FX · blank fees assumed zero · taxes excluded")}{conversions.length > 0 && t(" · 환전 수수료·스프레드 미포함", " · excludes FX fees and spread")}</p>
   </section>;
-}
-
-function NumericField({label,value,onChange}: {label:string;value:string;onChange:(value:string)=>void}) {
-  const id = useId();
-  return <div className={styles.field}><Field htmlFor={id}>{label}</Field>
-    <Input id={id} inputMode="decimal" autoComplete="off" value={value} maxLength={18} onChange={event => onChange(event.target.value)} />
-  </div>;
 }
