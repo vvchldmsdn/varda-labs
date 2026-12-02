@@ -68,7 +68,7 @@ async function assertNativeInputs(page, draft) {
   const planner = nativeRegion(page);
   await expect(planner.getByRole('textbox', { name: '새 투자금', exact: true })).toHaveValue(draft.amount);
   await expect(planner.getByRole('combobox', { name: '투자금 통화', exact: true })).toHaveValue(draft.fundingCurrency);
-  await expect(planner.getByRole('checkbox', { name: /^보유 현금도 사용/ })).toBeChecked({ checked: draft.useCash === '1' });
+  await expect(planner.getByRole('checkbox', { name: /^보유 현금도 사용/ })).toHaveCount(0);
   const picker = await openExclusions(planner);
   await expect.poll(() => picker.locator('input[name="excludeSell"]:checked').evaluateAll(inputs => inputs.map(input => input.value).sort())).toEqual([...draft.excludeSell].sort());
   return planner;
@@ -79,7 +79,7 @@ export async function runRecoveryUiCases({ page, check, account, asset, url, out
   assert.ok(['127.0.0.1', 'localhost'].includes(new URL(url).hostname), 'Recovery UI cases require the isolated local full-app server');
   assert.ok(account && asset, 'Use the existing synthetic account and holding');
   const scope = `account:${account}`;
-  const draft = { scope, currency: 'KRW', amount: '125.50', fundingCurrency: 'USD', useCash: '1', excludeSell: [asset] };
+  const draft = { scope, currency: 'KRW', amount: '125.50', fundingCurrency: 'USD', excludeSell: [asset] };
   const nativeQuery = new URLSearchParams();
   for (const [key, value] of Object.entries(draft)) for (const entry of Array.isArray(value) ? value : [value]) nativeQuery.append(key, entry);
   const nativeHref = `${url}/additional-contribution?${nativeQuery}`;
@@ -287,7 +287,6 @@ export async function runRecoveryUiCases({ page, check, account, asset, url, out
         const planner = nativeRegion(page);
         await planner.getByRole('combobox', { name: '투자금 통화', exact: true }).selectOption('USD');
         await planner.getByRole('textbox', { name: '새 투자금', exact: true }).fill(typed.amount);
-        await planner.getByRole('checkbox', { name: /^보유 현금도 사용/ }).check();
         const picker = await openExclusions(planner);
         await picker.locator(`input[name="excludeSell"][value="${asset}"]`).check();
         await planner.getByRole('link', { name: '승인된 목표 비중 변경 →', exact: true }).click();

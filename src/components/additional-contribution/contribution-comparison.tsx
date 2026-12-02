@@ -82,10 +82,10 @@ export function ContributionComparisonView({ basis, initialAmount = '1000000', i
         <div className={styles.sectionHeading}><SectionHeading title="01. 투자금을 어떻게 나누나요?" description="설정한 비율대로 매수하거나, 기존 보유의 부족 비중과 확인된 조정 근거를 반영합니다." /></div>
         <div className={styles.plans}>
           <Plan title="비율대로 매수" subtitle="새 투자금 × 목표비중" plan={comparison.ratio} comparison={comparison} />
-          <Plan title="환율·MA120 조정" subtitle="목표 부족분 → MA120 → 환율 계수" plan={comparison.adjusted} comparison={comparison} adjusted />
+          <Plan title="환율·MA120 조정" subtitle="신호로 정한 투입액을 목표 부족분에 배분" plan={comparison.adjusted} comparison={comparison} adjusted />
         </div>
         <p className={styles.note}>비교 재원 {won(comparison.budget)}원{currency === 'USD' ? ` · USD/KRW ${won(basis.usdKrw!)}로 원화 환산 · 달러 자금에는 환율 매수 조정 미적용` : ''}. 보류금은 {currency === 'USD' ? '달러로 유지하고 미래 환율로 원화 환산' : '원화 현금으로 포함'}하며 이자는 0%로 가정합니다.</p>
-        <p className={styles.note}>확인된 조정: MA120 {comparison.evidence.filter(row => row.ma < 1).length}종목 · 환율 {comparison.evidence.filter(row => row.fx < 1).length}종목{comparison.evidence.some(row => row.maReason === 'evidence_unavailable' || row.fxStatus === 'unavailable') ? ' · 일부 근거 부족으로 해당 조정 미적용' : ''}. 종목별 설정과 계수는 아래 근거에서 확인할 수 있습니다.</p>
+        <p className={styles.note}>확인된 조정: MA120 {comparison.evidence.filter(row => row.ma < 1).length}종목 · 환율 {comparison.evidence.filter(row => row.fx < 1).length}종목{comparison.evidence.some(row => row.maReason === 'evidence_unavailable' || row.fxStatus === 'unavailable') ? ' · 일부 근거 부족으로 해당 조정 미적용' : ''}. {basis.rows.some(row => row.buyHold) ? "추가매수 보류 종목은 모든 비교안에서 제외했습니다. " : ""}종목별 설정과 계수는 아래 근거에서 확인할 수 있습니다.</p>
         <section className={styles.scenario} aria-label="미래 조건 비교">
           <SectionHeading title={`02. ${horizon}일 뒤, 이런 상황이라면?`} description="기간 전체의 누적 변화를 입력합니다. 기간을 바꿔도 변화율을 자동으로 늘리거나 예측하지 않습니다." />
           <div className={styles.presets} role="group" aria-label="시나리오 선택">{cases.map(item => <Button key={item.name} variant="selection" aria-pressed={Number(price) === item.price && Number(fx) === item.fx && !Object.values(overrides).some(v => v.trim())} onClick={() => setCase(item.price, item.fx)}>{item.name}</Button>)}</div>

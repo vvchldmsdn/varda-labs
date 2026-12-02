@@ -33,7 +33,8 @@ test("ledger migration and owner-scoped broker statements preserve superseded re
     ? db.exec(sql) : db.query(sql,params) };
   try {
     await db.exec("create role varda_tenant_app; create table accounts(id uuid primary key, canonical_owner_user_id uuid, name text, sort_order int, is_active boolean default true, unique(id,canonical_owner_user_id)); grant select on accounts to varda_tenant_app; create schema drizzle; create table drizzle.__drizzle_migrations(hash text,created_at bigint);");
-    const prev=PREVIEW_DATABASE_TARGET_GUARD_POLICY.allowedPendingMigrations.at(-2);
+    const prev=PREVIEW_DATABASE_TARGET_GUARD_POLICY.allowedPendingMigrations.find(row => row.tag === "0069_reviewed_identity_native_rebuy");
+    assert.ok(prev, "0070 requires the reviewed 0069 ledger entry");
     await db.query("insert into drizzle.__drizzle_migrations values($1,$2)",[prev.sha256,prev.createdAt]);
     assert.equal((await migrateBrokerRealizedStatements(client)).status,"ready");
     assert.equal((await migrateBrokerRealizedStatements(client,true)).status,"applied");

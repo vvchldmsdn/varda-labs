@@ -13,7 +13,7 @@ const lockName = id => `varda.portfolio_mutation.v1:${id}`;
 
 async function legacyRows(db) {
   return {
-    accounts: (await db.query("select to_jsonb(a)-'native_state' as row from accounts a order by id")).rows,
+    accounts: (await db.query("select (case when to_jsonb(a)->'contribution_buy_holds'='{}'::jsonb then to_jsonb(a)-'contribution_buy_holds' else to_jsonb(a) end)-'native_state' as row from accounts a order by id")).rows,
     drafts: (await db.query('select * from portfolio_drafts order by id')).rows,
     plans: (await db.query('select * from investment_plans order by id')).rows,
     fx: (await db.query("select to_jsonb(f)-'observed_at'-'rate_kind' as row from fx_rates f order by id")).rows,

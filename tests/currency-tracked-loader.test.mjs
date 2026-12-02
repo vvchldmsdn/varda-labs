@@ -30,6 +30,14 @@ it("matches shared quotes by market, currency and ticker instead of ticker alone
   const quote={provider:"kis",market:"korea",currency:"KRW",ticker:"VOO",price:"9999",source:"kis",priceAsOf:recent(),fetchedAt:recent(),status:"ok",quoteType:"live"};
   const {result}=await load(sources({liveQuoteRows:[quote]}));assert.equal(result.current.positions[0].observation.price,"100.1234");
 });
+it("preserves the scoped buy holds in the manual currency calculator",async()=>{
+  const key=JSON.stringify(["us","USD","VOO"]);
+  const snapshot=sources({accountRows:[{id:"owned-account",contributionBuyHolds:{[key]:true}}],
+    assetRows:[asset(),asset({id:"second",accountId:"different-account"})]});
+  const {result}=await load(snapshot);
+  assert.deepEqual(result.contributionPolicy.buyHoldAssetIds,["owned-asset"]);
+  assert.deepEqual(result.current.positions.map(row=>row.accountId),["owned-account","different-account"]);
+});
 it("retains unsupported manual and fractional positions in the coverage universe",async()=>{
   const {result}=await load(sources({assetRows:[asset(),asset({id:"gold",assetType:"commodity"}),asset({id:"fraction",fractionalKrwValue:"1000"}),asset({id:"eur",currency:"EUR"})]}));
   assert.equal(result.current.positions.length,4);assert.equal(result.current.positions[1].unsupportedReason,"manual_gold");assert.equal(result.current.positions[2].unsupportedReason,"fractional_value_not_dated");assert.equal(result.current.positions[3].unsupportedReason,"unsupported_instrument");

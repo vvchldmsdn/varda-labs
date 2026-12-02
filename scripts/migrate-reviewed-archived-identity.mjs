@@ -34,6 +34,7 @@ export async function verifyPublishedIdentityGuard(client, tag) {
     [publication]: publication,
     [migration]: migration,
     "0070_account_realized_profit_reviews": migration,
+    "0071_contribution_buy_holds": migration,
   };
   if (!Object.hasOwn(definitions, tag)) throw new Error("migration_frontier_mismatch");
   await verifyGuard(client, expectedBody(readMigration(definitions[tag])));

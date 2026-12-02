@@ -100,15 +100,15 @@ describe("additional contribution query to policy integration", () => {
     assert.equal(on.ma120Evidence.mode, "enabled");
   });
 
-  it("classifies a trim with incomplete fractional cost as B", async () => {
+  it("reinvests an overweight sale while preserving unknown fractional cost", async () => {
     const fixture = makeFixture();
     fixture.model.rows[0].currentValueKrw = 700000;
     fixture.model.rows[0].costBasisKrw = additionalContributionCostBasisKrw({ quantity: "2", averageCost: "100000", currency: "KRW", fractionalKrwValue: "350000", fractionalAvgCost: null }, null);
     const result = await run(await loadQuery(fixture), 1000);
     assert.equal(result.status, "ready");
     assert.equal(result.rows[0].costBasisKrw, null);
-    assert.equal(result.rows[0].saleBucket, "B");
-    assert.ok(result.generalProceedsKrw > 0);
+    assert.equal(result.rows[0].saleBucket, "A");
+    assert.ok(result.netSaleProceedsKrw > 0);
   });
 
   it("retains the policy while reporting an MA evidence read failure", async () => {
@@ -130,8 +130,8 @@ describe("additional contribution query to policy integration", () => {
     const result = await run(await loadQuery(fixture), 1000);
     assert.equal(result.status, "ready");
     assert.equal(result.rows[0].costBasisKrw, null);
-    assert.equal(result.rows[0].saleBucket, "B");
-    assert.ok(result.generalProceedsKrw > 0);
+    assert.equal(result.rows[0].saleBucket, "A");
+    assert.ok(result.netSaleProceedsKrw > 0);
   });
 
   it("blocks an incomplete current vector and null valuation instead of silently filling them", async () => {
@@ -148,7 +148,7 @@ describe("additional contribution query to policy integration", () => {
     assert.ok(value.blockers.includes("valuation_identity_missing"));
   });
 
-  it("admits a profitable exit with zero new money and rejects any withdrawal counted as purchase funding", async () => {
+  it("admits an exit with zero new money and rejects duplicated sale funding", async () => {
     const fixture = makeFixture();
     fixture.model.rows[0].targetWeightBps = 0;
     fixture.model.rows[1].targetWeightBps = 10000;
@@ -157,16 +157,16 @@ describe("additional contribution query to policy integration", () => {
     const preview = await run(await loadQuery(fixture), input.amount);
     assert.equal(preview.status,"ready");
     assert.equal(preview.cashAmountKrw,0);
-    assert.equal(preview.priorityProceedsKrw,0);
-    assert.equal(preview.generalProceedsKrw,fixture.model.rows[0].currentValueKrw);
-    assert.equal(preview.totalAllocatedKrw,0);
-    assert.equal(preview.totalAvailableFundsKrw,0);
-    assert.equal(preview.postTopupTotalKrw,fixture.model.rows[1].currentValueKrw);
+    const exit = fixture.model.rows[0].currentValueKrw;
+    assert.equal(preview.netSaleProceedsKrw,exit);
+    assert.equal(preview.totalAllocatedKrw,exit);
+    assert.equal(preview.totalAvailableFundsKrw,exit);
+    assert.equal(preview.postTopupTotalKrw,preview.currentPortfolioTotalKrw);
     const args = betaAdmission(fixture,preview);
     assert.equal(adaptContribution(args).state,"ready");
     for (const changed of [
-      {totalAvailableFundsKrw:preview.generalProceedsKrw,residualCashKrw:preview.generalProceedsKrw},
-      {postTopupTotalKrw:preview.currentPortfolioTotalKrw},
+      {totalAvailableFundsKrw:exit*2,residualCashKrw:exit},
+      {postTopupTotalKrw:preview.currentPortfolioTotalKrw+exit},
     ]) {
       assert.deepEqual(adaptContribution({...args,preview:{...args.preview,...changed}}).blockers,["planning_funding_invariant"]);
     }
@@ -182,7 +182,7 @@ describe("additional contribution query to policy integration", () => {
     assert.deepEqual(result.rows.map(row=>row.assetType), fixture.model.rows.map(row=>row.assetType));
     assert.deepEqual(result.rows.map((row) => row.targetWeightPct), [100, 0]);
     assert.equal(result.rows[1].trimReason, "eligible_zero_target_exit");
-    assert.equal(result.rows[1].saleBucket, "B");
+    assert.equal(result.rows[1].saleBucket, "A");
     assert.deepEqual(result.rows.map((row) => row.allocationKey), fixture.model.rows.map((row) => `${accountId}:${row.assetId}`));
     assert.equal(fixture.calls.filter((call) => call.kind === "universe").length, 1);
     assert.equal(fixture.calls.filter((call) => call.kind === "structure").length, 0);

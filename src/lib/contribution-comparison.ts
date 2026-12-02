@@ -34,6 +34,7 @@ export function prepareContributionComparison(context: NativeContributionContext
       const maValid = row.maBasis && row.maBasis.priceCurrency === row.maBasis.averageCurrency && row.maBasis.priceBasis === row.maBasis.averageBasis;
       const metadata = row.metadata as {market?:string;ticker?:string} | undefined;
       rows.push({ allocationKey: row.allocationKey, assetType: row.assetType, buyable: row.buyable,
+        buyHold: !!row.buyHold, targetExplicit: row.targetExplicit, settlementCurrency: row.value.currency,
         currentValueKrw: converted.value.toNumber(), costBasisKrw: null, targetWeightBps: row.targetWeightBps,
         maAssetClass: row.maAssetClass, maRuleEnabled: row.maRuleEnabled,
         ma120Evidence: maValid ? row.ma120Evidence : { status: 'unavailable', distanceFromMaPct: null },
@@ -57,34 +58,38 @@ export function compareContribution(basis: ContributionComparisonBasis, amount: 
     const units = Number(exactBudget.minor('KRW', 'floor'));
     const budget = exactBudget.toNumber();
     if (!Number.isSafeInteger(units) || units <= 0 || budget > 100_000_000_000) return { status: 'blocked', reason: 'invalid_amount' };
-    if (basis.rows.some(row => row.targetWeightBps > 0 && !row.buyable)) return { status: 'blocked', reason: 'unbuyable_target' };
+    if (basis.rows.some(row => row.targetWeightBps > 0 && !row.buyHold && !row.buyable)) return { status: 'blocked', reason: 'unbuyable_target' };
     // This comparison isolates the effect of new money, so both arms explicitly disable sales.
-    const input = { cashAmountKrw: units, minimumExecutionRatioPct: 0, trimDriftThresholdPct: 12, buyOnly: true };
-    const buyOnlyRows = basis.rows;
+    const input = { cashAmountKrw: units, minimumExecutionRatioPct: 0, trimDriftThresholdPct: 12, buyOnly: true, newFundingByGroup:{[funding]:units} };
+    const buyOnlyRows = basis.rows.map(row => ({...row, riskContribution: undefined, settlementCurrency: row.metadata.currency, fundingGroup:row.metadata.currency}));
     const aligned = calculateExplainableAdditionalContribution({ ...input, rows: buyOnlyRows.map(row => ({ ...row, maRuleEnabled: false })) });
-    const adjusted = calculateExplainableAdditionalContribution({ ...input, rows: buyOnlyRows });
+    const modifiers = { ...basis.modifiers, fundingBasis: funding };
+    const adjusted = calculateExplainableAdditionalContribution({ ...input, rows: buyOnlyRows, modifiers });
     if (aligned.status !== 'ready' || adjusted.status !== 'ready') return { status: 'blocked', reason: 'invalid_policy' };
     const ratioAmounts = allocateTargetRatio(units, basis.rows);
     const alignedAmounts = Object.fromEntries(aligned.rows.map(row => [row.allocationKey, row.allocationKrw]));
-    const amounts: Record<string, number> = Object.create(null);
+    const amounts = Object.fromEntries(adjusted.rows.map(row => [row.allocationKey, row.allocationKrw]));
     const evidence = adjusted.rows.map(row => {
       const source = basis.rows.find(item => item.allocationKey === row.allocationKey)!;
-      const fx = resolveContributionMultipliers({ modifiers: { ...basis.modifiers, fundingBasis: funding === 'KRW' ? 'KRW' : 'unsupported' }, exposure: source.fxExposureType, targetFraction: source.targetWeightBps / 10000 }).fx;
-      amounts[row.allocationKey] = Number(Decimal.from(row.allocationKrw).mul(fx.value).minor('KRW', 'floor'));
-      return { key: row.allocationKey, ma: row.maEffectiveMultiplier, maReason: row.maAdjustmentReason, fx: fx.value, fxStatus: funding === 'USD' ? 'not_applicable' : fx.status };
+      // The chart explains the A-only reference signal. The engine alone allocates orders.
+      const fx = resolveContributionMultipliers({ modifiers, exposure: source.fxExposureType, targetFraction: source.targetWeightBps / 10000,
+        funding:{currency:source.metadata.currency, sameCurrencyFraction:funding === source.metadata.currency ? 1 : 0, phase:'reference'} }).fx;
+      return { key: row.allocationKey, ma: row.maEffectiveMultiplier, maReason: row.maAdjustmentReason, fx: fx.value, fxStatus: fx.status };
     });
     const plan = (allocations: Record<string, number>): ComparisonPlan => ({ amounts: { ...allocations }, cash: exactBudget.sub(Object.values(allocations).reduce((a, b) => a + b, 0)).toNumber() });
     return { status: 'ready', budget, funding, basis, ratio: plan(ratioAmounts), aligned: plan(alignedAmounts), adjusted: plan(amounts), evidence };
   } catch { return { status: 'blocked', reason: 'invalid_evidence' }; }
 }
 
-export function allocateTargetRatio(budget: number, rows: readonly Pick<ComparisonRow, "allocationKey" | "targetWeightBps">[]) {
+export function allocateTargetRatio(budget: number, rows: readonly Pick<ComparisonRow, "allocationKey" | "targetWeightBps" | "buyHold" | "targetExplicit">[]) {
   const ranked = rows.map(row => {
-    const numerator = BigInt(budget) * BigInt(row.targetWeightBps);
-    return { key: row.allocationKey, amount: Number(numerator / BigInt(10000)), remainder: Number(numerator % BigInt(10000)) };
+    const weight = row.buyHold || row.targetExplicit === false ? 0 : row.targetWeightBps;
+    const numerator = BigInt(budget) * BigInt(weight);
+    return { key: row.allocationKey, weight, amount: Number(numerator / BigInt(10000)), remainder: Number(numerator % BigInt(10000)) };
   }).sort((a, b) => b.remainder - a.remainder || a.key.localeCompare(b.key));
-  let left = budget - ranked.reduce((sum, row) => sum + row.amount, 0);
-  for (const row of ranked) if (left > 0) { row.amount++; left--; }
+  const investable = BigInt(budget) * BigInt(ranked.reduce((sum, row) => sum + row.weight, 0)) / BigInt(10000);
+  let left = Number(investable) - ranked.reduce((sum, row) => sum + row.amount, 0);
+  for (const row of ranked) if (left > 0 && row.weight > 0) { row.amount++; left--; }
   return Object.fromEntries(ranked.map(row => [row.key, row.amount]));
 }
 

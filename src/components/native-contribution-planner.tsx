@@ -18,7 +18,7 @@ import { contributionJourneyHref } from '@/lib/contribution-journey';
 import { ContributionJourneyNav, ContributionNextSteps } from '@/components/additional-contribution/contribution-journey';
 import styles from "./currency-tracked-view.module.css";
 import plannerStyles from "./native-contribution-planner.module.css";
-import { Button as CairnButton, Field as CairnField, Form as CairnForm, Input as CairnInput, SectionTitle as CairnSectionTitle, Select as CairnSelect, Status as CairnStatus } from "@/components/cairn-ui";
+import { Button as CairnButton, Field as CairnField, Form as CairnForm, SectionTitle as CairnSectionTitle, Select as CairnSelect, Status as CairnStatus } from "@/components/cairn-ui";
 
 
 export function NativeContributionPlanner({ scopeKey, currency, accounts }: { scopeKey: string; currency: Currency; accounts?: readonly { key: string; label: string }[] }) {
@@ -28,7 +28,6 @@ export function NativeContributionPlanner({ scopeKey, currency, accounts }: { sc
   const [loaded, setLoaded] = useState<{ context: NativeContributionContextResult; sessionKey: string; plans: SavedNativeContributionPlan[]; canSave: boolean } | null>(null);
   const [cash, setCash] = useState(() => searchParams.get("amount") ?? "");
   const [cashCurrency, setCashCurrency] = useState<Currency>(() => searchParams.get("fundingCurrency") === "USD" ? "USD" : searchParams.get("fundingCurrency") === "KRW" ? "KRW" : currency);
-  const [useCash, setUseCash] = useState(() => searchParams.get("useCash") === "1");
   const [shown, setShown] = useState<{ document: NativeContributionDocument; saved: boolean } | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -58,7 +57,7 @@ export function NativeContributionPlanner({ scopeKey, currency, accounts }: { sc
   const saleKey=JSON.stringify([scopeKey,currency,loaded?.sessionKey]);
   const excludedSales=saleDraft && (!saleDraft.key || !loaded || saleDraft.key===saleKey)?saleDraft.keys:[];
   const returnHref = `${pathname}?${searchParams}`;
-  const recoveryDraft = { scope: scopeKey, currency, amount: cash, fundingCurrency: cashCurrency, useCash: useCash ? "1" : "0", excludeSell: excludedSales };
+  const recoveryDraft = { scope: scopeKey, currency, amount: cash, fundingCurrency: cashCurrency, excludeSell: excludedSales };
   const beta = pathname === "/beta" || pathname.startsWith("/beta/") || searchParams.get('from') === 'beta';
   const draftQuery = new URLSearchParams(searchParams.toString());
   for (const [key, value] of Object.entries(recoveryDraft)) {
@@ -77,7 +76,7 @@ export function NativeContributionPlanner({ scopeKey, currency, accounts }: { sc
   function makeRequest(): NativeContributionRequest | null {
     const amount = cash.trim() === "" ? 0 : parseMoneyInput(cash, cashCurrency);
     if (amount === null || amount < 0) { setError(t("투자금과 통화의 소수 자릿수를 확인해 주세요.", "Check the amount and the currency’s precision.")); return null; }
-    const request:NativeContributionRequest = { id: crypto.randomUUID(), scopeKey, reportingCurrency: currency, newMoney: { amount: String(amount), currency: cashCurrency }, useAvailableCash: useCash, ...(excludedSales.length?{excludedSellKeys:excludedSales}:{}), ...(context?.evidenceVersion?{previewEvidenceVersion:context.evidenceVersion}:{}) };
+    const request:NativeContributionRequest = { id: crypto.randomUUID(), scopeKey, reportingCurrency: currency, newMoney: { amount: String(amount), currency: cashCurrency }, useAvailableCash: false, ...(excludedSales.length?{excludedSellKeys:excludedSales}:{}), ...(context?.evidenceVersion?{previewEvidenceVersion:context.evidenceVersion}:{}) };
     const signature=(r:NativeContributionRequest)=>JSON.stringify([r.scopeKey,r.reportingCurrency,r.newMoney,r.useAvailableCash,r.previewEvidenceVersion,r.excludedSellKeys??[]]);
     if(!pending.current||signature(pending.current)!==signature(request))pending.current=request;
     return pending.current;
@@ -137,7 +136,8 @@ export function NativeContributionPlanner({ scopeKey, currency, accounts }: { sc
   }
   const document = shown?.document;
   const result = document?.result;
-  const poolsPurchases = result?.context.version === CURRENCY_CONTRIBUTION_VERSION;
+  const revised = result?.context.version === CURRENCY_CONTRIBUTION_VERSION;
+  const poolsPurchases = revised || result?.context.version === "explainable_contribution_currency_v2";
   const frozenHoldings = new Map(document?.basis.input.rows.map(row => [row.allocationKey, row]));
   const nameFor = (key: string) => instrumentLabel({
     name: document?.basis.names[key],
@@ -153,16 +153,16 @@ export function NativeContributionPlanner({ scopeKey, currency, accounts }: { sc
   const journey = document ? {
     scope: document.request.scopeKey, amount: document.request.newMoney.amount,
     currency: document.request.newMoney.currency, reportingCurrency: document.request.reportingCurrency,
-    useCash: document.request.useAvailableCash, excludeSell: document.request.excludedSellKeys, beta,
-  } : { scope: scopeKey, amount: cash, currency: cashCurrency, reportingCurrency: currency, useCash, beta, excludeSell: excludedSales };
+    excludeSell: document.request.excludedSellKeys, beta,
+  } : { scope: scopeKey, amount: cash, currency: cashCurrency, reportingCurrency: currency, beta, excludeSell: excludedSales };
   const otherPlans = <>
     {loaded?.plans.length ? <section className={plannerStyles.saved}><CairnSectionTitle level="h3">{t("저장한 계획", "Saved plans")}</CairnSectionTitle>{loaded.plans.map(plan => <div key={plan.id} className={plannerStyles.savedRow}><a href={`#native-plan-${plan.id}`} onClick={() => { setShown({ document: plan.document, saved: true }); setError(""); }}>{time(plan.createdAt)} · {plan.document.result.context.profitCurrency} · {t("매수", "Buys")} {money(plan.document.result.buys, plan.document.result.context.reportingCurrency)}</a><span className={plannerStyles.savedActions}>{deleteId === plan.id ? <><CairnButton variant="secondary" type="button" disabled={saving || deleting} onClick={() => void remove(plan.id)}>{deleting ? t("삭제 중…", "Deleting…") : t("이 계획 삭제 확인", "Confirm plan deletion")}</CairnButton><CairnButton variant="secondary" type="button" disabled={deleting} onClick={() => setDeleteId(null)}>{t("취소", "Cancel")}</CairnButton></> : <CairnButton variant="secondary" type="button" disabled={saving || deleting} onClick={() => setDeleteId(plan.id)}>{t("계획 삭제", "Delete plan")}</CairnButton>}</span></div>)}</section> : null}
     {context && <ContributionNextSteps current="plan" journey={journey} />}
   </>;
   return <section className={styles.contribution} aria-label={t("추가 투자 계획", "Contribution plan")}>
     {!document && <>
-    {accounts && accounts.length > 0 && <nav className={plannerStyles.accounts} aria-label={t('투자할 계좌 선택', 'Choose an account to invest in')}>{accounts.map(account => <Link key={account.key} prefetch={false} aria-current={scopeKey === account.key ? 'page' : undefined} href={contributionJourneyHref('plan', {scope:account.key,amount:cash,currency:cashCurrency,reportingCurrency:currency,useCash,beta,excludeSell:scopeKey === account.key ? excludedSales : []})}>{account.label}</Link>)}</nav>}
-    {pathname === '/additional-contribution/plan' && <ContributionJourneyNav journey={{scope:scopeKey,amount:cash,currency:cashCurrency,reportingCurrency:currency,useCash,beta,excludeSell:excludedSales}} current="plan" returnHref={`${pathname}?${draftQuery}`} />}
+    {accounts && accounts.length > 0 && <nav className={plannerStyles.accounts} aria-label={t('투자할 계좌 선택', 'Choose an account to invest in')}>{accounts.map(account => <Link key={account.key} prefetch={false} aria-current={scopeKey === account.key ? 'page' : undefined} href={contributionJourneyHref('plan', {scope:account.key,amount:cash,currency:cashCurrency,reportingCurrency:currency,beta,excludeSell:scopeKey === account.key ? excludedSales : []})}>{account.label}</Link>)}</nav>}
+    {pathname === '/additional-contribution/plan' && <ContributionJourneyNav journey={{scope:scopeKey,amount:cash,currency:cashCurrency,reportingCurrency:currency,beta,excludeSell:excludedSales}} current="plan" returnHref={`${pathname}?${draftQuery}`} />}
     <CairnSectionTitle>{t("다음 투자금 나눠보기", "Plan a contribution")}</CairnSectionTitle>
     <p className={styles.note}>{t("실제 주문 없이 목표 비중에 맞춰 계산해요.", "Preview your target allocation without placing orders.")}</p>
     </>}
@@ -193,10 +193,10 @@ export function NativeContributionPlanner({ scopeKey, currency, accounts }: { sc
         formatAmount={value => money(value, result.context.reportingCurrency)}
         english={locale === "en"}
       />
-      {result.sales > 0 && result.priorityProceeds != null && <p>{t("재투자 매도대금", "Sale proceeds for reinvestment")} {money(result.priorityProceeds, result.context.reportingCurrency)} · {poolsPurchases ? t("현금으로 보관할 매도대금", "Sale proceeds kept in cash") : t("일반 재투자 B", "General reinvestment B")} {money(result.generalProceeds, result.context.reportingCurrency)}</p>}
+      {!revised && result.sales > 0 && result.priorityProceeds != null && <p>{t("재투자 매도대금", "Sale proceeds for reinvestment")} {money(result.priorityProceeds, result.context.reportingCurrency)} · {poolsPurchases ? t("현금으로 보관할 매도대금", "Sale proceeds kept in cash") : t("일반 재투자 B", "General reinvestment B")} {money(result.generalProceeds, result.context.reportingCurrency)}</p>}
       {!shown.saved && <div className={plannerStyles.resultActions}>{saveAction}</div>}
       <details className={styles.method}><summary>{t("종목별 비중 변화", "Weight changes by holding")}</summary>
-      {result.rows.map(row => <div className={styles.allocation} key={row.key}><strong>{nameFor(row.key)}{row.trimReason==="user_sale_excluded"?<small> · {t("매도 제외 · 이번 계산","Excluded from sales · this calculation")}</small>:null}</strong><span>{t("매수", "Buy")} {money(row.buy, result.context.reportingCurrency)} · {t("매도", "Sell")} {money(row.sell, result.context.reportingCurrency)}</span><small>{row.beforePct.toFixed(2)}% → {row.afterPct.toFixed(2)}% · {t("목표", "Target")} {row.targetPct}%</small></div>)}
+      {result.rows.map(row => <div className={styles.allocation} key={row.key}><strong>{nameFor(row.key)}{row.trimReason==="user_sale_excluded"?<small> · {t("매도 제외 · 이번 계산","Excluded from sales · this calculation")}</small>:null}</strong><span>{t("매수", "Buy")} {money(row.buy, result.context.reportingCurrency)} · {t("매도", "Sell")} {money(row.sell, result.context.reportingCurrency)}</span><small>{row.beforePct.toFixed(2)}% → {row.afterPct == null ? "—" : row.afterPct.toFixed(2) + "%"} · {t("목표", "Target")} {row.targetPct}%</small></div>)}
       </details>
       {result.modifierEvidence?<details className={styles.method}><summary>{t('감액·보충 계산 근거','Reduction and topup evidence')}</summary>
         <p>{result.minimumExecutionEvidenceAvailable
@@ -210,7 +210,11 @@ export function NativeContributionPlanner({ scopeKey, currency, accounts }: { sc
           <p>{Object.entries(row.modifierBreakdown.multipliers).map(([key, factor]) => {
             if (typeof factor !== 'object') return null;
             const names: Record<string,string> = {fx:t('환율','FX'), rc:t('위험기여','Risk contribution'), performance:t('성과','Performance'), regime:t('시장 국면','Market regime'), event:t('뉴스','News')};
-            return <span key={key}>{names[key]} {factor.status === 'unavailable' ? t('근거 부족 · 미적용','Missing evidence · not applied') : factor.status === 'not_applicable' ? t('적용 제외','Not applicable') : `×${factor.value.toFixed(2)}`} · </span>;
+            const label = factor.reason === 'no_new_conversion_required' ? t('같은 통화로 매수','Funded in the same currency')
+              : factor.reason === 'reverse_conversion_policy_unavailable' ? t('달러를 원화로 바꿀 때의 감액 기준 없음','No USD-to-KRW reduction rule')
+              : factor.status === 'unavailable' ? t('근거 부족 · 미적용','Missing evidence · not applied')
+              : factor.status === 'not_applicable' ? t('적용 제외','Not applicable') : `×${factor.value.toFixed(2)}`;
+            return <span key={key}>{names[key]} {label} · </span>;
           })}</p>
           <small>{row.modifierBreakdown.topupEligible?t('보충 적격','Eligible for topup'):t('보충 제외','Excluded from topup')} · {t('점수','Score')} {row.modifierBreakdown.topupScore.toFixed(2)}</small></div>:null)}
       </details>:null}
@@ -218,11 +222,10 @@ export function NativeContributionPlanner({ scopeKey, currency, accounts }: { sc
     </section> : null}
     {!document && (!scopeKey.startsWith("account:") ? <CairnStatus as="p" tone="neutral" role="status">{t("투자할 계좌 하나를 선택해 주세요.", "Choose one account to invest in.")}</CairnStatus> : !loaded ? loadFailed ? <RecoveryNotice kind="retry" scope={scopeKey} beta={beta} returnHref={returnHref} draft={recoveryDraft} onRetry={retryRead} details={t("투자 계획을 불러오지 못했어요. 입력한 투자금과 조건은 유지됩니다.", "Unable to load plans. Your investment amount and conditions are preserved.")} /> : <CairnStatus as="p" tone="neutral" role="status">{t("목표와 보유 정보를 확인하고 있어요.", "Checking targets and holdings.")}</CairnStatus> : !context ? <RecoveryNotice reasons={loaded.context.status === "blocked" ? [...(loaded.context.evidenceReasons ?? []), loaded.context.reason] : ["context_mismatch"]} scope={scopeKey} beta={beta} returnHref={returnHref} draft={recoveryDraft} onRetry={retryRead} /> : <CairnForm ref={formRef} onSubmit={calculate} noValidate className={styles.form}>
       <div className={styles.funds}><CairnField>{t("새 투자금", "New money")}<MoneyInput value={cash} onValueChange={value => { setCash(value); changed(); }} allowDecimals={cashCurrency === "USD"} aria-label={t("새 투자금", "New money")} placeholder="0" /></CairnField><CairnField>{t("투자금 통화", "Money currency")}<CairnSelect value={cashCurrency} onChange={event => { setCashCurrency(event.target.value as Currency); changed(); }}><option>KRW</option><option>USD</option></CairnSelect></CairnField></div>
-      {context.availableCash.length ? <CairnField className={styles.cashChoice}><CairnInput type="checkbox" checked={useCash} onChange={event => { setUseCash(event.target.checked); changed(); }} />{t("보유 현금도 사용", "Use available cash")} · {context.availableCash.map((fund, index) => <span key={`${fund.accountId}:${fund.currency}:${index}`}>{money(fund.amount, fund.currency)} </span>)}</CairnField> : null}
       <SaleExclusionPicker english={locale==="en"} value={excludedSales} disabled={saving||deleting} onChange={keys=>{setSaleDraft({key:saleKey,keys});changed();}} options={context.input.rows.filter(row=>Number(row.value.amount)>0).map(row=>({key:row.allocationKey,label:instrumentLabel({name:context.names[row.allocationKey],...(row.metadata as {ticker?:string;market?:string})}),detail:[(row.metadata as {accountName?:string; ticker?:string; market?:string})?.accountName??context.scopeLabel,(row.metadata as {ticker?:string})?.ticker,row.value.currency].filter(Boolean).join(" · ")}))}/>
       <details className={plannerStyles.targets}><summary>{t("목표 비중과 계산 기준", "Target weights and calculation rules")}</summary>
       <div className={plannerStyles.targetList}>{context.input.rows.map(row => <div key={row.allocationKey}><span>{instrumentLabel({name:context.names[row.allocationKey],...(row.metadata as {ticker?:string;market?:string})})}</span> <strong>{row.targetWeightBps / 100}%</strong></div>)}</div>
-      <p className={styles.note}>{t("손실 매도대금은 신규 투자금과 함께 배분하고, 수익 매도대금은 전액 현금으로 보관해요. 보합·손익 미확인은 목표 0% 전량매도면 재투자하고, 부분매도면 현금으로 남겨요.", "Loss-sale proceeds and new funds share one allocation. Profitable sales stay in cash. Breakeven or unknown sales fund purchases on a zero-target exit and stay in cash on a partial trim.")}</p>
+      <p className={styles.note}>{t("입력한 예산으로 신규 투입액을 정한 뒤, 이번 매도대금을 합쳐 목표 비중까지 배분해요. 이 화면은 주문 수량과 비용을 반영하기 전의 금액 추정이에요.", "New funding is sized first. Proceeds from this plan are then allocated toward targets. This amount estimate precedes lot sizing and trading costs.")}</p>
       </details>
       <Link href={targetsHref}>{t("승인된 목표 비중 변경 →", "Edit approved targets →")}</Link>
       <div className={plannerStyles.actions}>

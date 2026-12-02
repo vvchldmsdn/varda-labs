@@ -49,11 +49,13 @@ describe("public demo is an isolated deterministic product projection", () => {
     const first = contribution.buildDemoContribution(holdingRows, 1_000_000);
     const second = contribution.buildDemoContribution(holdingRows, 2_000_000);
     const equal = contribution.buildDemoContribution(holdingRows, 1_000_000, true);
+    // All ten investments buy. Their exact whole-won target mix repeats every 10,000 won.
+    assert.deepEqual([first.totalAllocatedKrw,second.totalAllocatedKrw],[993700,1993700]);
     for (const plan of [first, second, equal]) {
       assert.ok(plan);
       assert.equal(plan.totalAvailableFundsKrw, plan.cashAmountKrw + plan.priorityProceedsKrw);
       assert.equal(plan.totalAllocatedKrw + plan.residualCashKrw, plan.totalAvailableFundsKrw);
-      assert.equal(plan.postTopupTotalKrw, plan.currentPortfolioTotalKrw + plan.cashAmountKrw - plan.generalProceedsKrw);
+      assert.equal(plan.postTopupTotalKrw, plan.currentPortfolioTotalKrw + plan.newBudgetKrw);
       assert.equal(plan.totalTrimProceedsKrw, plan.priorityProceedsKrw + plan.generalProceedsKrw);
       assert.equal(plan.ma120Evidence.usableCount, 0);
       assert.ok(plan.rows.every(row => (row.trimAmountKrw === 0 || row.allocationKrw === 0) && row.maEffectiveMultiplier === 1));
@@ -61,7 +63,8 @@ describe("public demo is an isolated deterministic product projection", () => {
     }
     assert.notDeepEqual(first.rows.map(row => row.allocationKrw), second.rows.map(row => row.allocationKrw));
     assert.notDeepEqual(first.rows.map(row => row.allocationKrw), equal.rows.map(row => row.allocationKrw));
-    assert.ok(equal.generalProceedsKrw > 0, "unknown-cost partial sale proceeds are retained");
+    assert.ok(equal.priorityProceedsKrw > 0);
+    assert.equal(equal.generalProceedsKrw, 0, "sale reinvestment is independent of cost basis");
   });
   it("retains execution and rule receipts in both public preview projections", () => {
     const { holdingRows } = demo.buildDemoPortfolio();

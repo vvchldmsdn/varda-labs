@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compareContribution, evaluateContributionScenario, prepareContributionComparison } from '../src/lib/contribution-comparison.ts';
+import { calculateExplainableAdditionalContribution } from '../src/lib/additional-contribution-policy-engine.ts';
 import { contributionComparisonPreview } from '../src/lib/contribution-comparison-preview.ts';
 import { unavailableContributionModifiers } from '../src/lib/additional-contribution-modifiers.ts';
 
@@ -34,6 +35,18 @@ test('both advantage and opportunity cost are visible, never guaranteed savings'
   assert.ok(evaluateContributionScenario(result,{pricePct:-10,usdKrwPct:0}).gap>0);
   assert.ok(evaluateContributionScenario(result,{pricePct:10,usdKrwPct:0}).gap<0);
 });
+test('held targets stay unpurchased in all three arms and FX is applied only by the common engine', () => {
+  const basis=base();
+  basis.rows=basis.rows.map((row,i)=>({...row,buyHold:i===0}));
+  const result=ready(compareContribution(basis,'1000000'));
+  for(const plan of [result.ratio,result.aligned,result.adjusted]) assert.equal(plan.amounts.voo,0);
+  assert.equal(result.ratio.cash,500000);
+  const expected=calculateExplainableAdditionalContribution({rows:basis.rows.map(row=>({...row,settlementCurrency:row.metadata.currency})),
+    cashAmountKrw:1000000,buyOnly:true,minimumExecutionRatioPct:0,trimDriftThresholdPct:12,modifiers:basis.modifiers});
+  assert.equal(expected.status,'ready');
+  assert.deepEqual(result.adjusted.amounts,Object.fromEntries(expected.rows.map(row=>[row.allocationKey,row.allocationKrw])));
+  assert.equal(result.adjusted.cash,expected.residualCashKrw);
+});
 test('USD value compounds price and currency once; KRW funds stay flat', () => {
   const result=ready(compareContribution(base(),'1000000'));
   const value=evaluateContributionScenario(result,{pricePct:10,usdKrwPct:10});
@@ -44,6 +57,8 @@ test('USD funding disables entry FX penalty and preserves dollar residual exposu
   assert.equal(result.budget,1350013.5);
   assert.equal(sum(result.ratio),1350013.5);assert.equal(result.ratio.cash,.5);
   assert.ok(result.evidence.every(row=>row.fx===1));
+  assert.equal(result.evidence.find(row=>row.key==='voo').fxStatus,'not_applicable');
+  assert.equal(result.evidence.find(row=>row.key==='kodex').fxStatus,'unavailable');
   const fx=evaluateContributionScenario(result,{pricePct:0,usdKrwPct:10});
   const krw=result.adjusted.amounts.kodex;
   assert.ok(Math.abs(fx.adjusted-((result.budget-krw)*1.1+krw))<1e-7);

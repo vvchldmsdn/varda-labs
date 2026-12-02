@@ -1,6 +1,7 @@
 import "server-only";
 import { isKrxGoldManualAssetCandidate } from "@/lib/market-data/manual-asset-price";
 import { currentManualGold } from "@/lib/market-data/current-manual-gold";
+import { readContributionBuyHold } from "../../lib/contribution-buy-hold.ts";
 import { isCollectionPriceSource } from '@/lib/quote-time-basis';
 import { getReadOnlyTenantPortfolioDashboardSources } from "./portfolio-dashboard";
 import type { TenantContext } from "@/lib/session-resolver-contract";
@@ -19,7 +20,7 @@ import { fxFactor } from "@/lib/currency-valuation";
 import { getTwelveDataServerConfig, requestTwelveDataEvidence, readTwelveDataEvidence, resolveTwelveDataTarget, requestTwelveDataHistoricalFx, readTwelveDataHistoricalFx, readTwelveDataSplitRisk, requestTwelveDataSplitRisk } from "@/lib/market-data/twelve-data-service";
 
 /** Preserve native decimal quantities/prices. Existing account/asset ownership predicates remain authoritative. */
-export async function getTrackedCurrencyEvidence(tenant: TenantContext, scope: PortfolioAnalysisScope, reporting: Currency, options: { asOf?: Date; collect?: boolean; investmentsOnly?: boolean; currentOnly?: boolean } = {}): Promise<TrackedPortfolioEvidence & { contributionPolicy: ReturnType<typeof resolveAdditionalContributionPolicyParameters> }> {
+export async function getTrackedCurrencyEvidence(tenant: TenantContext, scope: PortfolioAnalysisScope, reporting: Currency, options: { asOf?: Date; collect?: boolean; investmentsOnly?: boolean; currentOnly?: boolean } = {}): Promise<TrackedPortfolioEvidence & { contributionPolicy: ReturnType<typeof resolveAdditionalContributionPolicyParameters> & { buyHoldAssetIds?: string[] } }> {
   const now = options.asOf ?? new Date();
   if (!Number.isFinite(now.getTime()) || now.getTime() > Date.now()) throw new Error("currency_valuation_time_invalid");
   // Page reads never create live-price or spot-FX demand. Explicit collection remains opt-in.
@@ -31,7 +32,7 @@ export async function getTrackedCurrencyEvidence(tenant: TenantContext, scope: P
   if (sources.assetRows.some(asset => asset.canonicalOwnerUserId !== tenant.ownerUserId)) throw new Error("currency_owner_scope_mismatch");
   const at = now.toISOString();
   const positions = await Promise.all(sources.assetRows.map(async (asset): Promise<TrackedNativePosition> => {
-    const base = { id: asset.id, ownerId: asset.canonicalOwnerUserId ?? "", name: asset.name, ticker: asset.ticker, market: asset.market, observation: null, cost: null };
+    const base = { id: asset.id, ownerId: asset.canonicalOwnerUserId ?? "", accountId: asset.accountId, name: asset.name, ticker: asset.ticker, market: asset.market, observation: null, cost: null };
     if (options.investmentsOnly && isKrxGoldManualAssetCandidate({...asset, accountCode:asset.account})) {
       const checkpoint = asset.priceSource === null
         ? await (await import("./manual-gold-checkpoint")).latestGoldCheckpoint(tenant, asset.accountId, asset.id, serviceDate) : [];
@@ -145,7 +146,12 @@ export async function getTrackedCurrencyEvidence(tenant: TenantContext, scope: P
   if (!options.currentOnly && !options.investmentsOnly && projected.realizedTrades?.length) {
     projected.realizedFx = await readRecordedSaleFx(projected.realizedTrades,at).catch(() => undefined);
   }
-  return { ...(options.investmentsOnly ? currentInvestmentEvidence(projected, ledger, sources.assetRows, selection) : projected), contributionPolicy: resolveAdditionalContributionPolicyParameters(sources.settingsRows[0]) };
+  const holdFlags = new Map(sources.accountRows.map(account => [account.id, account.contributionBuyHolds]));
+  const buyHoldAssetIds = sources.assetRows.filter(asset => holdFlags.has(asset.accountId) && readContributionBuyHold(
+    holdFlags.get(asset.accountId), {assetId: asset.id, market: asset.market, ticker: asset.ticker, currency: asset.currency},
+  )).map(asset => asset.id);
+  return { ...(options.investmentsOnly ? currentInvestmentEvidence(projected, ledger, sources.assetRows, selection) : projected),
+    contributionPolicy: {...resolveAdditionalContributionPolicyParameters(sources.settingsRows[0]), ...(buyHoldAssetIds.length ? {buyHoldAssetIds} : {})} };
 }
 
 function usExchangeDate(at: string) {

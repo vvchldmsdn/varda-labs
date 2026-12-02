@@ -24,27 +24,23 @@ export function validNativeContributionRequest(value: unknown): value is NativeC
 }
 export function buildNativeContributionPlan(context: NativeContributionContextResult, request: NativeContributionRequest) {
   if (!validNativeContributionRequest(request)) return { status: "blocked" as const, reason: "invalid_request" };
+  if (request.useAvailableCash) return { status: "blocked" as const, reason: "use_input_budget_only" };
   if (context.status !== "ready") return context;
   if (context.scopeKey !== request.scopeKey || context.input.reportingCurrency !== request.reportingCurrency) return { status: "blocked" as const, reason: "context_mismatch" };
-  if (context.input.modifiers) {
-    const holdingAccounts = context.input.rows.map(row => (row.metadata as { accountId?: string } | null)?.accountId);
-    const selectedCash = request.useAvailableCash ? context.availableCash.filter(fund => Decimal.from(fund.amount).compare(0) > 0) : [];
-    const fundingAccounts = [...holdingAccounts, ...selectedCash.map(fund => fund.accountId)];
-    if (fundingAccounts.some(id => !id) || new Set(fundingAccounts).size > 1) return { status: 'blocked' as const, reason: 'choose_account_for_funding' };
+  const accounts = new Set(context.input.rows.map(row => (row.metadata as { accountId?: string } | null)?.accountId));
+  const account = context.scopeKey.startsWith("account:") ? context.scopeKey.slice(8) : null;
+  if (accounts.size > 1 || (account && [...accounts].some(id => id && id !== account)) || (!account && (accounts.has(undefined) || accounts.size !== 1))) {
+    return { status: "blocked" as const, reason: "choose_account_for_funding" };
   }
   const selection = parseSaleExclusionKeys(request.excludedSellKeys);
   if (!selection.ok || selection.keys.some(key=>!context.input.rows.some(row=>row.allocationKey===key))) return {status:"blocked" as const,reason:"invalid_sale_exclusions"};
   request = canonicalNativeContributionRequest(request);
   const amount = Decimal.from(request.newMoney.amount);
-  const funds: ContributionMoneyEvidence[] = [
-    ...(amount.compare(0) > 0 ? [{ amount: amount.toExactString(), currency: request.newMoney.currency, at: context.input.asOf, source: "user_new_contribution", kind: "new_money" as const }] : []),
-    ...(request.useAvailableCash ? context.availableCash : []),
-  ];
-  // Zero new cash still permits a funded rebalance from planned sale proceeds.
-  if (!funds.length) funds.push({ amount: "0", currency: request.newMoney.currency, at: context.input.asOf, source: "user_new_contribution", kind: "new_money" });
+  const funds: ContributionMoneyEvidence[] = [{ amount: amount.toExactString(), currency: request.newMoney.currency,
+    at: context.input.asOf, source: "user_new_contribution", kind: "new_money" }];
   const result = calculateCurrencyContribution({ ...context.input, funds, ...(selection.keys.length?{excludedSellKeys:selection.keys}:{}) });
   if (result.status !== "ready") return result;
-  return { status: "ready" as const, document: { version: "native_contribution_plan_v1" as const, request, basis: context, result } };
+  return { status: "ready" as const, document: { version: "native_contribution_plan_v1" as const, request, basis: { ...context, availableCash: [] }, result } };
 }
 
 export function canonicalNativeContributionRequest(request:NativeContributionRequest):NativeContributionRequest {const {excludedSellKeys,...rest}=request;const parsed=parseSaleExclusionKeys(excludedSellKeys);return parsed.ok&&parsed.keys.length?{...rest,excludedSellKeys:parsed.keys}:rest;}

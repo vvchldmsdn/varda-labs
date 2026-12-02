@@ -13,16 +13,16 @@ const owner='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', other='bbbbbbbb-bbbb-4bbb-8b
 const asset='44444444-4444-4444-8444-444444444444', second='55555555-5555-4555-8555-555555555555', at='2026-09-01T00:00:00.000Z';
 const lot={amount:'400',currency:'USD',at,source:'user_native_ledger',remaining:{n:'1',d:'1'}};
 function basis(reportingCurrency='USD') {
-  const row=(id,value,target,costLots)=>({ allocationKey:id,assetType:'stock',buyable:true,targetWeightBps:target,maRuleEnabled:true,maAssetClass:'large_growth',ma120Evidence:{status:'below_ma',distanceFromMaPct:-10},maBasis:{priceCurrency:'USD',averageCurrency:'USD',priceBasis:'raw',averageBasis:'raw'},metadata:{accountId:account},value:{amount:value,currency:'USD',at,source:'kis'},cost:null,costLots });
+  const row=(id,value,target,costLots)=>({ allocationKey:id,assetType:'stock',buyable:true,targetWeightBps:target,maRuleEnabled:true,maAssetClass:'large_growth',ma120Evidence:{status:'below_ma',distanceFromMaPct:-10},maBasis:{priceCurrency:'USD',averageCurrency:'USD',priceBasis:'raw',averageBasis:'raw'},metadata:{accountId:account, market:'us',ticker:null},value:{amount:value,currency:'USD',at,source:'kis'},cost:null,costLots });
   return {status:'ready',scopeKey:'all',scopeLabel:'All',policy:{version:'approved_v1',revision:3,universeHash:'u',vectorHash:'v',effectiveServiceDate:'2026-09-01'},nativeSequences:{[account]:1},names:{[asset]:'A',[second]:'B'},availableCash:[{amount:'20.25',currency:'USD',at,source:'native_ledger_cash',kind:'native_cash',accountId:account}],input:{reportingCurrency,asOf:at,fx:[{base:'USD',quote:'KRW',rate:'1400',observedAt:at,fetchedAt:at,source:'reference',kind:'daily_reference'}],maxFxAgeMs:86400000,trimDriftThresholdPct:12,minimumExecutionRatioPct:85,rows:[row(asset,'900',5000,[lot]),row(second,'100',5000,null)]}};
 }
-const input=(patch={})=>({id:randomUUID(),scopeKey:'all',reportingCurrency:'USD',newMoney:{amount:'10.01',currency:'USD'},useAvailableCash:true,...patch});
+const input=(patch={})=>({id:randomUUID(),scopeKey:'all',reportingCurrency:'USD',newMoney:{amount:'10.01',currency:'USD'},useAvailableCash:false,...patch});
 const request=(method,body,url='https://local.test/api/native-contribution-plans')=>new Request(url,{method,headers:{origin:'https://local.test','content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
 const pg=new PGlite(); let route,queries,tenant,subject,context,reads,beforeWrite,failDelete;
 before(async()=>{
   await pg.exec(`create role varda_tenant_app; create table app_users(id uuid primary key,status text); insert into app_users values('${owner}','active'),('${other}','active'); create table accounts(id uuid primary key,canonical_owner_user_id uuid,native_state jsonb,is_active boolean default true); grant select on accounts to varda_tenant_app;`);
   await pg.exec(`create table portfolio_target_policy_revisions(canonical_owner_user_id uuid,lifecycle_status text,scope_kind text,scope_account_id uuid,scope_portfolio_group_id uuid,approval_revision integer,universe_hash text,vector_hash text,policy_version text); grant select on portfolio_target_policy_revisions to varda_tenant_app; alter table portfolio_target_policy_revisions enable row level security; create policy owner_read on portfolio_target_policy_revisions for select to varda_tenant_app using(canonical_owner_user_id=nullif(current_setting('app.current_user_id',true),'')::uuid);`);
-  for(const file of ['0045_investment_plans.sql','0053_native_contribution_plans.sql']) await pg.exec(readFileSync(new URL('../drizzle/'+file,import.meta.url),'utf8'));
+  for(const file of ['0045_investment_plans.sql','0053_native_contribution_plans.sql','0071_contribution_buy_holds.sql']) await pg.exec(readFileSync(new URL('../drizzle/'+file,import.meta.url),'utf8'));
   const sql={transaction:async build=>{
     const commands=build({query:(text,params=[])=>({text,params})});
     if(failDelete && commands.some(command=>command.text.startsWith('delete from native_contribution_plans'))) { failDelete=false;throw new Error('temporary delete failure'); }
@@ -47,7 +47,8 @@ async function asTenant(sql,params=[],who=owner) {return pg.transaction(async tx
 it('preserves native funds, cost lots, planned sales and USD cents with the existing policy engine',()=>{
   const plan=buildNativeContributionPlan(basis(),input());assert.equal(plan.status,'ready');
   const result=plan.document.result;
-  assert.equal(result.context.profitCurrency,'USD'); assert.equal(result.context.originalFunds[0].amount,'10.01'); assert.equal(result.context.originalFunds[1].amount,'20.25');
+  assert.equal(result.context.profitCurrency,'USD'); assert.equal(result.context.originalFunds[0].amount,'10.01'); assert.equal(result.context.originalFunds.length,1);
+  assert.equal(buildNativeContributionPlan(basis(),input({useAvailableCash:true})).reason,'use_input_budget_only');
   assert.deepEqual(result.context.originalCosts[0].costLots,[lot]);assert.ok(result.sales>0);assert.ok(result.context.plannedSaleProceeds.length>0);
   assert.equal(result.context.plannedSaleProceeds[0].currency,'USD');assert.equal(result.rows[1].sell,0);
   assert.ok(Math.abs(result.available-result.buys-result.remainingCash)<0.000001);
@@ -57,16 +58,16 @@ it('preserves native funds, cost lots, planned sales and USD cents with the exis
   for(const amount of ['1.001','NaN','1e3','1,000','-1']) assert.equal(validNativeContributionRequest(input({newMoney:{amount,currency:'USD'}})),false);
   assert.equal(validNativeContributionRequest({...input(),rows:[]}),false);
 });
-it('saves profitable-sale proceeds as cash when a rebalance has zero new funding',async()=>{
+it('reinvests profitable sale proceeds once with a zero input budget',async()=>{
   context.input.rows.forEach(row=>{row.maRuleEnabled=false;});
   const command=input({newMoney:{amount:'0',currency:'USD'},useAvailableCash:false});
   assert.equal(validNativeContributionRequest(command),true);
   const preview=buildNativeContributionPlan(context,command);
   assert.equal(preview.status,'ready');
   // USD 900 + 100, with a 50% target and 105% landing: sell 900 - 525 = 375.
-  assert.deepEqual(preview.document.result.rows.map(row=>[row.sell,row.buy]),[[375,0],[0,0]]);
-  assert.equal(preview.document.result.available,0);
-  assert.equal(preview.document.result.generalProceeds,375);
+  assert.deepEqual(preview.document.result.rows.map(row=>[row.sell,row.buy]),[[375,0],[0,375]]);
+  assert.equal(preview.document.result.available,375);
+  assert.equal(preview.document.result.generalProceeds,0);
   assert.equal(preview.document.result.remainingCash,0);
   const saved=await queries.saveNativeContributionPlan({ownerUserId:owner},command);
   assert.equal(saved.status,'created');
@@ -88,7 +89,7 @@ it('recomputes on the server and stores an immutable plan with idempotent retry 
   const original=structuredClone(saved.document);context.input.rows[0].value.amount='1200';context.input.reportingCurrency='KRW';
   const readBefore=reads;assert.equal((await route.POST(request('POST',body))).status,200);assert.equal(reads,readBefore);
   assert.deepEqual((await queries.listNativeContributionPlans({ownerUserId:owner}))[0].document,original);
-  assert.equal((await route.POST(request('POST',{...body,request:{...body.request,useAvailableCash:false}}))).status,409);
+  assert.equal((await route.POST(request('POST',{...body,request:{...body.request,newMoney:{...body.request.newMoney,amount:"12"}}}))).status,409);
   assert.equal((await pg.query('select count(*)::int n from native_contribution_plans')).rows[0].n,1);
   assert.equal((await pg.query('select native_state from accounts')).rows[0].native_state.sequence,1);
   assert.equal(response.headers.get('cache-control'),'private, no-store');
@@ -119,6 +120,13 @@ it('fails closed for changed holdings, missing approved targets and unknown scop
   context={status:'blocked',reason:'approved_targets_required'};assert.equal((await queries.saveNativeContributionPlan({ownerUserId:owner},input())).reason,'approved_targets_required');
   context={status:'blocked',reason:'scope_unavailable'};assert.equal((await queries.saveNativeContributionPlan({ownerUserId:owner},input())).reason,'scope_unavailable');
   assert.equal((await pg.query('select count(*)::int n from native_contribution_plans')).rows[0].n,0);
+});
+it('rejects a frozen plan when its holding is put on buy hold after reading the basis',async()=>{
+  const key=JSON.stringify(['us','USD',second]);
+  beforeWrite=()=>pg.query('update accounts set contribution_buy_holds=$1::jsonb where id=$2',[JSON.stringify({[key]:true}),account]);
+  const result=await queries.saveNativeContributionPlan({ownerUserId:owner},input());
+  assert.equal(result.status,'conflict');
+  assert.equal((await queries.listNativeContributionPlans({ownerUserId:owner})).length,0);
 });
 it('rejects saving after an account closes even when its native sequence is unchanged',async()=>{
   beforeWrite=async()=>{await pg.query('update accounts set is_active=false where id=$1',[account]);};
@@ -197,7 +205,7 @@ it('renders a saved USD decision on a KRW page without changing its frozen resul
   const saved=buildNativeContributionPlan(basis(),input()).document;
   const original=structuredClone(saved);
   let position=0;
-  const values=[{context:{...basis('KRW'),scopeKey:'account:'+account},sessionKey:'fixture',plans:[{id:saved.request.id,createdAt:at,document:saved}]},'', 'KRW',false,{document:saved,saved:true},'',false];
+  const values=[{context:{...basis('KRW'),scopeKey:'account:'+account},sessionKey:'fixture',plans:[{id:saved.request.id,createdAt:at,document:saved}]},'', 'KRW',{document:saved,saved:true},'',false];
   const [ui]=await importUiWithPorts(['src/components/native-contribution-planner.tsx'],{
     react:{useState:()=>[values[position++],()=>{}],useRef:()=>({current:null}),useEffect:()=>{}},
     'next/link':{default:({href,children})=>createElement('a',{href},children)},

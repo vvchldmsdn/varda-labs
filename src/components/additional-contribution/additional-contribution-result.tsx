@@ -8,6 +8,7 @@ import { AdditionalContributionLogicDialog } from "@/components/additional-contr
 import styles from "./contribution-workspace.module.css";
 import {
   buildAdditionalContributionView,
+  formatContributionPercent as formatPercent,
   type AdditionalContributionResultPreview,
   type AdditionalContributionResultRow,
 } from "@/lib/additional-contribution-view";
@@ -93,7 +94,7 @@ export function AdditionalContributionFlowScene({
             label="목표 거리"
             value={`${formatPercent(view.targetDistanceBeforePct)} → ${formatPercent(view.targetDistanceAfterPct)}`}
             detail={
-              view.targetDistanceImprovementPct > 0
+              view.targetDistanceImprovementPct === null ? "—" : view.targetDistanceImprovementPct > 0
                 ? `${formatPercent(view.targetDistanceImprovementPct)}p 가까워짐`
                 : view.targetDistanceImprovementPct < 0
                   ? `${formatPercent(-view.targetDistanceImprovementPct)}p 멀어짐`
@@ -123,7 +124,7 @@ export function AdditionalContributionWeightScene({
     ...preview.rows.flatMap((row) => [
       row.currentWeightPct,
       row.targetWeightPct,
-      row.postTopupWeightPct,
+      ...(row.postTopupWeightPct === null ? [] : [row.postTopupWeightPct]),
     ]),
   );
 
@@ -259,11 +260,11 @@ function WeightRow({
           style={{ left: position(row.targetWeightPct) }}
           title={`목표 ${formatPercent(row.targetWeightPct)}`} as="div" en={{"title": portfolioEnglish(`목표 ${formatPercent(row.targetWeightPct)}`)}}
         />
-        <LocalizedElement
+        {row.postTopupWeightPct !== null && <LocalizedElement
           className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--brand)] ring-2 ring-[var(--paper)]"
           style={{ left: position(row.postTopupWeightPct) }}
           title={`투입 후 ${formatPercent(row.postTopupWeightPct)}`} as="div" en={{"title": portfolioEnglish(`투입 후 ${formatPercent(row.postTopupWeightPct)}`)}}
-        />
+        />}
       </LocalizedElement>
       <div className="flex items-baseline justify-between gap-4 md:block md:min-w-32 md:text-right">
         <p className={`text-base font-medium tabular-nums ${row.action === "trim" ? "text-[var(--negative)]" : "text-[var(--brand)]"}`}>
@@ -313,9 +314,6 @@ function formatKrw(value: number) {
   }).format(value);
 }
 
-function formatPercent(value: number) {
-  return `${value.toFixed(2)}%`;
-}
 
 function formatDate(value: string | null) {
   return value ? value.slice(0, 10).replaceAll("-", ".") : "-";

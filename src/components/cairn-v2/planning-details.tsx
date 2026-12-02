@@ -7,9 +7,9 @@ import { contributionJourneyHref, type ContributionJourney } from '@/lib/contrib
 import { betaHref } from '@/lib/cairn-v2/navigation';
 import { Button as CairnButton, Field as CairnField, Form as CairnForm, FormActions as CairnFormActions, Input, Status as CairnStatus, InfoDisclosure } from "@/components/cairn-ui";
 
-import { cashWalletsForOptions, ContributionOrderOptions } from "./contribution-order-options";
+import { ContributionOrderOptions } from "./contribution-order-options";
 import { useContributionOrderPlan } from "./contribution-order-context";
-import { validContributionOrderRule, validContributionWalletAmount, type ContributionOrderSettings } from "@/lib/cairn-v2/contribution-order-plan";
+import { validContributionOrderRule, type ContributionOrderSettings } from "@/lib/cairn-v2/contribution-order-plan";
 import {parseSaleExclusionKeys} from "@/lib/additional-contribution-sale-exclusions";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useI18n } from "@/components/i18n/locale-provider";
@@ -62,26 +62,23 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
   const amount = draft.key === queryKey ? draft.amount : submitted;
   const excludedSales = draft.key === queryKey ? draft.keys : committedKeys;
   const floor = draft.key === queryKey ? draft.floor : submittedFloor;
-  const [signDraft, setSignDraft] = useState<{key: string; value: string} | null>(null);
-  const signs = signDraft?.key === queryKey ? signDraft.value : context.pnl ?? "";
   const read = view.domain?.planning?.contribution;
-  const {settings, setSettings} = useContributionOrderPlan(read?.orderBasis);
+  const {settings, setSettings, orderResult} = useContributionOrderPlan(read?.orderBasis);
   const [orderDraft, setOrderDraft] = useState<{key: string; settings: ContributionOrderSettings} | null>(null);
   const orders = orderDraft?.key === queryKey ? orderDraft.settings : settings;
   const ordersChanged = orders !== settings;
   const [orderError, setOrderError] = useState("");
-  const changedInputs = signs !== (context.pnl ?? "") || amount !== submitted || floor !== submittedFloor || JSON.stringify(excludedSales) !== JSON.stringify(committedKeys);
+  const changedInputs = amount !== submitted || floor !== submittedFloor || JSON.stringify(excludedSales) !== JSON.stringify(committedKeys);
   const dirty = changedInputs || ordersChanged;
   const input = parseContributionInput(submitted);
   const pending = context.currency === "KRW" && input.state === "ready" &&
     (view.domain?.state === "loading" || (read != null && read.inputKrw !== input.amount));
-  const result = !dirty && !pending && read?.state === "ready" ? read.result : null;
+  const result = !dirty && !pending && read?.state === "ready" ? orderResult?.strategy ?? read.result : null;
   const [editorKey, setEditorKey] = useState<string | null>(null);
   const [validate, setValidate] = useState(false);
   const showForm = !result || editorKey === queryKey;
   const invalid = validate && parseContributionInput(amount).state !== "ready";
   const invalidFloor = validate && !parseMinimumBuyPct(floor || undefined).ok;
-  const hasValuationFx = read?.orderBasis?.usdKrw != null;
   const calculatedFloor = read?.result?.calculationParameters?.minimumExecutionRatioPct;
   const savedFloor = !submittedFloor ? calculatedFloor : undefined;
   const receiptRef = useRef<HTMLHeadingElement>(null);
@@ -96,7 +93,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
 
   function edit(nextAmount: string, keys: string[], nextFloor = floor) {
     setDraft({ key: queryKey, amount: nextAmount, keys, floor: nextFloor });
-    onEdit?.(signs !== (context.pnl ?? "") || ordersChanged || nextAmount !== submitted || nextFloor !== submittedFloor || JSON.stringify(keys) !== JSON.stringify(committedKeys));
+    onEdit?.(ordersChanged || nextAmount !== submitted || nextFloor !== submittedFloor || JSON.stringify(keys) !== JSON.stringify(committedKeys));
   }
 
   function calculate(event: FormEvent) {
@@ -120,25 +117,19 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
       setOrderError(t(`${invalidOption.label}의 주문 단위, 최소 매수액과 수수료를 확인해 주세요.`, `Check order increments, minimum purchase and fees for ${invalidOption.label}.`));
       return;
     }
-    const invalidWallet = orders.useCashLimits && cashWalletsForOptions(read?.orderOptions ?? [], hasValuationFx)
-      .find(wallet => !validContributionWalletAmount(orders.cashByWallet[wallet.walletKey], wallet.currency));
-    if (invalidWallet) {
-      setOrderError(t(`${invalidWallet.accountName}의 ${invalidWallet.currency} 가용 현금을 확인해 주세요.`, `Check available cash in ${invalidWallet.currency} for ${invalidWallet.accountName}.`));
-      return;
-    }
     if (ordersChanged) setSettings(orders);
-    setSignDraft(null);
+
     setOrderDraft(null);
     setOrderError("");
     const minBuyPct = parsedFloor.value?.toString();
-    const nextContext = { ...context, pnl: signs || undefined, cashAmountKrw: amount, excludeSell: excludedSales.length ? excludedSales : undefined, minBuyPct };
+    const nextContext = { ...context, pnl: undefined, cashAmountKrw: amount, excludeSell: excludedSales.length ? excludedSales : undefined, minBuyPct };
     const nextKey = requestKey(nextContext);
     setDraft({ key: nextKey, amount, keys: excludedSales, floor: minBuyPct ?? "" });
     focusAfterCalculate.current = nextKey;
     setEditorKey(null);
     setValidate(false);
     onEdit?.(false);
-    if (onCalculate) onCalculate(amount, excludedSales, minBuyPct, signs || undefined);
+    if (onCalculate) onCalculate(amount, excludedSales, minBuyPct);
     else setContext(nextContext);
   }
 
@@ -150,7 +141,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
     sell: row.trimAmountKrw, buy: row.allocationKrw,
   }));
   const baseAllocation = result?.rows.reduce((sum, row) => sum + row.strategicAllocationKrw, 0) ?? 0;
-  const gapReserve = result ? Math.max(0, result.totalAvailableFundsKrw - baseAllocation) : 0;
+  const gapReserve = result ? Math.max(0, (result.buyBudgetKrw ?? result.totalAvailableFundsKrw) - baseAllocation) : 0;
   const ruleReserve = result ? Math.max(0, baseAllocation - result.totalAllocatedKrw) : 0;
   const minimumTopup = result?.rows.reduce((sum, row) =>
     sum + (row.ruleSteps?.find(step => step.rule === "minimum")?.deltaKrw ?? 0), 0) ?? 0;
@@ -183,10 +174,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
           ? t("0~100 사이의 비율을 소수 둘째 자리까지 입력해 주세요.", "Enter 0–100 with up to two decimal places.")
           : t("새 투자금 중 매수할 최소 비율이에요. 재투자할 매도대금은 전액을 더해요.", "This is the minimum share of new money to invest. Reinvestable sale proceeds are added in full.")}</p>
       </div>
-      <ContributionOrderOptions signs={signs} onSigns={value => {
-        setSignDraft({key: queryKey, value});
-        onEdit?.(true);
-      }} options={read?.orderOptions ?? []} allowFx={hasValuationFx} settings={orders} excluded={excludedSales}
+      <ContributionOrderOptions options={read?.orderOptions ?? []} settings={orders} excluded={excludedSales}
         onSettings={next => {
           setOrderDraft({key:queryKey, settings:next});
           setOrderError("");
@@ -197,7 +185,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
       <CairnFormActions className={presentation.submitRow}>
         <CairnButton variant="primary" className={presentation.calculate} type="submit" disabled={context.currency !== "KRW"}>{t("배분 계산", "Calculate allocation")}</CairnButton>
         {read?.state === "ready" && <CairnButton variant="bare" type="button" onClick={() => {
-          setSignDraft(null);
+
           edit(submitted, committedKeys, submittedFloor);
           setOrderDraft(null);
           setOrderError("");
@@ -228,23 +216,19 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
       </div>
       {read?.orderBasis && <details className={presentation.evidence}>
         <summary>{result.totalTrimProceedsKrw > 0 ? t("매도 계획·수수료·남는 현금", "Sales, fees and remaining cash") : t("수수료와 남는 현금", "Fees and remaining cash")}</summary>
-        <ContributionOrderPreview basis={read.orderBasis} preview={result} formatWon={formatWon}
-          onIncludeCash={updated => {
-            onEdit?.(false);
-            if (onCalculate) onCalculate(updated, committedKeys, submittedFloor || undefined, context.pnl);
-            else setContext({...context,cashAmountKrw:updated});
-          }} />
+        <ContributionOrderPreview basis={read.orderBasis} preview={result} formatWon={formatWon} />
       </details>}
       <details className={presentation.evidence}>
         <summary>{t("배분 기준과 목표 비중", "Allocation rules and target weights")}</summary>
         <dl className={presentation.allocationBasis}>
+          {result.newBudgetKrw != null && <div><dt>{t("이번 입력에서 투입할 예산", "Planned use of input budget")}</dt><dd>{formatWon(result.newBudgetKrw)}</dd></div>}
           {calculatedFloor != null && <div><dt>{t("최소 매수비율", "Minimum buy ratio")}</dt><dd>{calculatedFloor}%</dd></div>}
           <div><dt>{t("기본 배분", "Base allocation")}</dt><dd>{formatWon(baseAllocation)}</dd></div>
           <div><dt>{t("규칙 감액", "Rule reductions")}</dt><dd>{formatWon(result.totalAllocatedKrw - minimumTopup - baseAllocation)}</dd></div>
-          <div><dt>{t("최소비율 보충", "Minimum top-up")}</dt><dd>{formatWon(minimumTopup)}</dd></div>
+          <div><dt>{t("매수 여력 보충", "Allocation top-up")}</dt><dd>{formatWon(minimumTopup)}</dd></div>
           <div><dt>{t("목표 매수액", "Target buy amount")}</dt><dd>{formatWon(result.totalAllocatedKrw)}</dd></div>
-          {gapReserve > 0 && <div><dt>{t("종목별 목표까지 배분하고 남은 금액", "Cash beyond eligible target gaps")}</dt><dd>{formatWon(gapReserve)}</dd></div>}
-          {ruleReserve > 0 && <div><dt>{t("규칙 감액·보충 후 남긴 금액", "Cash retained after reductions and top-ups")}</dt><dd>{formatWon(ruleReserve)}</dd></div>}
+          {gapReserve > 0 && <div><dt>{t("매수 목표 여력 밖의 금액", "Cash beyond eligible target gaps")}</dt><dd>{formatWon(gapReserve)}</dd></div>}
+          {ruleReserve > 0 && <div><dt>{t("상한 적용 후 남는 배분 예산", "Budget remaining after applying caps")}</dt><dd>{formatWon(ruleReserve)}</dd></div>}
         </dl>
         <p>{t("최소 매수액은 재투자할 매도대금 전액에 새 투자금의 최소 매수비율을 적용한 금액을 더해요.", "The minimum purchase adds all reinvestable sale proceeds to the chosen share of new money.")}</p>
         {result.totalTrimProceedsKrw > 0 && <PlannedTrades rows={trades} totalSell={result.totalTrimProceedsKrw} totalBuy={result.totalAllocatedKrw}
@@ -255,7 +239,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
           {result.source === "legacy_account_policy" && ` · ${t("기존 계좌 정책", "Legacy account policy")}`}
         </p>
         <p>{t("적용일", "Effective date")} {result.effectiveServiceDate ?? "—"} · {t("평가 기준일", "Valuation date")} {result.serviceDate}</p>
-        <p>{t(`목표 비중은 현재 투자자산에 새 투자금을 더하고 현금화할 매도대금을 뺀 ${formatWon(result.postTopupTotalKrw)}을 기준으로 계산해요.`, `Target weights use ${formatWon(result.postTopupTotalKrw)} in current holdings and new money after subtracting sales kept in cash.`)}</p>
+        <p>{t("예상 비중은 매수·매도 수량을 반영한 투자상품 평가액으로 계산해요.", "Projected weights use investment values after estimated buys and sales.")}</p>
         {view.domain?.planning?.targets.rows.some(row => row.plannedOnly) && <p>{t("미보유 계획 종목은 현재 보유액 0으로 계산합니다.", "Planned holdings start with zero current value.")}</p>}
       </details>
       {available && <nav className={presentation.resultActions} aria-label={t("투자 계획 이어가기", "Continue your plan")}>

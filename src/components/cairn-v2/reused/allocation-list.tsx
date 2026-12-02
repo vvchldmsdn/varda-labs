@@ -11,12 +11,19 @@ const rank = { buy: 0, trim: 1, hold: 2 };
 
 export function AdditionalContributionAllocationTable({ preview, basis }: { preview: ReadyContribution; basis?: ContributionOrderBasis }) {
   const { t, locale } = useI18n();
-  const {postOrderWeights, investedAfterOrdersKrw} = useContributionOrderResult(preview, basis);
-  const afterLabel = investedAfterOrdersKrw !== null ? t("주문 후", "After orders") : t("목표 배분 후", "After allocation");
+  const {rows, sales, revised, postOrderWeights, investedAfterOrdersKrw} = useContributionOrderResult(preview, basis);
+  const afterLabel = revised || investedAfterOrdersKrw !== null ? t("주문 후", "After orders") : t("목표 배분 후", "After allocation");
   const won = new Intl.NumberFormat(locale === "en" ? "en-US" : "ko-KR", {
     style: "currency", currency: "KRW", maximumFractionDigits: 0,
   });
-  const orderedRows = preview.rows.toSorted((left, right) =>
+  const sells = new Map(sales.map(sale => [sale.key, sale.principalKrw]));
+  const orderedRows = rows.map(({row, plannedPrincipalKrw}) => {
+    if (!revised || investedAfterOrdersKrw === null) return row;
+    const trimAmountKrw = sells.get(row.allocationKey) ?? 0;
+    const allocationKrw = plannedPrincipalKrw ?? 0;
+    const action = trimAmountKrw > 0 ? "trim" : allocationKrw > 0 ? "buy" : "hold";
+    return { ...row, action: action as typeof row.action, allocationKrw, trimAmountKrw };
+  }).toSorted((left, right) =>
     rank[left.action] - rank[right.action] ||
     Math.max(right.allocationKrw, right.trimAmountKrw ?? 0) - Math.max(left.allocationKrw, left.trimAmountKrw ?? 0)
   );
@@ -40,7 +47,7 @@ export function AdditionalContributionAllocationTable({ preview, basis }: { prev
             <span>
               <span className="sr-only">{t("현재 비중 ", "Current weight ")}</span>{formatPercent(row.currentWeightPct)}
               <span aria-hidden="true">→</span>
-              <span className="sr-only">{afterLabel} </span><strong>{formatPercent(investedAfterOrdersKrw === null ? row.postTopupWeightPct : postOrderWeights?.get(row.allocationKey))}</strong>
+              <span className="sr-only">{afterLabel} </span><strong>{formatPercent(!revised && investedAfterOrdersKrw === null ? row.postTopupWeightPct : postOrderWeights?.get(row.allocationKey))}</strong>
             </span>
             <span>{row.trimReason === "target_unset" ? t("목표 비중 미설정", "Target unset") : t("목표", "Target") + " " + formatPercent(row.targetWeightPct)}</span>
           </div>
@@ -55,13 +62,14 @@ export function AdditionalContributionAllocationTable({ preview, basis }: { prev
       })}
     </ul>
     <p>{investedAfterOrdersKrw === null
-      ? t("주문 수량을 모두 확인하면 주문 후 비중을 표시해요. 지금은 목표 매수·매도 금액 기준이에요.", "Weights use target trades until all order sizes are available.")
+      ? revised ? t("주문 수량을 확인할 수 없어 주문 후 비중을 표시할 수 없어요.", "Final weights are unavailable until order quantities are known.")
+        : t("주문 수량을 모두 확인하면 주문 후 비중을 표시해요. 지금은 목표 매수·매도 금액 기준이에요.", "Weights use target trades until all order sizes are available.")
       : investedAfterOrdersKrw === 0
         ? t("주문 후 투자자산이 0원이어서 비중을 계산할 수 없어요.", "No invested holdings remain after these orders.")
         : t("주문 후 비중은 지금과 매도 결제 후의 예상 수량을 모두 반영해요. 현금은 비중에서 제외해요.", "Weights include estimated buys and sales in both phases and exclude cash.")}</p>
   </div>;
 }
 
-function formatPercent(value: number | undefined) {
+function formatPercent(value: number | null | undefined) {
   return value != null && Number.isFinite(value) ? `${value.toFixed(2)}%` : "—";
 }

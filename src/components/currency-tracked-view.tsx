@@ -22,7 +22,7 @@ import { valueTone } from "./home/portfolio-format";
 import { Button as CairnButton, Field as CairnField, Form as CairnForm, Input as CairnInput, PageTitle as CairnPageTitle, SectionTitle as CairnSectionTitle, Select as CairnSelect, Status as CairnStatus } from "@/components/cairn-ui";
 
 
-type ContributionPolicy = { trimDriftThresholdPct: number; minimumExecutionRatioPct: number };
+type ContributionPolicy = { trimDriftThresholdPct: number; minimumExecutionRatioPct: number; buyHoldAssetIds?: readonly string[] };
 type Contribution = ReturnType<typeof calculateCurrencyContribution>;
 const ZONES = ["Asia/Seoul", "America/New_York", "America/Los_Angeles", "Europe/London", "Asia/Tokyo", "UTC"];
 
@@ -52,9 +52,7 @@ export function CurrencyTrackedView({ evidence, investmentEvidence, reports, inv
   const [targets, setTargets] = useState<Record<string, string>>({});
   const [calculation, setCalculation] = useState<{ evidence: CurrencyTrackedInput; result: Contribution } | null>(null);
   const [error, setError] = useState("");
-  const [useAvailableCash, setUseAvailableCash] = useState(false);
   const securityPositions = evidence.current.positions.filter(row => row.kind !== "cash");
-  const cashPositions = evidence.current.positions.filter(row => row.kind === "cash");
   const money = (value: string | number | null, inCurrency = currency) => value === null ? "—" : formatMoney(Number(value), inCurrency, intlLocale(locale));
   const date = (value: string) => {
     if (!Number.isFinite(Date.parse(value))) return "—";
@@ -66,6 +64,7 @@ export function CurrencyTrackedView({ evidence, investmentEvidence, reports, inv
     try { return format(zone); } catch { return format("UTC"); }
   };
   const unavailable = (reason: string | null) => {
+    if (reason === "choose_account_for_funding") return t("매도대금을 사용할 계좌 하나를 선택해 주세요.", "Choose one account to reinvest its sale proceeds.");
     if (reason === "price_observation_conflict") return t("같은 시각의 시세가 달라 확인이 필요해요.", "Conflicting quotes need review.");
     if (reason === "corporate_actions_pending" || reason === "corporate_actions_provisional") return t("기업행위 확인 중 · 평가 대기", "Corporate actions pending · valuation on hold");
     if (reason === "corporate_action_price_pending") return t("기업행위 이후 시세 확인 중", "Waiting for a post-action quote");
@@ -82,23 +81,24 @@ export function CurrencyTrackedView({ evidence, investmentEvidence, reports, inv
     event.preventDefault();
     invalidate();
     if (!report.current?.complete || !contributionPolicy) return;
-    const amount = cash.trim() === "" && useAvailableCash ? 0 : parseMoneyInput(cash, cashCurrency);
-    const availableNative = useAvailableCash ? cashPositions.filter(row => row.observation && Decimal.from(row.observation.quantity).compare(0) > 0) : [];
+    const amount = parseMoneyInput(cash, cashCurrency);
     if (amount === null || amount < 0) { setError(t("통화에 맞는 0원 이상의 투자금을 입력하세요.", "Enter a nonnegative amount using this currency’s precision.")); return; }
     const bps = securityPositions.map(row => {
       const value = targets[row.id]?.trim();
-      if (!value || !/^\d+(?:\.\d{1,2})?$/.test(value)) return null;
-      try { const result = Decimal.from(value).mul(100); return result.d === BigInt(1) && result.compare(10000) <= 0 ? Number(result.n) : null; } catch { return null; }
+      if (!value) return null;
+      if (!/^\d+(?:\.\d{1,2})?$/.test(value)) return NaN;
+      try { const result = Decimal.from(value).mul(100); return result.d === BigInt(1) && result.compare(10000) <= 0 ? Number(result.n) : NaN; } catch { return NaN; }
     });
-    if (bps.some(value => value === null) || bps.reduce<number>((sum, value) => sum + (value ?? 0), 0) !== 10000) {
-      setError(t("각 목표 비중을 입력하고 합계를 100%로 맞춰 주세요.", "Enter every target weight so they add up to 100%.")); return;
+    if (bps.some(Number.isNaN) || (!bps.every(value => value === 0) && bps.reduce<number>((sum, value) => sum + (value ?? 0), 0) !== 10000)) {
+      setError(t("목표 비중 합계를 100%로 맞춰 주세요. 전체 청산은 각 종목에 0%를 입력하세요.", "Targets must add up to 100%. For a full exit, set every target to 0%.")); return;
     }
     const asOf = evidence.current.at;
     try {
       const result = calculateCurrencyContribution({ reportingCurrency: currency, asOf, fx: evidence.fx, maxFxAgeMs: evidence.maxFxAgeMs,
-        ...contributionPolicy, funds: [{ amount: String(amount), currency: cashCurrency, at: asOf, source: "manual" }, ...availableNative.map(row => ({ amount: row.observation!.quantity, currency: row.observation!.currency, at: asOf, source: row.observation!.source }))],
+        ...contributionPolicy, funds: [{ amount: String(amount), currency: cashCurrency, at: asOf, source: "manual" }],
         rows: securityPositions.map((row, index) => ({ allocationKey: row.id, assetType: null, buyable: true,
-          targetWeightBps: bps[index]!, metadata: null, maRuleEnabled: true, maAssetClass: null,
+          targetWeightBps: bps[index] ?? 0, targetExplicit: bps[index] !== null, buyHold: contributionPolicy.buyHoldAssetIds?.includes(row.id),
+          metadata: {accountId:row.accountId}, maRuleEnabled: true, maAssetClass: null,
           ma120Evidence: { status: "unavailable", distanceFromMaPct: null },
           value: { amount: Decimal.from(row.observation!.quantity).mul(row.observation!.price).toExactString(), currency: row.observation!.currency, at: asOf, source: row.observation!.source },
           cost: row.cost ?? null,
@@ -184,16 +184,15 @@ export function CurrencyTrackedView({ evidence, investmentEvidence, reports, inv
     {showContribution && !nativeContributionScopeKey ? <details className={styles.contribution} open={surface === "contribution" ? true : undefined}><summary>{t("다음 투자금 나눠보기", "Plan a contribution")}</summary><p className={styles.note}>{t("목표 비중에 따른 계산이며 실제 주문이나 저장은 하지 않아요.", "A calculation against your targets. No orders are placed or saved.")}</p>
       {!current.complete || !contributionPolicy ? <p className={styles.notice}>{t("전체 보유자산의 평가와 적용할 정책을 확인한 뒤 계산할 수 있어요.", "A complete valuation and the applicable policy are needed first.")}</p> : <CairnForm onSubmit={calculate} noValidate className={styles.form}>
         <div className={styles.funds}><CairnField>{t("새 투자금", "New money")}<MoneyInput value={cash} onValueChange={value => { setCash(value); invalidate(); }} allowDecimals={cashCurrency === "USD"} aria-label={t("새 투자금", "New money")} placeholder="0" /></CairnField><CairnField>{t("투자금 통화", "Money currency")}<CairnSelect value={cashCurrency} onChange={event => { setCashCurrency(event.target.value as Currency); invalidate(); }}><option>KRW</option><option>USD</option></CairnSelect></CairnField></div>
-        {cashPositions.length > 0 ? <CairnField className={styles.cashChoice}><CairnInput type="checkbox" checked={useAvailableCash} onChange={event => { setUseAvailableCash(event.target.checked); invalidate(); }} />{t("보유 현금도 투자금으로 사용", "Use available cash as investment funds")}</CairnField> : null}
-        <p className={styles.note}>{t("목표 비중은 투자 종목끼리 계산해요. 보유 현금은 선택한 경우에만 투자금에 더합니다.", "Target weights compare securities. Available cash is added to spendable funds only when selected.")}</p>
-        <div className={styles.targets}>{securityPositions.map(row => <CairnField key={row.id}><span>{positionLabel(row)}</span><span><CairnInput aria-label={`${positionLabel(row)} ${t("목표 비중", "target weight")}`} inputMode="decimal" value={targets[row.id] ?? ""} onChange={event => { setTargets(previous => ({ ...previous, [row.id]: event.target.value })); invalidate(); }} placeholder="0" /> %</span></CairnField>)}</div>
-        <p className={styles.note}>{t("목표 비중의 합은 100%입니다. 원가를 모르는 종목의 부분매도 대금은 현금으로 보관합니다. 120일선 자료가 없어 추세 감액은 0원입니다.", "Targets total 100%. Proceeds from partial sales with unknown cost stay in cash. No trend reduction applies without MA120 history.")}</p>
+        <p className={styles.note}>{t("목표 비중은 투자상품만으로 계산해요. 이번에 입력한 금액과 이번 매도대금으로 배분을 추정해요.", "Weights cover investments. This estimate uses the entered budget and sales from this plan.")}</p>
+        <div className={styles.targets}>{securityPositions.map(row => <CairnField key={row.id}><span>{positionLabel(row)}</span><span><CairnInput aria-label={`${positionLabel(row)} ${t("목표 비중", "target weight")}`} inputMode="decimal" value={targets[row.id] ?? ""} onChange={event => { setTargets(previous => ({ ...previous, [row.id]: event.target.value })); invalidate(); }} placeholder={t("미설정","Unset")} /> %</span></CairnField>)}</div>
+        <p className={styles.note}>{t("빈칸은 목표 미설정, 0%는 전량매도 요청이에요. 이 계산에서는 120일선 자료를 사용하지 않아요.", "Leave a target blank to keep it unset, or enter 0% to request a full exit. This estimate has no MA120 data.")}</p>
         <CairnButton variant="primary" className={styles.primary} type="submit">{t("배분 계산", "Calculate allocation")}</CairnButton>{error ? <CairnStatus as="p" tone="danger" role="alert" className={styles.notice}>{error}</CairnStatus> : null}
       </CairnForm>}
       {currentCalculation?.status === "blocked" ? <CairnStatus as="p" tone="danger" role="alert" className={styles.notice}>{unavailable(currentCalculation.reason)}</CairnStatus> : null}
       {ready ? <section className={styles.calculation} aria-live="polite"><CairnSectionTitle level="h3">{t("계산된 배분", "Calculated allocation")} · {ready.context.reportingCurrency}</CairnSectionTitle><div className={styles.metrics}>{[[t("매수 합계", "Total buys"), ready.buys], [t("매도 합계", "Total sales"), ready.sales], [t("매수 재원 잔액", "Unspent buying funds"), ready.remainingCash], ...(ready.generalProceeds > 0 ? [[t("현금으로 보관할 매도대금", "Sale proceeds kept in cash"), ready.generalProceeds]] : [])].map(([label, value]) => <div key={label}><p>{label}</p><strong>{resultMoney(Number(value))}</strong></div>)}</div>
-        {ready.rows.map(row => <div className={styles.allocation} key={row.key}><strong>{positionLabel(current.positions.find(item => item.id === row.key) ?? {id:row.key,name:""})}</strong><span>{t("매수", "Buy")} {resultMoney(row.buy)} · {t("매도", "Sell")} {resultMoney(row.sell)}</span><small>{row.beforePct.toFixed(2)}% → {row.afterPct.toFixed(2)}% · {t("목표", "Target")} {row.targetPct}%</small></div>)}
-        <details className={styles.method}><summary>{t("계산 기준과 한계", "Calculation context and limits")}</summary><p>{t("평가·수익 판단 통화", "Valuation and profit currency")} · {ready.context.profitCurrency}</p><p>{t("평가 시각", "Valuation time")} · {date(ready.context.asOf)}</p><p>{t("과대비중 기준", "Overweight drift threshold")} · {ready.context.trimDriftThresholdPct}%</p><p>{t("정책 버전", "Policy version")} · {ready.context.policyVersion}</p><p>{t("각 원가의 원본 통화와 시점을 유지해 손실 여부를 판단합니다. 환전 스프레드·세금·수수료·수량 단위는 반영하지 않으며 목표에 정확히 도달하지 못할 수 있어요.", "Loss checks preserve each original cost currency and date. Spreads, taxes, fees and trade quantities are not included; target weights may not be reached exactly.")}</p></details>
+        {ready.rows.map(row => <div className={styles.allocation} key={row.key}><strong>{positionLabel(current.positions.find(item => item.id === row.key) ?? {id:row.key,name:""})}</strong><span>{t("매수", "Buy")} {resultMoney(row.buy)} · {t("매도", "Sell")} {resultMoney(row.sell)}</span><small>{row.beforePct.toFixed(2)}% → {row.afterPct == null ? "—" : row.afterPct.toFixed(2) + "%"} · {t("목표", "Target")} {row.targetPct}%</small></div>)}
+        <details className={styles.method}><summary>{t("계산 기준과 한계", "Calculation context and limits")}</summary><p>{t("평가·수익 판단 통화", "Valuation and profit currency")} · {ready.context.profitCurrency}</p><p>{t("평가 시각", "Valuation time")} · {date(ready.context.asOf)}</p><p>{t("과대비중 기준", "Overweight drift threshold")} · {ready.context.trimDriftThresholdPct}%</p><p>{t("정책 버전", "Policy version")} · {ready.context.policyVersion}</p><p>{t("원가는 원본 통화와 시점 기준입니다. 예상 매매금액에는 환전 스프레드·세금·수수료·거래 단위가 포함되지 않아요.", "Costs retain their original currency and date. This amount estimate excludes spreads, taxes, fees and trade units.")}</p></details>
       </section> : null}
     </details> : null}
     <details className={styles.method}><summary>{t("통화별 계산의 기준", "How currency comparisons work")}</summary><p>{t("각 평가 시점의 수량 × 원본 가격 × 해당 시점의 환율로 다시 계산합니다. 원화 평가액에 오늘의 환율만 나누지 않습니다.", "Every valuation is recalculated from quantity × native price × the exchange rate at that time. Historical KRW totals are not divided by today’s rate.")}</p><p>{evidence.ledgerComplete ? t("기록한 배당·수수료·환전 비용은 현금 잔액에 반영합니다. 입출금은 수익에서 제외하며 기간 수익률은 실제 입출금 시각을 반영한 Modified Dietz 추정치입니다.", "Recorded income, fees and conversion costs are included in cash. External flows are excluded from gains; period returns use Modified Dietz estimates weighted by actual flow times.") : t("과거 평가와 입출금 근거가 모두 확인돼야 기간 수익률을 계산할 수 있어요.", "Period returns require dated valuations and external cash-flow evidence.")}</p></details>

@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { readFile } from "node:fs/promises";
+import { PGlite } from "@electric-sql/pglite";
+import { contributionBuyHoldKey, readContributionBuyHold, readContributionBuyHoldEdits } from "../src/lib/contribution-buy-hold.ts";
+import { UPDATE_CONTRIBUTION_BUY_HOLD } from "../src/db/contribution-buy-hold-sql.ts";
 
 import {
   buildCurrentAllocationStartingWeights,
@@ -20,6 +24,48 @@ const ASSET_C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const allScope = Object.freeze({ kind: "all", key: "all", label: "전체" });
 
 describe("portfolio target policy", () => {
+  it("accepts explicit complete liquidation and refuses missing or empty target fields", () => {
+    const universe = normalizePortfolioTargetUniverse([
+      holding({accountId:ACCOUNT_A,assetId:ASSET_A,value:100,ticker:"V"}),
+      holding({accountId:ACCOUNT_A,assetId:ASSET_B,value:200,ticker:"Q"}),
+    ]).rows;
+    const record = decisions => buildPortfolioTargetPolicyRecord({universe, scope:allScope, effectiveServiceDate:"2026-12-02", decisions});
+    const zeros = universe.map(row=>({assetId:row.assetId,targetWeightBps:0}));
+    assert.equal(record(zeros).status,"ready");
+    assert.equal(record(zeros.slice(0,1)).status,"blocked");
+    for(const value of [null,undefined,""]) assert.equal(record([zeros[0],{...zeros[1],targetWeightBps:value}]).status,"blocked");
+  });
+
+  it("keeps a buy hold through a holding replacement, zero quantity and quote refresh; omitted edits do not release it", async () => {
+    const pg = new PGlite();
+    const owner = "11111111-aaaa-4111-8111-111111111111";
+    const row = {market:"us",currency:"USD",ticker:"VOO",assetId:ASSET_A,accountId:ACCOUNT_A};
+    const data = new FormData();
+    try {
+      await pg.exec("create table accounts(id uuid primary key, canonical_owner_user_id uuid, is_active boolean default true)");
+      await pg.query("insert into accounts(id,canonical_owner_user_id) values ($1,$3),($2,$3)",[ACCOUNT_A,ACCOUNT_B,owner]);
+      await pg.exec(await readFile(new URL("../drizzle/0071_contribution_buy_holds.sql",import.meta.url),"utf8"));
+      const flags = async id => (await pg.query("select contribution_buy_holds as flags from accounts where id=$1",[id])).rows[0].flags;
+      assert.equal(readContributionBuyHold(undefined,row),false);
+      assert.equal(readContributionBuyHold(await flags(ACCOUNT_A),row),false);
+      const saveEdits = async () => {
+        for(const edit of readContributionBuyHoldEdits([row],data)) {
+          await pg.query(UPDATE_CONTRIBUTION_BUY_HOLD,[owner,edit.accountId,edit.key,edit.value]);
+        }
+      };
+      data.set("buyHold:0","true"); await saveEdits();
+      data.delete("buyHold:0"); await saveEdits();
+      const imported = {...row,assetId:ASSET_C,ticker:" voo ",market:"US",currency:"usd",quantity:0,currentPrice:400};
+      assert.equal(readContributionBuyHold(await flags(ACCOUNT_A),imported),true);
+      assert.equal(readContributionBuyHold(await flags(ACCOUNT_B),imported),false);
+      assert.equal(readContributionBuyHold(await flags(ACCOUNT_A),{...imported,ticker:"VXUS"}),false);
+      await assert.rejects(pg.query(UPDATE_CONTRIBUTION_BUY_HOLD,[ACCOUNT_B,ACCOUNT_A,contributionBuyHoldKey(row),false]));
+      assert.equal(readContributionBuyHold(await flags(ACCOUNT_A),row),true);
+      data.set("buyHold:0","false"); await saveEdits();
+      assert.deepEqual(await flags(ACCOUNT_A),{});
+      data.set("buyHold:0",""); assert.equal(readContributionBuyHoldEdits([row],data),null);
+    } finally { await pg.close(); }
+  });
   it("retains explicit zero and prior intent after new holdings without assigning new targets", () => {
     const universe = normalizePortfolioTargetUniverse([
       holding({ accountId: ACCOUNT_A, assetId: ASSET_A, value: 600, ticker: "AAA" }),

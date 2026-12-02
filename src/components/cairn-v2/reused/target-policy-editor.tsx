@@ -2,6 +2,7 @@
 import { instrumentLabel } from "@/lib/instrument-display";
 import {useActionFormReset} from '@/components/cairn-ui/client';
 import {TargetApprovalControls} from '@/components/portfolio/target-approval-controls';
+import {TargetBuyHoldField,useTargetBuyHolds} from '@/components/portfolio/target-buy-hold';
 import { Button as CairnButton, Field as CairnField, Form as CairnForm, Input as CairnInput, Select as CairnSelect, SectionTitle as CairnSectionTitle, Status as CairnStatus } from "@/components/cairn-ui";
 
 import {useActionState,useState} from 'react';
@@ -16,14 +17,16 @@ type Save=(previous:PortfolioTargetPolicyActionState,data:FormData)=>Promise<Por
 // Limited candidate 736f display-core port: original weights/candidates/removed/revision
 // contract; current scoped presentation, no candidate locale/root/fixture/storage.
 export function TargetPolicyEditor({rows,accounts,scopeKey,universeHash,approvalId=null,approvalRevision,policyRevision=approvalRevision,action:save}:{rows:readonly TargetEditorRow[];accounts:readonly {id:string;name:string;code:string}[];scopeKey:string;universeHash:string;approvalId?:string|null;approvalRevision:number;policyRevision?:number;action:Save}){
- const [state,action,pending]=useActionState(async(previous:PortfolioTargetPolicyActionState,data:FormData)=>{const result=await save(previous,data);return {...result,approvalId:result.approvalId===undefined?previous.approvalId:result.approvalId,approvalRevision:result.approvalRevision??previous.approvalRevision,policyRevision:result.policyRevision??previous.policyRevision};},{status:'idle',message:null,approvalId,approvalRevision,policyRevision} as PortfolioTargetPolicyActionState);
+ const holds=useTargetBuyHolds();
+ const [state,action,pending]=useActionState(async(previous:PortfolioTargetPolicyActionState,data:FormData)=>{const result=await save(previous,data);if(result.status==='success'&&data.get('intent')!=='revoke')holds.commit();return {...result,approvalId:result.approvalId===undefined?previous.approvalId:result.approvalId,approvalRevision:result.approvalRevision??previous.approvalRevision,policyRevision:result.policyRevision??previous.policyRevision};},{status:'idle',message:null,approvalId,approvalRevision,policyRevision} as PortfolioTargetPolicyActionState);
  const {formRef: actionResetRef, onReset: actionResetOnReset} = useActionFormReset(state);
  const initial=rows.map(r=>r.buyability==='buyable'?targetInputPercent(r.editorTargetWeightBps):'0');
  const [weights,setWeights]=useState(initial),[candidates,setCandidates]=useState<Candidate[]>([]),[removed,setRemoved]=useState<string[]>([]),[accountId,setAccountId]=useState(accounts[0]?.id??''),[editedSinceSubmit,setEditedSinceSubmit]=useState(false),[selectionNotice,setSelectionNotice]=useState('');
  const added=candidates.map((r,i)=>({...r,assetId:'draft:'+i,heldAssetId:null,assetName:r.name,buyability:'buyable',currentValueKrw:0}));
  const all=[...rows,...added],values=[...weights,...candidates.map(r=>r.weight)],parsed=values.map((v,i)=>i<rows.length&&removed.includes(rows[i].assetId)?0:parseDisplayedTargetPercent(v));
- const total=parsed.some(v=>v===null)?null:parsed.reduce<number>((sum,v)=>sum+v!,0),valid=total===10000;
- const dirty=weights.some((v,i)=>v!==initial[i])||candidates.length>0||removed.length>0;
+ const total=parsed.some(v=>v===null)?null:parsed.reduce<number>((sum,v)=>sum+v!,0),valid=total===10000||total===0;
+ const targetsChanged=weights.some((v,i)=>v!==initial[i])||candidates.length>0||removed.length>0;
+ const holdsOnly=holds.changed&&!targetsChanged, dirty=targetsChanged||holds.changed;
  const invalidCount=parsed.filter(value=>value===null).length,firstInvalid=parsed.findIndex(value=>value===null);
  const feedback=editedSinceSubmit?(dirty?'저장 전':'입력을 되돌렸어요.'):state.message??(dirty?'저장 전':'');
  const edited=()=>{setEditedSinceSubmit(true);setSelectionNotice('')};
@@ -40,16 +43,17 @@ export function TargetPolicyEditor({rows,accounts,scopeKey,universeHash,approval
   <section className={styles.total} aria-label="목표 합계와 승인 상태" data-target-summary>
    <div className={styles.totalValue}><span>목표 합계</span><strong data-valid={valid}>{total===null?'입력 확인':targetInputPercent(total)+'%'}</strong></div>
    <div className={styles.totalStatus}>
-    <p className={styles.rule}>{valid?'100%로 맞춰졌어요':'합계를 100%로 맞춰 주세요'}</p>
+    <p className={styles.rule}>{total===0&&all.length>removed.length?'모든 목표가 0%입니다. 전체 청산을 계획합니다.':valid?'100%로 맞춰졌어요':'합계를 100%로 맞춰 주세요'}</p>
     {invalidCount>0&&<CairnButton variant="secondary" className={styles.errorLink} type="button" disabled={pending} aria-label={'입력 오류 '+invalidCount+'개 · '+all[firstInvalid].assetName+' 입력으로 이동'} onClick={event=>{const input=event.currentTarget.form?.elements.namedItem('targetWeight:'+firstInvalid) as HTMLInputElement|null;input?.focus();}}>입력 확인 {invalidCount}종목 ↗</CairnButton>}
     <CairnStatus as="p" className={styles.feedback} role="status" aria-live="polite" data-target-action-state={pending?'pending':editedSinceSubmit?(dirty?'dirty':'reset'):state.status!=='idle'?state.status:dirty?'dirty':'idle'}>{pending?'저장 중…':feedback}</CairnStatus>
    </div>
-   <CairnButton variant="primary" className={styles.save} type="submit" disabled={pending||!valid||all.length===removed.length}>{pending?'저장 중':'목표비중 저장'}</CairnButton>
+   <CairnButton variant="primary" className={styles.save} type="submit" name="intent" value={holdsOnly?'buy-hold':'approve'} disabled={pending||(!valid&&!holdsOnly)||all.length===removed.length}>{pending?'저장 중':holdsOnly?'추가매수 설정 저장':'목표비중 저장'}</CairnButton>
 
   </section>
   <TargetApprovalControls revision={state.approvalRevision??approvalRevision} pending={pending}/>
   <div className={styles.editor}>
-   <div className={styles.editorHeading}><CairnSectionTitle level="h3">종목별 목표</CairnSectionTitle><CairnButton variant="secondary" type="button" disabled={pending||!dirty} onClick={()=>{setWeights(initial);setCandidates([]);setRemoved([]);edited();}}>입력 되돌리기</CairnButton></div>
+   <div className={styles.editorHeading}><CairnSectionTitle level="h3">종목별 목표</CairnSectionTitle><CairnButton variant="secondary" type="button" disabled={pending||!dirty} onClick={()=>{setWeights(initial);setCandidates([]);setRemoved([]);holds.reset();edited();}}>입력 되돌리기</CairnButton></div>
+   <p>추가매수 보류를 켜면 해당 종목의 매수를 건너뜁니다. 목표 비중과 매도 설정은 유지됩니다.</p>
    <div className={styles.columns} aria-hidden="true"><span>종목 · 계좌</span><span>목표 비중</span></div>
    <ol className={styles.rows}>{all.map((r,i)=>{
     const hidden=i<rows.length&&removed.includes(r.assetId),buyable=r.buyability==='buyable',invalid=parsed[i]===null,id='target-weight-'+i;
@@ -60,8 +64,9 @@ export function TargetPolicyEditor({rows,accounts,scopeKey,universeHash,approval
      {invalid&&<p className={styles.warning} id={id+'-error'}>0~100 사이, 소수점 둘째 자리까지 입력하세요.</p>}
      {!buyable&&<p className={styles.warning}>이 종목은 목표 0%만 설정할 수 있습니다.</p>}
      <div className={styles.rowDetails}>
+      <TargetBuyHoldField {...holds.field(r)} index={i} disabled={pending} label="추가매수 보류"/>
       <details className={styles.evidence}><summary>평가액·종목 근거</summary><p>현재 확인 평가액 (KRW): {r.currentValueKrw===null?'—':String(r.currentValueKrw)} · {r.heldAssetId===null?'현재 보유가 없는 목표입니다. 자산이나 거래를 생성하지 않습니다.':'소유 계좌의 보유 자료'}</p></details>
-      {r.heldAssetId===null&&<CairnButton variant="ghost" className={styles.remove} type="button" disabled={pending} onClick={()=>{if(i<rows.length)setRemoved(old=>[...old,r.assetId]);else setCandidates(old=>old.filter((_,at)=>at!==i-rows.length));edited();}}>목표에서 제외</CairnButton>}
+      {r.heldAssetId===null&&<CairnButton variant="ghost" className={styles.remove} type="button" disabled={pending} onClick={()=>{holds.discard(r);if(i<rows.length)setRemoved(old=>[...old,r.assetId]);else setCandidates(old=>old.filter((_,at)=>at!==i-rows.length));edited();}}>목표에서 제외</CairnButton>}
      </div>
     </li>;
    })}</ol>

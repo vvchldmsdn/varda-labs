@@ -4,7 +4,7 @@ import type { NativeCostLot } from "./native-portfolio-ledger.ts";
 import { Decimal, MINOR_DIGITS, moneyFromMinor, type Currency } from "./money.ts";
 import type { ContributionModifiers } from './additional-contribution-modifiers.ts';
 
-export const CURRENCY_CONTRIBUTION_VERSION = "explainable_contribution_currency_v2";
+export const CURRENCY_CONTRIBUTION_VERSION = "explainable_contribution_currency_v3";
 export type ContributionMoneyEvidence = { amount: string; currency: Currency; at: string; source: string; kind?: "new_money" | "native_cash"; accountId?: string };
 type MoneyEvidence = ContributionMoneyEvidence;
 export type CurrencyContributionInput = {
@@ -30,16 +30,32 @@ export function calculateCurrencyContribution(input: CurrencyContributionInput) 
 function calculateCurrencyContributionChecked(input: CurrencyContributionInput) {
   const scale = 10 ** MINOR_DIGITS[input.reportingCurrency];
   if (!Number.isFinite(scale) || !Number.isFinite(Date.parse(input.asOf)) || !Number.isFinite(input.maxFxAgeMs) || input.maxFxAgeMs < 0 || input.funds.length === 0) return { status: "blocked" as const, reason: "invalid_context" };
+  const rowAccounts = input.rows.map(row => row.value.accountId ?? (row.metadata as {accountId?: string} | null)?.accountId);
+  const knownAccounts = new Set([...rowAccounts, ...input.funds.map(fund => fund.accountId)].filter(Boolean));
+  if (knownAccounts.size > 1 || (knownAccounts.size === 1 && rowAccounts.some(id => !id))) {
+    return {status: "blocked" as const, reason: "choose_account_for_funding"};
+  }
   let funds = Decimal.from(0);
+  const fundsByCurrency = new Map<Currency,Decimal>();
+  const scopeAccount = [...knownAccounts][0] ?? null;
+  const fundingGroup = (currency: Currency) => JSON.stringify([scopeAccount, currency]);
   for (const fund of input.funds) {
+    if (fund.kind === "native_cash") return { status: "blocked" as const, reason: "use_input_budget_only" };
     if (!fund.source || !Number.isFinite(Date.parse(fund.at)) || Date.parse(fund.at) > Date.parse(input.asOf)) return { status: "blocked" as const, reason: "invalid_fund_evidence" };
     const converted = convertMoney(fund.amount, fund.currency, input.reportingCurrency, input.asOf, input.fx, input.maxFxAgeMs);
     if (!converted.ok) return { status: "blocked" as const, reason: converted.reason };
     if (converted.value.compare(0) < 0) return { status: "blocked" as const, reason: "invalid_funds" };
     funds = funds.add(converted.value);
+    fundsByCurrency.set(fund.currency,(fundsByCurrency.get(fund.currency) ?? Decimal.from(0)).add(converted.value));
   }
   const units = funds.minor(input.reportingCurrency, "floor");
   if (units > BigInt(Number.MAX_SAFE_INTEGER)) return { status: "blocked" as const, reason: "money_overflow" };
+  const nativeFunding = [...fundsByCurrency].map(([currency,value]) => {
+    const minor = value.mul(scale), floor = minor.minor('KRW','floor');
+    return {currency, units:Number(floor), fraction:minor.sub(floor.toString())};
+  }).sort((a,b) => b.fraction.compare(a.fraction) || a.currency.localeCompare(b.currency));
+  const remainder = Number(units) - nativeFunding.reduce((total, item) => total + item.units, 0);
+  const newFundingByGroup = Object.fromEntries(nativeFunding.map((item,i) => [fundingGroup(item.currency),item.units + Number(i < remainder)]));
   const rows: AdditionalContributionPolicyRow<unknown>[] = [];
   for (const row of input.rows) {
     if (!row.value.source || row.value.at !== input.asOf) return { status: "blocked" as const, reason: "valuation_time_mismatch" };
@@ -51,21 +67,20 @@ function calculateCurrencyContributionChecked(input: CurrencyContributionInput) 
       ? costInReportingCurrency(row.cost, input.reportingCurrency, input.fx, input.maxFxAgeMs) : null;
     if (cost?.ok && (cost.value.compare(0) < 0 || cost.value.mul(scale).compare(Number.MAX_SAFE_INTEGER) > 0)) return { status: "blocked" as const, reason: "invalid_cost_basis" };
     const validMa = row.maBasis && row.maBasis.priceCurrency === row.maBasis.averageCurrency && row.maBasis.priceBasis === row.maBasis.averageBasis;
-    rows.push({ ...row, currentValueKrw: scaledValue.toNumber(), costBasisKrw: cost?.ok ? cost.value.mul(scale).toNumber() : null,
+    rows.push({ ...row, settlementCurrency: row.value.currency, fundingGroup: fundingGroup(row.value.currency), currentValueKrw: scaledValue.toNumber(), costBasisKrw: cost?.ok ? cost.value.mul(scale).toNumber() : null,
       hasExactLoss: cost?.ok && value.value.compare(cost.value) < 0,
       hasExactGain: cost?.ok && cost.value.compare(0) > 0 && value.value.compare(cost.value) > 0,
       ma120Evidence: validMa ? row.ma120Evidence : { status: "unavailable", distanceFromMaPct: null } });
   }
-  // TRIM precedes the overlay. Its proceeds are funds too, and can be USD even
-  // when the new contribution and reporting display are KRW.
   const policyInput = { ...(input.excludedSellKeys?.length ? {excludedSellKeys:input.excludedSellKeys} : {}), rows, cashAmountKrw: Number(units), trimDriftThresholdPct: input.trimDriftThresholdPct, minimumExecutionRatioPct: input.minimumExecutionRatioPct };
-  const baseline = calculateExplainableAdditionalContribution(policyInput);
-  if (baseline.status !== "ready") return { status: "blocked" as const, reason: baseline.blockers.join(",") };
-  const foreignProceeds = baseline.rows.some(row => row.saleBucket === 'A' && row.trimAmountKrw > 0 && input.rows.find(original => original.allocationKey === row.allocationKey)?.value.currency !== 'KRW');
-  const fundingBasis = !foreignProceeds && input.funds.filter(fund=>Decimal.from(fund.amount).compare(0)>0).every(fund=>fund.currency==='KRW') ? 'KRW' : 'unsupported';
-  const result = input.modifiers ? calculateExplainableAdditionalContribution({ ...policyInput, modifiers:{...input.modifiers,fundingBasis} }) : baseline;
+  const currencies = [...fundsByCurrency].filter(([,value]) => value.compare(0) > 0);
+  const fundingBasis = currencies.length > 1 ? 'mixed' : currencies[0]?.[0] ?? input.funds[0].currency;
+  const result = calculateExplainableAdditionalContribution({ ...policyInput, newFundingByGroup,
+    ...(input.modifiers ? {modifiers: {...input.modifiers, fundingBasis}} : {}),
+  });
   if (result.status !== "ready") return { status: "blocked" as const, reason: result.blockers.join(",") };
   const amount = (n: number) => moneyFromMinor(n, input.reportingCurrency);
+  const hasInvestments = result.rows.some(row => row.postTradeValueKrw > 0);
   return {
     status: "ready" as const,
     context: { version: CURRENCY_CONTRIBUTION_VERSION, policyVersion: result.policy.version, trimDriftThresholdPct:result.parameters.trimDriftThresholdPct, reportingCurrency: input.reportingCurrency,
@@ -84,10 +99,10 @@ function calculateCurrencyContributionChecked(input: CurrencyContributionInput) 
     minimumExecutionTarget:amount(result.minimumExecutionTargetKrw),
     priorityProceeds: amount(result.priorityProceedsKrw), generalProceeds: amount(result.generalProceedsKrw),
     available: amount(result.totalAvailableFundsKrw), buys: amount(result.totalAllocatedKrw), sales: amount(result.totalTrimProceedsKrw),
-    remainingCash: amount(result.residualCashKrw), costs: 0,
+    remainingCash: amount(result.residualCashKrw), costs: 0, costBasis: "excluded_from_amount_estimate" as const,
     conversionRemainder: funds.sub(moneyFromMinor(units, input.reportingCurrency)).toNumber(),
     rows: result.rows.map(row => ({ key: row.allocationKey, priorityBuy: amount(row.priorityBuyKrw), saleBucket: row.saleBucket, buy: amount(row.allocationKrw), sell: amount(row.trimAmountKrw),
-      beforePct: row.currentWeightPct, afterPct: row.postTradeWeightPct, targetPct: row.targetWeightBps / 100,
+      beforePct: row.currentWeightPct, afterPct: hasInvestments ? row.postTradeWeightPct : null, targetPct: row.targetWeightBps / 100,
       trimReason: row.trimReason, maMultiplier: row.maEffectiveMultiplier, maReason: row.maAdjustmentReason, profitPct: row.unrealizedReturnPct,
       rawAllocation:amount(row.rawAllocationKrw), baseNeed:row.baseNeedKrw/scale,
       modifierBreakdown:row.modifierBreakdown?{...row.modifierBreakdown,rawAmount:amount(row.modifierBreakdown.rawAmount),penalizedAllocationKrw:amount(row.modifierBreakdown.penalizedAllocationKrw),topupCapacityKrw:amount(row.modifierBreakdown.topupCapacityKrw),topupAllocationKrw:amount(row.modifierBreakdown.topupAllocationKrw)}:null })),
