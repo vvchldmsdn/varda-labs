@@ -3,7 +3,7 @@ import { Decimal } from './money.ts';
 import { unavailableContributionModifiers, contributionModifierOrder, resolveContributionMultipliers, roundedContributionPenalty, type ContributionEvidence, type ContributionFxExposure, type ContributionModifiers } from './additional-contribution-modifiers.ts';
 
 export const ADDITIONAL_CONTRIBUTION_REBALANCE_POLICY = Object.freeze({
-  version: "gyeol_fin_explainable_rebalance_base_v8",
+  version: "gyeol_fin_explainable_rebalance_base_v10",
   targetWeightTotalBps: 10_000,
   trimLandingTargetMultiplier: 1.05,
   trimDriftThresholdPct: 12,
@@ -11,7 +11,7 @@ export const ADDITIONAL_CONTRIBUTION_REBALANCE_POLICY = Object.freeze({
   trimRounding: "floor_krw_with_sub_krw_holding_remainder",
   allocation: "post_trim_target_deficit_proportional_then_ma_buy_amount",
   rounding: "integer_krw_largest_remainder_then_allocation_key_with_deficit_cap",
-  minimumExecution: "a_only_reference_then_net_sales_plus_new_budget",
+  minimumExecution: "principal_floor_net_sales_plus_input_ratio",
   unavailableMaEvidence: "unapplied_rank_after_measured_signals",
   ma120BufferPct: 3,
   ma120ClassMultipliers: Object.freeze({
@@ -34,12 +34,12 @@ export const ADDITIONAL_CONTRIBUTION_REBALANCE_POLICY = Object.freeze({
 } as const);
 export const ADDITIONAL_CONTRIBUTION_MODIFIER_POLICY = Object.freeze({
   ...ADDITIONAL_CONTRIBUTION_REBALANCE_POLICY,
-  version: 'gyeol_fin_explainable_rebalance_v8',
-  minimumExecution: 'a_only_reference_then_net_sales_plus_new_budget',
+  version: 'gyeol_fin_explainable_rebalance_v10',
+  minimumExecution: 'principal_floor_net_sales_plus_input_ratio',
   unsupportedDynamicModifiers: Object.freeze(["market_regime", "news_event", "performance_watch"]),
   missingModifierEvidence: 'unapplied_with_explicit_status',
   groupExecution: 'unavailable_without_verified_member_execution_policy',
-  fxFunding: 'krw_funded_usd_exposure_only',
+  fxFunding: 'exposure_preference_separate_from_order_conversion',
 } as const);
 
 export type AdditionalContributionMa120Status =
@@ -141,11 +141,6 @@ type WorkingRow<T> = AdditionalContributionPolicyRow<T> & {
   unrealizedReturnPct: number | null;
 };
 
-export type ContributionBudgetReference = Readonly<{
-  initialNewBudgetKrw: number;
-  avoidanceBudgetsKrw: readonly number[];
-}>;
-
 export function calculateExplainableAdditionalContribution<T>({
   cashAmountKrw,
   excludedSellKeys,
@@ -155,7 +150,7 @@ export function calculateExplainableAdditionalContribution<T>({
   trimDriftThresholdPct,
   modifiers,
   buyOnly = false,
-  saleCapsKrw, saleNetKrw, sameCurrencyFundingKrwByBuyKey, newFundingByGroup, reference, newBudgetKrw: requestedBudget,
+  saleCapsKrw, saleNetKrw, sameCurrencyFundingKrwByBuyKey, newFundingByGroup,
 }: {
   cashAmountKrw: number;
   excludedSellKeys?: readonly string[];
@@ -166,8 +161,6 @@ export function calculateExplainableAdditionalContribution<T>({
   sameCurrencyFundingKrwByBuyKey?: Readonly<Record<string, number>>;
   /** Native origin of the input budget, valued in the same minor units as A. */
   newFundingByGroup?: Readonly<Record<string, number>>;
-  reference?: ContributionBudgetReference;
-  newBudgetKrw?: number;
   minimumExecutionRatioPct: number;
   rows: readonly (Omit<AdditionalContributionPolicyRow<T>, "targetWeightBps"> & {targetWeightBps?: number | null})[];
   trimDriftThresholdPct: number;
@@ -222,53 +215,6 @@ export function calculateExplainableAdditionalContribution<T>({
     };
   });
 
-  function buildReference(): ContributionBudgetReference {
-    const refTotal = currentPortfolioTotalKrw + cashAmountKrw;
-    const referenceGaps = rows.filter(isBuyCandidate).map(row => {
-      const gap = Decimal.from(refTotal).mul(row.targetWeightBps).div(10_000).sub(row.currentValueKrw);
-      return {row, gap: row.buyLimitKrw !== undefined && gap.compare(row.buyLimitKrw) > 0 ? Decimal.from(row.buyLimitKrw) : gap};
-    }).filter(({gap}) => gap.compare(0) > 0);
-    const gapTotal = referenceGaps.reduce((total,{gap}) => total.add(gap), Decimal.from(0));
-    const deployable = gapTotal.compare(cashAmountKrw) > 0 ? Decimal.from(cashAmountKrw) : gapTotal;
-    const preferredGrants = referenceGaps.map(({row,gap}) => ({row,
-      amount: deployable.mul(gap).div(gapTotal).mul(row.maEffectiveMultiplier)}));
-    const groupNeeds = new Map<string, Decimal>();
-    if (newFundingByGroup) for (const {row,amount} of preferredGrants) {
-      if (row.fundingGroup) groupNeeds.set(row.fundingGroup, (groupNeeds.get(row.fundingGroup) ?? Decimal.from(0)).add(amount));
-    }
-    let preferred = Decimal.from(0);
-    for (const {row,amount} of preferredGrants) {
-      const groupNeed = row.fundingGroup ? groupNeeds.get(row.fundingGroup) : undefined;
-      const sameCurrencyFraction = groupNeed && groupNeed.compare(0) > 0
-        ? Math.min(1, (newFundingByGroup?.[row.fundingGroup!] ?? 0) / groupNeed.toNumber()) : 0;
-      const multiplier = modifiers ? resolveContributionMultipliers({modifiers, exposure:row.fxExposureType,
-        funding: newFundingByGroup && row.settlementCurrency ? {currency:row.settlementCurrency, sameCurrencyFraction, phase:'reference'} : undefined,
-        riskContribution:row.riskContribution, targetFraction:row.targetWeightBps / 10_000}).penaltyMult : 1;
-      preferred = preferred.add(amount.mul(multiplier));
-    }
-    // Each grant and its unused headroom belong to the same eligible set. We only need
-    // their aggregate at this stage. Rounding individual gaps would discard usable funds.
-    const initialNewBudgetKrw = Math.min(Number(deployable.minor("KRW","floor")),
-      Math.max(minimumNewKrw, Number(preferred.minor("KRW","nearest"))));
-    const choices = new Set<number>();
-    if (!buyOnly && deployable.compare(initialNewBudgetKrw) > 0 && preferred.compare(deployable) < 0) {
-      for (const row of rows) {
-        if (!row.targetExplicit || !row.targetWeightBps || excludedSales.has(row.allocationKey)) continue;
-        const boundary = Decimal.from(row.currentValueKrw).mul(1_000_000)
-          .div(row.targetWeightBps * (100 + limitPct)).sub(currentPortfolioTotalKrw);
-        if (boundary.compare(initialNewBudgetKrw) <= 0 || boundary.compare(cashAmountKrw) > 0) continue;
-        choices.add(Number(-boundary.mul(-1).minor("KRW","floor")));
-      }
-    }
-    return { initialNewBudgetKrw, avoidanceBudgetsKrw:[...choices].sort((a,b) => a-b) };
-  }
-
-  const budgetReference = reference ?? buildReference();
-  const initialNewBudgetKrw = budgetReference.initialNewBudgetKrw;
-  if (![initialNewBudgetKrw, ...budgetReference.avoidanceBudgetsKrw, requestedBudget ?? initialNewBudgetKrw]
-    .every(value => Number.isSafeInteger(value) && value >= 0 && value <= cashAmountKrw)) {
-    return blocked(new Set(["invalid_policy_parameter"]));
-  }
   function saleNet(row: WorkingRow<T>) {
     const gross = capSale(row.allocationKey, row.requestedTrimKrw);
     const net = saleNetKrw?.[row.allocationKey];
@@ -277,8 +223,9 @@ export function calculateExplainableAdditionalContribution<T>({
     return Number(Decimal.from(row.trimAmountKrw).mul(net).div(gross).minor("KRW", "floor"));
   }
 
-  function planAt(newBudget: number) {
-    const total = currentPortfolioTotalKrw + newBudget;
+  const postContributionTotalKrw = currentPortfolioTotalKrw + cashAmountKrw;
+  function planSales() {
+    const total = postContributionTotalKrw;
     for (const row of rows) {
       row.driftRatioPct = total && row.targetWeightBps > 0
         ? (row.currentValueKrw / total * 10_000 / row.targetWeightBps - 1) * 100 : null;
@@ -319,83 +266,20 @@ export function calculateExplainableAdditionalContribution<T>({
       return true;
     }
 
-    function finalPurchases(budget: number) {
-      const funding = new Map<string, number>();
-      for (const row of rows) {
-        if (row.trimAmountKrw > 0 && row.fundingGroup) {
-          funding.set(row.fundingGroup, (funding.get(row.fundingGroup) ?? 0) + saleNet(row));
-        }
-      }
-      return allocatePurchases(rows, budget, budget, modifiers, sameCurrencyFundingKrwByBuyKey, funding, newFundingByGroup, newBudget);
-    }
-
-    // The actual invested denominator can shrink when liquidations cannot be reinvested.
-    // Recompute caps from that denominator without changing the reference contribution.
-    const fundedTotal = () => total - sum(rows, row => row.trimAmountKrw) + sum(rows, saleNet);
-    let capTotal = fundedTotal();
-    for (let attempt = 0; attempt < rows.length + 8; attempt++) {
-      applySales(capTotal);
-      const available = sum(rows.filter(isBuyCandidate), row => Math.floor(row.baseNeedKrw));
-      if (restrictOrdinarySales(available - newBudget - sum(exits, saleNet))) {
-        capTotal = fundedTotal();
-        continue;
-      }
-      const net = sum(rows, saleNet);
-      const budget = newBudget + net;
-      const allocation = finalPurchases(budget);
-      const buys = sum(rows, row => allocation.allocations.get(row.allocationKey) ?? 0);
-      const actualTotal = currentPortfolioTotalKrw - sum(rows, row => row.trimAmountKrw) + buys;
-      if (rows.some(row => {
-        const buy = allocation.allocations.get(row.allocationKey) ?? 0;
-        return buy > 0 && Decimal.from(row.currentValueKrw).add(buy).mul(10_000)
-          .compare(Decimal.from(actualTotal).mul(row.targetWeightBps)) > 0;
-      })) {
-        if (actualTotal >= capTotal) break;
-        capTotal = nextTargetCap(rows, allocation.allocations, actualTotal);
-        continue;
-      }
-      return {allocation, net, actualTotal, reconciliationLimited: false,
-        ordinarySales: trims.filter(row => row.trimAmountKrw > 0).length, completelyInvested: buys === budget};
-    }
-
-    // If the search ends, preserve exits and use only headroom in already invested holdings.
-    // Any resulting purchases can only increase this conservative denominator.
-    for (const row of trims) row.trimAmountKrw = 0;
-    const remainingHoldings = currentPortfolioTotalKrw - sum(rows, row => row.trimAmountKrw);
-    applySales(remainingHoldings);
-    const net = sum(rows, saleNet);
-    const allocation = finalPurchases(newBudget + net);
-    const actualTotal = remainingHoldings + sum(rows, row => allocation.allocations.get(row.allocationKey) ?? 0);
-    return {allocation, net, actualTotal,
-      reconciliationLimited: true, ordinarySales: 0, completelyInvested: false};
+    applySales(total);
+    const capacity = sum(rows.filter(isBuyCandidate), row => Math.floor(row.baseNeedKrw));
+    if (restrictOrdinarySales(capacity - sum(exits, saleNet) - minimumNewKrw)) applySales(total);
   }
-  let newBudgetKrw = requestedBudget ?? initialNewBudgetKrw;
-  let plan = planAt(newBudgetKrw);
-  if (requestedBudget === undefined && plan.ordinarySales > 0) {
-    // Quantity projection rechecks the thresholds with executable lots and their actual costs.
-    const originalTrims = rows.filter(row => row.trimReason === "eligible_overweight" && row.trimTriggered);
-    let bestCount = plan.ordinarySales;
-    for (const candidate of budgetReference.avoidanceBudgetsKrw) {
-      if (!bestCount) break;
-      const trial = planAt(candidate);
-      const avoidanceConfirmed = originalTrims.every(row => row.trimTriggered ||
-        resolveTrim(row.currentValueKrw, trial.actualTotal, row.targetWeightBps, limitPct).reason !== "eligible_overweight");
-      if (trial.completelyInvested && trial.ordinarySales < bestCount && avoidanceConfirmed) {
-        newBudgetKrw = candidate;
-        bestCount = trial.ordinarySales;
-      }
-    }
-    plan = planAt(newBudgetKrw);
-  }
-  const postContributionTotalKrw = currentPortfolioTotalKrw + newBudgetKrw;
+  planSales();
   const totalTrimProceedsKrw = sum(rows,row => row.trimAmountKrw);
-  const netSaleProceedsKrw = plan.net;
+  const netSaleProceedsKrw = sum(rows, saleNet);
   const priorityProceedsKrw = netSaleProceedsKrw;
   const generalProceedsKrw = 0;
   const totalAvailableFundsKrw = cashAmountKrw + netSaleProceedsKrw;
-  const buyBudgetKrw = newBudgetKrw + netSaleProceedsKrw;
+  const buyBudgetKrw = totalAvailableFundsKrw;
   const minimumExecutionTargetKrw = minimumNewKrw + netSaleProceedsKrw;
-  const modifierRows = plan.allocation;
+  const modifierRows = allocatePurchases(rows, buyBudgetKrw, minimumExecutionTargetKrw, modifiers,
+    sameCurrencyFundingKrwByBuyKey, newFundingByGroup, cashAmountKrw, saleNet);
   const afterMaByKey = modifierRows.raw;
   const candidates = rows.filter(isBuyCandidate);
   const totalBuyCapacityKrw = sum(candidates,row => Math.floor(row.baseNeedKrw));
@@ -432,9 +316,9 @@ export function calculateExplainableAdditionalContribution<T>({
   return Object.freeze({
     status: "ready" as const,
     policy: modifiers ? ADDITIONAL_CONTRIBUTION_MODIFIER_POLICY : ADDITIONAL_CONTRIBUTION_REBALANCE_POLICY,
-    initialNewBudgetKrw, newBudgetKrw, budgetReference, buyBudgetKrw, netSaleProceedsKrw,
-    remainingNewBudgetKrw: cashAmountKrw - newBudgetKrw,
-    reconciliationLimited: plan.reconciliationLimited,
+    // Persist the existing receipt fields for older consumers. The entire input is available.
+    initialNewBudgetKrw: cashAmountKrw, newBudgetKrw: cashAmountKrw, buyBudgetKrw, netSaleProceedsKrw,
+    planTotalKrw: postContributionTotalKrw, remainingNewBudgetKrw: 0, reconciliationLimited: false,
     modifierEvidence: modifiers ?? null,
     minimumExecutionEvidenceAvailable: true,
     effectiveMinimumRatioPct: minimumExecutionRatioPct,
@@ -523,34 +407,6 @@ function validateInputs<T>({ cashAmountKrw, minimumExecutionRatioPct, rows, trim
 
 function targetValue(total:number, bps:number) {
   return Decimal.from(total).mul(bps).div(10_000).toNumber();
-}
-
-function nextTargetCap<T>(rows: WorkingRow<T>[], purchases: ReadonlyMap<string,number>, upper: number) {
-  // If all target assets buy, their caps sum to 100%: all must land exactly on target.
-  // An alternative with a purchase omitted can only work once an unchanged holding
-  // reaches its target. Jump to the larger feasible bound instead of losing a few won per pass.
-  if (rows.some(row => row.targetWeightBps > 0 ? !purchases.get(row.allocationKey) : row.postTrimValueKrw > 0)) return upper;
-  const targets = rows.filter(row => row.targetWeightBps > 0);
-  const holdings = rows.reduce((total,row) => total.add(row.currentValueKrw).sub(row.trimAmountKrw), Decimal.from(0));
-  const unchangedBoundary = targets.reduce((maximum,row) =>
-    Math.max(maximum, Decimal.from(row.currentValueKrw).mul(10_000).div(row.targetWeightBps).toNumber()), 0);
-  let period = 1, residue = 0;
-  for (const row of targets) {
-    // t * totalBuy ≡ 10,000 * holdingValue − t * startingPortfolio (mod 10,000).
-    const right = Decimal.from(row.currentValueKrw).mul(10_000).sub(holdings.mul(row.targetWeightBps));
-    if (right.d !== BigInt(1)) return Math.min(upper, unchangedBoundary);
-    const modulo = Number((right.n % BigInt(10_000) + BigInt(10_000)) % BigInt(10_000));
-    let divisor = 10_000, factor = row.targetWeightBps * period;
-    while (factor) [divisor, factor] = [factor, divisor % factor];
-    const nextPeriod = period * (10_000 / divisor);
-    while (residue < nextPeriod && row.targetWeightBps * residue % 10_000 !== modulo) residue += period;
-    if (residue >= nextPeriod) return Math.min(upper, unchangedBoundary);
-    period = nextPeriod;
-  }
-  // The combined period always divides 10,000, independent of the account or budget size.
-  const maxBuy = Number(Decimal.from(upper).sub(holdings).minor("KRW","floor"));
-  const exactBuy = residue + Math.floor((maxBuy - residue) / period) * period;
-  return Math.min(upper, Math.max(holdings.add(exactBuy).toNumber(), unchangedBoundary));
 }
 
 function resolveTrim(currentValueKrw:number, total:number, targetWeightBps:number, limitPct:number) {
@@ -645,40 +501,43 @@ function allocationRuleSteps(strategic: number, raw: number, multipliers: Return
   return steps;
 }
 
-function allocatePurchases<T>(rows: WorkingRow<T>[], available: number, minimumTarget: number, modifiers: ContributionModifiers | undefined, sameCurrencyFunding: Readonly<Record<string,number>> | undefined, saleFunding: ReadonlyMap<string,number>, newFunding: Readonly<Record<string,number>> | undefined, newBudget: number) {
+function allocatePurchases<T>(rows: WorkingRow<T>[], available: number, minimumTarget: number, modifiers: ContributionModifiers | undefined, sameCurrencyFunding: Readonly<Record<string,number>> | undefined, newFunding: Readonly<Record<string,number>> | undefined, newBudget: number, netProceeds: (row: WorkingRow<T>) => number) {
   const base = allocateWithCaps(available, rows.map(row => ({
     key:row.allocationKey, needKrw:isBuyCandidate(row) ? row.baseNeedKrw : 0,
   })));
   const raw = new Map<string,number>();
   const evidence = modifiers ?? unavailableContributionModifiers();
-  // Start from the same unadjusted allocation for every row. Distribute only the proceeds
-  // available in that row's own account and currency, before ranking FX preferences.
+  // Only explicit native funding scenarios need a funding mix. The brokerage plan uses product exposure.
   const gapsByFundingGroup = new Map<string, {key:string; needKrw:number}[]>();
+  const netSalesByGroup = new Map<string,number>();
   for (const [index, row] of rows.entries()) {
     row.strategicAllocationKrw = base[index].amountKrw;
     const amount = Number(Decimal.from(row.strategicAllocationKrw).mul(row.maEffectiveMultiplier).minor("KRW", "nearest"));
     raw.set(row.allocationKey, amount);
-    if (!row.fundingGroup || amount === 0) continue;
+    if (!newFunding || !row.fundingGroup) continue;
+    if (row.trimAmountKrw > 0) {
+      netSalesByGroup.set(row.fundingGroup,(netSalesByGroup.get(row.fundingGroup) ?? 0) + netProceeds(row));
+    }
+    if (amount === 0) continue;
     const gaps = gapsByFundingGroup.get(row.fundingGroup) ?? [];
     gaps.push({key: row.allocationKey, needKrw: amount});
     gapsByFundingGroup.set(row.fundingGroup, gaps);
   }
   const matchingFunding = new Map<string,number>();
-  const krwGroups = new Set(rows.filter(row => row.settlementCurrency === 'KRW').map(row => row.fundingGroup));
   const newByGroup = allocateWithCaps(newBudget, [...gapsByFundingGroup].map(([key, needs]) => {
-    const remainingNeed = Math.max(0, sum(needs, item => item.needKrw) - (saleFunding.get(key) ?? 0));
-    const originLimit = newFunding ? newFunding[key] ?? 0 : krwGroups.has(key) ? newBudget : 0;
+    const remainingNeed = Math.max(0, sum(needs, item => item.needKrw) - (netSalesByGroup.get(key) ?? 0));
+    const originLimit = newFunding?.[key] ?? 0;
     return {key, needKrw:Math.min(remainingNeed,originLimit)};
   }));
   const localNew = new Map(newByGroup.map(grant => [grant.key,grant.amountKrw]));
   for (const [group, needs] of gapsByFundingGroup) {
-    const localFunds = (saleFunding.get(group) ?? 0) + (localNew.get(group) ?? 0);
+    const localFunds = (netSalesByGroup.get(group) ?? 0) + (localNew.get(group) ?? 0);
     for (const grant of allocateWithCaps(localFunds, needs)) matchingFunding.set(grant.key, grant.amountKrw);
   }
   const working = rows.map(row => {
     const rawAmount = raw.get(row.allocationKey)!;
     const covered = Math.min(rawAmount,sameCurrencyFunding?.[row.allocationKey] ?? matchingFunding.get(row.allocationKey) ?? 0);
-    const knownOrigin = row.fundingGroup || sameCurrencyFunding?.[row.allocationKey] !== undefined;
+    const knownOrigin = (newFunding && row.fundingGroup) || sameCurrencyFunding?.[row.allocationKey] !== undefined;
     const multipliers = resolveContributionMultipliers({
       modifiers: evidence, exposure: row.fxExposureType,
       funding: row.settlementCurrency && rawAmount > 0 && knownOrigin
@@ -686,10 +545,6 @@ function allocatePurchases<T>(rows: WorkingRow<T>[], available: number, minimumT
       riskContribution: modifiers ? row.riskContribution : undefined,
       targetFraction: row.targetWeightBps / 10_000,
     });
-    if (!knownOrigin && row.settlementCurrency === "KRW" && !newFunding && saleFunding.size === 0) {
-      multipliers.fx = {value: 1, status: "not_applicable", reason: "no_new_conversion_required"};
-      multipliers.penaltyMult = multipliers.rc.value;
-    }
     const penalizedAllocationKrw = Math.min(Math.floor(row.baseNeedKrw), Math.round(rawAmount * multipliers.penaltyMult));
     const missing = row.maAdjustmentReason === "evidence_unavailable" || (!!modifiers && multipliers.fx.status === "unavailable") ||
       (!!modifiers && multipliers.rc.status === "unavailable");
@@ -801,7 +656,7 @@ function validMoney(value: number) {
   return Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER;
 }
 
-function minimumExecutionKrw(availableKrw: number, ratioPct: number) {
+export function minimumExecutionKrw(availableKrw: number, ratioPct: number) {
   // Compute decimal percentages exactly before rounding to an executable won.
   const [mantissa, exponent = "0"] = ratioPct.toString().split("e");
   const [whole, fractional = ""] = mantissa.split(".");

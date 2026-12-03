@@ -155,9 +155,21 @@ test("matches exhaustive search on small mixed portfolios, including capped unif
       return fractional(String(index), target, uniform ? 2 : 2 + integer(9), extra);
     });
     let expected = null;
+    const minimumPrincipalKrw = trial % budget;
+    const desiredPrincipalKrw = minimumPrincipalKrw + (budget - minimumPrincipalKrw) / 2;
+    let bestObjective = null;
+    // Independent exhaustive oracle, including equal debit states with
+    // different fees and the pair of totals either side of the desired amount.
+    function score(invested, error, expense) {
+      return [Math.max(0, minimumPrincipalKrw - invested), Math.abs(desiredPrincipalKrw - invested),
+        error, expense - invested];
+    }
     function search(index, used, invested, expense, error) {
       if (expense > budget || Object.keys(used).some(key => used[key] > wallets[key])) return;
       if (index >= assets.length) {
+        const rank = score(invested, error, expense);
+        const different = bestObjective && rank.findIndex((value, i) => value !== bestObjective[i]);
+        if (!bestObjective || (different >= 0 && rank[different] < bestObjective[different])) bestObjective = rank;
         if (!expected || invested > expected[0] || invested === expected[0] &&
           (error < expected[1] || error === expected[1] && expense < expected[2])) expected = [invested, error, expense];
         return;
@@ -176,6 +188,11 @@ test("matches exhaustive search on small mixed portfolios, including capped unif
     }
     search(0, {}, 0, 0, 0);
     const result = run(budget, assets, wallets);
+    const goal = size({ budgetKrw: budget, wallets, assets, objective: { minimumPrincipalKrw, desiredPrincipalKrw } });
+    if (bestObjective) {
+      assert.equal(goal.status, "exact", String(trial));
+      assert.deepEqual(score(goal.principalKrw, goal.allocationErrorKrw, goal.spentKrw), bestObjective, String(trial));
+    } else assert.equal(goal.status, "unavailable", String(trial));
     if (expected === null) assert.equal(result.status, "unavailable", JSON.stringify({ trial, budget, wallets, assets, result }));
     else {
       assert.equal(result.status, "exact", String(trial));
@@ -202,4 +219,40 @@ test("multiple millionth-share grids fill a million won without moving money awa
   assert.deepEqual(principal(result),[200_000,300_000,500_000]);
   assert.equal(result.allocationErrorKrw,0);
   assert.equal(result.remainingKrw,0);
+});
+
+test("a fee cannot meet the floor and clearing the floor outranks a closer lot below it", () => {
+  const solve = (price, fee) => size({
+    budgetKrw: 100, wallets: { won: 100 }, objective: { minimumPrincipalKrw: 80, desiredPrincipalKrw: 82 },
+    assets: [fractional("p", 82, price, { fee: { fixedMinor: fee } })],
+  });
+  assert.equal(solve(10, 0).principalKrw, 80);
+  assert.equal(solve(19, 0).principalKrw, 95);
+  const tooExpensive = solve(19, 8);
+  assert.deepEqual([tooExpensive.principalKrw, tooExpensive.feesKrw], [76, 8]);
+});
+
+test("exact uniform and bounded mixed-grid searches preserve the soft total and row preferences", () => {
+  const objective = { minimumPrincipalKrw: 800_000, desiredPrincipalKrw: 830_000 };
+  for (const bounded of [false, true]) {
+    const fee = { fixedMinor: bounded ? 15 : 0 };
+    const assets = [fractional("a", 450_000, 1, { fee }), fractional("b", 380_000, 1, { fee })];
+    const result = size({ budgetKrw: 1_000_000, wallets: { won: 1_000_000 }, assets, objective });
+    assert.equal(result.status, bounded ? "approximate" : "exact");
+    assert.deepEqual(principal(result), [450_000, 380_000]);
+    assert.equal(result.principalKrw, 830_000);
+  }
+});
+
+test("an exact native-value floor survives sub-won settlement rounding and the hard fee-inclusive budget", () => {
+  // One USD cent is half a won at this test rate. Although either basket
+  // reports 1 won when rounded up, one cent cannot clear the 0.75-won floor.
+  const asset = fractional("usd", 0.5, 1, { walletKey: "usd", currency: "USD", krwPerCurrency: 50 });
+  const funding = { priority: 0n, ordinary: 20n, unitsPerKrw: 2n, debitKey: () => "identical",
+    byKey: new Map([["usd", { priority: false, ordinaryLimit: 20n, unitsPerMinor: 1n }]]) };
+  const input = { budgetKrw: 1, wallets: { usd: 20 }, assets: [asset], funding,
+    objective: { minimumPrincipalKrw: 0.75, desiredPrincipalKrw: 0.75 } };
+  assert.equal(size(input).orders[0].principalMinor, 2);
+  const fee = size({ ...input, assets: [{ ...asset, fee: { fixedMinor: 1 } }] });
+  assert.deepEqual([fee.orders[0].principalMinor, fee.orders[0].feeMinor, fee.spentKrw], [1, 1, 1]);
 });

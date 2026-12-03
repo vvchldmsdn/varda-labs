@@ -71,7 +71,7 @@ function evidenceForStep(step: Row["ruleSteps"][number], row: Row, result: Ready
       ].filter(Boolean).join(" · ") || t("120일선 계산 근거 미확인", "MA details unavailable");
     }
     case "minimum":
-      if (result.calculationPolicy?.version.endsWith("_v8")) return t("남은 목표 여력 안에서 보충해요. 감액이 적은 종목이 우선이고, 같은 배수면 남은 여력에 비례해요.", "Top up within target headroom. Smaller reductions go first, with peers sharing in proportion to remaining room.");
+      if (/_v(?:[89]|10)$/.test(result.calculationPolicy?.version ?? "")) return t("남은 목표 여력 안에서 보충해요. 감액이 적은 종목이 우선이고, 같은 배수면 남은 여력에 비례해요.", "Top up within target headroom. Smaller reductions go first, with peers sharing in proportion to remaining room.");
       if (deltaKrw > 0) {
         const pct = result.calculationParameters?.minimumExecutionRatioPct ?? result.effectiveMinimumRatioPct;
         return result.priorityProceedsKrw > 0

@@ -10,45 +10,45 @@ import type { MethodGuide } from "./method-types";
 export const contributionMethod = {
   title: { ko: "추가투입은 어떻게 계산하나요?", en: "How is a contribution calculated?" },
   intro: {
-    ko: "입력한 예산 중 얼마를 투입할지 정한 뒤, 이번 매도에서 생길 재원과 합쳐 종목별 수량을 계산합니다. 아래 금액은 비용과 주문 단위 제약이 없는 가상 예시입니다.",
-    en: "Size the contribution first, then combine it with proceeds from this plan to estimate quantities. The examples assume no costs or lot restrictions.",
+    ko: "이번 예산을 더해 종목별 목표금액을 정합니다. 매도대금까지 합친 뒤 매수 원금과 주문 수량을 계산합니다. 예시는 수수료가 없는 가상 포트폴리오입니다.",
+    en: "Set target values using holdings plus the entered budget, then size purchases with the available input and net proceeds. Examples assume zero fees.",
   },
   sections: [
     {
       id: "new-budget",
-      title: {ko: "1. 이번 입력금액만으로 투입 목표를 정합니다", en: "1. Size the input budget independently"},
-      lead: {ko: "현재 평가액에 이번 입력금액을 더해 종목별 목표 부족액을 구합니다. 매수 보류와 금지를 지키면서 부족액에 비례해 가배분합니다.", en: "Use holdings plus the entered budget to measure target gaps. Split the input across eligible gaps, respecting purchase restrictions."},
-      equations: [{expression: "dᵢ = max(0, tᵢ × (C + A) − vᵢ)", reading: {ko: "목표액에서 현재 평가액을 뺀 양수 부분이 배분 여력입니다.", en: "Positive gaps between target and current value give each holding room to buy."}}],
-      symbols: [{symbol: "C, A, tᵢ, vᵢ", meaning: {ko: "투자상품 총액, 이번 입력금액, 목표 비중, 종목 평가액", en: "Invested value, entered budget, target weight and holding value"}}],
-      figure: {kind:"bars", caption:{ko:"100만원을 두 종목에 똑같이 가배분한 예",en:"Equal reference shares of a KRW 1m budget"}, unit:{ko:"만원",en:"KRW 10k"}, rows:[
-        {label:{ko:"P · 50만원 × 0.8",en:"P · 50 × 0.8"},value:40},
-        {label:{ko:"Q · 50만원 × 1.0",en:"Q · 50 × 1.0"},value:50}]},
-      example:{ko:"40만원과 50만원을 합친 90만원은 최소비율 80%를 이미 충족합니다. 신규 투입 목표는 90만원입니다.",en:"The adjusted amounts total KRW 900,000, already above the 80% floor. The new-money target is KRW 900,000."},
-      caveat:{ko:"최소비율은 매수 보류, 주문 단위 또는 목표 상한을 해제하지 않습니다. 최종 수량으로 환산하면 실제 투입액은 달라질 수 있습니다.",en:"The minimum respects buy holds, trading increments and target caps. Sized quantities can change the amount invested."},
+      title: {ko:"1. 이번 계획의 목표금액을 고정합니다",en:"1. Fix the target values for this plan"},
+      lead: {ko:"현재 투자상품 평가액에 이번 입력금액을 더합니다. 주문 단위 때문에 돈이 남아도 종목별 목표금액은 그대로입니다.",en:"Add the input budget to current invested value. Target amounts stay fixed throughout order sizing."},
+      equations:[{expression:"T = C + A,  dᵢ = max(0, T × tᵢ − vᵢ)",reading:{ko:"목표금액과 보유액의 차이만큼 추가로 살 수 있습니다.",en:"A holding can receive purchases up to its target gap."}}],
+      symbols:[{symbol:"C, A, tᵢ, vᵢ",meaning:{ko:"현재 투자상품 총액, 이번 입력금액, 목표 비중, 보유 평가액",en:"Current invested value, input budget, target weight and position value"}}],
+      figure:{kind:"flow",caption:{ko:"현재 1,000만원에 100만원을 추가하는 예",en:"Adding KRW 1m to KRW 10m invested"},nodes:[
+        {label:{ko:"계획 기준액",en:"Planning base"},detail:{ko:"1,100만원",en:"KRW 11m"}},
+        {label:{ko:"목표 20%",en:"20% target"},detail:{ko:"220만원",en:"KRW 2.2m"}}]},
+      example:{ko:"최종 보유 비중은 실제 예상 수량에 따라 달라집니다.",en:"Final weights are calculated from projected positions."},
+      caveat:{ko:"이번 미사용 금액은 다음 계산으로 이월되지 않습니다.",en:"Unused funds belong to this plan only."},
     },
     {
       id: "drift-and-trim",
       title: {ko:"2. 청산과 일반 부분매도를 구분합니다",en:"2. Separate exits from ordinary trims"},
       lead:{ko:"명시적 목표 0%는 청산 의도입니다. 매도 제외를 우선하고, 양수 목표 종목에는 상대 초과율 12% 초과 기준을 적용합니다.",en:"An explicit zero target requests an exit. Respect sale exclusions and apply a strictly greater than 12% relative drift threshold to positive targets."},
-      equations:[{expression:"T = C + N,  dᵢ = vᵢ / (T × tᵢ) − 1",reading:{ko:"신규 투입 목표를 더한 투자상품 총액으로 드리프트를 계산합니다. 매도 후 선호 잔존액은 목표액의 105%입니다.",en:"Compute drift against planned investment value. A trim aims to retain 105% of the target amount."}}],
-      symbols:[{symbol:"N, T",meaning:{ko:"신규 투입 목표와 비용 차감 전 계획 기준액",en:"Planned new funding and planning base before costs"}}],
+      equations:[{expression:"T = C + A,  dᵢ = vᵢ / (T × tᵢ) − 1",reading:{ko:"이번 예산을 더한 계획 기준액으로 드리프트를 계산합니다. 매도 후 선호 잔존액은 목표액의 105%입니다.",en:"Compute drift against planned investment value. A trim aims to retain 105% of the target amount."}}],
+      symbols:[{symbol:"A, T",meaning:{ko:"이번 예산과 계획 기준액",en:"Input budget and planning base"}}],
       figure:{kind:"flow",caption:{ko:"목표 20%인 종목",en:"A holding targeting 20%"},nodes:[
         {label:{ko:"22.4%",en:"22.4%"},detail:{ko:"정확히 경계에 있어 유지",en:"Keep at the exact boundary"}},
         {label:{ko:"22.4% 초과",en:"Above 22.4%"},detail:{ko:"부분매도 검토",en:"Consider a partial sale"}},
         {label:{ko:"21%",en:"21%"},detail:{ko:"부분매도 후 선호 비중",en:"Preferred weight after a trim"}}]},
-      example:{ko:"새 돈을 80만원에서 93만7,500원으로 늘리면 매도 한 건이 사라질 수 있습니다. 수량과 비용까지 조건을 충족하는 경우에만 늘립니다.",en:"Raising planned funding from KRW 800,000 to KRW 937,500 can avoid a trim. Confirm the trade disappears after sizing and cost checks."},
+      example:{ko:"기준액 1,100만원에 목표가 20%이고 보유액이 260만원이면 231만원을 남기도록 29만원의 부분매도를 검토합니다.",en:"At a KRW 11m planning base and 20% target, a KRW 2.6m holding can be trimmed by KRW 290,000 to KRW 2.31m."},
       caveat:{ko:"일반 부분매도는 재투자 여력에 맞춰 줄일 수 있습니다. 명시적인 청산은 매수처가 부족해도 검토합니다.",en:"Ordinary trims can shrink to fit reinvestment capacity. Explicit exits are considered even when buyers are unavailable."},
     },
     {
       id:"whole-krw-allocation",
-      title:{ko:"3. 순매도대금을 더해 수량과 비중을 검산합니다",en:"3. Combine proceeds and verify final quantities"},
-      lead:{ko:"예상 매도 수량에서 비용을 뺀 대금과 신규 투입 목표를 합칩니다. 소프트 신호는 부족액을 채울 순서에 반영합니다. 같은 선호도라면 남은 목표 여력에 비례합니다.",en:"Add net proceeds from sized sales to planned new money. Use soft signals to prioritize gaps and share among tied holdings by remaining headroom."},
-      equations:[{expression:"B = N + Snet",reading:{ko:"매수 원금과 반영하는 매수·환전 비용은 이 예산 안에 들어야 합니다.",en:"Purchase principal and included buy or conversion fees must fit this budget."}}],
-      symbols:[{symbol:"B, Snet",meaning:{ko:"최종 매수 예산과 이번 계획의 순매도대금",en:"Buying budget and net proceeds from this plan"}}],
-      figure:{kind:"bars",caption:{ko:"신규 90만원과 매도대금 131.1만원을 합친 예",en:"KRW 900,000 new funding plus KRW 1,311,000 from sales"},unit:{ko:"만원",en:"KRW 10k"},rows:[
-        {label:{ko:"P 매수",en:"Buy P"},value:104.1},{label:{ko:"Q 매수",en:"Buy Q"},value:117}]},
-      example:{ko:"입력한 100만원 중 90만원을 사용하고 이번 매도대금을 모두 배분하면 매수는 221.1만원, 미사용 금액은 10만원입니다.",en:"Using KRW 900,000 of a KRW 1m input and reinvesting the sale proceeds gives KRW 2,211,000 in purchases and KRW 100,000 unused."},
-      caveat:{ko:"주문 단위·비용 반영 후에는 예상 수량으로 투자상품 총액을 다시 구해 매수 종목의 목표 상한을 확인합니다. 미사용 금액은 이번 계획에만 표시합니다.",en:"After sizing and fees, value the projected holdings and check buying caps against that total. Unused funds belong only to this calculation."},
+      title:{ko:"3. 주문 수량으로 최소 매수 목표를 검산합니다",en:"3. Check the principal floor using order quantities"},
+      lead:{ko:"목표 부족액에 비례해 배분하고 120일선·환율 신호를 한 번 적용합니다. 정수주와 소수점 주문을 함께 비교해 예상 매수 원금의 미달액을 줄입니다.",en:"Allocate by eligible target gaps and apply price and FX preferences once. Compare whole and fractional orders to minimize the principal shortfall."},
+      equations:[{expression:"B = A + S,  M = rA + S",reading:{ko:"원금과 비용은 전체 예산 B 안에서 지출하고 최소 매수 목표 M은 원금으로만 채웁니다.",en:"Principal and costs share budget B. Only principal counts toward minimum M."}}],
+      symbols:[{symbol:"S, r",meaning:{ko:"예상 순매도대금, 신규 예산의 최소 매수 비율",en:"Estimated net sale proceeds and minimum ratio on the input budget"}}],
+      figure:{kind:"bars",caption:{ko:"신규 100만원, 순매도 129만원, 최소 비율 80%",en:"KRW 1m input, KRW 1.29m net proceeds, 80% minimum"},unit:{ko:"만원",en:"KRW 10k"},rows:[
+        {label:{ko:"P · 229주",en:"P · 229 shares"},value:91.6},{label:{ko:"Q · 587주",en:"Q · 587 shares"},value:117.4}]},
+      example:{ko:"P를 4,000원에 229주, Q를 2,000원에 587주 사는 계획이면 원금은 209만원입니다. 남는 금액은 20만원입니다.",en:"229 shares of P at KRW 4,000 and 587 of Q at KRW 2,000 give KRW 2.09m in principal and KRW 200,000 unused."},
+      caveat:{ko:"매수 보류, 종목별 여력, 거래 단위, 계좌별 재원과 비용이 우선합니다. 제한된 탐색으로 구한 주문은 근사 결과로 표시합니다.",en:"Buy holds, purchase caps, trading increments, account funding and costs take precedence. A bounded search can return an approximate plan."},
     },
     {
       id: "assumptions-and-baseline",

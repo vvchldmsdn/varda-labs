@@ -2,7 +2,15 @@
 
 This completes the additional-contribution policy on top of the presentation UI merged in PR #160. The original dirty `codex/analysis-holding-authority` worktree remains preserved. The current master already contains a first implementation of that policy, so integration extends the connected implementation instead of replacing it with the older page/query copies.
 
-## Input budget and rebalancing (v8, December 2, 2026)
+## Fixed targets and minimum purchase principal (v10)
+
+Fix target amounts at current invested value plus this input budget. Size permitted exits and ordinary trims against that base. Combine the input with net proceeds from sized sales. Price and FX signals shape eligible purchases once. Fit quantities under fixed headroom and account funding, prioritizing the principal floor (net proceeds plus the minimum ratio times the input), then the preferred total, allocation and cost. Fees share the budget and do not count toward the floor. Timing splits preserve the combined basket. Show actual weights from projected quantities, even when they exceed ordinary target percentages. Unused amounts apply only to this plan. Bounded searches report their limitation. Historical receipts retain their policy version.
+
+## Planned targets for existing holdings (v9, historical)
+
+Each candidate fixes target amounts after choosing the new budget and modeling net sales. Remaining investments use those amounts throughout lot sizing. Eligible holdings with a zero initial allocation can absorb unused funds within their planned headroom. Final weights use actual projected quantities and can differ from target. An initial portfolio or complete replacement retains the strict actual-weight check. Earlier saved calculations retain their original policy version.
+
+## Input budget and rebalancing (v8, December 2, 2026, historical)
 
 Start with the entered budget and current investment values. Compute reference gaps at holdings plus the full input, apply the existing quantitative preferences, then top up toward the configured minimum within eligible gaps. This gives the planned new budget before proceeds. Missing active signals cannot give a holding priority over verified peers. A persistent, account-specific buy hold prevents purchases at every stage and preserves targets and sale exclusions.
 

@@ -13,15 +13,20 @@ import { formatBuyQuantity, formatOrderUnitPrice, settlementCashNotes } from "./
 import styles from "./contribution-order-preview.module.css";
 
 const constraintText = {
+  plan_headroom: ["계획 기준 목표금액과 매수 제한 안에서 배분할 여력이 부족해요.", "Eligible room under the planned targets is limited."],
+  soft_preference: ["이동평균선·환율 등 전략 신호에 따라 신규 예산 일부를 남겼어요.", "Strategy preferences held back part of the new budget."],
+  order_increments: ["정수 단위로 주문하는 종목에 채우지 못한 계획 여력이 있어요.", "Whole-unit holdings have unfilled planned headroom."],
+  account_funding: ["해당 계좌에서 재투자하지 못한 매도대금이 있어요.", "Some sale funds remain in their source account."],
+  order_costs: ["주문 비용도 같은 예산에서 차감했어요.", "Estimated order costs use the same funding budget."],
   missing_order_data: ["가격·환율·주문 단위를 확인하기 어려운 종목이 있어요.", "Some holdings lack price, FX or order data."],
   buy_hold: ["추가매수 보류 종목은 배분에서 제외했어요.", "Holdings on buy hold were excluded from purchases."],
   purchase_cap: ["종목별 매수 한도를 적용해 목표 부족액의 일부만 배분할 수 있어요.", "A purchase limit restricts how much of a target gap can be filled."],
   sale_excluded: ["목표 0%와 매도 제외가 겹쳐 해당 보유분을 유지해요.", "A sale exclusion prevents a zero-target exit."],
-  lot_or_target_cap: ["주문 단위와 예상 최종 비중 상한 때문에 예산이 남았어요.", "Order increments and final weight caps leave funds unused."],
+  lot_or_target_cap: ["수량 검산에서 허용되는 매수 상한을 적용했어요.", "Purchase limits were applied during quantity checks."],
   partial_sale_deferred: ["재투자할 수 있는 범위까지 일반 부분매도를 줄였어요.", "Ordinary trims were limited to reinvestable proceeds."],
   quantity_search_limit: ["제한된 탐색에서 확인한 수량 조합이에요.", "Quantities were verified within a bounded search."],
   net_proceeds_unallocated: ["이번 매도대금 중 배분할 수 없는 금액이 있어요.", "Some sale proceeds could not be reinvested in this plan."],
-  minimum_new_budget_unmet: ["거래 제약으로 신규 예산 투입 목표에 미달했어요.", "Trading constraints prevented full use of the planned new budget."],
+  minimum_new_budget_unmet: ["예상 매수 원금이 최소 매수 목표에 미달했어요.", "Estimated purchase principal falls below the minimum purchase target."],
 } satisfies Record<string, [string, string]>;
 
 export function ContributionOrderPreview({basis, preview, formatWon}: {
@@ -31,7 +36,7 @@ export function ContributionOrderPreview({basis, preview, formatWon}: {
 }) {
   const {t} = useI18n();
   const {
-    strategy, constraints, unusedAmountKrw, netSaleProceedsKrw, rows, sizing: result, orderBudgetKrw, remainingOrderBudgetKrw,
+    strategy, constraints, unusedAmountKrw, newBudgetTargetKrw, netSaleProceedsKrw, rows, sizing: result, orderBudgetKrw, remainingOrderBudgetKrw,
     sales: saleRows, deferredSales, saleFees, conditionalBuys, settlementPrincipalKrw, settlementFeesKrw, settlementRemainders,
     approximateReinvestment, reservedKrw, relaxed, conversions, minimumShortfallKrw,
   } = useContributionOrderResult(preview, basis);
@@ -100,6 +105,7 @@ export function ContributionOrderPreview({basis, preview, formatWon}: {
     </>}
     {result ? <>
       <dl className={styles.totals}>
+        {newBudgetTargetKrw !== null && <div><dt>{t("신규 자금 투입 목표", "Planned new funds")}</dt><dd>{formatWon(newBudgetTargetKrw)}</dd></div>}
         <div><dt>{t("결제 전 주문 예산", "Order budget before settlement")}</dt><dd>{orderBudgetKrw === null ? "—" : formatWon(orderBudgetKrw)}</dd></div>
         <div><dt>{t("결제 전 예상 매수 원금", "Estimated buy principal before settlement")}</dt><dd>{formatWon(result.principalKrw)}</dd></div>
         {settlementPrincipalKrw > 0 && <div><dt>{t("매도 결제 후 매수 원금", "Buy principal after settlement")}</dt><dd>{formatWon(settlementPrincipalKrw)}</dd></div>}
@@ -119,7 +125,7 @@ export function ContributionOrderPreview({basis, preview, formatWon}: {
         return <li key={row.key}><span>{instrumentLabel(row)}<small>{row.accountName}</small></span>
           <span>{formatBuyQuantity(order, row, t)}<small>{formatOrderUnitPrice(row, t)}</small>
             <small>{order.currency === "KRW" ? formatWon(order.principalKrw) : `USD ${displayOrderNativeAmount(order.principalMinor, "USD")} · ${formatWon(order.principalKrw)}`}</small></span></li>;
-      })}</ul> : conditionalBuys.length === 0 && <p>{t("현재 주문 예산과 조건에 맞는 매수 수량이 없어요.", "No immediate buy size meets the current budget and terms.")}</p>}
+      })}</ul> : conditionalBuys.length === 0 && <p>{t("현재 주문 예산과 조건에서 산출된 매수 수량이 없어요.", "No immediate buy size was selected within the current budget and terms.")}</p>}
       {(remainingOrderBudgetKrw ?? 0) > 0 && cappedOrders.length > 0 && <details className={styles.sales}>
         <summary>{t("한 단위 더 사면 상한을 넘는 종목", "Holdings where the next unit exceeds the cap")}</summary>
         <ul className={styles.orderList}>{cappedOrders.map(order => {

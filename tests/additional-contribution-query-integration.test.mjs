@@ -172,6 +172,31 @@ describe("additional contribution query to policy integration", () => {
     }
   });
 
+  it("admits historical reduced-denominator previews under their saved versions and enforces v10 pooled funds", async () => {
+    const fixture = makeFixture();
+    fixture.settings[0].useTrendFilter = true;
+    fixture.settings[0].minExecutionRatioPct = "80";
+    const preview = await run(await loadQuery(fixture), 100000);
+    const args = betaAdmission(fixture, preview);
+    assert.equal(preview.cashAmountKrw, 100000);
+    assert.equal(preview.totalAllocatedKrw, 80000);
+    assert.equal(preview.postTopupTotalKrw, 1100000);
+    assert.equal(preview.buyBudgetKrw, 100000);
+    assert.equal(preview.minimumExecutionTargetKrw, 80000);
+    const oldFunding = {initialNewBudgetKrw:80000, newBudgetKrw:80000, postTopupTotalKrw:1080000, buyBudgetKrw:80000};
+    for (const version of ["gyeol_fin_explainable_rebalance_v8", "gyeol_fin_explainable_rebalance_v9"]) {
+      const historical = {...args.preview, ...oldFunding, calculationPolicy:{...args.preview.calculationPolicy,version}};
+      const admitted = adaptContribution({...args,preview:historical});
+      assert.equal(admitted.state, "ready", JSON.stringify(admitted.blockers));
+      assert.equal(admitted.result.buyBudgetKrw, 80000);
+      assert.equal(admitted.result.postTopupTotalKrw, 1080000);
+      assert.equal(admitted.result.calculationPolicy.version, version);
+    }
+    for (const wrong of [oldFunding, {buyBudgetKrw:80000}, {minimumExecutionTargetKrw:79000}]) {
+      assert.deepEqual(adaptContribution({...args,preview:{...args.preview,...wrong}}).blockers, ["planning_funding_invariant"]);
+    }
+  });
+
   it("bridges a valid legacy vector to exact account and asset UUIDs including zero targets", async () => {
     const fixture = makeFixture();
     fixture.model.policyValidation.status = "missing";

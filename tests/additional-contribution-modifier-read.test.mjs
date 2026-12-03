@@ -51,9 +51,9 @@ it('feeds owner-scoped risk and FX evidence into the shared policy independently
   assert.equal(result.modifiers.eventScore.status,'not_applicable');assert.equal(result.modifiers.performance.status,'unavailable');
   assert.equal(riskCalls[0].tenantContext.ownerUserId,owner);assert.equal(riskCalls[0].scope,scope);
   const calculation=calculateExplainableAdditionalContribution({cashAmountKrw:100000,trimDriftThresholdPct:12,minimumExecutionRatioPct:85,modifiers:result.modifiers,rows:rows().map(row=>({allocationKey:row.key,...result.rows[row.key],currentValueKrw:row.currentValue,costBasisKrw:null,targetWeightBps:5000,buyable:true,maRuleEnabled:false,assetType:'etf',metadata:null}))});
-  // N0 reaches the 85k floor. Each final 50% target has 42,500 of headroom.
+  // The domestic gap is already full. The remaining 3,300 won fills the configured minimum.
   assert.equal(calculation.totalAllocatedKrw,85000);assert.equal(calculation.residualCashKrw,15000);
-  assert.deepEqual(calculation.rows.map(row=>row.modifierBreakdown.topupAllocationKrw),[15555,0]);
+  assert.deepEqual(calculation.rows.map(row=>row.modifierBreakdown.topupAllocationKrw),[3300,0]);
 });
 it('reweights risk covariance using this valuation instead of borrowing stale portfolio weights',async()=>{
   const result=await run({rows:rows().map((row,i)=>({...row,currentValue:i===0?750000:250000}))});
@@ -125,7 +125,7 @@ it('uses exact active non-sample ETF hedge metadata first without treating defau
 it('keeps reader exposure, portfolio FX, row reduction and native UI DTO consistent using quantitative evidence',async()=>{
   const holdings=koreanRows('Unhedged US Equity ETF'), readResult=await run({rows:holdings});
   // Two equal holdings: global unhedged receives 50% exposure strength, hence portfolio USD exposure = 25%.
-  // Flat FX history: .72 percentile factor x .93 exposure factor rounds to .670; row FX = .835.
+  // Flat FX history: .72 percentile factor × .93 exposure factor rounds to .670. Both orders settle in KRW.
   assert.equal(readResult.modifiers.fx.status,'ready');
   assert.equal(readResult.modifiers.fx.value.exposureMult,.93);
   assert.equal(readResult.modifiers.fx.value.multiplier,.67);
@@ -137,8 +137,8 @@ it('keeps reader exposure, portfolio FX, row reduction and native UI DTO consist
   assert.equal(first.modifierBreakdown.multipliers.fx.value,1);
   assert.equal(first.modifierBreakdown.multipliers.fx.reason,'no_new_conversion_required');
   assert.equal(domestic.modifierBreakdown.multipliers.fx.status,'not_applicable');
-  assert.equal(first.buy,45875); assert.equal(domestic.buy,45875);
-  assert.equal(dto.result.buys,91750);assert.equal(dto.result.remainingCash,8250);
+  assert.equal(first.buy,50000); assert.equal(domestic.buy,50000);
+  assert.equal(dto.result.buys,100000);assert.equal(dto.result.remainingCash,0);
   assert.equal(dto.result.modifierEvidence.eventScore.status,'not_applicable');
   assert.ok(dto.result.rows.every(row=>row.modifierBreakdown.topupAllocationKrw===0));
   const unknown=await run({rows:koreanRows('Hedged / Unhedged US Equity ETF')});

@@ -17,9 +17,9 @@ const allocation = (ticker, allocationKrw, extra = {}) => ({
 });
 const observedAt = "2026-11-30T01:00:00.000Z";
 const holding = (row, currentPrice, quantity = 1) => ({...row, account:row.accountCode, currentPrice, quantity});
-function scenario(rows, holdingRows, options = {}) {
+function scenario(rows, holdingRows, options = {}, usdKrwRate = 1500) {
   return buildContributionOrderBasis({cashAmountKrw:1_000_000,totalAllocatedKrw:rows.reduce((sum,row) => sum + row.allocationKrw,0), rows, ...options},
-    {structure:{holdingRows,usdKrwRate:1500,usdKrwObservedAt:observedAt}});
+    {structure:{holdingRows,usdKrwRate,usdKrwObservedAt:observedAt}});
 }
 
 test("A requires a same-account feasible order and may convert its sale currency", () => {
@@ -196,7 +196,7 @@ test("caps and fractional eligibility apply across immediate and post-sale USD p
 test("a same-account USD purchase releases a KRW A sale on the main plan", () => {
   const policy = {
     cashAmountKrw:0,minimumExecutionRatioPct:80,trimDriftThresholdPct:12,
-    rows:[["EXIT",90000,0],["BUY",100000,10000]].map(([allocationKey,currentValueKrw,targetWeightBps]) => ({
+    rows:[["EXIT",90000,0],["BUY",90000,10000]].map(([allocationKey,currentValueKrw,targetWeightBps]) => ({
       allocationKey,currentValueKrw,costBasisKrw:null,targetWeightBps,buyable:true,assetType:"etf",
       maAssetClass:"other",maRuleEnabled:false,ma120Evidence:{status:"unavailable",distanceFromMaPct:null},metadata:null,
     })),
@@ -205,7 +205,7 @@ test("a same-account USD purchase releases a KRW A sale on the main plan", () =>
   const rows = preview.rows.map(row => allocation(row.allocationKey,row.allocationKrw,{
     ...row,currency:row.allocationKey==="BUY"?"USD":"KRW",targetWeightPct:row.targetWeightBps/100,
   }));
-  const basis = scenario(rows,rows.map(row=>holding(row,row.allocationKey==="BUY"?20:90000)),{
+  const basis = scenario(rows,rows.map(row=>holding(row,row.allocationKey==="BUY"?20:90000,row.allocationKey==="BUY"?3:1)),{
     ...preview,rows,executionPolicy:policy,
   });
   const plan = projectContributionOrderPlan(basis,defaultContributionOrderSettings);
@@ -276,7 +276,11 @@ test("a profitable liquidation and a limited new budget fund foreign and domesti
     assert.equal(plan.sales[0].principalKrw,100000);
     assert.ok(sumBuy(plan,"foreign")>0 && sumBuy(plan,"local")>0);
     assert.ok(plan.result.principalKrw<=plan.projectedNewBudgetKrw);
-    assert.ok(plan.actualWeights.local<=50 && plan.actualWeights.foreign<=50);
+    for (const key of ["local","foreign"]) {
+      const value = 120000 + sumBuy(plan,key);
+      assert.ok(value <= plan.amountPlan.planTotalKrw / 2);
+      assert.ok(Math.abs(plan.actualWeights[key] - value * 100 / plan.actualHoldingsKrw) < 1e-9);
+    }
     assert.equal(plan.unusedAmountKrw+sumBuy(plan),200000);
     assert.ok(plan.conversions.every(c=>c.accountKey==="account"));
   }
@@ -586,7 +590,7 @@ test("home and detail render the same executable orders from the shared calculat
   }
 });
 // Exercise the same amount -> quote -> lot -> final-valuation path used by the calculator.
-function executable(rows, cashAmountKrw, rules = {}, excludedSellKeys = []) {
+function executable(rows, cashAmountKrw, rules = {}, excludedSellKeys = [], usdKrwRate=1500) {
   const policy = {cashAmountKrw, minimumExecutionRatioPct:80, trimDriftThresholdPct:12, excludedSellKeys,
     rows:rows.map(({key,value,weight,distance=0,hold=false}) => ({
       allocationKey:key, currentValueKrw:value, targetWeightBps:weight, costBasisKrw:null, metadata:null,
@@ -601,11 +605,12 @@ function executable(rows, cashAmountKrw, rules = {}, excludedSellKeys = []) {
     currency:lookup.get(r.allocationKey).currency ?? "KRW"}));
   const basis = scenario(allocations, allocations.map(r=>{
     const {price=1,quantity}=lookup.get(r.allocationKey);
-    return holding(r,price,quantity ?? r.currentValueKrw/(price*(r.currency==="USD"?1500:1)));
-  }),{...preview,rows:allocations,executionPolicy:policy});
+    return holding(r,price,quantity ?? r.currentValueKrw/(price*(r.currency==="USD"?usdKrwRate:1)));
+  }),{...preview,rows:allocations,executionPolicy:policy},usdKrwRate);
   const plan = projectContributionOrderPlan(basis,{...defaultContributionOrderSettings,rules});
   assert.equal(plan.status,"ready");
-  return plan;
+  const receipt=buildContributionOrderResult({...preview,calculationPolicy:preview.policy,rows:allocations},basis,plan,false);
+  return {...plan,receipt};
 }
 function sumBuy(plan, key) {
   return [...plan.result.orders,...plan.conditionalBuys].filter(r=>!key||r.key===key).reduce((n,r)=>n+r.principalKrw,0);
@@ -613,39 +618,96 @@ function sumBuy(plan, key) {
 function portfolio(values, prices=[1,1,1,1], distances=[0,0,-3,0]) {
   return ["X","Y","P","Q"].map((key,i)=>({key,value:values[i]*10000,weight:[0,2000,5000,3000][i],price:prices[i],distance:distances[i]}));
 }
-test("v8 A, B and E agree after lot projection; an unchanged portfolio does not trade again",()=>{
+test("fixed C+A determines sales; pooled funds are reduced once and an unchanged portfolio does not trade again",()=>{
   for (const [cash,values,distances,expected] of [
-    [1000000,[100,260,430,210],[0,0,-3,0],[900000,1311000,1041000,1170000,100000]],
+    [1000000,[100,260,430,210],[0,0,-3,0],[1000000,1290000,916000,1174000,200000]],
     [0,[100,260,430,210],[0,0,-3,0],[0,1500000,600000,900000,0]],
-    [1000000,[100,245,445,210],[0,0,-3,-3],[937500,1000000,897195,1040305,62500]],
-    [0,[0,228.9,534.1,327],[0,0,-3,0],[0,0,0,0,0]],
+    [1000000,[100,245,445,210],[0,0,-3,-3],[1000000,1000000,840000,960000,200000]],
+    [0,[0,231,521.6,327.4],[0,0,-3,0],[0,0,0,0,0]],
   ]) {
     const plan=executable(portfolio(values,undefined,distances),cash);
     assert.deepEqual([plan.projectedNewBudgetKrw,plan.netSaleProceedsKrw,sumBuy(plan,"P"),sumBuy(plan,"Q"),plan.unusedAmountKrw],expected);
   }
 });
-test("v8 enforces bought target caps on the actual post-lot denominator",()=>{
+test("the 1m plan sizes P and Q from net proceeds and reports weights on invested holdings",async()=>{
   const plan=executable(portfolio([100,260,430,210],[1000000,1000,4000,2000]),1000000);
-  assert.ok(sumBuy(plan)>2000000);
-  assert.ok(plan.actualWeights.P<=50 && plan.actualWeights.Q<=30);
-  assert.equal(plan.actualHoldingsKrw,10000000-plan.netSaleProceedsKrw+sumBuy(plan));
-  assert.equal(plan.unusedAmountKrw,1000000+plan.netSaleProceedsKrw-sumBuy(plan));
-  assert.equal(sumBuy(plan,"P")%4000+sumBuy(plan,"Q")%2000,0);
+  assert.deepEqual([plan.amountPlan.initialNewBudgetKrw,plan.projectedNewBudgetKrw,plan.amountPlan.planTotalKrw],
+    [1000000,1000000,11000000]);
+  assert.deepEqual(plan.sales.map(sale=>[sale.key,sale.principalKrw]).sort(),
+    [["X",1000000],["Y",290000]]);
+  assert.equal(plan.netSaleProceedsKrw,1290000);
+  assert.equal(plan.amountPlan.buyBudgetKrw,2290000);
+  assert.equal(plan.amountPlan.minimumExecutionTargetKrw,2090000);
+  assert.deepEqual([sumBuy(plan,"P") / 4000, sumBuy(plan,"Q") / 2000],[229,587]);
+  assert.equal(sumBuy(plan),2090000);
+  assert.equal(plan.actualHoldingsKrw,10800000);
+  assert.ok(2100000+sumBuy(plan,"Q")<=plan.amountPlan.planTotalKrw*0.3);
+  assert.ok(Math.abs(plan.actualWeights.Q - 3274000/10800000*100) < 1e-9);
+  assert.ok(plan.actualWeights.Q > 30);
+  assert.equal(plan.unusedAmountKrw,200000);
+
+  const q = {allocationKey:"Q", name:"Q", action:"buy", targetWeightPct:30, currentWeightPct:21};
+  const [{AdditionalContributionAllocationTable}] = await importUiWithPorts(["src/components/cairn-v2/reused/allocation-list.tsx"], {
+    "@/components/cairn-v2/contribution-order-context": {useContributionOrderResult:()=>({
+      rows:[{row:q,plannedPrincipalKrw:sumBuy(plan,"Q")}], sales:[], revised:true,
+      postOrderWeights:new Map(Object.entries(plan.actualWeights)), investedAfterOrdersKrw:plan.actualHoldingsKrw,
+    })},
+  });
+  const html = renderToStaticMarkup(h(AdditionalContributionAllocationTable,{preview:{rows:[q]}}));
+  assert.match(html,/\+0\.31481%p/);
 });
-test("v8 rejects an unaffordable equal-weight basket and buys both exact whole lots when funded",()=>{
+
+test("a large indivisible holding does not cascade its unused room to other planning caps",()=>{
+  const plan = executable([{key:"P",value:4900000,weight:4900,price:980000},
+    {key:"Q",value:5100000,weight:5100,price:100}],1000000);
+  assert.equal(plan.amountPlan.totalAllocatedKrw,1000000);
+  assert.deepEqual([sumBuy(plan,"P"),sumBuy(plan,"Q"),plan.unusedAmountKrw],[0,510000,490000]);
+  assert.ok(Math.abs(plan.actualWeights.Q - 5610000/10510000*100) < 1e-9);
+  assert.ok(plan.constraints.includes("order_increments"));
+  assert.ok(plan.constraints.includes("minimum_new_budget_unmet"));
+  assert.ok(!plan.constraints.includes("quantity_search_limit"));
+});
+
+test("a zero initial allocation can absorb an affordable lot up to its fixed cap",()=>{
+  const rows=[{key:"keep",value:10000,weight:0,price:1},{key:"large",value:0,weight:9000,price:2},{key:"small",value:0,weight:1000,price:1}];
+  for (const order of [rows,[...rows].reverse()]) {
+    const plan=executable(order,1,{},["keep"]);
+    assert.equal(plan.amountPlan.rows.find(row=>row.allocationKey==="small").allocationKrw,0);
+    assert.equal(sumBuy(plan,"small"),1);
+  }
+  assert.equal(sumBuy(executable(rows.map(row=>({...row,hold:row.key==="small"})),1,{},["keep"])),0);
+});
+
+test("replacing the last holding uses fixed purchase caps even when one target cannot fit a whole share",()=>{
+  const plan=executable([{key:"exit",weight:0,value:10000,price:10000},
+    {key:"p",value:0,weight:5000,price:4000},{key:"q",value:0,weight:5000,price:6000}],0);
+  assert.deepEqual([plan.netSaleProceedsKrw,sumBuy(plan,"p"),sumBuy(plan,"q"),plan.actualWeights,plan.unusedAmountKrw],
+    [10000,4000,0,{exit:0,p:100,q:0},6000]);
+});
+test("initial construction uses fixed purchase caps for a partial or fully funded whole-lot basket",()=>{
   const rows=[{key:"p",value:0,weight:5000,price:4000},{key:"q",value:0,weight:5000,price:6000}];
   const plan=executable(rows,10000);
-  assert.deepEqual([sumBuy(plan),plan.unusedAmountKrw,plan.actualHoldingsKrw,plan.actualWeights],[0,10000,0,null]);
-  assert.ok(plan.constraints.includes("lot_or_target_cap"));
+  assert.deepEqual([sumBuy(plan),plan.unusedAmountKrw,plan.actualHoldingsKrw,plan.actualWeights],[4000,6000,4000,{p:100,q:0}]);
+  assert.ok(plan.constraints.includes("order_increments"));
   const funded=executable(rows,24000);
   assert.deepEqual([sumBuy(funded,"p"),sumBuy(funded,"q"),funded.unusedAmountKrw],[12000,12000,0]);
 });
 
-test("an explicit purchase cap limits both the input-only estimate and the combined order", () => {
+test("whole lots first minimize the principal floor shortfall, then the distance to the preferred principal",()=>{
+  // The unrounded preference is 82. A 76-won basket misses the 80-won floor, while 95 clears it.
+  const rows=[{key:"P",value:0,weight:10000,price:19,distance:-2.7}];
+  const floorFirst=executable(rows,100);
+  assert.equal(sumBuy(floorFirst),95);
+  // With ten-won lots, 80 meets the floor and is closer to 82 than 90 or 100.
+  const nearest=executable([{...rows[0],price:10}],100);
+  assert.equal(sumBuy(nearest),80);
+  assert.equal(nearest.unusedAmountKrw,20);
+});
+test("an explicit purchase cap limits actual buys under the fixed input budget", () => {
   const p = {key:"P", value:0, weight:10000, price:1};
   const rules = {P: {...defaultContributionOrderRule, capKrw:"25000"}};
   const plan = executable([p], 100000, rules);
-  assert.equal(plan.projectedNewBudgetKrw, 25000);
+  assert.equal(plan.projectedNewBudgetKrw, 100000);
   assert.equal(sumBuy(plan), 25000);
   assert.equal(plan.unusedAmountKrw, 75000);
   const liquidation = executable([p, {key:"X", value:70000, weight:0, price:1}], 100000, rules);
@@ -686,18 +748,77 @@ test("v8 holds all purchases from a held target and retains a liquidation",()=>{
   assert.equal(plan.unusedAmountKrw,200);
 });
 
+test("ordinary trims leave room for the fresh-money floor after an explicit liquidation",()=>{
+  // T=1100. The overweight position could sell 302 but the sole buyer may only take 110.
+  // The 20 exit and 80 fresh floor leave capacity for only 10 of the ordinary trim.
+  const plan=executable([{key:"exit",value:20,weight:0},{key:"over",value:880,weight:5000},
+    {key:"buy",value:100,weight:5000}],100,{buy:{...defaultContributionOrderRule,capKrw:"110"}});
+  assert.deepEqual(plan.sales.map(s=>[s.key,s.principalKrw]).sort(),[["exit",20],["over",10]]);
+  assert.equal(plan.amountPlan.minimumExecutionTargetKrw,110);
+  assert.deepEqual([sumBuy(plan),plan.unusedAmountKrw,plan.receipt.minimumShortfallKrw],[110,20,0]);
+});
+
+test("phase assignment preserves the chosen lots and charges fixed fees per actual ticket",()=>{
+  const fee={...defaultContributionOrderRule,fee:"2"};
+  const exit={key:"exit",value:100,weight:0,price:100};
+  const one=executable([exit,{key:"p",value:0,weight:10000,price:10}],100,{p:fee});
+  assert.deepEqual([sumBuy(one),one.estimatedFeesKrw,one.unusedAmountKrw],[190,2,8]);
+  assert.deepEqual([one.result.orders.length,one.conditionalBuys[0].quantity],[0,"19"]);
+
+  const two=executable([exit,{key:"p",value:0,weight:5000,price:10},
+    {key:"q",value:0,weight:5000,price:10}],100,{p:fee,q:fee});
+  assert.deepEqual([sumBuy(two),two.estimatedFeesKrw,two.unusedAmountKrw],[190,4,6]);
+  assert.deepEqual([two.result.principalKrw,two.conditionalBuys[0].principalKrw],[90,100]);
+  assert.notEqual(two.result.orders[0].key,two.conditionalBuys[0].key);
+});
+
+test("after sizing, smaller ordinary sales may fill the fresh floor without giving up any purchases",()=>{
+  const rows=[{key:"over",value:900,weight:5000,price:1},{key:"buy",value:100,weight:5000,price:100}];
+  const rules={buy:{...defaultContributionOrderRule,capKrw:"110"}};
+  // The continuous proposal uses a 30 sale and expects to buy 110. One executable lot costs 100.
+  const plan=executable(rows,100,rules);
+  assert.deepEqual([plan.netSaleProceedsKrw,sumBuy(plan),plan.receipt.minimumShortfallKrw],[20,100,0]);
+  assert.ok(plan.constraints.includes("partial_sale_deferred"));
+  // If a 100-won sale is what makes a 200-won lot affordable, preserve it intact.
+  const coarseSeller={...rows[0],price:100};
+  const exactLot=executable([coarseSeller,{...rows[1],price:200}],100,{buy:{...rules.buy,capKrw:"200"}});
+  assert.deepEqual([exactLot.netSaleProceedsKrw,sumBuy(exactLot)],[100,200]);
+  // Removing the only sale eliminates a 175-won purchase. Keep the validated basket and report the 5-won gap.
+  const rollback=executable([coarseSeller,{...rows[1],price:175}],100,{buy:{...rules.buy,capKrw:"200"}});
+  assert.deepEqual([rollback.netSaleProceedsKrw,sumBuy(rollback),rollback.receipt.minimumShortfallKrw],[100,175,5]);
+  // A stranded liquidation in another account doesn't consume the 80 of fresh principal already invested here.
+  const separated=executable([{key:"away",value:100,weight:0,price:100,account:"other"},...rows],
+    100,{buy:{...rules.buy,capKrw:"200"}});
+  assert.deepEqual(separated.sales.map(s=>[s.key,s.principalKrw]).sort(),[["away",100],["over",20]]);
+  assert.equal(sumBuy(separated),100);
+});
+
+test("splitting a converted order cannot add a second won of FX rounding for identical quantities",()=>{
+  const plan=executable([{key:"exit",value:13,weight:0,price:13},
+    {key:"buy",value:0,weight:10000,price:0.01,currency:"USD"}],15,{},[],1333);
+  assert.deepEqual([plan.result.orders.length,plan.conditionalBuys[0].quantity],[0,"2"]);
+  assert.deepEqual(plan.conversions.map(c=>[c.krw,c.usdMinor]),[[27,2]]);
+  assert.equal(plan.unusedAmountKrw,1);
+  assert.ok(Math.abs(plan.estimatedFeesKrw-0.34)<1e-9);
+});
+
 test("v8 zero-contribution rebalancing deducts modeled fees once from matching proceeds",()=>{
   const terms=fee=>({...defaultContributionOrderRule,fee:String(fee)});
   const plan=executable([{key:"exit",value:100,weight:0,price:100},{key:"buy",value:0,weight:10000,price:1}],0,
     {exit:terms(3),buy:terms(2)});
   assert.deepEqual([plan.netSaleProceedsKrw,plan.estimatedFeesKrw,sumBuy(plan),plan.unusedAmountKrw],[97,5,95,0]);
   assert.equal(plan.actualHoldingsKrw,95);
+  assert.equal(plan.amountPlan.minimumExecutionTargetKrw,97);
+  assert.equal(plan.receipt.revised,true);
+  assert.equal(plan.receipt.minimumShortfallKrw,2);
+  assert.equal(plan.receipt.investedAfterOrdersKrw,95);
+  assert.ok(plan.constraints.includes("order_costs"));
 });
 
 test("v8 uses a seller's valuation for lot selection and its quoted proceeds for buy funding",()=>{
   const plan=executable([{key:"exit",value:100,weight:0,quantity:1,price:110},{key:"buy",value:0,weight:10000}],0);
   assert.deepEqual([plan.amountPlan.buyBudgetKrw,plan.netSaleProceedsKrw,plan.actualHoldingsKrw,sumBuy(plan),plan.unusedAmountKrw],
-    [110,110,110,110,0]);
+    [110,110,100,100,10]);
   const partial=executable([{key:"sell",value:800,weight:5000,quantity:80,price:5},
     {key:"buy",value:200,weight:5000,quantity:200,price:1}],0);
   assert.ok(partial.sales[0].quantity<=28);
@@ -705,12 +826,14 @@ test("v8 uses a seller's valuation for lot selection and its quoted proceeds for
   assert.equal(partial.sales[0].quantity*5,partial.netSaleProceedsKrw);
 });
 
-test("v8 verifies a proposed sale avoidance using actual lot values and all known fees",()=>{
+test("a liquidation fee changes net proceeds but not C+A or the ordinary sale trigger",()=>{
   const rows=portfolio([100,245,445,210],undefined,[0,0,-3,-3]);
   const plan=executable(rows,1000000,{X:{...defaultContributionOrderRule,fee:"1"}});
-  assert.equal(plan.amountPlan.initialNewBudgetKrw,800000);
-  assert.equal(plan.projectedNewBudgetKrw,800000);
-  assert.ok(plan.sales.some(s=>s.key==="Y"));
+  assert.equal(plan.projectedNewBudgetKrw,1000000);
+  assert.equal(plan.amountPlan.planTotalKrw,11000000);
+  assert.deepEqual(plan.sales.map(s=>s.key),["X"]);
+  assert.equal(plan.netSaleProceedsKrw,999999);
+  assert.equal(plan.amountPlan.minimumExecutionTargetKrw,1799999);
   assert.equal(plan.estimatedFeesKrw,1);
   assert.equal(plan.unusedAmountKrw+sumBuy(plan),1000000+plan.netSaleProceedsKrw);
 });

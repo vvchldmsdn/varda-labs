@@ -71,7 +71,7 @@ export function compareContribution(basis: ContributionComparisonBasis, amount: 
     const amounts = Object.fromEntries(adjusted.rows.map(row => [row.allocationKey, row.allocationKrw]));
     const evidence = adjusted.rows.map(row => {
       const source = basis.rows.find(item => item.allocationKey === row.allocationKey)!;
-      // The chart explains the A-only reference signal. The engine alone allocates orders.
+      // The chart explains the buy-only comparison signal. The engine alone allocates orders.
       const fx = resolveContributionMultipliers({ modifiers, exposure: source.fxExposureType, targetFraction: source.targetWeightBps / 10000,
         funding:{currency:source.metadata.currency, sameCurrencyFraction:funding === source.metadata.currency ? 1 : 0, phase:'reference'} }).fx;
       return { key: row.allocationKey, ma: row.maEffectiveMultiplier, maReason: row.maAdjustmentReason, fx: fx.value, fxStatus: fx.status };

@@ -15,6 +15,7 @@ type AccountInput = {
   b:SettlementAmounts;
   ordinaryLimitKrw:number;
   assets:readonly SettlementAsset[];
+  objective?: {minimumPrincipalKrw:number; desiredPrincipalKrw:number};
   preferMinimalSupplement?:boolean;
   immediate?:boolean;
 };
@@ -89,7 +90,7 @@ export function sizeSettlementAccount(input:AccountInput) {
     const bValue = max(mandatoryB, spent-a);
     return {bValue, ...accountDebits(input,rate,cost,spent-bValue,bValue)};
   }
-  const solverInput = {budgetKrw,wallets,assets:candidates,funding:{
+  const solverInput = {budgetKrw,wallets,assets:candidates,objective:input.objective,funding:{
     priority:a,ordinary:b,unitsPerKrw:rate.d,byKey,preferMinimalSupplement:input.preferMinimalSupplement,
     debitKey(krw:number, cents:number, spent:bigint, mandatoryB:bigint) {
       const {usedA,usedB,change} = debits({KRW:krw,USD:cents},spent,mandatoryB);

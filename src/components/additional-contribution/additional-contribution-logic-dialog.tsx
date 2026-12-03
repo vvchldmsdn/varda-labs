@@ -86,8 +86,8 @@ export function AdditionalContributionLogicDialog({
               <PolicyFact
                 label="1. 초과 종목 정리"
                 value={`목표 대비 +${formatNumber(preview.calculationParameters.trimDriftThresholdPct)}% 초과`}
-                detail={`이번 입력 예산의 투입 목표를 먼저 정합니다. 상대 초과율이 기준을 넘으면 목표액의 ${formatNumber(preview.calculationPolicy.trimLandingTargetMultiplier * 100)}%까지 남기도록 계산합니다.`}
-                detailEn={`Size the input budget first. If relative drift exceeds the threshold, trim to ${formatNumber(preview.calculationPolicy.trimLandingTargetMultiplier * 100)}% of the target value.`}
+                detail={`현재 투자상품 평가액에 이번 입력 예산을 더해 목표금액을 정합니다. 상대 초과율이 기준을 넘으면 목표액의 ${formatNumber(preview.calculationPolicy.trimLandingTargetMultiplier * 100)}%까지 남기도록 계산합니다.`}
+                detailEn={`Fix target amounts using current invested value plus the input budget. If relative drift exceeds the threshold, trim to ${formatNumber(preview.calculationPolicy.trimLandingTargetMultiplier * 100)}% of the target value.`}
               />
               <PolicyFact
                 label="2. 가격 추세 반영"
@@ -100,8 +100,8 @@ export function AdditionalContributionLogicDialog({
               <PolicyFact
                 label="3. 최소매수비율"
                 labelEn="3. Minimum buy ratio"
-                value={preview.minimumExecutionEvidenceAvailable === false ? "근거 부족 · 미적용" : `${formatKrw(preview.minimumExecutionTargetKrw)} · ${preview.minimumExecutionSatisfied ? "충족" : "미충족"}`}
-                valueEn={preview.minimumExecutionEvidenceAvailable === false ? "Missing evidence · not applied" : `${formatKrw(preview.minimumExecutionTargetKrw)} · ${preview.minimumExecutionSatisfied ? "Met" : "Not met"}`}
+                value={preview.minimumExecutionEvidenceAvailable === false ? "근거 부족 · 미적용" : `${formatKrw(preview.minimumExecutionTargetKrw)} · ${preview.minimumExecutionSatisfied ? "금액 배분 기준 충족" : "금액 배분 기준 미달"}`}
+                valueEn={preview.minimumExecutionEvidenceAvailable === false ? "Missing evidence · not applied" : `${formatKrw(preview.minimumExecutionTargetKrw)} · ${preview.minimumExecutionSatisfied ? "Met before sizing" : "Below target before sizing"}`}
                 detail="최소 매수 목표는 재투자 매도대금 전액과 신규 투자금에 최소비율을 곱한 금액의 합입니다. 감액 후 부족한 금액은 적격 종목의 남은 목표 부족액 안에서 보충합니다."
                 detailEn="The minimum equals recycled sale proceeds plus the chosen share of new money. After reductions, eligible holdings can receive top-ups up to their remaining target gaps."
               />
@@ -125,7 +125,7 @@ export function AdditionalContributionLogicDialog({
 
             <details className="border-b border-[var(--line)] pb-5 text-sm leading-7 text-[var(--muted)]">
               <summary className="min-h-11 cursor-pointer py-3 font-medium text-[var(--ink)]"><T ko="정확한 계산식과 조정 규칙" en="Exact formulas and adjustment rules" /></summary>
-              <p><PortfolioText ko={"계획 목표액 = (현재 투자상품 평가액 + 신규 투입 목표) × 목표 비중"} /></p>
+              <p><PortfolioText ko={"계획 목표액 = (현재 투자상품 평가액 + 이번 입력 예산) × 목표 비중"} /></p>
               <p><PortfolioText ko={"종목별 부족액 = 목표액 − 매도 후 평가액 (0 미만이면 0)"} /></p>
               <p><PortfolioText ko={"신규 자금과 재투자 매도대금을 합쳐 목표 부족액 비례로 배분합니다. 매도할 종목과 목표 0% 종목은 매수에서 제외합니다."} /></p>
               {preview.modifierEvidence ? <p><T ko="합산 후에는 종목별 신호와 남은 목표 여력으로 배분합니다. 매수 예산의 총액에 신호를 다시 곱하지 않습니다." en="Allocate the combined budget by preference and remaining target headroom. Signals do not reduce the combined budget again." /></p> : null}
@@ -164,7 +164,7 @@ export function AdditionalContributionLogicDialog({
                           <p className="font-medium">{row.name}</p>
                           <p className="mt-0.5 text-xs text-[var(--muted)]">{row.accountName}{row.ticker ? ` · ${row.ticker}` : ""}</p>
                         </td>
-                        <td className="px-2 py-3 text-right tabular-nums"><p>{formatPercent(row.currentWeightPct)} → {formatPercent(row.targetWeightPct)}</p><p className="mt-0.5 text-xs text-[var(--muted)]"><PortfolioText ko={row.driftRatioPct === null ? (row.trimReason === "target_unset" ? "목표 비중 미설정" : "목표 0%") : `가배분 후 드리프트 ${formatSignedPercent(row.driftRatioPct)}`} en={row.driftRatioPct === null ? (row.trimReason === "target_unset" ? "Target unset" : "0% target") : `Projected drift ${formatSignedPercent(row.driftRatioPct)}`} /></p></td>
+                        <td className="px-2 py-3 text-right tabular-nums"><p>{formatPercent(row.currentWeightPct)} → {formatPercent(row.targetWeightPct)}</p><p className="mt-0.5 text-xs text-[var(--muted)]"><PortfolioText ko={row.driftRatioPct === null ? (row.trimReason === "target_unset" ? "목표 비중 미설정" : "목표 0%") : `계획 기준 드리프트 ${formatSignedPercent(row.driftRatioPct)}`} en={row.driftRatioPct === null ? (row.trimReason === "target_unset" ? "Target unset" : "0% target") : `Projected drift ${formatSignedPercent(row.driftRatioPct)}`} /></p></td>
                         <td className="px-2 py-3 text-right tabular-nums"><PortfolioText ko={row.unrealizedReturnPct === null ? "근거 없음" : formatSignedPercent(row.unrealizedReturnPct)} /></td>
                         <td className="px-2 py-3 text-right tabular-nums">{row.trimAmountKrw > 0 ? formatKrw(row.trimAmountKrw) : "-"}</td>
                         <td className="px-2 py-3 text-right tabular-nums">{formatKrw(row.strategicAllocationKrw)}</td>

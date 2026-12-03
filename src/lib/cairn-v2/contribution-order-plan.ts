@@ -51,6 +51,7 @@ type BasisRow = Readonly<{
 export type ContributionOrderBasis = Readonly<{
   executionPolicy?: Parameters<typeof calculateExplainableAdditionalContribution<null>>[0];
   budgetKrw: number;
+  minimumPrincipalKrw?: number;
   ordinaryBudgetKrw?: number;
   usdKrw: number | null;
   usdKrwObservedAt?: string | null;
@@ -106,7 +107,7 @@ export function buildContributionOrderBasis(preview: ReadyContribution, model: T
   const replayCandidates = new Set(preview.executionPolicy?.rows.filter(row => row.buyable && !row.buyHold && row.targetExplicit !== false && typeof row.targetWeightBps === "number" && row.targetWeightBps > 0).map(row => row.allocationKey));
   for (const row of preview.rows) {
     const eligibleBuy = !row.buyExcluded && row.trimAmountKrw === 0 && row.targetWeightPct !== 0;
-    // A different N or a deferred sale can make a currently inactive row tradable.
+    // A capped or deferred sale can make a currently inactive row tradable.
     const needsReplayQuote = replayCandidates.has(row.allocationKey) || !!preview.executionPolicy &&
       (row.currentValueKrw > 0 && row.targetWeightPct != null);
     if (!needsReplayQuote && !(eligibleBuy && row.allocationKrw > 0) && !(row.trimAmountKrw > 0)) continue;
@@ -207,6 +208,7 @@ const nonzero = (amount: Balance) => amount.KRW > 0 || amount.USD > 0;
 type SettlementFunds = {wallet: string; accountName: string; currency: Currency; aMinor: number; bMinor: number};
 type ProjectedSales = ReturnType<typeof projectedSale>;
 type SettledSale = ProjectedSales[number] & { feeMinor?: number };
+type PrincipalObjective = NonNullable<Parameters<typeof sizeSettlementAccount>[0]["objective"]>;
 type AccountOrders = NonNullable<ReturnType<typeof sizeSettlementAccount>>;
 type AccountAsset = Parameters<typeof sizeSettlementAccount>[0]["assets"][number];
 type Conversion = {phase:"immediate" | "settlement"; accountKey:string; accountName:string; from:Currency; krw:number; usdMinor:number};
@@ -269,8 +271,8 @@ function ordinaryOrderBudget(basis: ContributionOrderBasis) {
 }
 
 function accountBasket(group:FundingAccount, assets:AccountAsset[], cash:Balance, budget:number, usdKrw:number,
-  phase:"immediate" | "combined", preferMinimalSupplement=false) {
-  return sizeSettlementAccount({accountKey:group.key, usdKrw, assets, ordinaryLimitKrw:budget,
+  phase:"immediate" | "combined", preferMinimalSupplement=false, objective?: PrincipalObjective) {
+  return sizeSettlementAccount({accountKey:group.key, usdKrw, assets, ordinaryLimitKrw:budget, objective,
     a:phase === "immediate" ? emptyBalance() : group.a, b:cash, immediate:phase === "immediate", preferMinimalSupplement});
 }
 
@@ -282,7 +284,7 @@ function afterOrder(cash:Balance, order:AccountOrders) {
 
 type PhasePlan = {now:AccountOrders | null; later:AccountOrders | null; timingLimited?:boolean};
 
-function phaseScore(plan:PhasePlan, assets:AccountAsset[], usdKrw:number) {
+function phaseScore(plan:PhasePlan, assets:AccountAsset[], usdKrw:number, includeConversionCosts=false) {
   const principal = new Map<string,number>();
   const money = (minor:number, currency:Currency) => currency === "USD" ? Decimal.from(usdKrw).mul(minor).div(100) : Decimal.from(minor);
   let fees = Decimal.from(0), total = Decimal.from(0), immediate = Decimal.from(0);
@@ -291,6 +293,11 @@ function phaseScore(plan:PhasePlan, assets:AccountAsset[], usdKrw:number) {
     total = total.add(money(row.principalMinor,row.currency));
     fees = fees.add(money(row.feeMinor,row.currency));
     if (basket === plan.now) immediate = immediate.add(money(row.principalMinor,row.currency));
+  }
+  if (includeConversionCosts) for (const basket of [plan.now,plan.later]) {
+    const fx = basket?.conversion;
+    if (fx) fees = fees.add(fx.from === "KRW" ? money(fx.fromMinor,"KRW").sub(money(fx.toMinor,"USD"))
+      : money(fx.fromMinor,"USD").sub(money(fx.toMinor,"KRW")));
   }
   const later = plan.later;
   const usedA = later ? money(later.usedA.USD,"USD").add(later.usedA.KRW-later.change.aKrw) : Decimal.from(0);
@@ -316,37 +323,50 @@ function sourceDebits({now,later}:PhasePlan) {
     (now?.usedB.USD ?? 0)+(later?.usedB.USD ?? 0)];
 }
 
+function sameOrders(combined: SizedContributionOrder[], split: SizedContributionOrder[]) {
+  const unmet = new Map(combined.map(order => [order.key, {amount:order.principalMinor, quantity:Decimal.from(order.quantity ?? 0)}]));
+  for (const order of split) {
+    const rest = unmet.get(order.key);
+    if (!rest) return false;
+    rest.amount -= order.principalMinor;
+    rest.quantity = rest.quantity.sub(order.quantity ?? 0);
+  }
+  return [...unmet.values()].every(rest => rest.amount === 0 && rest.quantity.compare(0) === 0);
+}
+
 /** Establish the final basket before assigning a single unit to either phase.
  * A split must still buy the same native principal and cover the same loss
  * proceeds. A fresh settlement check catches fixed fees and FX rounding. */
-function phaseOrders(group:FundingAccount, budget:number, usdKrw:number):PhasePlan {
+function phaseOrders(group:FundingAccount, budget:number, usdKrw:number, objective?:PrincipalObjective):PhasePlan {
   if (!nonzero(group.a)) {
-    return {now:accountBasket(group,group.assets,group.cash,budget,usdKrw,"immediate"), later:null};
+    return {now:accountBasket(group,group.assets,group.cash,budget,usdKrw,"immediate",false,objective), later:null};
   }
-  const combined = accountBasket(group,group.assets,group.cash,budget,usdKrw,"combined");
+  const combined = accountBasket(group,group.assets,group.cash,budget,usdKrw,"combined",false,objective);
   if (!combined || !nonzero(combined.usedA)) {
-    return {now:accountBasket(group,group.assets,group.cash,budget,usdKrw,"immediate"), later:null};
+    return {now:accountBasket(group,group.assets,group.cash,budget,usdKrw,"immediate",false,objective), later:null};
   }
   let best:PhasePlan = {now:null,later:combined};
   const newMoney = combined.usedBKrw;
   if (!newMoney) return best;
-  const jointScore = phaseScore(best,group.assets,usdKrw);
+  const jointScore = phaseScore(best,group.assets,usdKrw,!!objective);
   const jointDebits = sourceDebits(best);
   let bestScore = jointScore;
   function tryNow(now:AccountOrders) {
     const bought = new Map(now.orders.map(row=>[row.key,row]));
-    const pending = group.assets.flatMap(asset => {
+    const pending = (objective ? selected : group.assets).flatMap(asset => {
       const order = bought.get(asset.key);
       if (!order) return [asset];
       const rate = asset.currency === "USD" ? Decimal.from(usdKrw).div(100) : Decimal.from(1);
-      const cap = Number(Decimal.from(asset.maxPrincipalKrw).div(rate).minor("KRW","floor")) - order.principalMinor;
+      const cap = (asset.maxPrincipalMinor ?? Number(Decimal.from(asset.maxPrincipalKrw).div(rate).minor("KRW","floor"))) - order.principalMinor;
       return cap > 0 ? [{...asset,maxPrincipalMinor:cap,
         targetKrw:Math.max(0,Decimal.from(asset.targetKrw).sub(rate.mul(order.principalMinor)).toNumber())}] : [];
     });
     const later = accountBasket(group,pending,afterOrder(group.cash,now),budget-now.spentKrw,usdKrw,"combined");
     if (!later || !nonzero(later.usedA)) return;
+    if (objective && !sameOrders(combined!.orders, [...now.orders, ...later.orders])) return;
     const next = {now,later};
-    const score = phaseScore(next,group.assets,usdKrw);
+    const score = phaseScore(next,group.assets,usdKrw,!!objective);
+    if (objective && score.fees.compare(jointScore.fees) > 0) return;
     // Match the combined solver's settled-cash tie policy. Keep its chosen
     // reference fixed when comparing baskets from different phase splits.
     const subWon = (left:Decimal,right:Decimal) => {
@@ -418,6 +438,56 @@ function phaseOrders(group:FundingAccount, budget:number, usdKrw:number):PhasePl
   return best;
 }
 
+function newCashDebit(basket:AccountOrders, usdKrw:number) {
+  return Decimal.from(usdKrw).mul(basket.usedB.USD).div(100).add(basket.usedB.KRW-basket.change.bKrw);
+}
+
+/** New cash has a common ceiling. First choose lots across accounts, then
+ * settle those exact lots against each account's own cash and FX rounding.
+ * A two-currency wallet bound alone cannot certify the combined account debit. */
+function sharedCashOrders(groups:FundingAccount[], budget:number, usdKrw:number, objective:PrincipalObjective) {
+  const cent = Decimal.from(usdKrw).div(100);
+  const wallets:Record<string,number> = {};
+  const byKey = new Map<string,{priority:boolean;ordinaryLimit:bigint;unitsPerMinor:bigint}>();
+  const assets = groups.flatMap(group => {
+    const walletValue = BigInt(group.cash.KRW)*cent.d + BigInt(group.cash.USD)*cent.n;
+    const limit = BigInt(budget)*cent.d;
+    const available = walletValue < limit ? walletValue : limit;
+    for (const asset of group.assets) {
+      const scale = asset.currency === "USD" ? cent.n : cent.d;
+      wallets[asset.walletKey] = Number(available/scale);
+      byKey.set(asset.key,{priority:false,ordinaryLimit:available,unitsPerMinor:scale});
+    }
+    return group.assets;
+  });
+  const { result } = sizeImmediateContributionOrders({budgetKrw:budget,assets,wallets,objective,
+    funding:{priority:BigInt(0),ordinary:BigInt(budget)*cent.d,unitsPerKrw:cent.d,byKey}});
+  if (result.status === "unavailable") return null;
+  const selected = new Map(result.orders.filter(row=>row.principalMinor > 0).map(row=>[row.key,row]));
+  const byAccount = new Map<string,AccountOrders>();
+  let debited = Decimal.from(0), reportedSpent = 0, limited = result.status === "approximate";
+  for (const group of groups) {
+    const locked = group.assets.flatMap(asset => {
+      const row = selected.get(asset.key);
+      return row ? [{...asset, minPrincipalMinor:row.principalMinor, maxPrincipalMinor:row.principalMinor}] : [];
+    });
+    if (!locked.length) continue;
+    const basket = accountBasket(group,locked,group.cash,budget,usdKrw,"immediate");
+    if (!basket || !sameOrders(locked.map(asset=>selected.get(asset.key)!),basket.orders) ||
+      basket.usedB.KRW > group.cash.KRW || basket.usedB.USD > group.cash.USD) return null;
+    const debit = newCashDebit(basket,usdKrw);
+    debited = debited.add(debit);
+    reportedSpent += basket.spentKrw;
+    const nativeCost = basket.orders.reduce((sum, row) => sum.add(row.currency === "USD" ? cent.mul(row.spentMinor) : row.spentMinor), Decimal.from(0));
+    // The search charges native fees exactly. If settling adds an FX-rounding
+    // charge, a tied global candidate might settle for a lower total charge.
+    limited ||= debit.compare(nativeCost) !== 0;
+    byAccount.set(group.key,basket);
+  }
+  if (debited.compare(budget)>0 || reportedSpent>budget) return null;
+  return {byAccount,limited};
+}
+
 function settlementOrders(basis: ContributionOrderBasis, settings: ContributionOrderSettings, sales: ProjectedSales, assets: OrderSizingAsset[]) {
   const {accounts,rows,validSales} = accountsForOrders(basis,settings,sales,assets);
   if (basis.executionPolicy) for (const group of accounts) group.assets.sort((a,b)=>a.key.localeCompare(b.key));
@@ -425,10 +495,16 @@ function settlementOrders(basis: ContributionOrderBasis, settings: ContributionO
   const budget = ordinaryOrderBudget(basis);
   const active = accounts.filter(group => group.assets.length && nonzero(group.cash));
   const competing = active.length > 1 && active.reduce((sum,group) => sum+wonValue(group.cash,usdKrw),0) > budget && budget > 0;
+  const jointObjective = basis.minimumPrincipalKrw !== undefined && accounts.length > 1 ? {
+    minimumPrincipalKrw:basis.minimumPrincipalKrw,
+    desiredPrincipalKrw:Math.max(basis.minimumPrincipalKrw,assets.reduce((sum,asset)=>sum+asset.targetKrw,0)),
+  } : null;
+  const cashObjective = !validSales.length ? jointObjective : null;
+  const shared = cashObjective ? sharedCashOrders(active,budget,usdKrw,cashObjective) : null;
   const earmarked = new Map<string,number>();
   const proposed = new Map<string,number>();
   let protectedNew = 0;
-  if (competing) {
+  if (competing && !shared) {
     // Shared new cash can supplement loss-sale lots in more than one account.
     // Protect their cheapest executable supplements before proposing other buys.
     for (const group of active) {
@@ -445,7 +521,7 @@ function settlementOrders(basis: ContributionOrderBasis, settings: ContributionO
       wallets[group.key+":KRW"] = cap;
       wallets[group.key+":USD"] = Number(Decimal.from(cap).div(usdKrw).minor("USD","floor"));
     }
-    const draft = sizeImmediateContributionOrders({budgetKrw:available,wallets,assets:draftAssets}).result;
+    const draft = sizeImmediateContributionOrders({budgetKrw:available,wallets,assets:draftAssets,objective:cashObjective ?? undefined}).result;
     if (draft.status !== "unavailable") for (const order of draft.orders) {
       const key = contributionWalletAccount(order.walletKey);
       proposed.set(key,(proposed.get(key) ?? 0) + order.spentKrw);
@@ -453,14 +529,35 @@ function settlementOrders(basis: ContributionOrderBasis, settings: ContributionO
   }
 
   let future = protectedNew + [...proposed.values()].reduce((sum,amount) => sum+amount,0);
-  let spent = 0, principal = 0, reservedKrw = 0, approximate = competing, relaxed = false;
+  let spent = 0, principal = 0, reservedKrw = 0, approximate = shared?.limited ?? (competing || !!jointObjective), relaxed = false;
   const orders:SizedContributionOrder[] = [], conditionalBuys:SizedContributionOrder[] = [];
   const conversions:Conversion[] = [], settlementWallets:SettlementFunds[] = [];
   const accepted = new Set<string>();
+  let remainingMinimum = basis.minimumPrincipalKrw;
+  let fallbackCashLeft = Decimal.from(budget);
+  let remainingPreference = assets.reduce((sum, asset) => sum + asset.targetKrw, 0);
   for (const group of accounts) {
     future -= (earmarked.get(group.key) ?? 0) + (proposed.get(group.key) ?? 0);
-    const limit = Math.min(Math.max(0,budget-spent-reservedKrw-future),wonValue(group.cash,usdKrw));
-    const {now,later,timingLimited} = phaseOrders(group,limit,usdKrw);
+    const limit = Math.min(Math.max(0,budget-spent-reservedKrw-future),wonValue(group.cash,usdKrw),
+      Number(fallbackCashLeft.minor("KRW","floor")));
+    const preference = group.assets.reduce((sum, asset) => sum + asset.targetKrw, 0);
+    remainingPreference -= preference;
+    const minimum = Math.max(0, (remainingMinimum ?? 0) - remainingPreference);
+    const objective = remainingMinimum === undefined ? undefined : {
+      minimumPrincipalKrw:minimum, desiredPrincipalKrw:Math.max(minimum, preference),
+    };
+    let phase = shared ? {now:shared.byAccount.get(group.key) ?? null,later:null,timingLimited:false}
+      : phaseOrders(group,limit,usdKrw,objective);
+    if (cashObjective && !shared && phase.now) {
+      // Exchanging the net shortfall settles to whole won. Reserve that cash
+      // before the next account and resize when rounding breaks today's limit.
+      if (newCashDebit(phase.now,usdKrw).compare(limit)>0) {
+        phase = phaseOrders(group,Math.max(0,limit-1),usdKrw,objective);
+      }
+      if (phase.now) fallbackCashLeft = fallbackCashLeft.sub(newCashDebit(phase.now,usdKrw));
+    }
+    const {now,later,timingLimited} = phase;
+    if (remainingMinimum !== undefined) remainingMinimum -= (now?.principalKrw ?? 0) + (later?.principalKrw ?? 0);
     approximate ||= !!timingLimited;
     if (now) {
       orders.push(...now.orders);
@@ -507,7 +604,7 @@ function invalidOrderPlan() {
 
 function sizePlan(basis: ContributionOrderBasis, settings: ContributionOrderSettings, previousSales?: ProjectedSales) {
   let sales: ReturnType<typeof projectedSale> = [];
-  const buyRows = basis.rows.filter(row => row.targetKrw > 0 && !(row.trimKrw > 0) && (row.currency === "KRW" || positive(basis.usdKrw)));
+  const buyRows = basis.rows.filter(row => (row.targetKrw > 0 || (!!basis.executionPolicy && row.maxBuyKrw > 0)) && !(row.trimKrw > 0) && (row.currency === "KRW" || positive(basis.usdKrw)));
   const assets: OrderSizingAsset[] = [];
 
   try {
@@ -549,12 +646,12 @@ type PolicyInput = NonNullable<ContributionOrderBasis["executionPolicy"]>;
 type AmountPlan = Extract<ReturnType<typeof calculateExplainableAdditionalContribution<null>>, {status:"ready"}>;
 type SizedPlan = Extract<ReturnType<typeof sizePlan>, {status:"ready"}>;
 type Constraint = "missing_order_data" | "buy_hold" | "sale_excluded" | "lot_or_target_cap" |
-  "partial_sale_deferred" | "quantity_search_limit" | "net_proceeds_unallocated" | "minimum_new_budget_unmet" | "purchase_cap";
+  "partial_sale_deferred" | "quantity_search_limit" | "net_proceeds_unallocated" | "minimum_new_budget_unmet" | "purchase_cap" | "plan_headroom" | "soft_preference" | "account_funding" | "order_costs" | "order_increments";
 
 function orderMetadata() {
   return {
     actualHoldingsKrw:null as number|null, actualWeights:null as Record<string,number>|null,
-    unusedAmountKrw:null as number|null, projectedNewBudgetKrw:null as number|null,
+    minimumShortfallKrw:null as number|null, unusedAmountKrw:null as number|null, projectedNewBudgetKrw:null as number|null,
     netSaleProceedsKrw:null as number|null, estimatedFeesKrw:null as number|null,
     constraints:[] as Constraint[], amountPlan:null as AmountPlan|null,
   };
@@ -585,7 +682,7 @@ function saleRows(basis:ContributionOrderBasis, amounts:AmountPlan, settings:Con
 type SaleRows = ReturnType<typeof saleRows>;
 /** Value only the quantities that will remain, at the original valuation
  * snapshot. A rounded debit (or its fee) is not an asset valuation. */
-function positions(input:PolicyInput, basis:ContributionOrderBasis, sales:SaleRows, plan:SizedPlan) {
+function positions(input:PolicyInput, basis:ContributionOrderBasis, sales:SaleRows, plan:SizedPlan, planTotalKrw:number) {
   const quotes = new Map(basis.rows.map(row => [row.key,row]));
   const values = new Map(input.rows.map(row => [row.allocationKey,Decimal.from(row.currentValueKrw)]));
   function valuePerShare(row:BasisRow) {
@@ -605,22 +702,26 @@ function positions(input:PolicyInput, basis:ContributionOrderBasis, sales:SaleRo
     bought.add(row.key);
   }
   const total = [...values.values()].reduce((sum,v)=>sum.add(v),Decimal.from(0));
+  const capTotal = Decimal.from(planTotalKrw);
   const violations = input.rows.filter(row => bought.has(row.allocationKey) &&
-    values.get(row.allocationKey)!.mul(10000).compare(total.mul(row.targetWeightBps ?? 0)) > 0);
-  return {values,total,afterSales,violations,valuePerShare};
+    values.get(row.allocationKey)!.mul(10000).compare(capTotal.mul(row.targetWeightBps ?? 0)) > 0);
+  return {values,total,afterSales,violations,valuePerShare,capTotal};
 }
 
 function checkedBasket(input:PolicyInput, original:ContributionOrderBasis, amounts:AmountPlan,
   settings:ContributionOrderSettings, sales:SaleRows, constraints:Set<Constraint>) {
   const byKey = new Map(amounts.rows.map(row => [row.allocationKey,row]));
   const saleByKey = new Map(sales.map(item=>[item.row.key,item]));
-  let current:ContributionOrderBasis = {...original, budgetKrw:amounts.newBudgetKrw, ordinaryBudgetKrw:amounts.newBudgetKrw,
+  const eligible = new Set(input.rows.filter(row => row.buyable).map(row => row.allocationKey));
+  let current:ContributionOrderBasis = {...original, budgetKrw:amounts.cashAmountKrw, ordinaryBudgetKrw:amounts.cashAmountKrw,
+    minimumPrincipalKrw:sales.reduce((sum, item) => sum.add(item.net),
+      Decimal.from(amounts.minimumExecutionTargetKrw - amounts.netSaleProceedsKrw)).toNumber(),
     rows:original.rows.map(row => {
       const amount = byKey.get(row.key)!;
       const sale = saleByKey.get(row.key);
       return {...row,trimKrw:sale ? Math.max(1,Math.floor(sale.sale.principalKrw)) : 0,prioritySale:true,
         fullExit:sale?.fullExit ?? false, targetKrw:amount.buyExcluded || sale ? 0 : amount.allocationKrw,
-        maxBuyKrw:amount.buyExcluded || sale ? 0 : Math.floor(amount.baseNeedKrw)};
+        maxBuyKrw:!eligible.has(row.key) || amount.buyExcluded || sale ? 0 : Math.floor(amount.baseNeedKrw)};
     })};
   // Cap repairs only tighten real buy headroom; each retry jointly sizes both
   // order phases from the original cash, fees and quantities.
@@ -632,17 +733,13 @@ function checkedBasket(input:PolicyInput, original:ContributionOrderBasis, amoun
     }
     const projected = sizePlan(current,settings,sales.map(item=>item.sale));
     if (projected.status !== "ready") throw Error("invalid_order_terms");
-    const actual = positions(input,current,sales,projected);
+    const actual = positions(input,current,sales,projected,amounts.planTotalKrw);
     if (!actual.violations.length) return {plan:projected,actual};
     constraints.add("lot_or_target_cap");
     const caps = new Map(actual.violations.map(row => {
-      // Solve (opening + buy) / (other holdings + opening + buy) <= target
-      // with the other quantities fixed. Removing only the displayed excess
-      // would shrink the denominator and leave the same cap violated again.
+      // Order and valuation quotes can differ. Translate the fixed marked-value room to execution principal.
       const opening=actual.afterSales.get(row.allocationKey)!;
-      const weight=Number(row.targetWeightBps);
-      const other=actual.total.sub(actual.values.get(row.allocationKey)!);
-      const headroom=other.mul(weight).div(10000-weight).sub(opening);
+      const headroom=actual.capTotal.mul(Number(row.targetWeightBps)).div(10000).sub(opening);
       const quote = current.rows.find(r=>r.key===row.allocationKey)!;
       const priceKrw = Decimal.from(quote.price).mul(quote.currency === "USD" ? current.usdKrw! : 1);
       return [row.allocationKey,Math.max(0,Number(headroom.mul(priceKrw).div(actual.valuePerShare(quote)).minor("KRW","floor")))];
@@ -653,14 +750,12 @@ function checkedBasket(input:PolicyInput, original:ContributionOrderBasis, amoun
   throw Error("unvalidated_order_basket");
 }
 
-function candidatePlan(basis:ContributionOrderBasis, input:PolicyInput, reference:AmountPlan["budgetReference"],
-  newBudgetKrw:number, settings:ContributionOrderSettings) {
+function sizePolicyCandidate(basis:ContributionOrderBasis, input:PolicyInput, settings:ContributionOrderSettings, ordinaryCaps:Record<string,number>) {
   const constraints=new Set<Constraint>();
   if (basis.unavailable.length) constraints.add("missing_order_data");
-  const ordinaryCaps:Record<string,number>={};
   const iterations = input.rows.length+3;
   for(let pass=0;pass<=iterations;pass++) {
-    const preliminary=calculateExplainableAdditionalContribution({...input,reference,newBudgetKrw,saleCapsKrw:ordinaryCaps});
+    const preliminary=calculateExplainableAdditionalContribution({...input,saleCapsKrw:ordinaryCaps});
     if(preliminary.status!=="ready") throw Error("invalid_amount_plan");
     const sales=saleRows(basis,preliminary,settings);
     const caps:Record<string,number>={};
@@ -673,16 +768,18 @@ function candidatePlan(basis:ContributionOrderBasis, input:PolicyInput, referenc
     if(preliminary.rows.some(row=>row.requestedTrimKrw>0&&!basis.rows.some(quote=>quote.key===row.allocationKey && quote.quantity!=null))) {
       constraints.add("missing_order_data");
     }
-    const amounts=calculateExplainableAdditionalContribution({...input,reference,newBudgetKrw,saleCapsKrw:caps,saleNetKrw:net});
+    const amounts=calculateExplainableAdditionalContribution({...input,saleCapsKrw:caps,saleNetKrw:net});
     if(amounts.status!=="ready") throw Error("invalid_executed_allocation");
     const {actual,plan}=checkedBasket(input,basis,amounts,settings,sales,constraints);
     const spentByAccount=new Map<string,Decimal>();
+    const principalByAccount=new Map<string,Decimal>();
     let fees=sales.reduce((sum,item)=>sum.add(item.fee),Decimal.from(0));
     for(const order of [...plan.result.orders,...plan.conditionalBuys]) {
       const row=basis.rows.find(row=>row.key===order.key)!;
       const rate=wonPerMinor(row,basis.usdKrw);
       const account=contributionWalletAccount(row.walletKey);
       spentByAccount.set(account,(spentByAccount.get(account) ?? Decimal.from(0)).add(rate.mul(order.spentMinor)));
+      principalByAccount.set(account,(principalByAccount.get(account) ?? Decimal.from(0)).add(rate.mul(order.principalMinor)));
       fees=fees.add(rate.mul(order.feeMinor));
     }
     for (const conversion of plan.conversions) {
@@ -700,26 +797,15 @@ function candidatePlan(basis:ContributionOrderBasis, input:PolicyInput, referenc
       exits.set(account,(exits.get(account) ?? Decimal.from(0)).add(net));
     }
     const room=new Map([...spentByAccount].map(([key,value])=>[key,value.sub(exits.get(key) ?? 0)]));
-    let newMoney=Decimal.from(newBudgetKrw);
     const partial=sales.filter(item=>!item.fullExit);
-    const partialAccounts=new Set(partial.map(item=>contributionWalletAccount(item.row.walletKey)));
-    for(const key of [...room.keys()].sort((a,b)=>Number(partialAccounts.has(a))-Number(partialAccounts.has(b)) || a.localeCompare(b))) {
-      const needed=room.get(key)!;
-      if(needed.compare(0)<=0) continue;
-      const used=needed.compare(newMoney)<0 ? needed : newMoney;
-      room.set(key,needed.sub(used));
-      newMoney=newMoney.sub(used);
-    }
     let resized=false;
     for(const item of partial.sort((a,b)=>a.row.key.localeCompare(b.row.key))) {
       const account=contributionWalletAccount(item.row.walletKey);
       const capacity=room.get(account) ?? Decimal.from(0);
-      const amount=preliminary.rows.find(row=>row.allocationKey===item.row.key)!;
-      const bookLimit=Decimal.from(amount.currentValueKrw).sub(actual.total.mul(amount.targetWeightBps).div(10000));
-      if(item.net.compare(capacity)<=0 && item.book.compare(bookLimit)<=0 && pass<iterations-1) {room.set(account,capacity.sub(item.net)); continue;}
+      if(item.net.compare(capacity)<=0 && pass<iterations-1) {room.set(account,capacity.sub(item.net)); continue;}
       const fundedBook = capacity.compare(0)<=0 || pass>=iterations-1 ? 0
         : Number(capacity.add(item.fee).mul(item.book).div(item.sale.principalKrw).minor("KRW","floor"));
-      ordinaryCaps[item.row.key]=Math.max(0,Math.min(fundedBook,Number(bookLimit.minor("KRW","floor")),caps[item.row.key]-1));
+      ordinaryCaps[item.row.key]=Math.max(0,Math.min(fundedBook,Number(item.book.minor("KRW","floor")),caps[item.row.key]-1));
       room.set(account,Decimal.from(0));
       constraints.add("partial_sale_deferred");
       resized=true;
@@ -734,17 +820,83 @@ function candidatePlan(basis:ContributionOrderBasis, input:PolicyInput, referenc
     if(input.rows.some(row=>row.buyHold)) constraints.add("buy_hold");
     if (amounts.rows.some(row => !row.buyExcluded && row.strategicNeedKrw > row.baseNeedKrw)) constraints.add("purchase_cap");
     if(input.rows.some(row=>row.targetExplicit!==false&&row.targetWeightBps===0&&input.excludedSellKeys?.includes(row.allocationKey))) constraints.add("sale_excluded");
-    if(actual.total.compare(amounts.postContributionTotalKrw)<0 && totalSpent.compare(saleNet.add(newBudgetKrw))<0) {
-      constraints.add("lot_or_target_cap");
-    }
-    if(Decimal.from(newBudgetKrw).sub(newMoney).compare(Decimal.from(input.cashAmountKrw).mul(input.minimumExecutionRatioPct).div(100))<0) constraints.add("minimum_new_budget_unmet");
-    return {...plan,orderBudgetKrw:newBudgetKrw, actualHoldingsKrw:actual.total.toNumber(),
+    if (amounts.totalAllocatedKrw < amounts.buyBudgetKrw && amounts.totalBuyCapacityKrw >= amounts.minimumExecutionTargetKrw &&
+        amounts.rows.some(row=>row.ruleSteps.some(step=>step.deltaKrw < 0))) constraints.add("soft_preference");
+    if (amounts.totalBuyCapacityKrw < amounts.minimumExecutionTargetKrw) constraints.add("plan_headroom");
+    if (plan.reinvestmentRemainders.length) constraints.add("account_funding");
+    if (totalSpent.compare(amounts.minimumExecutionTargetKrw) < 0 && amounts.rows.some(row => {
+      const quote = basis.rows.find(item => item.key === row.allocationKey);
+      if (!quote || row.buyExcluded || !row.baseNeedKrw || !input.rows.find(item => item.allocationKey === row.allocationKey)?.buyable) return false;
+      const rule = settings.rules[row.allocationKey] ?? defaultContributionOrderRule;
+      const orderValue = actual.values.get(row.allocationKey)!.sub(actual.afterSales.get(row.allocationKey)!);
+      return rule.kind === "whole" && orderValue.compare(row.baseNeedKrw) < 0;
+    })) constraints.add("order_increments");
+    const principal = [...principalByAccount.values()].reduce((sum,value)=>sum.add(value),Decimal.from(0));
+    const principalTarget = saleNet.add(amounts.minimumExecutionTargetKrw - amounts.netSaleProceedsKrw);
+    const minimumShortfallKrw = Math.max(0, principalTarget.sub(principal).toNumber());
+    if (minimumShortfallKrw > 0) constraints.add("minimum_new_budget_unmet");
+    if ((minimumShortfallKrw > 0 || unused.compare(0) > 0) && fees.compare(0) > 0) constraints.add("order_costs");
+    const result = {...plan,orderBudgetKrw:input.cashAmountKrw, actualHoldingsKrw:actual.total.toNumber(),
       actualWeights:actual.total.compare(0)>0 ? Object.fromEntries([...actual.values].map(([k,v])=>[k,v.mul(100).div(actual.total).toNumber()])) : null,
-      unusedAmountKrw:unused.toNumber(),projectedNewBudgetKrw:newBudgetKrw,netSaleProceedsKrw:saleNet.toNumber(),
-      estimatedFeesKrw:fees.toNumber(),constraints:[...constraints],amountPlan:amounts,
-      validation:{values:actual.values,total:actual.total,partialKeys:partial.map(item=>item.row.key),fees}};
+      minimumShortfallKrw, unusedAmountKrw:unused.toNumber(),projectedNewBudgetKrw:input.cashAmountKrw,netSaleProceedsKrw:saleNet.toNumber(),
+      estimatedFeesKrw:fees.toNumber(),constraints:[...constraints],amountPlan:amounts};
+    return {result, principal, principalByAccount, sales};
   }
   throw Error("no_validated_candidate");
+}
+
+function projectedPolicyPlan(basis:ContributionOrderBasis, input:PolicyInput, settings:ContributionOrderSettings) {
+  const baseline = sizePolicyCandidate(basis,input,settings,{});
+  const freshFloor = baseline.result.amountPlan.minimumExecutionTargetKrw - baseline.result.amountPlan.netSaleProceedsKrw;
+  const partial = baseline.sales.filter(sale => !sale.fullExit);
+  if (!freshFloor || !partial.length || baseline.result.minimumShortfallKrw === 0) return baseline.result;
+
+  // Only positive principal left after an account's own sales can represent fresh money.
+  // A stranded liquidation in one account cannot displace fresh investment in another.
+  const freshByAccount = (candidate:typeof baseline) => {
+    const balance = new Map(candidate.principalByAccount);
+    for (const item of candidate.sales) {
+      const account = contributionWalletAccount(item.row.walletKey);
+      balance.set(account,(balance.get(account) ?? Decimal.from(0)).sub(item.net));
+    }
+    return balance;
+  };
+  const freshPrincipal = (balance:Map<string,Decimal>) =>
+    [...balance.values()].reduce((sum,amount) => amount.compare(0) > 0 ? sum.add(amount) : sum, Decimal.from(0));
+  const balances = freshByAccount(baseline);
+  const fresh = freshPrincipal(balances);
+  let missing = Decimal.from(freshFloor).sub(fresh);
+  if (missing.compare(0) <= 0) return baseline.result;
+
+  // Try replacing only the ordinary proceeds needed for the unmet fresh floor.
+  // Rounding a smaller sale to its own lot can undo an otherwise affordable buy.
+  const caps:Record<string,number> = {};
+  for (const row of baseline.result.amountPlan.rows) if (row.trimReason === "eligible_overweight") caps[row.allocationKey]=0;
+  for (const item of partial) caps[item.row.key] = Math.max(1,Number(item.book.minor("KRW","floor")));
+  for (const item of partial.toSorted((a,b)=>a.row.key.localeCompare(b.row.key))) {
+    if (missing.compare(0) <= 0) break;
+    const account = contributionWalletAccount(item.row.walletKey);
+    const balance = balances.get(account)!;
+    const needed = balance.compare(0) < 0 ? missing.sub(balance) : missing;
+    const cut = needed.compare(item.net) < 0 ? needed : item.net;
+    const keep = item.net.sub(cut);
+    const bookCap = keep.compare(0) > 0 ? item.book.mul(keep.add(item.fee)).div(item.net.add(item.fee)) : Decimal.from(0);
+    caps[item.row.key] = Math.min(caps[item.row.key],Number(bookCap.minor("KRW","floor")));
+    const after = balance.add(cut);
+    balances.set(account,after);
+    if (after.compare(0) > 0) missing = missing.sub(balance.compare(0) < 0 ? after : cut);
+  }
+  try {
+    const trial = sizePolicyCandidate(basis,input,settings,caps);
+    const exitQuantities = new Map(trial.sales.filter(item=>item.fullExit).map(item=>[item.row.key,item.sale.quantity]));
+    if (trial.principal.compare(baseline.principal) < 0 || trial.result.minimumShortfallKrw >= baseline.result.minimumShortfallKrw ||
+        freshPrincipal(freshByAccount(trial)).compare(fresh) <= 0 ||
+        baseline.sales.some(item => item.fullExit && exitQuantities.get(item.row.key) !== item.sale.quantity)) return baseline.result;
+    if (!trial.result.constraints.includes("partial_sale_deferred")) trial.result.constraints.push("partial_sale_deferred");
+    return trial.result;
+  } catch {
+    return baseline.result;
+  }
 }
 
 export function projectContributionOrderPlan(basis:ContributionOrderBasis, settings:ContributionOrderSettings) {
@@ -757,34 +909,9 @@ export function projectContributionOrderPlan(basis:ContributionOrderBasis, setti
       const cap = settings.rules[row.allocationKey]?.capKrw.trim();
       return {...row, buyable: row.buyable && !!quote, fundingGroup: quote?.walletKey,
         settlementCurrency: quote?.currency ?? row.settlementCurrency,
-        ...(cap ? {buyLimitKrw: nativeMinor(cap, "KRW")} : {})};
+        ...(cap ? {buyLimitKrw: Math.min(row.buyLimitKrw ?? Infinity, nativeMinor(cap, "KRW"))} : {})};
     })};
-    const initial=calculateExplainableAdditionalContribution(input);
-    if(initial.status!=="ready") throw Error("invalid_policy_inputs");
-    const terms={...defaultContributionOrderSettings,rules:settings.rules};
-    const reference=initial.budgetReference;
-    const baseline=candidatePlan(basis,input,reference,reference.initialNewBudgetKrw,terms);
-    let best=baseline;
-    for(const budget of reference.avoidanceBudgetsKrw) {
-      if(!best.validation.partialKeys.length) break;
-      let candidate:typeof baseline;
-      try { candidate=candidatePlan(basis,input,reference,budget,terms); }
-      catch { continue; } // An unverified alternative cannot displace a checked baseline.
-      const keys=candidate.validation.partialKeys;
-      if(keys.length>=best.validation.partialKeys.length || candidate.validation.fees.compare(baseline.validation.fees)>0) continue;
-      // A discarded or unfunded sale cannot count as an avoided order. Verify
-      // restored holdings against the *actual* denominator at exactly 112%.
-      const removed=baseline.validation.partialKeys.filter(key=>!keys.includes(key));
-      const valid=removed.length>0 && removed.every(key=>{
-        const row=input.rows.find(row=>row.allocationKey===key)!;
-        return candidate.validation.values.get(key)!.mul(10000).mul(100)
-          .compare(candidate.validation.total.mul(row.targetWeightBps!).mul(112))<=0;
-      });
-      if(valid) best=candidate;
-    }
-    const {validation, ...result}=best;
-    void validation;
-    return result;
+    return projectedPolicyPlan(basis, input, settings);
   } catch {
     return {...invalidOrderPlan(),orderBudgetKrw:0,...orderMetadata()};
   }

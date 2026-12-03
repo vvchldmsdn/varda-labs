@@ -1,4 +1,5 @@
 import { admittedContributionCostBasisKrw } from '../additional-contribution-cost-basis.ts';
+import { minimumExecutionKrw } from '../additional-contribution-policy-engine.ts';
 import {parseSaleExclusionKeys} from '../additional-contribution-sale-exclusions.ts';
 import type { getReadOnlyTenantPortfolioTargetPolicyModel } from "../../db/queries/portfolio-target-policy";
 import type { getReadOnlyTenantAdditionalContributionPreviewForScope } from "../../db/queries/additional-contribution";
@@ -188,13 +189,27 @@ export function adaptContribution({ preview, before, after, legacyBefore, legacy
   const sameMoney = (a: number, b: number) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a-b) <= Math.max(1, Math.abs(a), Math.abs(b)) * Number.EPSILON * 8;
   const version = preview.calculationPolicy?.version ?? "";
   const separatesCashOut = version.endsWith("_v7");
-  const revised = version.endsWith("_v8");
-  const buyFunding = preview.cashAmountKrw + (revised ? preview.netSaleProceedsKrw : separatesCashOut ? preview.priorityProceedsKrw : preview.totalTrimProceedsKrw);
+  const reducedNewBudget = /_v[89]$/.test(version);
+  const pooledBudget = version.endsWith("_v10");
+  const usesNetProceeds = reducedNewBudget || pooledBudget;
+  const buyFunding = preview.cashAmountKrw + (usesNetProceeds ? preview.netSaleProceedsKrw : separatesCashOut ? preview.priorityProceedsKrw : preview.totalTrimProceedsKrw);
   if (!sameMoney(buyFunding, preview.totalAvailableFundsKrw) || !sameMoney(preview.totalAllocatedKrw + preview.residualCashKrw, preview.totalAvailableFundsKrw) || !sameMoney(preview.rows.reduce((sum,row)=>sum+row.allocationKrw,0), preview.totalAllocatedKrw) || !sameMoney(preview.rows.reduce((sum,row)=>sum+row.trimAmountKrw,0), preview.totalTrimProceedsKrw)) return blocked("계산 결과 합계 검증 실패", ["planning_funding_invariant"]);
-  if (revised && (
+  if (reducedNewBudget && (
     !(preview.initialNewBudgetKrw >= 0 && preview.initialNewBudgetKrw <= preview.newBudgetKrw && preview.newBudgetKrw <= preview.cashAmountKrw) ||
     !sameMoney(preview.currentPortfolioTotalKrw + preview.newBudgetKrw, preview.postTopupTotalKrw) ||
-    !sameMoney(preview.newBudgetKrw + preview.netSaleProceedsKrw, preview.buyBudgetKrw) ||
+    !sameMoney(preview.newBudgetKrw + preview.netSaleProceedsKrw, preview.buyBudgetKrw)
+  )) return blocked("투입 예산과 계산 기준금액이 일치하지 않습니다", ["planning_funding_invariant"]);
+  if (pooledBudget) {
+    const ratio = preview.calculationParameters.minimumExecutionRatioPct;
+    if (!Number.isFinite(ratio) || ratio < 0 || ratio > 100 ||
+      !Number.isSafeInteger(preview.netSaleProceedsKrw) || preview.netSaleProceedsKrw < 0 ||
+      !Number.isSafeInteger(buyFunding) || preview.buyBudgetKrw !== buyFunding ||
+      !sameMoney(preview.currentPortfolioTotalKrw + preview.cashAmountKrw, preview.postTopupTotalKrw) ||
+      preview.minimumExecutionTargetKrw !== preview.netSaleProceedsKrw + minimumExecutionKrw(preview.cashAmountKrw, ratio) ||
+      preview.minimumExecutionSatisfied !== (preview.totalAllocatedKrw >= preview.minimumExecutionTargetKrw)
+    ) return blocked("매수 예산·최소 매수 목표와 계산 결과가 일치하지 않습니다", ["planning_funding_invariant"]);
+  }
+  if (usesNetProceeds && (
     preview.totalAllocatedKrw > preview.buyBudgetKrw ||
     preview.rows.some(row => (row.buyHold || row.buyExcluded || row.trimAmountKrw > 0 || row.targetWeightPct === 0) && row.allocationKrw > 0)
   )) return blocked("투입 예산·매매 제한과 계산 결과가 일치하지 않습니다", ["planning_funding_invariant"]);

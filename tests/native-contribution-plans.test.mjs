@@ -201,8 +201,11 @@ it('loads approved targets and MA metadata without importing legacy value or cos
   assert.equal(bought.status,'ready');assert.equal(bought.input.rows[1].allocationKey,candidateId);assert.equal(bought.input.rows[1].value.amount,'200');
   model.policyValidation.status='missing';assert.equal((await loader.readNativeContributionContext({ownerUserId:owner},'account:'+account,'USD')).reason,'approved_targets_required');
 });
-it('renders a saved USD decision on a KRW page without changing its frozen result or making requests',async()=>{
-  const saved=buildNativeContributionPlan(basis(),input()).document;
+it('renders a saved v3 USD decision on a KRW page without changing its frozen result or making requests',async()=>{
+  const saved=structuredClone(buildNativeContributionPlan(basis(),input()).document);
+  assert.equal(saved.result.context.version,'explainable_contribution_currency_v4');
+  saved.result.context.version='explainable_contribution_currency_v3';
+  saved.result.context.policyVersion='gyeol_fin_explainable_rebalance_base_v9';
   const original=structuredClone(saved);
   let position=0;
   const values=[{context:{...basis('KRW'),scopeKey:'account:'+account},sessionKey:'fixture',plans:[{id:saved.request.id,createdAt:at,document:saved}]},'', 'KRW',{document:saved,saved:true},'',false];
@@ -223,7 +226,7 @@ it('renders a saved USD decision on a KRW page without changing its frozen resul
   assert.match(sales,/<li><span>A<\/span>/);
   assert.match(buys,/<li><button\b[^>]*aria-label="B, [^"]+"[^>]*aria-pressed="false"/);
   assert.match(html,/Back to inputs/);
-  assert.doesNotMatch(html,/<form\b|Recalculate and save/);
+  assert.doesNotMatch(html,/<form\b|Recalculate and save|General reinvestment B|Sale proceeds kept in cash/);
   assert.deepEqual(saved,original);
 });
 

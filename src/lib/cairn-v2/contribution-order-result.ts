@@ -16,7 +16,7 @@ export type ContributionOrderRow = {
 // Join once by the account-specific allocation key. The amount plan remains
 // available on row; executable principal and quantity come from the same order.
 export function buildContributionOrderResult(strategy: ReadyContribution, basis: ContributionOrderBasis | undefined, projection: Projection | null, useCashLimits: boolean) {
-  const revised = strategy.calculationPolicy?.version.endsWith("_v8") ?? false;
+  const revised = /_v(?:[89]|10)$/.test(strategy.calculationPolicy?.version ?? "");
   const amounts = projection?.amountPlan;
   if (amounts) {
     const byKey = new Map(amounts.rows.map(row => [row.allocationKey, row]));
@@ -79,7 +79,7 @@ export function buildContributionOrderResult(strategy: ReadyContribution, basis:
   const completeSizing = !!sizing && rows.every(({row, quote, plannedPrincipalKrw}) =>
     (!row.allocationKrw || plannedPrincipalKrw !== null) && (!row.trimAmountKrw || quote?.quantity != null));
   const minimumShortfallKrw = completeSizing && plannedPrincipalKrw !== null && Number.isFinite(strategy.minimumExecutionTargetKrw)
-    ? Math.max(0, strategy.minimumExecutionTargetKrw - plannedPrincipalKrw) : null;
+    ? projection?.minimumShortfallKrw ?? Math.max(0, strategy.minimumExecutionTargetKrw - plannedPrincipalKrw) : null;
   // Value only holdings after both order phases. Cash, fees and withdrawals do not hold a portfolio weight.
   const postOrderValues = !revised && completeSizing && rows.every(({row}) => Number.isFinite(row.currentValueKrw))
     ? rows.map(({row, quote, plannedPrincipalKrw}) => {
@@ -93,6 +93,7 @@ export function buildContributionOrderResult(strategy: ReadyContribution, basis:
     ? new Map(postOrderValues.map(([key, value]) => [key, value / investedAfterOrdersKrw * 100])) : null;
   return {
     strategy, revised, constraints: projection?.constraints ?? [], unusedAmountKrw: projection?.unusedAmountKrw ?? null,
+    newBudgetTargetKrw: amounts?.policy.version.endsWith("_v10") ? null : amounts?.newBudgetKrw ?? null,
     netSaleProceedsKrw: projection?.netSaleProceedsKrw ?? null,
     rows, sizing, orderBudgetKrw, remainingOrderBudgetKrw, plannedPrincipalKrw,
     settlementPrincipalKrw, settlementFeesKrw, saleFees, deferredSales, useCashLimits,
