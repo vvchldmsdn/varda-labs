@@ -171,7 +171,7 @@ it('serializes overlapping duplicates and caps retained plans without overwritin
 });
 it('loads approved targets and MA metadata without importing legacy value or cost authority',async()=>{
   const observed={quantity:'10',price:'100',currency:'USD',at,priceObservedAt:at,basis:'raw',source:'kis_live'};
-  const evidence={ownerId:owner,reporting:'USD',asOf:at,current:{at,source:'native',scopeComplete:true,positions:[{id:asset,ownerId:owner,accountId:account,name:'Native',kind:'holding',market:'us',ticker:'TEST',observation:observed,costLots:[lot]}]},history:[],trades:[],fx:[],maxFxAgeMs:1,maxPriceAgeMs:1000,ledgerComplete:true,nativeSequences:{[account]:1},contributionPolicy:{trimDriftThresholdPct:12,minimumExecutionRatioPct:85,useTrendFilter:true}};
+  const evidence={ownerId:owner,reporting:'USD',asOf:at,current:{at,source:'native',scopeComplete:true,positions:[{id:asset,ownerId:owner,accountId:account,name:'Native',kind:'holding',market:'us',ticker:'TEST',observation:observed,costLots:[lot]}]},history:[],trades:[],fx:[],maxFxAgeMs:1,maxPriceAgeMs:1000,ledgerComplete:false,sourceLedgerComplete:true,nativeSequences:{[account]:1},contributionPolicy:{trimDriftThresholdPct:12,minimumExecutionRatioPct:85,useTrendFilter:true}};
   const model={status:'ready',policyValidation:{status:'available'},approvedPolicy:{policy:{policyVersion:'approved_v1',approvalRevision:3,universeHash:'u',vectorHash:'v',effectiveServiceDate:'2026-09-01'}},rows:[{accountId:account,assetId:asset,assetName:'Native',market:'us',currency:'USD',ticker:'TEST',buyability:'buyable',targetWeightBps:10000,assetType:'etf',maAssetClass:'thematic',maRuleEnabled:true,currentValueKrw:999999999,costBasisKrw:999999999}]};
   let maInput;
   evidence.nativeSequences[second]=5;
@@ -199,6 +199,12 @@ it('loads approved targets and MA metadata without importing legacy value or cos
   evidence.current.positions.push({...evidence.current.positions[0],id:actualId,ticker:'CAND',observation:{...observed,quantity:'2'},costLots:[]});
   const bought=await loader.readNativeContributionContext({ownerUserId:owner},'account:'+account,'USD');
   assert.equal(bought.status,'ready');assert.equal(bought.input.rows[1].allocationKey,candidateId);assert.equal(bought.input.rows[1].value.amount,'200');
+  evidence.sourceLedgerComplete=false;
+  assert.ok((await loader.readNativeContributionContext({ownerUserId:owner},'account:'+account,'USD')).evidenceReasons.includes('ledger_incomplete'));
+  evidence.sourceLedgerComplete=true;
+  delete evidence.nativeSequences[account];
+  assert.ok((await loader.readNativeContributionContext({ownerUserId:owner},'account:'+account,'USD')).evidenceReasons.includes('ledger_incomplete'));
+  evidence.nativeSequences[account]=0;
   model.policyValidation.status='missing';assert.equal((await loader.readNativeContributionContext({ownerUserId:owner},'account:'+account,'USD')).reason,'approved_targets_required');
 });
 it('renders a saved v3 USD decision on a KRW page without changing its frozen result or making requests',async()=>{
