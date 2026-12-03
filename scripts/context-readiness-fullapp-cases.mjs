@@ -74,15 +74,16 @@ export async function runContextReadinessCases({ page, check, admin, setIdentity
 
   });
 
-  await check('context-readiness-cash-records-return-keeps-native-funding-draft', async () => {
-    const draft = { scope: `account:${emptyAccount}`, currency: 'USD', amount: '321.50', fundingCurrency: 'USD', useCash: '1' };
+  await check('context-readiness-ledger-records-return-keeps-native-funding-draft', async () => {
+    const draft = { scope: `account:${emptyAccount}`, currency: 'USD', amount: '321.50', fundingCurrency: 'USD' };
     const response = page.waitForResponse(res => new URL(res.url()).pathname === '/api/native-contribution-plans' && new URL(res.url()).searchParams.get('scope') === draft.scope && res.request().method() === 'GET');
     await page.goto(url + '/additional-contribution?' + new URLSearchParams(draft));
     const payload = await (await response).json();
-    assert.equal(payload.context.status, 'blocked'); assert.ok(payload.context.evidenceReasons.includes('cash_not_observed'));
-    const notice = page.getByRole('region', { name: '추가 투자 계획', exact: true }).locator('[data-recovery-kind="cash"]');
-    await expect(notice).toBeVisible(); await capture('readiness-cash-records', notice);
-    await notice.getByRole('button', { name: '잔액·정산 기록 확인하기', exact: true }).click();
+    assert.equal(payload.context.status, 'blocked'); assert.ok(payload.context.evidenceReasons.includes('ledger_incomplete'));
+    assert.ok(!payload.context.evidenceReasons.includes('cash_not_observed'));
+    const notice = page.getByRole('region', { name: '추가 투자 계획', exact: true }).locator('[data-recovery-kind="trades"]');
+    await expect(notice).toBeVisible(); await capture('readiness-ledger-records', notice);
+    await notice.getByRole('button', { name: '거래 기록 확인하기', exact: true }).click();
     await expect(page).toHaveURL(location => location.pathname === '/portfolio/ledger');
     await expect(page.getByRole('combobox', { name: '계좌', exact: true })).toHaveValue(emptyAccount);
     const restored = new URL(decodeURIComponent(new URL(page.url()).hash.slice('#cairn-return='.length)), url);
