@@ -38,6 +38,8 @@ export function AdditionalContributionAllocationTable({ preview, basis }: { prev
       {orderedRows.map(row => {
         const amount = row.action === "trim" ? row.trimAmountKrw : row.allocationKrw;
         const key = row.allocationKey ?? [row.accountCode, row.market, row.currency, row.ticker ?? row.name].join(":");
+        const finalWeight = postOrderWeights?.get(row.allocationKey);
+        const drift = finalWeight != null && row.trimReason !== "target_unset" && row.targetWeightPct != null ? finalWeight - row.targetWeightPct : null;
         return <li key={key} className={styles.allocationRow}>
           <div className={styles.holdingName}>
             <strong>{instrumentLabel(row)}</strong>
@@ -49,7 +51,7 @@ export function AdditionalContributionAllocationTable({ preview, basis }: { prev
               <span aria-hidden="true">→</span>
               <span className="sr-only">{afterLabel} </span><strong>{formatPercent(!revised && investedAfterOrdersKrw === null ? row.postTopupWeightPct : postOrderWeights?.get(row.allocationKey))}</strong>
             </span>
-            <span>{row.trimReason === "target_unset" ? t("목표 비중 미설정", "Target unset") : t("목표", "Target") + " " + formatPercent(row.targetWeightPct)}</span>
+            <span>{row.trimReason === "target_unset" ? t("목표 비중 미설정", "Target unset") : t("목표", "Target") + " " + formatPercent(row.targetWeightPct)}{drift != null && drift !== 0 && <small> · {t("목표 대비", "vs target")} {new Intl.NumberFormat(locale, {signDisplay:"always", maximumFractionDigits:5}).format(drift)}%p</small>}</span>
           </div>
           <div className={styles.tradeAmount} data-action={row.action}>
             <span>

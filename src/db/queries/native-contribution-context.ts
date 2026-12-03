@@ -32,16 +32,19 @@ export async function readNativeContributionContext(tenant: TenantContext, scope
   const evidence = investment ? { ...rawEvidence, ...investment.evidence } : rawEvidence;
   const current = buildTrackedCurrencyPortfolio(evidence).current;
   const unavailable = current?.positions.filter(row => row.value === null) ?? [];
-  if (!current?.complete || !verifyHoldingGuard && !evidence.ledgerComplete) return {
+  // The investment-only view intentionally has no cash-flow history. Its source ledger still guards saved plans.
+  const sourceSequence = rawEvidence.nativeSequences?.[scope.accountId];
+  const missingLedger = !verifyHoldingGuard && (!rawEvidence.sourceLedgerComplete || !Number.isSafeInteger(sourceSequence) || Number(sourceSequence) < 0);
+  if (!current?.complete || missingLedger) return {
     status: "blocked", reason: "valuation_incomplete",
-    evidenceReasons: [...new Set([...(current?.issues.map(issue => issue.code) ?? []), ...(!verifyHoldingGuard && !evidence.ledgerComplete ? ['ledger_incomplete'] : [])])],
+    evidenceReasons: [...new Set([...(current?.issues.map(issue => issue.code) ?? []), ...(missingLedger ? ['ledger_incomplete'] : [])])],
     ...(verifyHoldingGuard ? { unavailableHoldings: unavailable.map(row => row.name), unavailablePositions: unavailable.map(row => ({name:row.name, reason:row.reason ?? "valuation_incomplete"})) } : {}),
   };
   if (model.status !== "ready" || model.policyValidation.status !== "available" || !model.approvedPolicy.policy) return { status: "blocked", reason: "approved_targets_required" };
   const holdings = evidence.current.positions.filter(row => row.kind !== "cash" && row.observation && Decimal.from(row.observation.quantity).compare(0) > 0);
   if (holdings.some(row => !model.rows.some(target => (target.heldAssetId ?? target.assetId) === row.id && target.accountId === row.accountId && target.currency === row.observation!.currency)) || model.rows.some(target=>target.heldAssetId!==null && !holdings.some(row=>row.id===(target.heldAssetId ?? target.assetId)))) return { status: "blocked", reason: "target_universe_changed" };
   const policy = model.approvedPolicy.policy;
-  const currentAccounts = new Set(holdings.map(row => row.accountId));
+  const selectedSequence = sourceSequence === undefined ? {} : { [scope.accountId]: sourceSequence };
   // Evaluate native current quotes against the admitted historical series in that same currency/basis.
   const ma = await getReadOnlyTenantAdditionalContributionMa120Evidence({
     holdings: [...holdings.map(row => ({ market: row.market ?? "", ticker: row.ticker ?? null, currency: row.observation!.currency, currentPrice: Number(row.observation!.price), priceSource: row.observation!.source, priceAsOf: row.observation!.priceObservedAt ?? row.observation!.at })), ...(model.ma120HoldingRows ?? []).filter(row=>model.rows.some(target=>target.heldAssetId===null && target.market===row.market && target.currency===row.currency && target.ticker===row.ticker))], serviceDate, now,
@@ -50,7 +53,7 @@ export async function readNativeContributionContext(tenant: TenantContext, scope
   const context:Extract<NativeContributionContextResult,{status:'ready'}> & { holdingGuard?: ContributionHoldingGuard } = {
     status: "ready", scopeKey, scopeLabel: scope.label,
     policy: { version: policy.policyVersion, revision: policy.approvalRevision, universeHash: policy.universeHash, vectorHash: policy.vectorHash, effectiveServiceDate: policy.effectiveServiceDate },
-    nativeSequences: investment?.sequences ?? Object.fromEntries(Object.entries(evidence.nativeSequences ?? {}).filter(([id]) => currentAccounts.has(id))), names: Object.fromEntries(model.rows.map(row => [row.assetId, row.assetName])),
+    nativeSequences: investment?.sequences ?? selectedSequence, names: Object.fromEntries(model.rows.map(row => [row.assetId, row.assetName])),
     ...(investment ? { holdingGuard: investment.guard } : {}),
     availableCash: [],
     input: {

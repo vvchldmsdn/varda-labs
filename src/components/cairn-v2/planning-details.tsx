@@ -221,7 +221,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate}: {view: 
       <details className={presentation.evidence}>
         <summary>{t("배분 기준과 목표 비중", "Allocation rules and target weights")}</summary>
         <dl className={presentation.allocationBasis}>
-          {result.newBudgetKrw != null && <div><dt>{t("이번 입력에서 투입할 예산", "Planned use of input budget")}</dt><dd>{formatWon(result.newBudgetKrw)}</dd></div>}
+          {result.newBudgetKrw != null && !result.calculationPolicy?.version.endsWith("_v10") && <div><dt>{t("이번 입력에서 투입할 예산", "Planned use of input budget")}</dt><dd>{formatWon(result.newBudgetKrw)}</dd></div>}
           {calculatedFloor != null && <div><dt>{t("최소 매수비율", "Minimum buy ratio")}</dt><dd>{calculatedFloor}%</dd></div>}
           <div><dt>{t("기본 배분", "Base allocation")}</dt><dd>{formatWon(baseAllocation)}</dd></div>
           <div><dt>{t("규칙 감액", "Rule reductions")}</dt><dd>{formatWon(result.totalAllocatedKrw - minimumTopup - baseAllocation)}</dd></div>

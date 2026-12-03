@@ -42,7 +42,7 @@ it('retains the basic allocation exactly when all observed multipliers are neutr
   const a=calculate(undefined,{modifiers:evidence('안정')}),b=calculate(undefined,{modifiers:undefined});
   assert.equal(a.totalAllocatedKrw,100000);assert.equal(a.residualCashKrw,0);
   assert.deepEqual(a.rows.map(row=>row.allocationKrw),b.rows.map(row=>row.allocationKrw));
-  assert.equal(a.policy.version,'gyeol_fin_explainable_rebalance_v8');assert.equal(b.policy.version,'gyeol_fin_explainable_rebalance_base_v8');
+  assert.equal(a.policy.version,'gyeol_fin_explainable_rebalance_v10');assert.equal(b.policy.version,'gyeol_fin_explainable_rebalance_base_v10');
 });
 it('reconciles each rule to the approved baseline and final allocation, including redistribution and rounding', () => {
   const modifiers = {...evidence('안정'), fx: known({multiplier:.744, hot:false, observationCount:252}),
@@ -79,14 +79,14 @@ it('tops up an eligible holding with missing evidence and preserves a known MA r
   ],{modifiers,excludedSellKeys:['over']});
   const [reduced, eligible] = result.rows;
   assert.equal(reduced.effectiveTargetWeightBps,4000);
-  assert.deepEqual(reduced.ruleSteps[0],{rule:'ma120',beforeKrw:42500,afterKrw:21250,deltaKrw:-21250});
+  assert.deepEqual(reduced.ruleSteps[0],{rule:'ma120',beforeKrw:50000,afterKrw:25000,deltaKrw:-25000});
   assert.deepEqual(reduced.modifierBreakdown.topupBlockers,[]);
   for (const rule of ['fx','rc']) {
     assert.equal(eligible.modifierBreakdown.multipliers[rule].status,'unavailable');
     assert.equal(eligible.modifierBreakdown.multipliers[rule].value,1);
   }
   assert.equal(eligible.modifierBreakdown.topupEligible,true);
-  assert.equal(eligible.modifierBreakdown.topupAllocationKrw,21250);
+  assert.equal(eligible.modifierBreakdown.topupAllocationKrw,10000);
   assert.equal(result.minimumExecutionEvidenceAvailable,true);
   assert.equal(result.effectiveMinimumRatioPct,85);
   assert.equal(result.totalAllocatedKrw,85000);
@@ -123,13 +123,13 @@ it('fills the least-reduced holding before applying the rest of the minimum to a
   const m={...evidence('안정'),fx:known({multiplier:.55,hot:false,observationCount:252})};
   const result=calculate([row('risk',{currentValueKrw:100000,targetWeightBps:4000,riskContribution:known(.4),fxExposureType:'US_LISTED',costBasisKrw:null}),row('safe',{currentValueKrw:100000,targetWeightBps:4000,riskContribution:known(.4),costBasisKrw:null}),row('over',{currentValueKrw:800000,targetWeightBps:2000,riskContribution:known(.2),costBasisKrw:null})],{modifiers:m,excludedSellKeys:['over']});
   assert.equal(result.totalAllocatedKrw,85000);assert.equal(result.residualCashKrw,15000);
-  assert.equal(result.rows.find(r=>r.allocationKey==='safe').modifierBreakdown.topupAllocationKrw,19125);
+  assert.equal(result.rows.find(r=>r.allocationKey==='safe').modifierBreakdown.topupAllocationKrw,7500);
   const capped=calculate([row('risk',{currentValueKrw:400000,targetWeightBps:5000,fxExposureType:'US_LISTED',costBasisKrw:null}),row('safe',{currentValueKrw:520000,targetWeightBps:5000,costBasisKrw:null}),row('over',{currentValueKrw:80000,targetWeightBps:0,costBasisKrw:null})],{modifiers:m,excludedSellKeys:['over']});
-  // N0 is 85k. The final denominator leaves 22.5k of room in the safe holding.
+  // The fixed planning denominator leaves 30k of room in the safe holding.
   assert.equal(capped.totalAllocatedKrw,85000);assert.equal(capped.residualCashKrw,15000);
-  assert.equal(capped.rows.find(r=>r.allocationKey==='safe').allocationKrw,22500);
+  assert.equal(capped.rows.find(r=>r.allocationKey==='safe').allocationKrw,30000);
   assert.equal(capped.minimumExecutionSatisfied,true);
-  assert.equal(capped.rows.find(r=>r.allocationKey==='risk').allocationKrw,62500);
+  assert.equal(capped.rows.find(r=>r.allocationKey==='risk').allocationKrw,55000);
   assert.equal(capped.rows.find(r=>r.allocationKey==='safe').allocationKrw,capped.rows.find(r=>r.allocationKey==='safe').baseNeedKrw);
 });
 it('reports an unmet configured minimum when none of the target gaps covers a whole won', () => {
@@ -137,7 +137,7 @@ it('reports an unmet configured minimum when none of the target gaps covers a wh
     ma120Evidence:{status:'below_ma',distanceFromMaPct:-4}}));
   const result = calculate(rows, {cashAmountKrw:1, modifiers:evidence('안정')});
   assert.equal(result.status,'ready');
-  assert.equal(result.initialNewBudgetKrw,1);
+  assert.equal(result.buyBudgetKrw,1);
   assert.equal(result.totalBaseNeedKrw,1);
   assert.equal(result.totalBuyCapacityKrw,0);
   assert.equal(result.minimumExecutionTargetKrw,1);
@@ -168,12 +168,28 @@ it('attributes a mixed input to native settlement first and distinguishes unmode
   assert.equal(mixed.status,'ready');assert.equal(mixed.modifierEvidence.fundingBasis,'mixed');
   assert.equal(mixed.buys,40000+60000*.55);assert.equal(mixed.remainingCash,27000);
   assert.equal(mixed.rows[0].modifierBreakdown.multipliers.fx.status,'ready');
-  assert.ok(Math.abs(mixed.rows[0].modifierBreakdown.multipliers.fx.value-(40000+33000*.55)/73000)<1e-10);
+  assert.ok(Math.abs(mixed.rows[0].modifierBreakdown.multipliers.fx.value-(40000+60000*.55)/100000)<1e-10);
   const reverse=calculateCurrencyContribution({...input,rows:[{...input.rows[0],value:mark('KRW',0),fxExposureType:'DOMESTIC'}],funds:[mark('USD',100)]});
   assert.equal(reverse.status,'ready');assert.equal(reverse.buys,100000);
   assert.deepEqual(reverse.rows[0].modifierBreakdown.multipliers.fx,{value:1,status:'unavailable',reason:'reverse_conversion_policy_unavailable'});
   assert.deepEqual(calculateCurrencyContribution({...input,funds:[mark('USD',40,'b'),mark('KRW',60000)]}),
     {status:'blocked',reason:'choose_account_for_funding'});
+});
+it('matches native net sale proceeds by currency before applying FX to the remaining input',()=>{
+  const at='2026-09-27T00:00:00Z';
+  const mark=(amount,currency)=>({amount:String(amount),currency,source:'fixture',at,accountId:'broker'});
+  const input={reportingCurrency:'KRW',asOf:at,fx:[{base:'USD',quote:'KRW',rate:'1000',observedAt:at,fetchedAt:at,source:'test',kind:'daily_reference'}],
+    maxFxAgeMs:0,trimDriftThresholdPct:12,minimumExecutionRatioPct:0,modifiers:{...evidence(),fx:known({multiplier:.55,hot:true,observationCount:252})},
+    rows:[{...row('exit',{targetWeightBps:0}),value:mark(100,'USD'),cost:null},
+      {...row('buy',{targetWeightBps:10000,fxExposureType:'US_LISTED',maRuleEnabled:false}),value:mark(0,'USD'),cost:null}]};
+  for (const [newKrw,multiplier,principal] of [[0,1,100000],[100000,.775,155000]]) {
+    const result=calculateCurrencyContribution({...input,funds:[mark(newKrw,'KRW')]});
+    assert.equal(result.status,'ready');
+    assert.equal(result.sales,100000);
+    assert.equal(result.rows.find(row=>row.key==='buy').modifierBreakdown.multipliers.fx.value,multiplier);
+    assert.equal(result.buys,principal);
+    assert.equal(result.remainingCash,100000+newKrw-principal);
+  }
 });
 it('keeps the new money funding basis unchanged when foreign gains or losses are recycled',()=>{
   const at='2026-09-27T00:00:00Z';

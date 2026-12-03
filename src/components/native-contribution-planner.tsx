@@ -136,7 +136,7 @@ export function NativeContributionPlanner({ scopeKey, currency, accounts }: { sc
   }
   const document = shown?.document;
   const result = document?.result;
-  const revised = result?.context.version === CURRENCY_CONTRIBUTION_VERSION;
+  const revised = result?.context.version === CURRENCY_CONTRIBUTION_VERSION || result?.context.version === "explainable_contribution_currency_v3";
   const poolsPurchases = revised || result?.context.version === "explainable_contribution_currency_v2";
   const frozenHoldings = new Map(document?.basis.input.rows.map(row => [row.allocationKey, row]));
   const nameFor = (key: string) => instrumentLabel({

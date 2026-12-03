@@ -34,6 +34,8 @@ export type SizedContributionOrder = {
 
 type SizingInput = {
   budgetKrw: number;
+  /** The floor and desired total apply to principal. Fees still consume cash. */
+  objective?: { minimumPrincipalKrw: number; desiredPrincipalKrw: number };
   /** Available funds by independent settlement wallet, in its own minor units. */
   wallets: Readonly<Record<string, number>>;
   assets: readonly OrderSizingAsset[];
@@ -77,6 +79,7 @@ type PreparedAsset = {
 };
 type Selection = { before: Selection | null; index: number; quote: Quote };
 type State = {
+  goal: { minimumUnits: bigint; desiredUnits: Decimal } | null;
   used: number[];
   spentUnits: bigint;
   requiredA: bigint;
@@ -182,7 +185,9 @@ function admissible(state: State, asset: PreparedAsset, quote: Quote, budgetKrw:
   if (state.used[asset.wallet] + quote.spentMinor > limits[asset.wallet]) return false;
   const funds = asset.funding;
   if (funds) {
-    if (state.spentUnits + BigInt(quote.spentMinor) * funds.unitsPerMinor > funds.source.priority + funds.source.ordinary) return false;
+    const spent = state.spentUnits + BigInt(quote.spentMinor) * funds.unitsPerMinor;
+    if (spent > funds.source.priority + funds.source.ordinary ||
+      state.goal && spent > BigInt(budgetKrw) * funds.source.unitsPerKrw) return false;
   } else if (state.spent + quote.spentKrw > budgetKrw) return false;
   if (!funds) return true;
   return funds.priority ? state.requiredA + requiredPriority(quote, funds) <= funds.source.priority
@@ -204,27 +209,39 @@ function changeUsage(state: State, asset: PreparedAsset, quote: Quote, sign: num
   const funds = asset.funding;
   if (funds?.priority) requiredA += BigInt(sign) * requiredPriority(quote, funds);
   else if (funds) requiredB += BigInt(sign * quote.spentMinor) * funds.unitsPerMinor;
-  const principal = funds ? BigInt(quote.principalMinor) * funds.unitsPerMinor : ZERO;
+  const principal = funds ? BigInt(quote.principalMinor) * funds.unitsPerMinor : BigInt(quote.principalKrw);
+  const spent = funds ? BigInt(quote.spentMinor) * funds.unitsPerMinor : BigInt(quote.spentKrw);
+  const target = funds?.targetUnits ?? BigInt(asset.asset.targetKrw);
   const direction = BigInt(sign);
   return {
     used, requiredA, requiredB,
-    spentUnits: funds ? state.spentUnits + direction * BigInt(quote.spentMinor) * funds.unitsPerMinor : ZERO,
+    spentUnits: state.spentUnits + direction * spent,
     principalUnits: state.principalUnits + direction * principal,
     priorityPrincipal: state.priorityPrincipal + (funds?.priority ? direction * principal : ZERO),
-    errorUnits: state.errorUnits + (funds ? direction * absolute(principal-funds.targetUnits) : ZERO),
+    errorUnits: state.errorUnits + direction * absolute(principal - target),
   };
 }
 
 function add(state: State, asset: PreparedAsset, quote: Quote, index: number): State {
   const used = changeUsage(state, asset, quote, 1);
   return { ...used, spent: state.spent + quote.spentKrw, principal: state.principal + quote.principalKrw,
-    priorityLimit: state.priorityLimit, preferMinimalSupplement: state.preferMinimalSupplement,
+    priorityLimit: state.priorityLimit, preferMinimalSupplement: state.preferMinimalSupplement, goal: state.goal,
     error: state.error + Math.abs(quote.principalKrw - asset.asset.targetKrw),
     selected: { before: state.selected, index, quote } };
 }
 
-/** Invested principal first, then original allocation, then lower estimated charges. */
+/** A stated floor and desired amount apply to the basket across all orders. */
 function better(a: State, b: State) {
+  if (a.goal) {
+    const { minimumUnits, desiredUnits } = a.goal;
+    const metA = minimum(minimumUnits, a.principalUnits), metB = minimum(minimumUnits, b.principalUnits);
+    if (metA !== metB) return metA > metB;
+    const distanceA = absolute(a.principalUnits * desiredUnits.d - desiredUnits.n);
+    const distanceB = absolute(b.principalUnits * desiredUnits.d - desiredUnits.n);
+    if (distanceA !== distanceB) return distanceA < distanceB;
+    if (a.errorUnits !== b.errorUnits) return a.errorUnits < b.errorUnits;
+    return a.spentUnits - a.principalUnits < b.spentUnits - b.principalUnits;
+  }
   const priorityA = minimum(a.priorityLimit, a.priorityPrincipal), priorityB = minimum(b.priorityLimit, b.priorityPrincipal);
   if (priorityA !== priorityB) return priorityA > priorityB;
   if (a.principalUnits || b.principalUnits) {
@@ -240,7 +257,7 @@ function better(a: State, b: State) {
  * sub-won tolerance would make selection depend on enumeration order. */
 function closestSettledBasket(assets: PreparedAsset[], winner: State, candidates: Iterable<State>) {
   const funding = assets[0]?.funding?.source;
-  if (!funding?.debitKey || funding.unitsPerKrw === ONE) return winner;
+  if (winner.goal || !funding?.debitKey || funding.unitsPerKrw === ONE) return winner;
   const debitKey = funding.debitKey;
   const wonWallet = assets.find(asset => asset.asset.currency === "KRW")?.wallet;
   const centWallet = assets.find(asset => asset.asset.currency === "USD")?.wallet;
@@ -278,7 +295,7 @@ function highestAffordable(state: State, asset: PreparedAsset, budgetKrw: number
   // A supplement completes the cheapest lot combination that reaches A.
   // Other plans maximize principal. Equivalent rounded lots use the cheapest quantity.
   const scale = asset.funding?.unitsPerMinor;
-  const goal = state.preferMinimalSupplement && scale
+  const goal = !state.goal && state.preferMinimalSupplement && scale
     ? minimum(BigInt(best.principalMinor),ceil(state.priorityLimit - minimum(state.priorityLimit,state.priorityPrincipal),scale))
     : null;
   if (goal === ZERO || !best.principalMinor) return asset.quote(ZERO);
@@ -310,6 +327,47 @@ function* candidates(asset: PreparedAsset): Generator<Quote> {
   for (let lots = asset.minLots; lots <= asset.maxLots; lots += ONE) yield asset.quote(lots);
 }
 
+/** For a fixed prefix, only the lot totals immediately below and above the
+ * desired total can win. If the lower one misses the floor, the upper wins.
+ * A minimum order size leaves zero as another valid choice. */
+function nearestLots(state: State, first: bigint, last: bigint, units: (lots: bigint) => bigint): bigint[] {
+  if (last < first) return [ZERO];
+  const desired = state.goal!.desiredUnits;
+  const need = desired.n - state.principalUnits * desired.d;
+  function firstAtLeast(numerator: bigint, denominator: bigint) {
+    let low = first, high = last + ONE;
+    while (low < high) {
+      const middle = (low + high) / BigInt(2);
+      if (units(middle) * denominator >= numerator) high = middle;
+      else low = middle + ONE;
+    }
+    return low;
+  }
+  const upper = firstAtLeast(need, desired.d);
+  const lots = [ZERO];
+  if (upper > first) {
+    const lower = upper - ONE;
+    // Several lot counts may round to the same principal. The first incurs
+    // the lowest possible fee and consumes the least native cash.
+    lots.push(lower > first && units(lower - ONE) === units(lower) ? firstAtLeast(units(lower), ONE) : lower);
+  }
+  if (upper <= last) lots.push(upper);
+  return lots;
+}
+
+function bestRangedQuote(state: State, asset: PreparedAsset, index: number, budgetKrw: number,
+  limits: number[], principalLimit = Infinity): Quote {
+  const max = highestAffordable(state, asset, budgetKrw, limits, principalLimit);
+  if (!state.goal || !max.lots) return max;
+  const units = (lots: bigint) => {
+    const quote = asset.quote(lots);
+    return asset.funding ? BigInt(quote.principalMinor) * asset.funding.unitsPerMinor : BigInt(quote.principalKrw);
+  };
+  const options = nearestLots(state, asset.minLots, max.lots, units);
+  return options.map(lots => add(state, asset, asset.quote(lots), index))
+    .reduce((best, row) => better(row, best) ? row : best).selected!.quote;
+}
+
 /** Fallback starts with the cost-minimal valid combination, then spends only verified residual cash. */
 function fallback(assets: PreparedAsset[], start: State, budgetKrw: number, limits: number[]) {
   const selected: Quote[] = [];
@@ -332,16 +390,22 @@ function fallback(assets: PreparedAsset[], start: State, budgetKrw: number, limi
         const used = changeUsage(state, asset, old, -1);
         const without = {
           spent: state.spent - old.spentKrw, ...used, selected: null, principal: state.principal - old.principalKrw,
-          priorityLimit: state.priorityLimit, preferMinimalSupplement: state.preferMinimalSupplement,
+          priorityLimit: state.priorityLimit, preferMinimalSupplement: state.preferMinimalSupplement, goal: state.goal,
           error: state.error - Math.abs(old.principalKrw - asset.asset.targetKrw),
         };
         const ceiling = upToTarget ? asset.asset.targetKrw : Infinity;
-        const quote = asset.wholeOptions
-          ? asset.wholeOptions.findLast(q => q.principalKrw <= ceiling && admissible(without, asset, q, budgetKrw, limits))
-          : highestAffordable(without, asset, budgetKrw, limits, ceiling);
-        if (!quote || quote.principalKrw < old.principalKrw) continue;
+        let quote: Quote | undefined;
+        if (asset.wholeOptions) {
+          const options = asset.wholeOptions.filter(q => q.principalKrw <= ceiling && admissible(without, asset, q, budgetKrw, limits));
+          if (options.length) quote = state.goal
+            ? options.map(q => add(without, asset, q, index)).reduce((a, b) => better(b, a) ? b : a).selected!.quote
+            : options.at(-1);
+        } else {
+          quote = bestRangedQuote(without, asset, index, budgetKrw, limits, ceiling);
+        }
+        if (!quote || !state.goal && quote.principalKrw < old.principalKrw) continue;
         const improved = add(without, asset, quote, index);
-        if (state.preferMinimalSupplement && !better(improved, state)) continue;
+        if ((state.goal || state.preferMinimalSupplement) && !better(improved, state)) continue;
         choices[index] = quote;
         state = improved;
       }
@@ -366,7 +430,10 @@ function uniformAmountGroup(assets: PreparedAsset[], fractional: number[]) {
   if (order.kind !== "fractional-amount" || base.asset.currency !== "KRW") return null;
   const step = order.amountStepMinor;
   const admitted = fractional.every(index => {
-    const { asset, wallet } = assets[index];
+    const { asset, wallet, funding, maxLots } = assets[index];
+    if (funding && ((funding.source.ordinary === ZERO && !funding.priority) ||
+      (funding.source.priority === ZERO && funding.priority && funding.ordinaryLimit < maxLots * BigInt(step) * funding.unitsPerMinor)))
+      return false;
     return asset.currency === "KRW" && wallet === base.wallet && asset.order.kind === "fractional-amount" &&
       asset.order.amountStepMinor === step && (asset.minPrincipalMinor ?? 0) <= step &&
       !asset.fee.fixedMinor && !asset.fee.rateBps && !asset.fee.minimumMinor;
@@ -388,9 +455,20 @@ function uniformAmountGroup(assets: PreparedAsset[], fractional: number[]) {
 function fillUniformAmounts(group: NonNullable<ReturnType<typeof uniformAmountGroup>>, assets: PreparedAsset[],
   state: State, budgetKrw: number, limits: number[]) {
   const funded = assets[group.members[0].index].funding;
-  const budgetLeft = funded ? Number((funded.source.priority + funded.source.ordinary - state.spentUnits) / funded.unitsPerMinor)
+  const budgetLeft = funded ? Number((minimum(funded.source.priority + funded.source.ordinary,
+    BigInt(budgetKrw) * funded.source.unitsPerKrw) - state.spentUnits) / funded.unitsPerMinor)
     : budgetKrw - state.spent;
-  let left = Math.floor(Math.min(budgetLeft, limits[group.wallet] - state.used[group.wallet]) / group.step);
+  const available = Math.floor(Math.min(budgetLeft, limits[group.wallet] - state.used[group.wallet]) / group.step);
+  if (!state.goal) return distributeUniformAmounts(group, assets, state, available);
+  const capacity = group.members.reduce((total, member) => total + member.capacity, 0);
+  const unit = BigInt(group.step) * (funded?.unitsPerMinor ?? ONE);
+  return nearestLots(state, ONE, BigInt(Math.min(available, capacity)), lots => lots * unit)
+    .map(lots => distributeUniformAmounts(group, assets, state, Number(lots)))
+    .reduce((best, row) => better(row, best) ? row : best);
+}
+
+function distributeUniformAmounts(group: NonNullable<ReturnType<typeof uniformAmountGroup>>, assets: PreparedAsset[],
+  state: State, left: number) {
   const units = new Map<number, number>();
   for (const item of group.members) {
     const amount = Math.min(left, item.underTarget);
@@ -414,8 +492,8 @@ function fillUniformAmounts(group: NonNullable<ReturnType<typeof uniformAmountGr
 }
 
 function optimize(assets: PreparedAsset[], start: State, budgetKrw: number, limits: number[]) {
-  // With all other choices fixed, the largest affordable order in the last
-  // ranged asset maximizes principal, so do not enumerate it.
+  // With other orders fixed, a ranged final order has a monotonic principal.
+  // Its optimal amount can be found without enumerating every lot.
   const sequence = assets.map((_, index) => index);
   const ranged = sequence.filter(index => assets[index].wholeOptions === null);
   const funding = assets[0]?.funding?.source;
@@ -423,7 +501,7 @@ function optimize(assets: PreparedAsset[], start: State, budgetKrw: number, limi
   const group = splitSources ? null : uniformAmountGroup(assets, ranged);
   // One native increment worth less than a won can itself tie on settled
   // cash. Enumerate it under the ordinary search bounds instead of skipping it.
-  const directCandidates = funding?.debitKey
+  const directCandidates = !start.goal && funding?.debitKey
     ? ranged.filter(index => assets[index].funding!.unitsPerMinor >= funding.unitsPerKrw)
     : ranged;
   const last = directCandidates.reduce((best, index) => best < 0 || assets[index].maxLots > assets[best].maxLots ? index : best, -1);
@@ -444,7 +522,7 @@ function optimize(assets: PreparedAsset[], start: State, budgetKrw: number, limi
         const attainable = add(state, asset, quote, index);
         // Equal KRW spend alone cannot represent independent settlement cash.
         const key = [asset.funding ? attainable.spentUnits : attainable.spent, ...attainable.used, attainable.requiredA, attainable.requiredB,
-          minimum(attainable.priorityLimit, attainable.priorityPrincipal)].join(",");
+          start.goal ? attainable.principalUnits : minimum(attainable.priorityLimit, attainable.priorityPrincipal)].join(",");
         const previous = merged.get(key);
         if (!previous || better(attainable, previous)) merged.set(key, attainable);
         if (merged.size > MAX_STATES) return { limited: true, state: null };
@@ -454,7 +532,7 @@ function optimize(assets: PreparedAsset[], start: State, budgetKrw: number, limi
     if (!frontier.length) return { limited: false, state: null };
   }
   const finalists = frontier.map(state => group ? fillUniformAmounts(group, assets, state, budgetKrw, limits)
-    : last < 0 ? state : add(state, assets[last], highestAffordable(state, assets[last], budgetKrw, limits), last));
+    : last < 0 ? state : add(state, assets[last], bestRangedQuote(state, assets[last], last, budgetKrw, limits), last));
   const best = finalists.reduce((winner, row) => better(row, winner) ? row : winner);
   function* settledCandidates() {
     yield* finalists;
@@ -488,7 +566,16 @@ export function sizeAdditionalContributionOrders(input: SizingInput): OrderSizin
   const keys = new Set<string>();
   const limits: number[] = [];
   let assets: PreparedAsset[];
+  let goal: State["goal"] = null;
   try {
+    if (input.objective) {
+      const { minimumPrincipalKrw, desiredPrincipalKrw } = input.objective;
+      if (!(minimumPrincipalKrw >= 0 && desiredPrincipalKrw >= minimumPrincipalKrw && desiredPrincipalKrw <= MAX_INPUT))
+        throw new Error("invalid_objective");
+      const scale = new Decimal(input.funding?.unitsPerKrw ?? ONE);
+      const floor = Decimal.from(minimumPrincipalKrw).mul(scale);
+      goal = { minimumUnits: ceil(floor.n, floor.d), desiredUnits: Decimal.from(desiredPrincipalKrw).mul(scale) };
+    }
     assets = input.assets.map(asset => {
       if (!asset.key?.trim() || keys.has(asset.key) || !asset.walletKey?.trim() ||
         !Object.hasOwn(input.wallets, asset.walletKey) || !money(input.wallets[asset.walletKey])) throw new Error("invalid_wallet");
@@ -515,7 +602,7 @@ export function sizeAdditionalContributionOrders(input: SizingInput): OrderSizin
   } catch {
     return { status: "unavailable", reason: "invalid_input" };
   }
-  const start: State = { used: limits.map(() => 0), spentUnits:ZERO, requiredA:ZERO, requiredB:ZERO, spent: 0, principal: 0, error: 0,
+  const start: State = { goal, used: limits.map(() => 0), spentUnits:ZERO, requiredA:ZERO, requiredB:ZERO, spent: 0, principal: 0, error: 0,
     priorityLimit: input.funding?.priority ?? ZERO, priorityPrincipal:ZERO, principalUnits:ZERO, errorUnits:ZERO,
     preferMinimalSupplement: !!input.funding?.preferMinimalSupplement, selected: null };
   const optimized = optimize(assets, start, input.budgetKrw, limits);

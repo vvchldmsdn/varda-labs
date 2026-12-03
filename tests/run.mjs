@@ -190,6 +190,7 @@ import "./additional-contribution-allocator.test.mjs";
 import "./additional-contribution-order-sizing.test.mjs";
 import "./contribution-settlement-fx.test.mjs";
 import "./contribution-order-integration.test.mjs";
+import "./contribution-multi-account-sizing.test.mjs";
 import "./contribution-native-settlement.test.mjs";
 import "./target-deficit-allocation.test.mjs";
 import "./portfolio-target-policy.test.mjs";

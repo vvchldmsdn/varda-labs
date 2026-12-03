@@ -4,7 +4,7 @@ import type { NativeCostLot } from "./native-portfolio-ledger.ts";
 import { Decimal, MINOR_DIGITS, moneyFromMinor, type Currency } from "./money.ts";
 import type { ContributionModifiers } from './additional-contribution-modifiers.ts';
 
-export const CURRENCY_CONTRIBUTION_VERSION = "explainable_contribution_currency_v3";
+export const CURRENCY_CONTRIBUTION_VERSION = "explainable_contribution_currency_v4";
 export type ContributionMoneyEvidence = { amount: string; currency: Currency; at: string; source: string; kind?: "new_money" | "native_cash"; accountId?: string };
 type MoneyEvidence = ContributionMoneyEvidence;
 export type CurrencyContributionInput = {

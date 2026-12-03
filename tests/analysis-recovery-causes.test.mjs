@@ -185,7 +185,7 @@ test('native planning projects actual admitted valuation causes without reading 
     '@/db/queries/additional-contribution-modifiers': { readAdditionalContributionModifiers: async () => { throw new Error('unexpected modifier read'); } },
   });
   for (const cause of ['native_price_evidence_missing', 'cash_not_observed', 'corporate_actions_pending', 'fx_missing']) {
-    evidence = trackedCurrencyFixture(); evidence.ledgerComplete = true;
+    evidence = trackedCurrencyFixture(); evidence.ledgerComplete = false; evidence.sourceLedgerComplete = true; evidence.nativeSequences = { [account]: 0 };
     evidence.current.positions[0].accountId = account;
     if (cause === 'native_price_evidence_missing') evidence.current.positions[0].observation = null;
     else if (cause === 'cash_not_observed') evidence.current.positions[0].unsupportedReason = cause;

@@ -49,13 +49,15 @@ describe("public demo is an isolated deterministic product projection", () => {
     const first = contribution.buildDemoContribution(holdingRows, 1_000_000);
     const second = contribution.buildDemoContribution(holdingRows, 2_000_000);
     const equal = contribution.buildDemoContribution(holdingRows, 1_000_000, true);
-    // All ten investments buy. Their exact whole-won target mix repeats every 10,000 won.
-    assert.deepEqual([first.totalAllocatedKrw,second.totalAllocatedKrw],[993700,1993700]);
+    // Each holding keeps its planning cap while its allocation rounds to whole won.
+    assert.deepEqual([first.totalAllocatedKrw,second.totalAllocatedKrw],[999995,1999995]);
     for (const plan of [first, second, equal]) {
       assert.ok(plan);
-      assert.equal(plan.totalAvailableFundsKrw, plan.cashAmountKrw + plan.priorityProceedsKrw);
+      assert.equal(plan.totalAvailableFundsKrw, plan.cashAmountKrw + plan.netSaleProceedsKrw);
+      assert.equal(plan.buyBudgetKrw,plan.totalAvailableFundsKrw);
       assert.equal(plan.totalAllocatedKrw + plan.residualCashKrw, plan.totalAvailableFundsKrw);
-      assert.equal(plan.postTopupTotalKrw, plan.currentPortfolioTotalKrw + plan.newBudgetKrw);
+      assert.equal(plan.postTopupTotalKrw, plan.currentPortfolioTotalKrw + plan.cashAmountKrw);
+      assert.equal(plan.newBudgetKrw, plan.cashAmountKrw);
       assert.equal(plan.totalTrimProceedsKrw, plan.priorityProceedsKrw + plan.generalProceedsKrw);
       assert.equal(plan.ma120Evidence.usableCount, 0);
       assert.ok(plan.rows.every(row => (row.trimAmountKrw === 0 || row.allocationKrw === 0) && row.maEffectiveMultiplier === 1));
@@ -77,7 +79,7 @@ describe("public demo is an isolated deterministic product projection", () => {
     for (const plan of [replay, designPreview]) {
       assert.equal(plan.minimumExecutionEvidenceAvailable, true);
       assert.equal(plan.effectiveMinimumRatioPct, 85);
-      assert.equal(plan.minimumExecutionTargetKrw, plan.priorityProceedsKrw + Math.ceil(plan.cashAmountKrw * 85 / 100));
+      assert.equal(plan.minimumExecutionTargetKrw, plan.netSaleProceedsKrw + Math.ceil(plan.cashAmountKrw * 85 / 100));
       assert.equal(plan.rows.reduce((sum, row) => sum + row.priorityBuyKrw, 0), Math.min(plan.priorityProceedsKrw, plan.totalAllocatedKrw));
       assert.equal(plan.ma120Evidence.totalReductionKrw, plan.rows.reduce((sum,row)=>sum + row.ma120ReductionKrw,0));
       for (const row of plan.rows) {

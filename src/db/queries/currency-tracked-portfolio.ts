@@ -20,7 +20,7 @@ import { fxFactor } from "@/lib/currency-valuation";
 import { getTwelveDataServerConfig, requestTwelveDataEvidence, readTwelveDataEvidence, resolveTwelveDataTarget, requestTwelveDataHistoricalFx, readTwelveDataHistoricalFx, readTwelveDataSplitRisk, requestTwelveDataSplitRisk } from "@/lib/market-data/twelve-data-service";
 
 /** Preserve native decimal quantities/prices. Existing account/asset ownership predicates remain authoritative. */
-export async function getTrackedCurrencyEvidence(tenant: TenantContext, scope: PortfolioAnalysisScope, reporting: Currency, options: { asOf?: Date; collect?: boolean; investmentsOnly?: boolean; currentOnly?: boolean } = {}): Promise<TrackedPortfolioEvidence & { contributionPolicy: ReturnType<typeof resolveAdditionalContributionPolicyParameters> & { buyHoldAssetIds?: string[] } }> {
+export async function getTrackedCurrencyEvidence(tenant: TenantContext, scope: PortfolioAnalysisScope, reporting: Currency, options: { asOf?: Date; collect?: boolean; investmentsOnly?: boolean; currentOnly?: boolean } = {}): Promise<TrackedPortfolioEvidence & { sourceLedgerComplete: boolean; contributionPolicy: ReturnType<typeof resolveAdditionalContributionPolicyParameters> & { buyHoldAssetIds?: string[] } }> {
   const now = options.asOf ?? new Date();
   if (!Number.isFinite(now.getTime()) || now.getTime() > Date.now()) throw new Error("currency_valuation_time_invalid");
   // Page reads never create live-price or spot-FX demand. Explicit collection remains opt-in.
@@ -151,6 +151,7 @@ export async function getTrackedCurrencyEvidence(tenant: TenantContext, scope: P
     holdFlags.get(asset.accountId), {assetId: asset.id, market: asset.market, ticker: asset.ticker, currency: asset.currency},
   )).map(asset => asset.id);
   return { ...(options.investmentsOnly ? currentInvestmentEvidence(projected, ledger, sources.assetRows, selection) : projected),
+    sourceLedgerComplete: projected.ledgerComplete === true,
     contributionPolicy: {...resolveAdditionalContributionPolicyParameters(sources.settingsRows[0]), ...(buyHoldAssetIds.length ? {buyHoldAssetIds} : {})} };
 }
 
