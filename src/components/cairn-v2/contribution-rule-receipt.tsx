@@ -1,4 +1,5 @@
 "use client";
+import { Button } from "@/components/cairn-ui";
 
 import { ChevronDown } from "lucide-react";
 import { useI18n } from "@/components/i18n/locale-provider";
@@ -124,9 +125,12 @@ const orderIssues: Record<NonNullable<ContributionOrderRow["issue"]>, [string, s
   check_terms: ["주문 조건 확인 필요", "Check order terms"],
 };
 
-function AllocationRow({holding, result, showAccount, showTiming, formatWon, risk}: {
+type HoldingDrill = { asset: string | null; select: (key: string | null) => void };
+
+function AllocationRow({holding, result, showAccount, showTiming, formatWon, risk, drill}: {
   holding: ContributionOrderRow; result: ReadyContribution; showAccount: boolean; showTiming: boolean; formatWon: Amount;
   risk?: ContributionEvidence<number>;
+  drill?: HoldingDrill;
 }) {
   const { t } = useI18n();
   const {row, quote, order, conditional, issue, plannedPrincipalKrw} = holding;
@@ -139,20 +143,19 @@ function AllocationRow({holding, result, showAccount, showTiming, formatWon, ris
   const split = Boolean(immediate && conditional);
   const saleReason = saleReasons[row.trimReason];
 
-  return <details className={styles.holding}>
-    <summary data-holding-key={row.allocationKey}>
+  const label = <>
       <span className={styles.identity}><strong>{instrumentLabel(row)}</strong>{showAccount && <small>{row.accountName}</small>}</span>
       <span className={styles.final}>{hasPlan
         ? (plannedPrincipalKrw === null ? t("수량 미확정", "Sizing unavailable") : formatWon(plannedPrincipalKrw))
         : t("매수 배분 없음", "No buy allocation")}</span>
-      <ChevronDown className={styles.chevron} size={16} aria-hidden />
+      {!drill?.asset && <ChevronDown className={styles.chevron} size={16} aria-hidden />}
       {(immediate || conditional || issue) && <span className={styles.orders}>
         {quote && immediate && <span>{showTiming && t("지금 ", "Now ")}{formatBuyQuantity(immediate, quote, t)}{split && " · " + formatWon(immediate.principalKrw)}</span>}
         {quote && conditional && <span>{showTiming && t("결제 후 ", "After settlement ")}{formatBuyQuantity(conditional, quote, t)}{split && " · " + formatWon(conditional.principalKrw)}</span>}
         {issue && <span>{t(...orderIssues[issue])}</span>}
       </span>}
-    </summary>
-    <div className={styles.body}>
+    </>;
+  const contents = <div className={styles.body}>
       {quote && hasPlan && <p>{formatOrderUnitPrice(quote, t)}</p>}
       {hasPlan && <dl className={styles.amounts}>
         {Number.isFinite(row.strategicAllocationKrw) && (changes.length > 0 || row.strategicAllocationKrw !== row.allocationKrw) &&
@@ -183,12 +186,25 @@ function AllocationRow({holding, result, showAccount, showTiming, formatWon, ris
           <dt>{t(...ruleNames[step.rule])}</dt><dd>{evidenceForStep(step, row, result, t, risk)}</dd>
         </div>)}</dl>
       </details>}
-    </div>
-  </details>;
+    </div>;
+  if (drill && row.allocationKey) {
+    const key = row.allocationKey;
+    if (drill.asset === key) return <section data-v16-asset-detail>
+      <Button variant="bare" type="button" data-v16-back onClick={() => drill.select(null)}>← {t("계산 결과로 돌아가기", "Back to results")}</Button>
+      <h3>{instrumentLabel(row)}</h3>
+      {plannedPrincipalKrw !== null && <strong>{formatWon(plannedPrincipalKrw)}</strong>}
+      {quote && immediate && <p>{t("지금 매수", "Buy now")} · {formatBuyQuantity(immediate, quote, t)}</p>}
+      {quote && conditional && <p>{t("결제 후 매수", "Buy after settlement")} · {formatBuyQuantity(conditional, quote, t)}</p>}
+      {contents}
+    </section>;
+    return <Button variant="bare" type="button" data-v16-asset-link data-holding-key={key} onClick={() => drill.select(key)}>{label}</Button>;
+  }
+  return <details className={styles.holding}><summary data-holding-key={row.allocationKey}>{label}</summary>{contents}</details>;
 }
 
-export function ContributionRuleReceipt({result, basis, showAccount, formatWon}: {
+export function ContributionRuleReceipt({result, basis, showAccount, formatWon, drill}: {
   result: ReadyContribution; basis?: ContributionOrderBasis; showAccount: boolean; formatWon: Amount;
+  drill?: HoldingDrill;
 }) {
   const { t } = useI18n();
   const {strategy, rows, sizing, settlementPrincipalKrw} = useContributionOrderResult(result, basis);
@@ -200,8 +216,10 @@ export function ContributionRuleReceipt({result, basis, showAccount, formatWon}:
   const riskByKey = new Map((basis?.executionPolicy?.rows ?? result.executionPolicy?.rows ?? [])
     .map(input => [input.allocationKey, input.riskContribution]));
   const renderHolding = (holding: ContributionOrderRow) => <AllocationRow key={holding.row.allocationKey} holding={holding}
-    result={strategy} showAccount={showAccount} showTiming={showTiming} formatWon={formatWon} risk={riskByKey.get(holding.row.allocationKey)} />;
+    result={strategy} drill={drill} showAccount={showAccount} showTiming={showTiming} formatWon={formatWon} risk={riskByKey.get(holding.row.allocationKey)} />;
   const heading = t("종목별 예상 매수", "Estimated buys by holding");
+  const selected = drill?.asset ? rows.find(({row}) => row.allocationKey === drill.asset) : undefined;
+  if (selected) return renderHolding(selected);
   return <section className={styles.receipt} aria-label={heading}>
     <h3>{heading}</h3>
     {strategy.minimumExecutionSatisfied === false &&

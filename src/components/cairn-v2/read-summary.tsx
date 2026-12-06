@@ -5,8 +5,9 @@ import { ValueDetail } from "./value-detail";
 import { TodayDetail } from "./today-detail";
 import { OriginalValueDetail } from "./original-value-detail";
 
-export function ReadSummary({kind,view,context,read}:{kind:"value"|"today";view:BetaView;context:BetaContext;read?:Pick<DomainRead,"displayBinding"|"readReceipt">}) {
+export function ReadSummary({kind,view,context,read}:{kind:"value"|"today"|"contributors";view:BetaView;context:BetaContext;read?:Pick<DomainRead,"displayBinding"|"readReceipt">}) {
   return kind === "value" ? view.domain?.currentValuePresentation
     ? <OriginalValueDetail read={view.domain.currentValuePresentation} context={context} view={view} />
-    : <ValueDetail view={view} context={context} /> : <TodayDetail view={view} context={context} read={read} />;
+    : <ValueDetail view={view} context={context} />
+    : <TodayDetail view={view} context={context} read={read} contributorsOnly={kind === "contributors"} />;
 }

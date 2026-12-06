@@ -21,16 +21,8 @@ let activeSyncRequest: { promise: Promise<SyncResponse>; controller: AbortContro
 let mountedRefreshButtons = 0;
 let manualGeneration = 0;
 
-export function PortfolioRefreshButton({
-  compact = false,
-  designPreview = false,
-  homeQuoteAt,
-}: {
-  compact?: boolean;
-  designPreview?: boolean;
-  homeQuoteAt?: string | null;
-}) {
-  const { t } = useI18n();
+/** One collection lifecycle for the trigger, status, and progress receipt. */
+export function usePortfolioQuoteRefresh(designPreview: boolean, homeToolbar: boolean) {
   const router = useRouter();
   const [refreshPending, startTransition] = useTransition();
   const [syncState, setSyncState] = useState<SyncState>("idle");
@@ -136,7 +128,6 @@ export function PortfolioRefreshButton({
     [router],
   );
 
-  const homeToolbar = homeQuoteAt !== undefined;
   const confirmed = homeToolbar && displayState === "fresh" && !refreshPending && receipt && receipt.state !== "empty"
     && (receipt.progress ? receipt.progress.total > 0 && receipt.progress.completed === receipt.progress.total && !receipt.progress.failed : true)
     && !receipt.comparison?.pending && !receipt.comparison?.failed;
@@ -148,6 +139,19 @@ export function PortfolioRefreshButton({
     return () => { cancelAnimationFrame(frame); window.clearTimeout(timeout); };
   }, [confirmed]);
   const busy = displayState === "syncing" || displayState === "queued";
+  return { busy, pending, displayState, confirmed, showCheck, receipt, providerWaiting, connectionLost, sync,
+    refreshPreview: () => startTransition(() => router.refresh()) };
+}
+
+export function PortfolioRefreshButton({ compact = false, designPreview = false, homeQuoteAt }: {
+  compact?: boolean;
+  designPreview?: boolean;
+  homeQuoteAt?: string | null;
+}) {
+  const { t } = useI18n();
+  const homeToolbar = homeQuoteAt !== undefined;
+  const { busy, pending, displayState, confirmed, showCheck, receipt, providerWaiting, connectionLost, sync, refreshPreview } =
+    usePortfolioQuoteRefresh(designPreview, homeToolbar);
   return (
     <div className="relative inline-flex items-center gap-2" data-home-refresh={homeToolbar ? busy ? "busy" : confirmed && showCheck ? "done" : "idle" : undefined} data-home-progress={homeToolbar && !!receipt?.progress || undefined}>
     <CairnButton variant={homeToolbar ? "bare" : "secondary"}
@@ -160,7 +164,7 @@ export function PortfolioRefreshButton({
       }
       disabled={pending}
       aria-busy={pending}
-      onClick={() => designPreview ? startTransition(() => router.refresh()) : void sync()}
+      onClick={() => designPreview ? refreshPreview() : void sync()}
       title={t(designPreview ? "디자인 미리보기 새로고침" : syncTitle(displayState), translateHomeHistory(designPreview ? "디자인 미리보기 새로고침" : syncTitle(displayState)))}
     >
       <span aria-hidden="true" className={pending && !providerWaiting ? "animate-spin motion-reduce:animate-none" : undefined}>
@@ -224,7 +228,7 @@ function requestLivePriceSync(operation?: QuoteRefreshOperation, signal?: AbortS
   return request;
 }
 
-function syncLabel(state: SyncState) {
+export function syncLabel(state: SyncState) {
   if (state === "queued") return "시세 갱신 대기 중";
   if (state === "waiting") return "대기 중 · 다시 확인";
   if (state === "reconnecting") return "연결 재시도 중";
@@ -236,7 +240,7 @@ function syncLabel(state: SyncState) {
   return "실시간 시세 갱신";
 }
 
-function progressLabel(state: string): [string, string] {
+export function progressLabel(state: string): [string, string] {
   if (state === "ready") return ["확인 완료", "Checked"];
   if (state === "pending") return ["대기", "Queued"];
   if (state === "running") return ["조회 중", "Checking"];

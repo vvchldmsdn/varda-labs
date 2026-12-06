@@ -7,7 +7,9 @@ import { Target } from "lucide-react";
 import { layoutPortfolioTreemap } from "@/lib/portfolio-structure-treemap";
 import structureLayout from "./structure-detail.module.css";
 import { HoldingHeatmap } from "./holding-heatmap";
-import { Fragment, useLayoutEffect, useRef } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
+import { V16JoinedTabs } from "./v16-joined-tabs";
+import drawer from "./v16-drawer.module.css";
 import { ContributionDetail, TargetDetail, driftNumber, targetMessage } from "./planning-details";
 import { ReadSummary } from "./read-summary";
 import { readStateText } from "@/lib/cairn-v2/read-presentation";
@@ -287,6 +289,9 @@ export function BetaDetail({
   view,
   context,
   workspace = false,
+  v16 = false,
+  initialInvestmentSettings = false,
+  investmentAmount,
   historyRead,
   onAllHistoryAccounts,
   onContributionEdit,
@@ -297,6 +302,9 @@ export function BetaDetail({
   view: FixtureView;
   context: BetaContext;
   workspace?: boolean;
+  v16?: boolean;
+  initialInvestmentSettings?: boolean;
+  investmentAmount?: string;
   historyRead?: Pick<DomainRead, "displayBinding" | "readReceipt">;
   onAllHistoryAccounts?: () => void;
   onContributionEdit?: (dirty: boolean) => void;
@@ -304,6 +312,7 @@ export function BetaDetail({
   onTargetDrift?: () => void;
 }) {
   const freshness = useBetaReadFreshness();
+  const [structureTab,setStructureTab]=useState<"current"|"target">("current");
   const readHref = (href: string) => {
     const epoch = context.mode === "domain" ? freshness?.store.pendingEpoch() : undefined;
     return betaReadHref(href, epoch);
@@ -320,14 +329,19 @@ export function BetaDetail({
   const implemented = kind === "history" || kind === "structure";
   return (
     <section ref={headingRef} className={styles.detailContent} data-detail-kind={kind}>
-      {!workspace && (
+      {v16 && <p className={drawer.context}>{view.scopeLabel} · {context.currency}</p>}
+      {!workspace && !v16 && (
         <DetailHeader
           title={cardTitles[kind]}
           description={`${view.scopeLabel} · ${context.currency}`}
         />
       )}
       {kind === "history" ? (
-        <HistoryDetail view={view} context={context} historyRead={historyRead} onAllAccounts={onAllHistoryAccounts} />
+        <HistoryDetail v16={v16} view={view} context={context} historyRead={historyRead} onAllAccounts={onAllHistoryAccounts} />
+      ) : v16 && kind === "structure" ? (
+        <V16JoinedTabs label="포트 구조" value={structureTab} onChange={setStructureTab} items={[{key:"current",label:"현재 비중"},{key:"target",label:"목표 비중"}]}>
+          {structureTab === "current" ? <StructureDetail workspace={false} view={view} context={context} /> : <TargetDetail view={view} />}
+        </V16JoinedTabs>
       ) : kind === "structure" ? (
         <StructureDetail workspace={workspace} view={view} context={context} onTargetDrift={onTargetDrift} />
       ) : view.domain && kind === "heatmap" ? (
@@ -349,6 +363,7 @@ export function BetaDetail({
         </div>
       ) : view.domain && kind === "contribution" ? (
         <ContributionDetail
+          v16={v16} initialSettings={initialInvestmentSettings} investmentAmount={investmentAmount}
           view={view}
           context={context}
           onEdit={onContributionEdit}
@@ -356,7 +371,7 @@ export function BetaDetail({
         />
       ) : view.domain && kind === "drift" ? (
         <TargetDetail view={view} />
-      ) : view.domain && (kind === "value" || kind === "today") ? (
+      ) : kind === "contributors" || (view.domain && (kind === "value" || kind === "today")) ? (
         <ReadSummary kind={kind} view={view} context={context} read={historyRead} />
       ) : (
         <div className={styles.pendingDetail}>

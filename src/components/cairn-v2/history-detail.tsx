@@ -17,6 +17,7 @@ import { RecoveryNotice } from "@/components/recovery/recovery-notice";
 import { HistoryChart, historyRows } from "./beta-charts";
 import { CairnSelect } from "./reused/cairn-select";
 import { MetricControls } from "./history-detail-controls";
+import { V16JoinedTabs } from "./v16-joined-tabs";
 import { PeriodAttributionPanel } from "./period-attribution-panel";
 import { usePeriodPerformance } from "./home-performance";
 import { PerformanceDetail } from "./performance-detail";
@@ -37,14 +38,16 @@ export function HistoryDetail({
   context,
   historyRead,
   onAllAccounts,
+  v16 = false,
 }: {
   view: FixtureView;
   context: BetaContext;
   historyRead?: Pick<DomainRead, "displayBinding" | "readReceipt">;
   onAllAccounts?: () => void;
+  v16?: boolean;
 }) {
   const { t } = useI18n();
-  const { period, setPeriod, metric } = useBetaPreferences();
+  const { period, setPeriod, metric, setMetric } = useBetaPreferences();
   const [impactActive, setImpactActive] = useState(false);
   const [source, setSource] = useState<string>();
   const performance = usePeriodPerformance();
@@ -55,29 +58,40 @@ export function HistoryDetail({
       </CairnButton>
     ))}
   </ChoiceGroup>;
-  const metricControls = <MetricControls impactActive={impactActive} onImpactChange={context.mode === "domain" ? setImpactActive : undefined} />;
-  if (impactActive && context.mode === "domain") {
-    const state = inputView.domain?.state;
-    const binding = historyRead?.displayBinding;
-    const ready = state !== undefined && state !== "loading" && state !== "unauthorized";
-    return <div className={styles.surface}>
-      <div className={styles.toolbar}>
-        <span className={styles.sourceLabel}>{t("당시 보유 종목 · KRW", "Holdings during the period · KRW")}</span>
-        {metricControls}
-      </div>
-      {context.scope.startsWith("portfolio:") ? <div className={styles.scopeNotice}>
-        <p>{t("계좌 또는 전체 계좌를 선택하면 기간별 영향을 볼 수 있어요.", "Select an account or all accounts to see period impact.")}</p>
-        {onAllAccounts && <CairnButton variant="secondary" onClick={onAllAccounts}>{t("전체 계좌로 조회", "View all accounts")}</CairnButton>}
-      </div> : ready && binding ? <PeriodAttributionPanel scope={context.scope} binding={binding} receipt={historyRead?.readReceipt} />
-        : <p role="status" className={styles.empty}>{state === "loading" ? t("계좌를 확인하고 있어요.", "Checking your account.") : t("계좌 연결을 확인한 뒤 다시 열어 주세요.", "Check your account connection and reopen history.")}</p>}
-    </div>;
-  }
-  if (metric === "return" && performance && performance.status !== "empty") {
-    return <PerformanceDetail view={inputView} context={context} performance={performance} metricControls={metricControls} periodControls={periodControls}>
-      <SavedHistoryDetail view={inputView.domain?.accountHistoryReview ? { ...inputView, domain: { ...inputView.domain, accountHistoryReview: null } } : inputView} context={context} source={source} setSource={setSource} embedded />
-    </PerformanceDetail>;
-  }
-  return <SavedHistoryDetail view={inputView} context={context} source={source} setSource={setSource} metricControls={metricControls} periodControls={periodControls} />;
+  const metricControls = !v16 && <MetricControls impactActive={impactActive} onImpactChange={context.mode === "domain" ? setImpactActive : undefined} />;
+  const renderMetric = () => {
+    if (impactActive && context.mode === "domain") {
+      const state = inputView.domain?.state;
+      const binding = historyRead?.displayBinding;
+      const ready = state !== undefined && state !== "loading" && state !== "unauthorized";
+      return <div className={styles.surface}>
+        <div className={styles.toolbar}>
+          <span className={styles.sourceLabel}>{t("당시 보유 종목 · KRW", "Holdings during the period · KRW")}</span>
+          {metricControls}
+        </div>
+        {context.scope.startsWith("portfolio:") ? <div className={styles.scopeNotice}>
+          <p>{t("계좌 또는 전체 계좌를 선택하면 기간별 영향을 볼 수 있어요.", "Select an account or all accounts to see period impact.")}</p>
+          {onAllAccounts && <CairnButton variant="secondary" onClick={onAllAccounts}>{t("전체 계좌로 조회", "View all accounts")}</CairnButton>}
+        </div> : ready && binding ? <PeriodAttributionPanel scope={context.scope} binding={binding} receipt={historyRead?.readReceipt} />
+          : <p role="status" className={styles.empty}>{state === "loading" ? t("계좌를 확인하고 있어요.", "Checking your account.") : t("계좌 연결을 확인한 뒤 다시 열어 주세요.", "Check your account connection and reopen history.")}</p>}
+      </div>;
+    }
+    if (metric === "return" && performance && performance.status !== "empty") {
+      return <PerformanceDetail view={inputView} context={context} performance={performance} metricControls={metricControls} periodControls={periodControls}>
+        <SavedHistoryDetail view={inputView.domain?.accountHistoryReview ? { ...inputView, domain: { ...inputView.domain, accountHistoryReview: null } } : inputView} context={context} source={source} setSource={setSource} embedded />
+      </PerformanceDetail>;
+    }
+    return <SavedHistoryDetail view={inputView} context={context} source={source} setSource={setSource} metricControls={metricControls} periodControls={periodControls} />;
+  };
+  if (!v16) return renderMetric();
+  const tabs: {key: "value" | "return" | "impact"; label: string}[] = [
+    {key: "value", label: t("평가액", "Value")}, {key: "return", label: t("수익률", "Return")},
+  ];
+  if (context.mode === "domain") tabs.push({key: "impact", label: t("가격·환율", "Price & FX")});
+  return <V16JoinedTabs label={t("히스토리", "History")} items={tabs} value={impactActive ? "impact" : metric} onChange={next => {
+    setImpactActive(next === "impact");
+    if (next !== "impact") setMetric(next);
+  }}>{renderMetric()}</V16JoinedTabs>;
 }
 
 function SavedHistoryDetail({ view: inputView, context, source, setSource, periodControls, metricControls, embedded = false }: {

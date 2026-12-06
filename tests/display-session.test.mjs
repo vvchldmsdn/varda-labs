@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {importWithPorts} from './helpers/import-with-ports.mjs';
 import {importUiWithPorts} from './helpers/import-ui-with-ports.mjs';
-import {createElement, Suspense} from 'react';
+import {Children, createElement, Fragment, Suspense} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 
 test('display recheck uses active tenant and owned scopes without reading financial data',async()=>{
@@ -140,8 +140,14 @@ test('beta loading and pending layout admission expose only a neutral shell',asy
   assert.match(markup,/role="status"/);assert.match(markup,/aria-busy="true"/);assert.match(markup,/Cairn Labs/);
   assert.doesNotMatch(markup,/<nav|<a\s|data-beta-root|private-account|123456/);
   const shell=layout.default({children:createElement('p',null,'private-account 123456')});
-  assert.equal(shell.type,Suspense);assert.equal(shell.props.fallback.type,loading.default);
-  const authorized=shell.props.children;let settled=false;
+  assert.equal(shell.type,Fragment);
+  const outside=Children.toArray(shell.props.children);
+  assert.equal(outside.length,2);
+  const [theme,boundary]=outside;
+  assert.equal(theme.type,'script');assert.equal(theme.props.id,'cairn-theme-init');
+  assert.doesNotMatch(renderToStaticMarkup(theme),/private-account|123456|data-beta-root/);
+  assert.equal(boundary.type,Suspense);assert.equal(boundary.props.fallback.type,loading.default);
+  const authorized=boundary.props.children;let settled=false;
   const pending=authorized.type(authorized.props).then(value=>{settled=true;return value;});
   for(let i=0;i<5;i++)await Promise.resolve();assert.equal(settled,false);
   finishSession({ok:false,failure:{httpStatus:401}});

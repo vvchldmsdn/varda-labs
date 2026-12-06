@@ -38,12 +38,14 @@ export function HistoryChart({
   interactive = false,
   currency = "KRW",
   savedOnly = false,
+  showScale = false,
 }: {
   view: FixtureView;
   compact?: boolean;
   interactive?: boolean;
   currency?: BetaCurrency;
   savedOnly?: boolean;
+  showScale?: boolean;
 }) {
   const { metric, period, historyDate, setHistoryDate } = useBetaPreferences();
   const i18n = useI18n();
@@ -118,7 +120,18 @@ export function HistoryChart({
   const extent = max - min || 1;
   const width = measured.width || (compact ? 485 : 864);
   const height = measured.height || (compact ? 220 : 410);
-  const plot = { width, height, left: 8, right: width - 8, top: 16, bottom: height - 16 };
+  const scaleLabel = (value: number) => {
+    if (metric === "return") return value.toLocaleString(i18n.locale, {maximumFractionDigits:2}) + "%";
+    if (currency === "USD") {
+      const dollars = displayReadMoney(view, value, currency);
+      return dollars === "—" ? "" : "$" + dollars;
+    }
+    if (max >= 10000) return (value / 10000).toLocaleString(i18n.locale, {maximumFractionDigits:extent < 100000 ? 2 : 0}) + i18n.t("만", "×10k");
+    return value.toLocaleString(i18n.locale, {maximumFractionDigits:0});
+  };
+  const scale = showScale ? [max, (max + min) / 2, min].map(scaleLabel) : [];
+  const scaleWidth = Math.max(0, ...scale.map(label => label.length * 7));
+  const plot = { width, height, left: 8 + Math.min(width * .23, scaleWidth), right: width - 8, top: 16, bottom: height - 16 };
   const axis = historyAxis(rows);
   const points = values.map((value, i) =>
     value === null
@@ -297,17 +310,23 @@ export function HistoryChart({
           </linearGradient>
         </defs>
         {[plot.top, (plot.top + plot.bottom) / 2, plot.bottom].map(
-          (y) => (
-            <line
-              key={y}
-              x1={plot.left}
-              x2={plot.right}
-              y1={y}
-              y2={y}
-              stroke="var(--home-chart-grid, #dedfda)"
-              strokeWidth=".7"
-              strokeDasharray={compact ? undefined : "1 4"}
-            />
+          (y, index) => (
+            <g key={y}>
+              {scale[index] && scale.lastIndexOf(scale[index]) === index && (
+                <text x={plot.left - 5} y={y} dominantBaseline="middle" textAnchor="end" fontSize="11" fill="var(--cairn-v2-muted)">
+                  {scale[index]}
+                </text>
+              )}
+              <line
+                x1={plot.left}
+                x2={plot.right}
+                y1={y}
+                y2={y}
+                stroke="var(--home-chart-grid, #dedfda)"
+                strokeWidth=".7"
+                strokeDasharray={compact ? undefined : "1 4"}
+              />
+            </g>
           ),
         )}
         {segments.map((d, i) => (

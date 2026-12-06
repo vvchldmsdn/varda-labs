@@ -3,7 +3,8 @@
 import type { MouseEvent, ReactNode } from "react";
 import { CardHeader } from "./ui/molecules";
 import { IconButton } from "./ui/atoms";
-import { cardTitles, type CardKind } from "./card-definition";
+import { cardTitles, cardEnglishTitles, type CardKind } from "./card-definition";
+import { useI18n } from "@/components/i18n/locale-provider";
 import styles from "./beta.module.css";
 
 /** The common home card owns heading, expansion, and keyboard target geometry. */
@@ -25,9 +26,12 @@ export function HomeCard({
   minimal?: boolean;
 }) {
   const expandOnly = kind === "contribution";
+  const { t } = useI18n();
+  const title = t(cardTitles[kind], cardEnglishTitles[kind]);
   const activate = (event: MouseEvent<HTMLElement>) => {
     if ((event.target as Element).closest("button,a,input,select,label,form,details,[role=button],[popover]")) return;
-    const trigger = event.currentTarget.querySelector<HTMLButtonElement>("[data-expand]");
+    const trigger = event.currentTarget.querySelector<HTMLButtonElement>("h2 button") ??
+      event.currentTarget.querySelector<HTMLButtonElement>("[data-expand]");
     if (trigger) onOpen(kind, trigger);
   };
   return (
@@ -41,20 +45,20 @@ export function HomeCard({
         className={styles.cardHeader}
         title={
           minimal ? (
-            <span className={styles.visuallyHidden}>{cardTitles[kind]}</span>
-          ) : expandOnly ? <span>{cardTitles[kind]}</span> : (
+            <span className={styles.visuallyHidden}>{title}</span>
+          ) : expandOnly ? <span>{title}</span> : (
             <button
               type="button"
               onClick={(event) => onOpen(kind, event.currentTarget)}
             >
-              {cardTitles[kind]}
+              {title}
             </button>
           )
         }
         actions={
           <IconButton
             id={expandOnly ? "beta-contribution" : undefined}
-            label={expandText ? `${cardTitles[kind]} ${expandText}` : `${cardTitles[kind]} 확대`}
+            label={expandText ? `${title} ${expandText}` : t(`${title} 확대`, `View ${title} details`)}
             data-expand
             onClick={(event) => onOpen(kind, event.currentTarget)}
           >

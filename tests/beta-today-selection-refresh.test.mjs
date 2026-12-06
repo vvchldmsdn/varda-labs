@@ -119,10 +119,46 @@ it('keeps the restored close, today totals and per-holding price, FX and quantit
   assert.match(detail, /VOO.+\+250,000/);
   assert.match(detail, /국내 ETF.+-500/);
   assert.doesNotMatch(detail, /Legacy-only/);
+  const attribution = () => renderToStaticMarkup(createElement(TodayDetail, { view, context, contributorsOnly: true }));
+  assert.match(attribution(), /종목별 변동 기여 목록.+VOO.+가격 변동.+환율 변동/);
+  assert.doesNotMatch(attribution(), /오전 7시 마감 평가액 대비|평가액 변동률|실현손익/);
 
   view.domain.currentValuePresentation.data.totalValueKrw++;
   assert.doesNotMatch(homeMarkup(view), /\+51,500원/);
   assert.match(detailMarkup(), /종목별 근거가 아직 없어요/);
+  assert.match(attribution(), /종목별 근거가 아직 없어요/);
+});
+
+it('daily change and contributor controls open distinct panels through the same scoped read', async () => {
+  const [{DailyCards}, {ReadSummary}, {cardTitles}] = await importUiWithPorts([
+    'src/components/cairn-v2/v16-home-summary.tsx', 'src/components/cairn-v2/read-summary.tsx',
+    'src/components/cairn-v2/card-definition.ts',
+  ], {
+    '@/components/i18n/locale-provider': { useI18n: () => ({ t: ko => ko }) },
+    '@/components/cairn-v2/original-value-detail': {OriginalValueDetail: () => null},
+    '@/components/cairn-v2/value-detail': {ValueDetail: () => null},
+    '@/components/cairn-v2/beta-provider': { useBetaPreferences: () => ({}), useBetaReadFreshness: () => null },
+    'next/link': { default: () => null },
+  });
+  const calls = [];
+  const view = { rows: [] };
+  const cards = DailyCards({view, currency:'KRW', open:(kind, trigger)=>calls.push([kind,trigger])});
+  const trigger = {};
+  for (const section of cards.props.children) {
+    const [actions, heading] = section.props.children;
+    actions.props.children[1].props.onClick({currentTarget:trigger});
+    heading.props.children.props.onClick({currentTarget:trigger});
+  }
+  assert.deepEqual(calls, ['today','today','contributors','contributors'].map(kind=>[kind,trigger]));
+  assert.equal(cardTitles.contributors, '기여 상세');
+  const context = {mode:'fixture',scope:'all',currency:'KRW'};
+  const daily = ReadSummary({kind:'today',view,context});
+  const contributors = ReadSummary({kind:'contributors',view,context});
+  assert.equal(daily.type,contributors.type);
+  assert.equal(daily.props.contributorsOnly,false);
+  assert.equal(contributors.props.contributorsOnly,true);
+  assert.equal(contributors.props.view,view);
+  assert.match(renderToStaticMarkup(contributors), /종목별 가격·환율의 비교 근거가 없어요/);
 });
 
 it('shows the opening shares and today’s fills in their own currency even when KRW attribution is unavailable', async () => {

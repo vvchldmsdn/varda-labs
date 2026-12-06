@@ -231,7 +231,8 @@ test('the actual beta value card shows original partial coverage and never subst
     '@/components/cairn-v2/beta-shell':{BetaShell:({children})=>createElement('div',null,children)},
     '@/components/cairn-v2/home-card':{HomeCard:({kind,children})=>createElement('section',{'data-beta-card':kind},children)},
     '@/components/cairn-v2/home-today':{HomeToday:empty},
-    '@/components/cairn-v2/home-contribution-entry':{ContributionEntry:empty},
+    '@/components/cairn-v2/v16-investment-card':{V16InvestmentCard:empty},
+    '@/components/cairn-v2/v16-refresh':{V16RefreshStones:empty,V16WealthRefresh:empty,formatQuoteTime:value=>value},
     '@/components/cairn-v2/target-drift-home':{TargetDriftHome:empty},
     '@/components/cairn-v2/holding-heatmap':{HoldingHeatmap:empty},
     '@/components/cairn-v2/home-simulation':{HomeSimulation:empty,HomeSimulationPending:empty},
@@ -256,6 +257,94 @@ test('the actual beta value card shows original partial coverage and never subst
   view.domain.currentValuePresentation=legacy;
   const legacyCard=renderToStaticMarkup(createElement(home.BetaHome,{initialContext:context})).match(/<section data-beta-card="value">([\s\S]*?)<\/section>/)?.[1];
   assert.match(legacyCard,/141,400/);assert.match(legacyCard,/평가 소계/);assert.match(legacyCard,/1\/2건/);assert.match(legacyCard,/제외 1건/);
+});
+
+test('V16 holding performance uses the selected currency frame and withholds an incomplete cost basis',async()=>{
+  const [{PerformanceStrip}]=await importUiWithPorts(['src/components/cairn-v2/v16-home-summary.tsx'],{
+    '@/components/i18n/locale-provider':{useI18n:()=>({locale:'en',t:(ko,en)=>en??ko})},
+    '@/components/cairn-v2/beta-dialog':{BetaDialog:()=>null},
+    '@/components/cairn-v2/home-today':{HomeToday:()=>null},
+  });
+  const frame={complete:true,total:'105',positions:[{cost:'65'},{cost:'35'}]};
+  const view=blankDomainView('ready','');
+  view.domain.currentValuePresentation={kind:'tracked',reports:{USD:{current:frame}}};
+  const render=()=>renderToStaticMarkup(createElement(PerformanceStrip,{view,currency:'USD'}));
+  assert.match(render(),/View Holding return details/);
+  assert.match(render(),/Holding performance/);
+  assert.match(render(),/\+5<small>%/);
+  assert.match(render(),/100<small>USD/);
+  frame.positions[1].cost=null;
+  assert.equal((render().match(/—/g)??[]).length,3);
+  view.domain.currentValuePresentation={kind:'unavailable'};
+  view.domain.investmentReturn={costKrw:500,pnlKrw:125,returnPct:25};
+  const missing=renderToStaticMarkup(createElement(PerformanceStrip,{view,currency:'KRW'}));
+  assert.equal((missing.match(/—/g)??[]).length,3);
+});
+
+test('V19 mobile preview ranks three holdings by value without changing portfolio weights; its list contains all positions',async()=>{
+  const [{MobileHomeHoldings,MobileHoldingsDialog}]=await importUiWithPorts(['src/components/cairn-v2/v19-holdings.tsx'],{
+    '@/components/cairn-v2/beta-dialog':{BetaDialog:({children})=>children},
+  });
+  const view=getFixtureView({mode:'fixture',fixture:'standard',scope:'all',currency:'KRW'});
+  const props={view:{...view,rows:[...view.rows].reverse()},currency:'KRW',composition:null};
+  const home=renderToStaticMarkup(createElement(MobileHomeHoldings,{...props,onOpen(){},onAllHoldings(){}}));
+  assert.equal((home.match(/data-mobile-holding=/g)??[]).length,3);
+  assert.equal((home.match(/data-heatmap-cell=/g)??[]).length,21);
+  assert.ok(home.indexOf('Vanguard S&amp;P')<home.indexOf('Invesco QQQ'));
+  assert.match(home,/비중 24.2%/);
+  assert.match(home,/전체 8종목/);
+  const list=renderToStaticMarkup(createElement(MobileHoldingsDialog,{...props,origin:{},onClosed(){}}));
+  assert.equal((list.match(/data-mobile-holding=/g)??[]).length,8);
+  const unknown=renderToStaticMarkup(createElement(MobileHomeHoldings,{...props,
+    view:blankDomainView('unavailable',''),onOpen(){},onAllHoldings(){}}));
+  assert.match(unknown,/현재 보유 내역을 확인할 수 없어요/);
+  assert.doesNotMatch(unknown,/전체 0종목|data-mobile-holding=|data-heatmap-cell=/);
+});
+
+test('V19 top holding history matches its stable key or a unique account and instrument, preserving value rank',async()=>{
+  const [{rankedHeatmapRows}]=await importUiWithPorts(['src/components/cairn-v2/v16-home-flow.tsx'],{});
+  const first={key:'legacy',account:'A',ticker:'T',fullName:'Fund',market:'us'};
+  const second={...first,account:null,key:'native'};
+  const row={holdingId:'a-position',account:'A',ticker:'T',name:'Fund',market:'us'};
+  const twin={...row,account:'B',holdingId:'native'};
+  assert.deepEqual(rankedHeatmapRows([first,second],[twin,row]),[row,twin]);
+  assert.deepEqual(rankedHeatmapRows([first],[twin]),[]);
+  assert.deepEqual(rankedHeatmapRows([first],[row,{...row,holdingId:'duplicate'}]),[]);
+  assert.deepEqual(rankedHeatmapRows([first],[row],[first,{...first,key:'unranked-twin'}]),[]);
+});
+
+test('holdings show a zero count only after an empty read and withhold rows while their scope is unconfirmed',async()=>{
+  const [{HomeHoldings, MobileHomeHoldings}]=await importUiWithPorts(['src/components/cairn-v2/v16-home-holdings.tsx'],{
+    '@/components/cairn-v2/beta-dialog':{BetaDialog:({children})=>children},
+  });
+  const displayed = (component, view) => renderToStaticMarkup(createElement(component, {
+    view, currency:'KRW', composition:null, onOpen(){}, onAllHoldings(){},
+  }));
+  for (const [state, message] of [
+    ['loading',/보유 내역을 불러오는 중/],
+    ['unauthorized',/계좌 조회 권한을 확인/],
+    ['unavailable',/현재 보유 내역을 확인할 수 없어요/],
+  ]) {
+    const scoped = blankDomainView(state,'');
+    scoped.rows = [{key:'previous',name:'Old holding',ticker:'OLD',account:'QA'}];
+    const desktop = displayed(HomeHoldings,scoped);
+    assert.match(desktop, /보유 종목 <small>—<\/small>/);
+    for (const output of [desktop,displayed(MobileHomeHoldings,scoped)]) {
+      assert.match(output, message);
+      assert.doesNotMatch(output, /Old holding|\bOLD\b|전체 0종목|이 범위에 보유 종목이 없어요/);
+    }
+  }
+  const empty = blankDomainView('empty','');
+  const desktop = displayed(HomeHoldings,empty);
+  assert.match(desktop, /보유 종목 <small>0<\/small>/);
+  assert.match(desktop, /이 범위에 보유 종목이 없어요/);
+  assert.match(displayed(MobileHomeHoldings,empty), /전체 0종목/);
+  const partial = blankDomainView('partial','');
+  assert.match(displayed(HomeHoldings,partial), /보유 종목 <small>—<\/small>/);
+  assert.match(displayed(MobileHomeHoldings,partial), /현재 평가할 수 있는 종목이 없어요/);
+  const valuationFailure = blankDomainView('ready','');
+  valuationFailure.domain.currentValuePresentation = {kind:'unavailable'};
+  assert.match(displayed(HomeHoldings,valuationFailure), /현재 보유 내역을 확인할 수 없어요/);
 });
 
 test('beta structure keeps ring and treemap on current valuation and exposes every excluded holding',async()=>{

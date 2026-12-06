@@ -2,13 +2,15 @@
 
 import { useSyncExternalStore } from "react";
 
-function booleanPreference(key: string, enabled: string, disabled: string) {
+function booleanPreference(key: string, enabled: string, disabled: string, media?: string) {
   let fallback: boolean | null = null;
   const changed = key + "-change";
   function read() {
     if (fallback !== null) return fallback;
-    try { return window.localStorage.getItem(key) === enabled; }
-    catch { return false; }
+    let stored: string | null = null;
+    try { stored = window.localStorage.getItem(key); } catch { /* Storage can be disabled. */ }
+    if (stored === enabled || stored === disabled) return stored === enabled;
+    return !!media && (window.matchMedia?.(media).matches ?? false);
   }
   function subscribe(notify: () => void) {
     const onStorage = (event: StorageEvent) => {
@@ -16,9 +18,12 @@ function booleanPreference(key: string, enabled: string, disabled: string) {
     };
     window.addEventListener("storage", onStorage);
     window.addEventListener(changed, notify);
+    const query = media ? window.matchMedia?.(media) : null;
+    query?.addEventListener("change", notify);
     return () => {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener(changed, notify);
+      query?.removeEventListener("change", notify);
     };
   }
   function set(value: boolean) {
@@ -29,7 +34,7 @@ function booleanPreference(key: string, enabled: string, disabled: string) {
   return { read, subscribe, set };
 }
 
-const theme = booleanPreference("cairn-theme", "dark", "light");
+const theme = booleanPreference("cairn-theme", "dark", "light", "(prefers-color-scheme: dark)");
 const motion = booleanPreference("cairn-reduce-effects", "reduced", "standard");
 const serverDefault = () => false;
 

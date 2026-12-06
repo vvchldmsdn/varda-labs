@@ -1,21 +1,28 @@
 "use client";
 
+import { T } from "@/components/i18n/localized-text";
+import { useI18n } from "@/components/i18n/locale-provider";
+
 import { instrumentLabel } from "@/lib/instrument-display";
-import { Button as CairnButton, Status as CairnStatus, ActionGroup, ActionContent } from "@/components/cairn-ui";
-import { ChartNoAxesCombined } from 'lucide-react';
-import { HoldingHeatmap } from './holding-heatmap';
+import { Button as CairnButton, Status as CairnStatus } from "@/components/cairn-ui";
+import { ArrowUpRight, ChartNoAxesCombined, ChevronRight, Grid2X2, History, Wallet } from "lucide-react";
+import { formatQuoteTime, V16RefreshStones, V16WealthRefresh } from "./v16-refresh";
+import { V16InvestmentDraftProvider } from "./v16-investment-draft";
+import { DailyCards, PerformanceStrip, StructureCard } from "./v16-home-summary";
+import { HomeHoldings, MobileHomeHoldings, MobileHoldingsDialog } from "./v16-home-holdings";
+import v16 from "./v16-home.module.css";
+import { HomeFlow } from "./v16-home-flow";
 
 import { HomeSimulationPending } from "./home-simulation";
-import { ContributionEntry } from "./home-contribution-entry";
+import { V16InvestmentCard } from "./v16-investment-card";
 import { ContributionOrderProvider } from "./contribution-order-context";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import dynamic from "next/dynamic";
 const LazyHomeSimulation = dynamic(() => import("./home-simulation-lazy").then(module => module.LazyHomeSimulation), { loading: () => <HomeSimulationPending detail /> });
 import { HomeCard as Card } from "./home-card";
-import { cardTitles, type CardKind } from "./card-definition";
+import { cardTitles, cardEnglishTitles, type CardKind } from "./card-definition";
 import { MetricControls, PeriodControls } from "./history-detail-controls";
-import { HomeToday } from "./home-today";
 import { HomeImpactControls, HomeImpactProvider } from "./home-impact";
 import { HomePerformanceProvider, usePeriodPerformance } from "./home-performance";
 import { readStateText } from "@/lib/cairn-v2/read-presentation";
@@ -25,27 +32,26 @@ import { currentHistoryValuation, todayChangeForHistory } from "@/lib/cairn-v2/h
 import { useBetaView } from "./use-beta-view";
 import { useHomeHistoryRead } from "./use-home-history-read";
 import type { BetaContext } from "@/lib/cairn-v2/navigation";
+import { parseContributionInput } from "@/lib/cairn-v2/planning-contract";
 import { BetaShell } from "./beta-shell";
 import { BetaDialog, type ExpansionOrigin } from "./beta-dialog";
 const BetaDetail = dynamic(() => import("./beta-details").then((module) => module.BetaDetail), {
   loading: () => (
     <CairnStatus as="div" role="status" className={styles.detailLoading}>
-      상세 정보를 여는 중
+      <T ko="상세 정보를 여는 중" en="Opening details"/>
     </CairnStatus>
   ),
 });
 import { HistoryChart } from "./beta-charts";
-import { HomeAllocation } from "@/components/home/home-allocation";
 import { useBetaPreferences } from "./beta-provider";
 import { useBetaContext } from "./use-beta-context";
 import styles from "./beta.module.css";
-import home from './home-layout.module.css';
 
-import { HOME_ALLOCATION_COLORS } from "@/components/portfolio/allocation-colors";
+const HOME_ALLOCATION_COLORS = ["#eaa37d", "#d4c092", "#91a7ac", "#b6a8bb", "#a6ba9a", "#e6c8b6", "#a8bbd0"];
 
 function HistoryFooter() {
   const performance = usePeriodPerformance();
-  return <div className={home.historyFooter}>{!performance && <HomeImpactControls />}<PeriodControls /></div>;
+  return <div className={v16.historyFooter}>{!performance && <HomeImpactControls />}</div>;
 }
 
 export function BetaHome({
@@ -55,9 +61,14 @@ export function BetaHome({
   initialContext: BetaContext;
   read?: DomainRead;
 }) {
+  const { t } = useI18n();
   const [context, setContext] = useBetaContext(initialContext);
   const { selected, setSelected, period, metric } = useBetaPreferences();
-  const [expanded, setExpanded] = useState<{ kind: CardKind; origin: ExpansionOrigin } | null>(null);
+  const [expanded, setExpanded] = useState<{ kind: CardKind; entry?: "settings"; investmentAmount?: string; origin: ExpansionOrigin } | null>(null);
+  const [holdingsOrigin, setHoldingsOrigin] = useState<ExpansionOrigin | null>(null);
+  function openHoldings(trigger: HTMLElement) {
+    setHoldingsOrigin({ trigger, rect: trigger.getBoundingClientRect() });
+  }
   const needsFullHistory = period === "ALL" || expanded?.kind === "history" ||
     metric === "return" && !context.scope.startsWith("portfolio:");
   const history = useHomeHistoryRead(useBetaView(context, read, true), read, context, needsFullHistory);
@@ -71,55 +82,57 @@ export function BetaHome({
   }]) ?? [] : view.rows.map((row,index) => ({key:row.key,name:instrumentLabel(row),weightPct:row.weightPct,color:HOME_ALLOCATION_COLORS[index % HOME_ALLOCATION_COLORS.length]}));
   const displayMoney = (value: number | null, currency: BetaContext["currency"], signed = false) =>
     displayReadMoney(view, value, currency, signed);
-  const unit = context.currency === "KRW" ? "원" : "USD";
-  function open(kind: CardKind, trigger: HTMLElement) {
+  const unit = context.currency === "KRW" ? t("원", "KRW") : "USD";
+  function open(kind: CardKind, trigger: HTMLElement, entry?: "settings", investmentAmount?: string) {
     const card = trigger.closest<HTMLElement>("[data-beta-card]") ?? trigger;
-    setExpanded({ kind, origin: { rect: card.getBoundingClientRect(), trigger } });
+    setExpanded({ kind, entry, investmentAmount, origin: { rect: card.getBoundingClientRect(), trigger } });
   }
-  const [contributionDirty, setContributionDirty] = useState(false);
+
   const calculateContribution = useCallback((amount: string) => {
     if (amount !== context.cashAmountKrw) setContext({ ...context, cashAmountKrw: amount }, { replace: true });
   }, [context, setContext]);
-  useEffect(() => {
-    const resume = () => {
-      if (location.hash === '#beta-target-drift') {
-        const trigger = document.querySelector<HTMLElement>('[data-beta-card="structure"] [data-expand]');
-        if (trigger) {
-          // A fragment can open the dialog without a click. Give the native
-          // dialog the same focus origin it would have on keyboard activation.
-          trigger.focus({ preventScroll: true });
-          open("drift", trigger);
-        }
-        return;
+  const resumeFragment = useEffectEvent(() => {
+    if (location.hash === '#beta-target-drift') {
+      const trigger = Array.from(document.querySelectorAll<HTMLElement>('[data-beta-card="structure"] [data-expand], [data-mobile-structure]')).find(element => element.getClientRects().length);
+      if (trigger) {
+        trigger.focus({ preventScroll: true });
+        open("drift", trigger);
       }
-      if (location.hash !== '#beta-contribution') return;
-      const trigger = document.getElementById('beta-contribution');
-      if (trigger) trigger.click();
-    };
+      return;
+    }
+    if (location.hash !== '#beta-contribution') return;
+    const card = document.getElementById('beta-contribution');
+    if (!card) return;
+    const trigger = card.querySelector<HTMLElement>('button[type="submit"]:enabled') ?? card;
+    const saved = parseContributionInput(context.cashAmountKrw);
+    trigger.focus({ preventScroll: true });
+    open("contribution", trigger, undefined, saved.state === "ready" ? String(saved.amount) : undefined);
+  });
+  useEffect(() => {
+    const resume = () => resumeFragment();
     resume(); window.addEventListener('hashchange', resume);
     return () => window.removeEventListener('hashchange', resume);
   }, []);
   const active = allocationEntries.find((r) => r.key === selected) ?? allocationEntries[0];
-  const contributionTotal = view.contribution.length
-    ? view.contribution.reduce((sum, r) => sum + r.amountKrw, 0)
-    : null;
-  const contributionReady = view.domain
-    ? !contributionDirty && view.domain.planning?.contribution?.state === 'ready'
-    : contributionTotal !== null;
   const formattedValue = originalValue
     ? originalValue.amount === null ? "—" : Number(originalValue.amount).toLocaleString("ko-KR", {maximumFractionDigits: context.currency === "USD" ? 2 : 0})
     : displayMoney(view.rows.length ? view.totalKrw : null, context.currency);
   const movement = view.domain?.currentHoldingMovement;
+  const currentAmount = originalValue ? originalValue.amount : view.rows.length ? view.totalKrw : null;
+  const valueInManwon = context.currency === "KRW" && currentAmount != null
+    ? Number(currentAmount) / 10000 : null;
+  const chartLabel = metric === "return" ? t("수익률", "Return") : valueInManwon === null
+    ? formattedValue : valueInManwon.toLocaleString("ko-KR", {maximumFractionDigits:0});
   const change = todayChangeForHistory(view);
   const todayReturn = change ? change.returnPct : !movement?.excludedCount ? movement?.returnPct : null;
   const homeSummary = {
     count: originalValue?.coverage?.positions ?? (view.domain ? null : view.rows.length),
-    balance: formattedValue === "—" ? null : `${originalValue && !originalValue.complete ? "확인 소계 " : ""}${formattedValue} ${unit}`,
+    balance: formattedValue === "—" ? null : `${originalValue && !originalValue.complete ? t("확인 소계 ", "Confirmed subtotal ") : ""}${formattedValue} ${unit}`,
     change: context.currency === "KRW" && todayReturn != null
-      ? `오늘 ${todayReturn > 0 ? "+" : ""}${todayReturn.toFixed(2)}%` : null,
+      ? `${t("오늘", "Today")} ${todayReturn > 0 ? "+" : ""}${todayReturn.toFixed(2)}%` : null,
   };
   return (
-    <BetaShell context={context} setContext={setContext} readView={view} homeSummary={homeSummary}>
+    <BetaShell context={context} setContext={setContext} readView={view} homeSummary={homeSummary} onHomeDetail={open} onHomeHoldings={openHoldings}>
       <ContributionOrderProvider key={JSON.stringify([context.mode, context.scope, context.currency, read?.displayBinding])}
         binding={context.mode === "domain" && read?.context.scope === context.scope && read.context.currency === context.currency
           ? read.displayBinding : undefined} scope={context.scope} currency={context.currency}
@@ -127,174 +140,85 @@ export function BetaHome({
         options={view.domain?.planning?.contribution?.orderOptions} basis={view.domain?.planning?.contribution?.orderBasis}>
       <HomeImpactProvider read={view.domain?.heatmap} review={view.domain?.accountHistoryReview} reviewed={view.domain?.reviewedDailyImpact}>
       <HomePerformanceProvider view={view} context={context} read={read}>
-      <div className={home.dashboard}>
-        <div className={home.hero}>
-          <svg className={home.refreshOutline} aria-hidden="true" focusable="false">
-            <rect width="100%" height="100%" pathLength="100" />
-          </svg>
-          <div className={home.summary}>
 
-          <Card onOpen={open} kind="value" controls={<span className={home.syncHint} aria-hidden>동기화 중</span>}>
-            <div
-              key={context.scope + context.currency}
-              className={styles.mainNumber}
-              data-large={
-                context.fixture === "large" || (view.totalKrw !== null && view.totalKrw >= 1e11)
-              }
-            >
-              <span>{formattedValue}</span>
-              <small>{unit}</small>
-            </div>
-            <p className={styles.cardFootnote}>
-              {originalValue ? originalValue.coverage
+      <V16InvestmentDraftProvider key={context.scope + ":" + context.currency} committed={context.cashAmountKrw}>
+      <div className={v16.dashboard}>
+        <section className={v16.overview} aria-label={t("자산 요약", "Portfolio overview")}>
+          <div className={v16.wealth}>
+            <Card onOpen={open} kind="value" className={v16.value} controls={<Wallet aria-hidden/>}>
+              <div className={v16.valueRow}><strong>{formattedValue}</strong><small>{unit}</small><V16RefreshStones/></div>
+              <p className={v16.meta} data-show-mobile={formattedValue === "—" || !!originalValue && !originalValue.complete || view.domain?.valueState === "partial" || undefined}>{originalValue ? originalValue.coverage
                 ? originalValue.complete
-                  ? `보유 ${originalValue.coverage.positions}건`
-                  : `평가 소계 · ${originalValue.coverage.valued}/${originalValue.coverage.positions}건 · 제외 ${originalValue.coverage.excludedPositions}건`
-                : originalValue.amount === null ? "평가 조회 실패 · 다시 조회해 주세요" : originalValue.asOf
+                  ? t(`보유 ${originalValue.coverage.positions}건`, `${originalValue.coverage.positions} holdings`)
+                  : t(`평가 소계 · ${originalValue.coverage.valued}/${originalValue.coverage.positions}건 · 제외 ${originalValue.coverage.excludedPositions}건`, `Valued ${originalValue.coverage.valued}/${originalValue.coverage.positions} · ${originalValue.coverage.excludedPositions} excluded`)
+                : originalValue.amount === null ? t("평가 조회 실패 · 다시 조회해 주세요", "Could not load the valuation. Try again.") : formatQuoteTime(originalValue.asOf)
                 : view.domain
-                ? (readStateText(view.domain.valueState, "보유 자산 없음") ??
+                ? (readStateText(view.domain.valueState, t("보유 자산 없음", "No holdings")) ??
                   (view.domain.valueState === "partial"
-                    ? "전체 합계 확인 전"
+                    ? t("전체 합계 확인 전", "Total not confirmed")
                     : view.domain.valueState === "empty"
-                      ? "보유 자산 없음"
+                      ? t("보유 자산 없음", "No holdings")
                       : view.domain.refreshedAt
-                        ? "조회 " +
-                          new Date(new Date(view.domain.refreshedAt).getTime() + 9 * 3600000)
-                            .toISOString()
-                            .slice(5, 16)
-                            .replace("T", " ") +
-                          " KST"
-                        : "확인 전"))
-                : "예시 · 10.02 07:00"}
-            </p>
-          </Card>
-          <Card onOpen={open} kind="today" expandText="기여율 상세">
-            <HomeToday key={context.scope + context.currency} view={view} currency={context.currency} />
-          </Card>
-          </div>
-          <div className={home.history}>
-            <Card onOpen={open} kind="history" className={!view.history.length ? home.noHistory : undefined} controls={<MetricControls compact />}>
-              <HistoryChart view={view} compact interactive currency={context.currency} />
-              <HistoryFooter />
-              {history.error && <CairnStatus as="div" role="status">
-                <p>{history.error === 'session' ? '계좌 연결이 바뀌었어요. 화면을 새로고침해 주세요.' : '전체 이력을 불러오지 못했어요.'}</p>
-                <CairnButton type="button" variant="bare" onClick={() => history.error === 'session' ? window.location.reload() : history.retry()}>{history.error === 'session' ? '새로고침' : '다시 조회'}</CairnButton>
-              </CairnStatus>}
+                        ? t("조회 ", "Updated ") +
+                          formatQuoteTime(view.domain.refreshedAt)
+                        : t("확인 전", "Pending")))
+                : t("예시 · 10.02 07:00", "Sample · Oct 2, 07:00")} · {view.scopeLabel}</p>
             </Card>
-
           </div>
-
-        </div>
-        <div className={home.lower}>
-          <Card onOpen={open} kind="structure" className={!allocationEntries.length ? home.noHoldings : undefined}>
-            {compositionRequested && composition && !composition.complete ? <p className={styles.cardFootnote}>확인된 소계 내 비중 · 제외 {composition.counts.excluded}건</p> : null}
-            {!compositionRequested && view.domain?.excluded.length ? (
-              <p className={styles.cardFootnote}>
-                확인 가능한 소계 {displayMoney(view.domain.knownSubtotalKrw, context.currency)}{" "}
-                {context.currency} · 제외 {view.domain.excluded.length}종목 · 소계 내 비중
-              </p>
-            ) : null}
-            {!compositionRequested && view.domain && view.domain.nonInvestmentCount > 0 && (
-              <p className={styles.cardFootnote}>
-                투자자산 소계 내 비중 · 비투자자산 {view.domain.nonInvestmentCount}개 별도
-              </p>
-            )}
-            {(compositionRequested ? !allocationEntries.length : readStateText(view.domain?.valueState, "보유 종목 없음") || !view.rows.length) ? (
-              <CairnStatus as="p" className={styles.empty} role="status">
-                {compositionRequested ? composition ? composition.counts.positions ? "평가할 수 있는 보유자산이 없어요. 확대하여 필요한 자료를 확인해 주세요." : "보유 자산 없음" : "현재 평가를 불러오지 못했어요. 다시 조회해 주세요." : readStateText(view.domain?.valueState, "보유 종목 없음") ?? "보유 종목 없음"}
-              </CairnStatus>
-            ) : (
-              <div className={home.allocation}>
-                <HomeAllocation
-                  entries={allocationEntries}
-                  selectedKey={active?.key ?? ""}
-                  onSelect={setSelected}
-                />
-              </div>
-            )}
-          </Card>
-
-          <div className={home.planning}>
-            {view.domain ? (
-              <ContributionEntry key={context.scope + ":" + context.currency} view={view} context={context} dirty={contributionDirty}
-                className={!contributionReady ? home.contributionStatus : undefined}
-                onCalculate={calculateContribution}
-                onView={(trigger, amount) => {
+          <DailyCards view={view} currency={context.currency} open={open}/>
+          <div className={v16.quote}><V16WealthRefresh/></div>
+          <PerformanceStrip view={view} currency={context.currency}/>
+        </section>
+        <section className={v16.middle} aria-label={t("투자와 히스토리", "Portfolio and history")}>
+          <div className={v16.column}>
+            <div className={v16.sectionHeading}><h2>{t("나의 포트폴리오", "My portfolio")} {homeSummary.count !== null && <small>{homeSummary.count}</small>}</h2></div>
+            <div className={v16.features}>
+              <V16InvestmentCard key={context.scope + ":" + context.currency} view={view} context={context}
+                onView={(trigger, amount, entry) => {
                   if (amount !== undefined) calculateContribution(amount);
-                  open("contribution", trigger);
-                }} />
-            ) : (
-              <Card onOpen={open} kind="contribution" className={!contributionReady ? home.contributionStatus : undefined}>
-              <div className={`${styles.contributionBody} ${!view.contribution.length ? home.noAllocation : ''}`}>
-                <div>
-                  <div className={styles.mainNumber}>
-                    {contributionTotal === null
-                      ? "—"
-                      : context.currency === "KRW"
-                        ? contributionTotal / 10000
-                        : displayMoney(contributionTotal, context.currency)}
-                    {contributionTotal !== null && (
-                      <small>{context.currency === "KRW" ? "만원" : "USD"}</small>
-                    )}
-                  </div>
-                  <p className={styles.cardFootnote}>
-                    {contributionTotal === null
-                      ? view.domain
-                        ? "미연결 · 추가 투자 정책"
-                        : "계산 대기 · 배분 근거 없음"
-                      : "목표비중 기준 · 배분 예시"}
-                  </p>
-                </div>
-                <div className={styles.allocationRows}>
-                  {view.contribution.map((r, i) => (
-                    <div key={r.ticker}>
-                      <span>{r.ticker}</span>
-                      <i>
-                        <span
-                          style={{
-                            width: `${(r.amountKrw / 700000) * 100}%`,
-                            background: view.rows.find((h) => h.key === r.ticker)?.color,
-                          }}
-                        />
-                      </i>
-                      <span>
-                        {context.currency === "KRW"
-                          ? `${r.amountKrw / 10000}만`
-                          : displayMoney(r.amountKrw, context.currency)}
-                      </span>
-                      <span className={styles.visuallyHidden}>{i + 1}번째 가상 배분</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              </Card>
-            )}
-
-            {!view.domain && <CairnButton variant="bare" className={home.planLink} type="button" onClick={event => open("contribution", event.currentTarget)}>배분 보기</CairnButton>}
+                  open("contribution", trigger, entry, amount);
+                }}/>
+              <StructureCard entries={allocationEntries} count={homeSummary.count} account={view.scopeLabel} active={active?.key} onSelect={setSelected} open={open}
+                note={composition && !composition.complete ? t(`확인된 소계 내 비중 · 제외 ${composition.counts.excluded}건`, `Weights in confirmed subtotal · ${composition.counts.excluded} excluded`) :
+                  compositionRequested && !composition ? t("현재 평가를 불러오지 못했어요.", "Could not load the current valuation.") :
+                  !compositionRequested && view.domain?.excluded.length ? t(`소계 내 비중 · 제외 ${view.domain.excluded.length}건`, `Weights in subtotal · ${view.domain.excluded.length} excluded`) : null}/>
+            </div>
           </div>
-        </div>
-          <Card onOpen={open} kind="heatmap" className={home.heatmap}>
-            <HoldingHeatmap view={view} compact maxDates={14} />
-          </Card>
+          <div className={v16.column} data-beta-card="history">
+            <div className={v16.sectionHeading}><h2><History/>{t("자산의 흐름", "Value history")}</h2><MetricControls compact/></div>
+            <div className={v16.history}>
+              <div className={v16.chartTop}><PeriodControls/><CairnButton variant="bare" type="button" data-expand aria-label={t("추이 상세", "View history details")} onClick={e=>open("history",e.currentTarget)}>
+                <span className={v16.desktopChartValue}>{chartLabel} {metric === "value" && formattedValue !== "—" && <small>{context.currency === "KRW" ? t("만원", "×10k KRW") : "USD"}</small>} <ArrowUpRight/></span>
+                <span className={v16.mobileOnly}>{t("추이 상세", "Details")}</span></CairnButton></div>
+              <HistoryChart view={view} compact interactive showScale currency={context.currency}/>
+              <HistoryFooter/>
+              {history.error && <CairnStatus as="div" role="status">
+                <p>{history.error === 'session' ? t("계좌 연결이 바뀌었어요. 화면을 새로고침해 주세요.", "Account connection changed. Refresh to continue.") : t("전체 이력을 불러오지 못했어요.", "Could not load the full history.")}</p>
+                <CairnButton type="button" variant="bare" onClick={() => history.error === 'session' ? window.location.reload() : history.retry()}>{history.error === 'session' ? t("새로고침", "Refresh") : t("다시 조회", "Try again")}</CairnButton>
+              </CairnStatus>}
+            </div>
+          </div>
+        </section>
+        <section className={v16.flow} data-beta-card="heatmap" aria-label={t("홈 종목 흐름", "Holding performance preview")}>
+          <div className={v16.sectionHeading}><h2><Grid2X2/>{t("종목 흐름", "Holding performance")}</h2><CairnButton variant="bare" type="button" data-expand onClick={e=>open("heatmap",e.currentTarget)} aria-label={t("종목 흐름 확대","View holding performance details")}>{t("전체 보기", "View all")} <ChevronRight/></CairnButton></div>
+          <p>{view.domain ? t("최근 14일 · KRW", "Last 14 days · KRW") : t("가상 관측 · KRW", "Sample observations · KRW")}</p>
+          <div className={v16.flowBody}><HomeFlow view={view} preview/></div>
+        </section>
+        <div className={v16.desktopHoldings}><HomeHoldings key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition}/></div>
+        <div className={v16.mobileOnly}><MobileHomeHoldings key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition} onOpen={open} onAllHoldings={openHoldings}/></div>
+        {view.rows.length > 0 && <CairnButton variant="bare" type="button" data-beta-card="simulation" className={v16.simulation} onClick={event=>open("simulation",event.currentTarget)}><ChartNoAxesCombined/>{t("시뮬레이션 살펴보기", "Explore simulation")} <ChevronRight/></CairnButton>}
       </div>
-      {view.rows.length > 0 && <section className={home.explore} aria-label="포트폴리오 더 살펴보기">
-        <h2>내 자산, 다른 관점으로</h2>
-        <ActionGroup label="포트폴리오 탐색">
-          <CairnButton variant="bare" type="button" data-beta-card="simulation" onClick={event => open('simulation', event.currentTarget)}><ActionContent icon={<ChartNoAxesCombined />} title="시뮬레이션 살펴보기" description="현재 보유로 가능한 경로를 비교해요" /></CairnButton>
-        </ActionGroup>
-      </section>}
+      {holdingsOrigin && <MobileHoldingsDialog key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition} origin={holdingsOrigin} onClosed={() => setHoldingsOrigin(null)}/>}
       {expanded && (
-        <BetaDialog homeMotion
-          label={expanded.kind === "structure" ? "포트 구조" : cardTitles[expanded.kind]}
+        <BetaDialog homeMotion v16
+          onBack={expanded.kind === "drift" ? () => setExpanded({...expanded, kind:"structure"}) : undefined}
+          label={t(cardTitles[expanded.kind], cardEnglishTitles[expanded.kind])}
           origin={expanded.origin}
-          onClosed={() => {
-            setExpanded(null);
-            setContributionDirty(false);
-          }}
+          onClosed={() => setExpanded(null)}
         >
           {expanded.kind === "history" && history.error ? <CairnStatus as="div" role="status">
-            <p>{history.error === 'session' ? '계좌 연결이 바뀌었어요. 화면을 새로고침해 주세요.' : '전체 이력을 불러오지 못했어요.'}</p>
-            <CairnButton type="button" variant="secondary" onClick={() => history.error === 'session' ? window.location.reload() : history.retry()}>{history.error === 'session' ? '새로고침' : '다시 조회'}</CairnButton>
+            <p>{history.error === 'session' ? t("계좌 연결이 바뀌었어요. 화면을 새로고침해 주세요.", "Account connection changed. Refresh to continue.") : t("전체 이력을 불러오지 못했어요.", "Could not load the full history.")}</p>
+            <CairnButton type="button" variant="secondary" onClick={() => history.error === 'session' ? window.location.reload() : history.retry()}>{history.error === 'session' ? t("새로고침", "Refresh") : t("다시 조회", "Try again")}</CairnButton>
           </CairnStatus> : null}
           {expanded.kind === "simulation" && view.domain ? (
             view.domain.state === "loading" ? (
@@ -306,9 +230,9 @@ export function BetaHome({
                 receipt={read.readReceipt}
                 epoch={read.readEpoch}
               />
-            ) : <CairnStatus as="p" role="status">계좌 연결을 확인한 뒤 다시 열어 주세요.</CairnStatus>
+            ) : <CairnStatus as="p" role="status">{t("계좌 연결을 확인한 뒤 다시 열어 주세요.", "Check your account connection and try again.")}</CairnStatus>
           ) : (
-            <BetaDetail
+            <BetaDetail v16 initialInvestmentSettings={expanded.entry === "settings"} investmentAmount={expanded.investmentAmount}
               onTargetDrift={() =>
                 setExpanded((current) => (current ? { ...current, kind: "drift" } : null))
               }
@@ -317,7 +241,7 @@ export function BetaHome({
               context={context}
               historyRead={read}
               onAllHistoryAccounts={() => setContext({ ...context, scope: "all" })}
-              onContributionEdit={setContributionDirty}
+
               onContributionCalculate={(amount, keys, minBuyPct, pnl) =>
                 setContext({
                   ...context,
@@ -330,6 +254,7 @@ export function BetaHome({
           )}
         </BetaDialog>
       )}
+      </V16InvestmentDraftProvider>
       </HomePerformanceProvider>
       </HomeImpactProvider>
       </ContributionOrderProvider>

@@ -50,6 +50,7 @@ import "./today-mobile-interaction.test.mjs";
 import "./home-mobile-interaction.test.mjs";
 import "./home-composition.test.mjs";
 import "./beta-home-impact.test.mjs";
+import "./v16-home-refresh.test.mjs";
 import "./beta-period-attribution-route.test.mjs";
 import "./beta-period-attribution.test.mjs";
 import "./history-period-attribution-read.test.mjs";

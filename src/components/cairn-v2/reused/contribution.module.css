@@ -100,6 +100,8 @@
   font-variant-numeric: tabular-nums;
 }
 .amountInput > span, .form [role=alert] { font-size: 13px; color: var(--muted); }
+.amountInput > span { flex:none; white-space:nowrap; }
+.surface .amountInput:focus-within input[data-presentation=amount]:focus-visible { outline:0; }
 .presets { display: flex; flex-wrap: wrap; gap: 4px; }
 .surface .presets button[data-cairn-button], .surface .submitRow button[data-variant=bare] {
   min-height: 44px;

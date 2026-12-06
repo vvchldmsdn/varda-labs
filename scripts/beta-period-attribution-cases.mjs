@@ -53,9 +53,13 @@ export async function runPeriodAttributionCases({ page, check, url, output }) {
         await page.setViewportSize({ width, height: width === 1440 ? 900 : width === 390 ? 844 : 800 });
         const modal = width === 390;
         await page.goto(url + "/qa-beta-visual?mode=domain&scope=all&currency=USD" + (modal ? "" : "&workspace=history"));
-        if (modal) await page.getByRole("button", { name:"히스토리 확대",exact:true }).click();
+        const openHistory = page.getByRole("button", { name:"추이 상세",exact:true });
+        if (modal) await openHistory.click();
         const screen = modal ? page.getByRole("dialog") : page.locator("main");
-        await screen.getByRole("button", { name:"가격·환율 영향",exact:true }).click();
+        const controls = modal ? screen.getByRole("tablist", {name:"히스토리",exact:true}) : screen;
+        const impact = modal ? controls.getByRole("tab", {name:"가격·환율",exact:true}) : controls.getByRole("button", {name:"가격·환율 영향",exact:true});
+        await impact.click();
+        await expect(impact).toHaveAttribute(modal ? "aria-selected" : "aria-pressed", "true");
         const panel = screen.locator("[data-period-attribution]");
         const result = panel.locator("[data-attribution-result]");
         await expect(result).toHaveAttribute("data-state","complete");
@@ -109,8 +113,19 @@ export async function runPeriodAttributionCases({ page, check, url, output }) {
         await expect(chart.locator("[data-period-valuation-plot] polyline")).toHaveCount(0);
         await expect(cursor).toHaveAttribute("aria-valuetext", /990,000원/);
         await expect(chart.locator("[data-period-impact-plot] i[data-series]")).toHaveCount(0);
-        await screen.getByRole("button",{name:"평가액",exact:true}).click();
+        await controls.getByRole(modal ? "tab" : "button",{name:"평가액",exact:true}).click();
         await expect(panel).toHaveCount(0);
+        if (modal) {
+          const valuePlot = screen.locator("[data-history-plot] svg");
+          await valuePlot.scrollIntoViewIfNeeded();
+          await valuePlot.focus();
+          await valuePlot.press("Home");
+          const firstDate = await valuePlot.getAttribute("aria-label");
+          await valuePlot.press("ArrowRight");
+          await expect(valuePlot).not.toHaveAttribute("aria-label", firstDate);
+          await page.keyboard.press("Escape");
+          await expect(openHistory).toBeFocused();
+        }
       } finally {
         await page.unroute(endpoint,intercept);
       }

@@ -1,0 +1,285 @@
+import { useI18n } from "@/components/i18n/locale-provider";
+import { Button as CairnButton } from "@/components/cairn-ui";
+import { useState } from "react";
+import { BetaDialog, type ExpansionOrigin } from "./beta-dialog";
+import { V16JoinedTabs } from "./v16-joined-tabs";
+import { ArrowDownRight, ArrowUpRight, ChartNoAxesCombined, Grid2X2, Layers } from "lucide-react";
+import { reviewedMovementForView } from "@/lib/cairn-v2/reviewed-current-movement";
+import { todayChangeForHistory } from "@/lib/cairn-v2/history-current";
+import type { BetaCurrency } from "@/lib/cairn-v2/navigation";
+import { displayReadMoney, type BetaView } from "@/lib/cairn-v2/read-contract";
+import { instrumentLabel } from "@/lib/instrument-display";
+import { Decimal } from "@/lib/money";
+import { percentOrNull } from "@/lib/portfolio-math";
+import type { HomeAllocationEntry } from "@/components/home/home-allocation";
+import { PortfolioAllocationRing } from "./portfolio-allocation-ring";
+import { HomeToday } from "./home-today";
+import type { CardKind } from "./card-definition";
+import s from "./v16-home.module.css";
+
+type Open = (kind: CardKind, trigger: HTMLElement) => void;
+
+function costMetrics(view: BetaView, currency: BetaCurrency) {
+  const read = view.domain?.currentValuePresentation;
+  if (read?.kind === "tracked") {
+    const frame = read.reports[currency].current;
+    if (
+      !frame?.complete ||
+      frame.total === null ||
+      !frame.positions.length ||
+      frame.positions.some((row) => row.cost === null)
+    )
+      return null;
+    const cost = frame.positions.reduce((sum, row) => sum.add(row.cost!), Decimal.from(0));
+    const pnl = Decimal.from(frame.total).sub(cost);
+    return { cost: cost.toNumber(), pnl: pnl.toNumber(), pct: percentOrNull(pnl.toNumber(), cost.toNumber()) };
+  }
+  if (currency !== "KRW" || read?.kind === "unavailable") return null;
+  const result = read?.kind === "legacy" ? read.data.investmentReturn : view.domain?.investmentReturn;
+  return result ? { cost: result.costKrw, pnl: result.pnlKrw, pct: result.returnPct } : null;
+}
+
+export function PerformanceStrip({ view, currency }: { view: BetaView; currency: BetaCurrency }) {
+  const { t } = useI18n();
+  const metrics = costMetrics(view, currency);
+  const [open, setOpen] = useState<ExpansionOrigin | null>(null);
+  const [tab, setTab] = useState<"return" | "pnl" | "cost">("return");
+  const items = [
+    {
+      key: "return",
+      label: t("보유 수익률", "Holding return"),
+      value: metrics?.pct,
+      unit: "%",
+      note: t("현재 보유분의 평가 손익을 취득원가로 나눈 값이에요.", "Unrealized gain or loss divided by the cost of current holdings."),
+    },
+    {
+      key: "pnl",
+      label: t("평가 손익", "Unrealized P&L"),
+      value: metrics?.pnl,
+      unit: currency === "KRW" ? t("만원", "×10k KRW") : "USD",
+      note: t("현재 평가액에서 보유분의 취득원가를 뺀 값이에요.", "Current value less the acquisition cost of these holdings."),
+    },
+    {
+      key: "cost",
+      label: t("매입금액", "Cost basis"),
+      value: metrics?.cost,
+      unit: currency === "KRW" ? t("만원", "×10k KRW") : "USD",
+      note: t("현재 보유 중인 수량에 해당하는 취득원가예요.", "Acquisition cost of the units currently held."),
+    },
+  ] as const;
+  const active = items.find((item) => item.key === tab)!;
+  const format = (value: number | null | undefined, key: typeof tab, compact: boolean) => {
+    if (value == null) return "—";
+    const scale = compact && currency === "KRW" && key !== "return" ? 10000 : 1;
+    return (
+      (key !== "cost" && value > 0 ? "+" : "") +
+      (value / scale).toLocaleString("ko-KR", {
+        maximumFractionDigits: scale > 1 ? 1 : key === "return" || currency === "USD" ? 2 : 0,
+      })
+    );
+  };
+  return (
+    <div className={s.performance}>
+      <div>
+        {items.map((item) => (
+          <CairnButton
+            variant="bare"
+            type="button"
+            key={item.key}
+            aria-haspopup="dialog"
+            aria-label={t(item.label + " 상세 보기", "View " + item.label + " details")}
+            onClick={(e) => {
+              setTab(item.key);
+              setOpen({ trigger: e.currentTarget, rect: e.currentTarget.getBoundingClientRect() });
+            }}
+          >
+            <span className={s.miniLabel}>{item.label}</span>
+            <strong className={s.miniValue}>
+              <span>{format(item.value, item.key, true)}{item.value != null && <small>{item.unit}</small>}</span>
+              <i data-stone aria-hidden />
+            </strong>
+          </CairnButton>
+        ))}
+      </div>
+      <small>{items.every(item => item.value == null)
+        ? t("평가액·취득원가 확인 전", "Valuation or cost basis unavailable")
+        : t("현재 보유분의 성과", "Holding performance")}</small>
+      {open && (
+        <BetaDialog v16 homeMotion origin={open} label={t("현재 보유분의 성과", "Holding performance")} onClosed={() => setOpen(null)}>
+          <V16JoinedTabs label={t("보유 성과 보기", "Performance metric")} items={items} value={tab} onChange={setTab}>
+            <div className={s.stockDetail}>
+              <span>{active.label}</span>
+              <strong>
+                {format(active.value, tab, false)}{" "}
+                {active.value == null ? "" : tab === "return" ? "%" : currency === "KRW" ? t("원", "KRW") : "USD"}
+              </strong>
+              <p>{active.value == null ? t("현재 보유분의 평가액과 취득원가가 확인되면 표시돼요.", "Available once value and cost basis are confirmed.") : active.note}</p>
+            </div>
+          </V16JoinedTabs>
+        </BetaDialog>
+      )}
+    </div>
+  );
+}
+
+export function DailyCards({ view, currency, open }: { view: BetaView; currency: BetaCurrency; open: Open }) {
+  const { t } = useI18n();
+  const change = todayChangeForHistory(view);
+  const reviewed = reviewedMovementForView(view, change);
+  const market = change && !change.manualNames.length ? undefined : view.domain?.currentHoldingMovement;
+  const rows = view.domain
+    ? (reviewed?.rows ?? market?.rows ?? [])
+    : view.rows.map((row) => ({ ...row, changeKrw: row.priceMove + row.fxMove }));
+  const ranked = [...rows].sort((a, b) => b.changeKrw - a.changeKrw);
+  const high = ranked[0]?.changeKrw > 0 ? ranked[0] : null;
+  const last = ranked.at(-1);
+  const low = last && last.changeKrw < 0 ? last : null;
+  return (
+    <div className={s.stats}>
+      <section className={s.stat} data-beta-card="today">
+        <div className={s.statTop}>
+          <ChartNoAxesCombined aria-hidden />
+          <CairnButton
+            variant="bare"
+            aria-label={t("오늘의 변동 기여율 상세", "View daily change details")}
+            data-expand
+            onClick={(e) => open("today", e.currentTarget)}
+          >
+            <ArrowUpRight />
+          </CairnButton>
+        </div>
+        <h2>
+          <CairnButton variant="bare" onClick={(e) => open("today", e.currentTarget)}>
+            {t("오늘의 변동", "Daily change")}
+          </CairnButton>
+        </h2>
+        <HomeToday view={view} currency={currency} />
+      </section>
+      <section className={s.stat} data-beta-card="today-contributors">
+        <div className={s.statTop}>
+          <Grid2X2 aria-hidden />
+          <CairnButton
+            variant="bare"
+            aria-label={t("오늘의 기여 종목 상세 보기", "View daily contributors")}
+            onClick={(e) => open("contributors", e.currentTarget)}
+          >
+            <span className={s.mobileOnly}>{t("기여 상세", "Details")}</span>
+            <ArrowUpRight />
+          </CairnButton>
+        </div>
+        <h2>
+          <CairnButton variant="bare" onClick={(e) => open("contributors", e.currentTarget)}>
+            {t("오늘의 기여", "Daily contributors")}
+          </CairnButton>
+        </h2>
+        <div className={s.leaders}>
+          {(
+            [
+              [t("상승 기여", "Top gainer"), high],
+              [t("하락 기여", "Top decliner"), low],
+            ] as const
+          ).map(([label, row], idx) => (
+            <div key={label}>
+              <span>
+                {idx ? <ArrowDownRight /> : <ArrowUpRight />}
+                {label}
+              </span>
+              <strong>{row ? instrumentLabel(row) : "—"}</strong>
+              {row && (
+                <small>
+                  {displayReadMoney(view, row.changeKrw, currency, true, "dashboard")}{" "}
+                  {currency === "KRW" ? t("원", "KRW") : "USD"}
+                </small>
+              )}
+            </div>
+          ))}
+        </div>
+        <small className={s.fine}>{t("보유 종목의 가격·환율 영향", "Price and FX effects on holdings")}</small>
+      </section>
+    </div>
+  );
+}
+
+export function StructureCard({
+  entries,
+  count,
+  account,
+  note,
+  active,
+  onSelect,
+  open,
+}: {
+  entries: HomeAllocationEntry[];
+  count: number | null;
+  account: string;
+  note: string | null;
+  active?: string;
+  onSelect: (key: string) => void;
+  open: Open;
+}) {
+  const { t } = useI18n();
+  return (
+    <section className={s.structure} data-beta-card="structure">
+      <div className={s.featureTitle}>
+        <i>
+          <Layers />
+        </i>
+        <div>
+          <h3>{t("포트 구조", "Allocation")}</h3>
+          <small>{account}</small>
+        </div>
+        <CairnButton
+          variant="bare"
+          type="button"
+          data-expand
+          aria-label={t("포트 구조 확대", "View allocation details")}
+          onClick={(e) => open("structure", e.currentTarget)}
+        >
+          <ArrowUpRight />
+        </CairnButton>
+      </div>
+      <div className={s.structureVisual}>
+        <div>
+          <span>{t("보유 자산", "Holdings")}</span>
+          <strong>{count ?? "—"}</strong>
+          <small>{count === null ? t("수량 확인 전", "Count unavailable") : t("개 보유", "positions")}</small>
+        </div>
+        {entries.length > 0 && (
+          <div className={s.ring}>
+            <PortfolioAllocationRing
+              entries={entries}
+              selectedKey={active ?? entries[0].key}
+              onSelect={onSelect}
+              compositionOnly
+              showHint={false}
+            />
+          </div>
+        )}
+      </div>
+      {note && <small>{note}</small>}
+      <div className={s.miniLegend}>
+        {entries.slice(0, 3).map((row) => (
+          <CairnButton
+            variant="bare"
+            type="button"
+            key={row.key}
+            aria-pressed={active === row.key}
+            onClick={() => onSelect(row.key)}
+          >
+            <i style={{ background: row.color }} />
+            {row.name}
+          </CairnButton>
+        ))}
+      </div>
+      <CairnButton
+        variant="bare"
+        type="button"
+        className={s.structureFoot}
+        onClick={(e) => open("structure", e.currentTarget)}
+      >
+        <span>{t("현재 · 목표", "Current · Target")}</span>
+        <b>{t("내 포트 살펴보기", "Explore allocation")}</b>
+      </CairnButton>
+    </section>
+  );
+}

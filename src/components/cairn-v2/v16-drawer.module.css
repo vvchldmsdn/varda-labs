@@ -1,0 +1,277 @@
+/* V16's final neutral glass, including the solid fallback for reduced effects. */
+dialog.root {
+  --drawer-bg: #e9eff2;
+  --drawer-glass: linear-gradient(145deg, #f1f4f5d9, #eaf0f3c9 52%, #e1e8ecde);
+  --drawer-fg: var(--v16-ink, #2b414f);
+  --drawer-muted: var(--v16-muted, #526774);
+  --drawer-line: var(--v16-line, #becdd2);
+  --joined: #d4dee4b0;
+  --cairn-v2-ink: var(--drawer-fg);
+  --cairn-v2-muted: var(--drawer-muted);
+  --cairn-v2-line: var(--drawer-line);
+  --cairn-v2-paper: var(--drawer-bg);
+  --cairn-v2-surface: var(--v16-surface);
+  --cairn-v2-wash: var(--joined);
+  --cairn-v2-brand: var(--v16-rise);
+  --cairn-ui-surface: var(--v16-surface);
+  --cairn-ui-brand: var(--v16-rise);
+  --cairn-ui-ink: var(--drawer-fg);
+  --cairn-ui-muted: var(--drawer-muted);
+  color: var(--drawer-fg);
+  font-family: SUIT, "Cairn Sans", sans-serif;
+}
+:global([data-home-theme="dark"]) dialog.root {
+  --drawer-bg: #263641;
+  --drawer-glass: linear-gradient(145deg, #2d404de8, #263641db 58%, #23313eea);
+  --drawer-fg: var(--v16-ink, #e3eaee);
+  --drawer-muted: var(--v16-muted, #a6b5c0);
+  --drawer-line: #56687488;
+  --joined: #3a4d5a70;
+}
+dialog.root:not([open]) {
+  display: none;
+}
+dialog.root [data-beta-panel] {
+  --inset: 16px;
+  position: fixed;
+  inset: var(--inset) var(--inset) var(--inset) auto;
+  width: min(464px, calc(100% - 2 * var(--inset)));
+  height: calc(100dvh - 2 * var(--inset));
+  max-height: none;
+  border: 1px solid var(--drawer-line);
+  border-radius: 44px / 29px;
+  color: var(--drawer-fg);
+  background: var(--drawer-bg);
+  box-shadow:
+    0 14px 60px #182e4229,
+    inset 0 1px 0 #ffffff42;
+  padding: 0;
+  transform-origin: center right;
+}
+@supports (backdrop-filter: blur(1px)) {
+  dialog.root[data-reduced="false"] [data-beta-panel] {
+    background: var(--drawer-glass);
+    backdrop-filter: blur(28px) saturate(0.82);
+  }
+}
+dialog.root .scrim {
+  background: #172a351d;
+  backdrop-filter: none;
+}
+.header {
+  height: 74px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 16px 68px 10px 23px;
+}
+.header h2 {
+  font:
+    400 23px/1.1 Jua,
+    SUIT,
+    sans-serif;
+  margin: 0;
+}
+.header svg {
+  flex: none;
+}
+.header button,
+.root [data-dialog-close] {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: inherit;
+}
+.root [data-dialog-close] {
+  position: absolute;
+  top: 16px;
+  right: 13px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--joined) 75%, transparent);
+  padding: 0;
+}
+.root [data-beta-panel] .scroll {
+  height: calc(100% - 74px);
+  width: auto;
+  min-width: 0;
+  margin: 0;
+  padding: 5px 22px 22px;
+  overflow-x: clip;
+}
+.scroll [data-detail-kind] {
+  padding: 0;
+  min-width: 0;
+}
+.scroll :is(table, input, select, figure) {
+  max-width: 100%;
+}
+.scroll [data-history-plot] {
+  min-width: 0;
+}
+.root[data-reduced="true"] [data-v16-page] {
+  animation: none;
+}
+@media (max-width: 600px) {
+  dialog.root [data-beta-panel] {
+    --inset: 10px;
+    border-radius: 36px / 25px;
+  }
+  .header {
+    padding-left: 17px;
+  }
+  .root [data-beta-panel] .scroll {
+    padding: 5px 16px 18px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog.root[data-reduced="false"] [data-beta-panel] {
+    background: var(--drawer-bg);
+    backdrop-filter: none;
+  }
+}
+.joined {
+  min-width: 0;
+  --joined: color-mix(in srgb, var(--drawer-fg, #263c49) 6%, transparent);
+}
+.tabs {
+  isolation: isolate;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--tabs), minmax(0, 1fr));
+}
+.tabs:before {
+  content: "";
+  z-index: -1;
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(100% / var(--tabs));
+  background: var(--joined);
+  border-radius: 20px 20px 0 0 / 14px 14px 0 0;
+  transform: translateX(calc(var(--selected) * 100%));
+  transition: transform 0.23s ease;
+}
+.tabs button {
+  color: inherit;
+  min-height: 44px;
+  font:
+    600 12px SUIT,
+    sans-serif;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  padding: 3px;
+}
+.tabs button[aria-selected="false"] {
+  color: var(--drawer-muted);
+}
+.tabPanel {
+  background: var(--joined);
+  border-radius: 0 0 24px 24px / 0 0 18px 18px;
+  min-width: 0;
+  padding: 12px;
+}
+.enterPage {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  animation: enter-page 0.22s ease-out;
+}
+@keyframes enter-page {
+  from {
+    opacity: 0.6;
+    transform: translateX(calc(var(--direction) * 12px));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.scroll [data-detail-kind] .context {
+  margin: 0 0 16px;
+  color: var(--drawer-muted);
+  font-size: 12px;
+}
+.scroll [data-v16-asset-link],
+.scroll [data-v16-back] {
+  min-height: 44px;
+  font-size: 13px;
+  color: var(--drawer-fg);
+  font-weight: 650;
+}
+.scroll [data-v16-asset-link] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 16px;
+  align-items: baseline;
+  gap: 3px 8px;
+  width: 100%;
+  text-align: start;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--drawer-line);
+  padding: 12px 2px;
+  cursor: pointer;
+}
+.scroll [data-v16-asset-link] svg {
+  transform: rotate(-90deg);
+  align-self: center;
+}
+.scroll [data-v16-result-basis] {
+  display: flex;
+  gap: 8px 15px;
+  flex-wrap: wrap;
+  margin: 0;
+  font-size: 12px;
+  color: var(--drawer-muted);
+}
+.scroll [data-v16-result-basis] b {
+  color: var(--drawer-fg);
+}
+.scroll [data-v16-receipt-body] > h3 {
+  font:
+    400 21px/1.2 Jua,
+    SUIT,
+    sans-serif;
+}
+.scroll [data-v16-receipt-body] figure > figcaption {
+  padding: 17px 15px;
+  border-radius: 23px / 17px;
+  background: linear-gradient(125deg, #ddab973d, #ddd0c65c);
+  color: var(--drawer-fg);
+}
+.scroll [data-v16-receipt-body] figure > figcaption strong {
+  font-family: Jua, SUIT, sans-serif;
+  font-weight: 400;
+}
+.scroll [data-v16-receipt-body] form {
+  background: var(--joined);
+  border-radius: 23px / 17px;
+  padding: 16px;
+}
+.scroll :is(button, input, summary):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+.scroll [data-v16-receipt-body] [data-v16-asset-link] span {
+  display: block;
+}
+.scroll [data-v16-receipt-body] [data-v16-asset-link] small {
+  display: block;
+}
+.scroll [data-v16-back] {
+  display: block;
+  border: 0;
+  background: transparent;
+  margin-bottom: 12px;
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tabs:before {
+    transition: none;
+  }
+  .enterPage {
+    animation: none;
+  }
+}
+.root[data-reduced="true"] .tabs:before {
+  transition: none;
+}

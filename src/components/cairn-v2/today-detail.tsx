@@ -31,13 +31,18 @@ const tone = (n: number | null) => n === null || !Number.isFinite(n) || n === 0 
 const sourceLabel = (source: string | null) => source === "reviewed_close" ? "복구 마감 평가" : source === "daily_position_snapshot" ? "저장된 보유 기록" : source === "asset_price_snapshot" ? "이전 종가" : source === "trade_execution" ? "당일 체결 기록" : source ? "비교 출처 확인 필요" : "비교 근거 없음";
 
 
-export function TodayDetail({view,context,read}:{view:BetaView;context:BetaContext;read?:Pick<DomainRead,"displayBinding"|"readReceipt">}) {
+export function TodayDetail({view,context,read,contributorsOnly=false}:{
+ view:BetaView;context:BetaContext;read?:Pick<DomainRead,"displayBinding"|"readReceipt">;contributorsOnly?:boolean;
+}) {
  const d=view.domain, movement=movementDisplay(view), freshness=useBetaReadFreshness();
  const readoutId=useId();
  const [selection,setSelection]=useState<{read:string;key:string}|null>(null);
  // Selection belongs to the analysis scope, not to a quote observation time.
  // Resolve the key against current rows below so refreshed evidence is never cached.
  const readKey=JSON.stringify([context.mode,context.scope,context.currency]);
+ if (!d && contributorsOnly) return <p role="status" className={styles.empty}>
+   <T ko="이 미리보기에는 종목별 가격·환율의 비교 근거가 없어요." en="Holding-level price and FX evidence is unavailable in this preview."/>
+ </p>;
  if(!d || ["loading","unauthorized"].includes(d.state)) return <p role="status" className={styles.status}>{movement.message ?? "조회 근거 확인 중"}</p>;
  const reviewChange=todayChangeForHistory(view);
  const manualNames=reviewChange?.manualNames.join(", ");
@@ -62,7 +67,7 @@ export function TodayDetail({view,context,read}:{view:BetaView;context:BetaConte
  const money=(n:number|null,signed=false)=>displayReadMoney(view,n,context.currency,signed,"dashboard");
  const select=(row:Pick<BetaMovementRow,"key">)=>setSelection({read:readKey,key:row.key});
  const historyHref=betaReadHref(betaHref("/beta/history",context),freshness?.store.pendingEpoch());
- return <section className={styles.detail} aria-label="오늘 변동 상세">
+ const overview = !contributorsOnly && <>
   <header className={styles.heading}>
    <dl className={styles.primaryMetrics}>
     <Metric label={reviewChange ? "평가액 변동률" : market?.partial ? "시세 비교 종목 변동률" : "총변동률"} value={formatPercent(returnPct,2,true)} size="hero" tone={tone(returnPct)} note={reviewChange ? "오전 7시 마감 평가액 대비" : adjusted ? "시작 평가액 대비 · KRW" : "KRW 기준"} />
@@ -87,12 +92,18 @@ export function TodayDetail({view,context,read}:{view:BetaView;context:BetaConte
   {market && <div className={styles.coverage}><StatusPill tone={market.partial ? "muted" : "positive"}>비교 {market.includedCount}종목 · 제외 {market.excludedCount}종목</StatusPill></div>}
   {!reviewChange&&!rows.length&&!localOnly.length&&movement.message&&<p className={styles.notice} role="status">{movement.message}</p>}
   {context.currency==="USD"&&<p className={styles.notice}>총변동액은 현재 환율로 환산하고, 총변동률은 원화로 계산합니다.</p>}
+ </>;
+ const comparisonNotes = <>
   {excluded.length>0&&<p className={styles.exclusions}>비교 제외 · {excluded.map(row=>(row.assetName??row.ticker??"종목 확인 전")+" ("+movementExclusionLabel(row.reason)+")").join(" · ")}</p>}
   {localOnly.length>0&&<section className={styles.localOnly} aria-label="원화 합산 제외 종목의 가격손익">
     <SectionHeading title="원화 합산 제외 · 종목별 가격손익"/>
     {localOnly.map(({row,purchase})=><div key={row.holdingId}><strong>{row.ticker || row.assetName || "종목 확인 전"}</strong>
       <TodayPurchaseBreakdown purchase={purchase}/></div>)}
   </section>}
+ </>;
+ return <section className={styles.detail} aria-label={contributorsOnly ? "종목별 가격·환율 기여" : "오늘 변동 상세"}>
+  {overview}
+  {!contributorsOnly && comparisonNotes}
   {rows.length>0?<>
    <div className={styles.explorer}>
     <div className={styles.chart}>
@@ -119,10 +130,11 @@ export function TodayDetail({view,context,read}:{view:BetaView;context:BetaConte
     </aside>}
    </div>
   </>:!localOnly.length&&<p className={styles.empty}>{reviewChange ? "복구 마감 평가액과 현재 평가액을 비교할 종목별 근거가 아직 없어요." : "비교할 종목별 기록이 아직 없어요."}</p>}
-  {context.mode==="domain" && read?.displayBinding && <RealizedProfitSection
+  {contributorsOnly && comparisonNotes}
+  {!contributorsOnly && context.mode==="domain" && read?.displayBinding && <RealizedProfitSection
     key={JSON.stringify([context.scope,read.displayBinding,read.readReceipt])}
     scope={context.scope} binding={read.displayBinding} currency={context.currency}/>}
-  {market?.valuationChangeKrw !== null && market?.valuationChangeKrw !== undefined && <details className={styles.movementBridge}><summary>평가액 변화와 왜 다른가요?</summary>
+  {!contributorsOnly && market?.valuationChangeKrw !== null && market?.valuationChangeKrw !== undefined && <details className={styles.movementBridge}><summary>평가액 변화와 왜 다른가요?</summary>
     <dl><Metric label="저장 평가액 대비 변화" value={money(market.valuationChangeKrw,true)} unit={context.currency}/><Metric label={adjusted?"순매수 금액":"수량 변화 효과"} value={money(market.quantityChangeKrw,true)} unit={context.currency}/></dl>
     <p>{adjusted?"오늘의 변동은 비교한 종목의 평가액 변화에서 매수 원금을 빼고 매도 대금을 더한 값입니다. 수수료와 세금은 별도입니다.":"보유 수량이 바뀌면 평가액도 달라집니다."}</p>
   </details>}

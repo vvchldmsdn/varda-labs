@@ -39,14 +39,14 @@ export function HomeToday({ view, currency }: { view: BetaView; currency: BetaCu
     <div className={styles.headline}>
       {unavailable
         ? <p className={styles.unavailable} role="status">{change != null && currency === "USD" ? "환산할 환율 확인 전" : hasLocalPriceEvidence ? "원화 변동액 확인 전" : "비교 근거 확인 전"}</p>
-        : <span aria-label={`오늘 변동액 · ${currency}`}>{amount}<small>{currency === "KRW" ? "원" : "USD"}</small></span>}
+        : <span aria-label={`오늘 변동액 · ${currency}`} data-tone={change === 0 ? "neutral" : change !== null && change < 0 ? "negative" : "positive"}>{amount}<small>{currency === "KRW" ? "원" : "USD"}</small></span>}
       {rate != null && <strong aria-label="오늘 변동률 · KRW 기준" data-tone={rate === 0 ? "neutral" : rate > 0 ? "positive" : "negative"}>{formatPercent(rate, 2, true)}</strong>}
     </div>
     {showFactors && <MovementBreakdown compact view={view} currency={currency}
       priceChangeKrw={domain ? factors?.priceChangeKrw ?? null : view.priceMoveKrw}
       fxChangeKrw={domain ? factors?.fxChangeKrw ?? null : view.fxMoveKrw}
       quantityChangeKrw={reviewedMovement?.quantityChangeKrw} />}
-    <div className={styles.context}>
+    <div className={styles.context} data-show-mobile={!!manualNames || !!market?.partial || !!market?.excludedCount || currency === "USD" && rate != null || undefined}>
       {!reviewChange && !!market?.excludedCount && <details className={styles.exclusions}>
         <summary>{market.excludedCount}종목 제외</summary>
         {excluded.length ? <ul>{excluded.map((row,i) => <li key={i}>{row.assetName ?? row.ticker ?? "종목 확인 전"} · {movementExclusionLabel(row.reason)}</li>)}</ul> : <p>제외 사유 확인 전</p>}

@@ -8,8 +8,10 @@ import {PortfolioReadAccessBoundary} from '@/components/portfolio-read-access-bo
 import {BetaProvider} from '@/components/cairn-v2/beta-provider';
 export const dynamic='force-dynamic';
 export const metadata:Metadata={title:'Cairn Labs · 개발용 베타',robots:{index:false,follow:false}};
+// Set a CSS marker before the streamed dashboard paints. React owns the switch after hydration.
+const initialTheme = `(()=>{let t;try{t=localStorage.getItem("cairn-theme")}catch{}document.currentScript.dataset.dark=String(t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches))})()`;
 export default function BetaLayout({children}:{children:React.ReactNode}){
- return <Suspense fallback={<BetaLoading />}><AuthorizedBetaLayout>{children}</AuthorizedBetaLayout></Suspense>;
+ return <><script id="cairn-theme-init" suppressHydrationWarning dangerouslySetInnerHTML={{__html:initialTheme}}/><Suspense fallback={<BetaLoading />}><AuthorizedBetaLayout>{children}</AuthorizedBetaLayout></Suspense></>;
 }
 async function AuthorizedBetaLayout({children}:{children:React.ReactNode}){
  await requireBetaFixtureAccess();

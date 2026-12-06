@@ -33,17 +33,36 @@ export async function runBetaVisualCases({page,check,url,output}) {
       await page.goto(url+'/qa-beta-visual?mode=domain&scope=all&currency=KRW');
       const home=page.locator('[data-beta-root]');await expect(home).toHaveAttribute('data-beta-ready','true');
       const today=page.locator('[data-beta-card="today"]');
+      const mobile=width<=760;
+      const valueTrigger=page.getByRole('button',{name:'현재 평가액',exact:true});
+      const structureTrigger=mobile ? page.locator('[data-mobile-structure]') : page.getByRole('button',{name:'포트 구조 확대',exact:true});
       await expect(today.getByLabel('오늘 변동률 · KRW 기준',{exact:true})).toContainText('+0.10%');
       await expect(today.locator('[data-impact="price"]')).toHaveText('가격 +39,000원');
       await expect(today.locator('[data-impact="fx"]')).toHaveText('환율 -7,000원');
       const amount=today.getByLabel('오늘 변동액 · KRW',{exact:true});await expect(amount).toContainText('+32,000');
-      assert.ok(await amount.evaluate(el=>parseFloat(getComputedStyle(el).fontSize))>=22);
+      assert.ok(await amount.evaluate(el=>parseFloat(getComputedStyle(el).fontSize))>=(mobile ? 16 : 22));
       const exclusions=today.locator('details');
       await expect(exclusions.locator('summary')).toHaveText('1종목 제외');
       await exclusions.locator('summary').click();
       await expect(exclusions.getByText('제외 사유 확인 전',{exact:true})).toBeVisible();
       await exclusions.locator('summary').click();
-      await expect(page.getByRole('button',{name:'추가 투자 계산하기',exact:true})).toHaveCount(0);
+      const contribution=page.getByRole('article',{name:'추가 투자',exact:true});
+      await expect(contribution.getByRole('textbox',{name:'추가 투자 금액 (만원)'})).toBeEditable();
+      if(mobile){
+        await expect(contribution.getByRole('group',{name:'투자금 바로가기'})).toBeHidden();
+      }else{
+        await expect(contribution.getByRole('group',{name:'투자금 바로가기'}).getByRole('button')).toHaveCount(4);
+      }
+      await expect(contribution.getByRole('button',{name:'계산',exact:true})).toBeEnabled();
+      await expect(page.getByRole('button',{name:'실시간 시세 갱신',exact:true})).toBeDisabled();
+      const quoteStatus=page.getByRole('button',{name:'시세 갱신 미연결',exact:true});
+      await quoteStatus.click();
+      const quoteDetails=page.getByRole('dialog',{name:'시세 갱신',exact:true});
+      await expect(quoteDetails.getByRole('status')).toHaveText('시세 갱신 미연결');
+      await expect(quoteDetails.getByText('최근 가격 기준',{exact:true})).toBeVisible();
+      await expect(quoteDetails.locator('dd')).toHaveText('—');
+      await page.keyboard.press('Escape');
+      await expect(quoteStatus).toBeFocused();
       await chartGeometry(page.locator('[data-beta-card="history"] [data-history-plot] svg'));
       if(width===1440){
         await page.evaluate(()=>{ location.hash='beta-target-drift'; });
@@ -59,38 +78,56 @@ export async function runBetaVisualCases({page,check,url,output}) {
         await chartGeometry(page.locator('[data-beta-card="history"] [data-history-plot] svg'));
       }
       const ring=page.locator('[data-beta-card="structure"] [data-allocation-ring] svg');
-      if(width>=1024){
-        const nav=page.getByLabel('목적별 내비게이션',{exact:true});
-        const navBox=await nav.boundingBox(),todayBox=await today.boundingBox();
-        assert.ok(navBox&&todayBox&&navBox.width>=width*.9&&navBox.height<=90&&navBox.y+navBox.height<=todayBox.y,'desktop home navigation spans the top without covering the content');
+      const rail=page.getByRole('complementary',{name:'목적별 내비게이션',exact:true});
+      const nav=rail.getByRole('navigation',{name:'주요 메뉴',exact:true});
+      const navBox=await rail.boundingBox();
+      if(!mobile){
+        const todayBox=await today.boundingBox();
+        assert.ok(navBox&&todayBox&&navBox.x===0&&navBox.height===height&&navBox.width<=todayBox.x,'desktop navigation stays in the left rail');
         await expect(nav.locator('svg').first()).toBeVisible();
         for(const label of ['홈','자산','분석','계획','기록'])await expect(nav.getByRole('link',{name:label,exact:true})).toBeVisible();
+        const shortcuts=page.getByRole('navigation',{name:'홈 바로가기'});
+        for(const label of ['자산','분석','계획'])await expect(shortcuts.getByRole('button',{name:label,exact:true})).toHaveAttribute('aria-haspopup','dialog');
+        await expect(ring.getByRole('button',{name:/KODEX 200/})).toHaveCount(1);
+        await expect(ring.getByRole('button',{name:/069500/})).toHaveCount(0);
+        const bounds=await ring.boundingBox();
+        assert.ok(bounds&&Math.abs(bounds.width-bounds.height)<1&&Math.abs(bounds.width-88)<1,'compact allocation chart is square');
+        const cardBounds=await contribution.boundingBox();
+        assert.ok(cardBounds&&Math.abs(cardBounds.height-302)<2,'investment card retains its desktop reference height');
+      } else {
+        assert.ok(navBox&&Math.abs(navBox.y+navBox.height-(height-10))<1,'mobile dock stays within the bottom safe area');
+        await expect(nav.getByRole('link')).toHaveCount(4);
+        const assets=page.locator('[data-mobile-assets]');
+        await expect(assets.locator('[data-mobile-holding]')).toHaveCount(3);
+        const listTrigger=nav.getByRole('button',{name:'자산',exact:true});
+        await listTrigger.click();
+        const fullList=page.getByRole('dialog',{name:'전체 보유 종목',exact:true});
+        const holdingRows=fullList.locator('[data-mobile-holding]');
+        await expect(holdingRows).toHaveCount(8);
+        await holdingRows.first().click();
+        const stock=page.getByRole('dialog');
+        await expect(stock).toContainText('평가 단가');
+        await stock.getByRole('button',{name:'이전 화면'}).click();
+        await expect(holdingRows.first()).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(listTrigger).toBeFocused();
+        await expect(assets.locator('[data-mobile-all-holdings]')).toHaveText('전체 8종목');
       }
-      if(width<1024){
-        const nav=page.getByRole('navigation',{name:'주요 메뉴',exact:true});
-        await expect(nav.getByRole('link')).toHaveCount(5);
-        await expect(nav.getByRole('link',{name:'자산',exact:true})).toBeVisible();
-        const box=await nav.boundingBox();
-        assert.ok(box && Math.abs(box.y + box.height - height) < 1, 'mobile navigation stays at the bottom of the viewport');
-      }
-      await expect(ring.getByRole('button',{name:'KODEX 200',exact:false})).toHaveCount(1);
-      await expect(ring.getByRole('button',{name:'069500',exact:false})).toHaveCount(0);
-      const ringBox=await ring.boundingBox();assert.ok(ringBox&&Math.abs(ringBox.width-ringBox.height)<1);
-      const ringFrame=await ring.locator('..').boundingBox();assert.ok(ringFrame&&Math.abs(ringFrame.width-230)<1,'home donut keeps the larger reference frame');
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-      const homeHeatmap=page.locator('[data-beta-card="heatmap"]');
-      await expect(homeHeatmap.locator('[data-heatmap-cell]')).toHaveCount(112);
+      const homeHeatmap=page.locator(mobile?'[data-mobile-assets]':'[data-beta-card="heatmap"]');
+      const heatTrigger=mobile ? homeHeatmap.locator('[data-mobile-flow-detail]') : homeHeatmap.getByRole('button',{name:'종목 흐름 확대',exact:true});
+      await expect(homeHeatmap.locator('[data-heatmap-cell]')).toHaveCount(mobile ? 3*7 : 5*14);
       await expect(homeHeatmap.locator('[data-heatmap-cell]').first()).toHaveText('');
       await page.getByRole('button',{name:'다크 모드로 전환'}).click();
       await page.reload();
       await expect(page.locator('[data-home-dashboard]')).toHaveAttribute('data-home-theme','dark');
-      await page.locator('[data-beta-card=value] [data-expand]').click();
-      await expect(page.getByRole('dialog').locator('[data-beta-panel]')).toHaveCSS('background-color','rgb(23, 35, 45)');
+      await valueTrigger.click();
+      await expect(page.getByRole('dialog').locator('[data-beta-panel]')).toHaveCSS('background-color','rgb(38, 54, 65)');
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await page.getByRole('button',{name:'라이트 모드로 전환'}).click();
-      await expect(homeHeatmap.locator('[data-row-index="0"][data-cell-index="0"]')).toHaveAttribute('aria-label',/2026-09-20/);
-      await expect(homeHeatmap.locator('[data-row-index="0"][data-cell-index="13"]')).toHaveAttribute('aria-label',/2026-10-03/);
+      await expect(homeHeatmap.locator('[data-row-index="0"][data-cell-index="0"]')).toHaveAttribute('aria-label',mobile ? /2026-09-27/ : /2026-09-20/);
+      await expect(homeHeatmap.locator('[data-row-index="0"]').last()).toHaveAttribute('aria-label',/2026-10-03/);
       const viewport=homeHeatmap.getByRole('region',{name:'종목 흐름 · 가로 탐색',exact:true});
       assert.equal(await viewport.evaluate(el=>el.scrollHeight<=el.clientHeight+1),true,'inline heatmap must show all holding rows without a nested vertical scroller');
       const firstDay=homeHeatmap.locator('[data-row-index="0"][data-cell-index="0"]');
@@ -103,10 +140,10 @@ export async function runBetaVisualCases({page,check,url,output}) {
       await firstDay.focus();
       await page.keyboard.press('ArrowRight');await page.keyboard.press('ArrowRight');
       await expect(homeHeatmap.locator('[data-cell-index="2"][data-row-index="0"]')).toBeFocused();
-      await expect(homeHeatmap.locator('[data-cell-index="2"][data-row-index="0"]')).toHaveAttribute('aria-label',/2026-09-22/);
-      await expect(homeHeatmap).toContainText('비교 자료 없음');
+      await expect(homeHeatmap.locator('[data-cell-index="2"][data-row-index="0"]')).toHaveAttribute('aria-label',mobile ? /2026-09-29/ : /2026-09-22/);
+      await expect(homeHeatmap.locator('[data-cell-index="2"][data-row-index="0"]')).toHaveAttribute('aria-pressed','true');
       await homeHeatmap.getByRole('button',{name:'히트맵 선택 해제'}).click();
-      await page.getByRole('button',{name:'종목 흐름 확대',exact:true}).click();
+      await heatTrigger.click();
       const heatDialog=page.getByRole('dialog');
       await heatDialog.getByRole('group',{name:'종목 흐름 기간'}).getByRole('button',{name:'7일',exact:true}).click();
       await expect(heatDialog.locator('[data-heatmap-cell]')).toHaveCount(56);
@@ -118,15 +155,16 @@ export async function runBetaVisualCases({page,check,url,output}) {
       assert.equal(await heatDialog.getByRole('region',{name:'종목 흐름 · 가로 탐색'}).evaluate(el=>el.scrollHeight<=el.clientHeight+1),true);
       await page.screenshot({path:path.join(output,`beta-heatmap-${width}.png`)});
       await page.keyboard.press('Escape');await expect(heatDialog).toHaveCount(0);
-      await expect(page.getByRole('button',{name:'종목 흐름 확대',exact:true})).toBeFocused();
+      await expect(heatTrigger).toBeFocused();
       await page.evaluate(()=>window.scrollTo(0,0));
       await page.screenshot({path:path.join(output,`beta-home-${width}.png`),fullPage:true});
-      await page.getByRole('button',{name:'추가 투자 확대',exact:true}).click();
+      const settings=contribution.getByRole('button',{name:'추가 투자 설정',exact:true});
+      await settings.click();
       await expect(page.getByRole('dialog')).toBeVisible();
-      await expect(page.getByRole('dialog').getByRole('heading',{name:'추가 투자',exact:true})).toBeVisible();
+      await expect(page.getByRole('dialog',{name:'추가 투자',exact:true})).toBeVisible();
       await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);
-      await expect(page.getByRole('button',{name:'추가 투자 확대',exact:true})).toBeFocused();
-      await page.getByRole('button',{name:'현재 평가액 확대',exact:true}).click();
+      await expect(settings).toBeFocused();
+      await valueTrigger.click();
       const dialog=page.getByRole('dialog');await expect(dialog.locator('[data-value-detail]')).toBeVisible();
       assert.equal(await dialog.getByRole('region',{name:'투자자산 구성 표',exact:true}).evaluate(el=>el.scrollHeight<=el.clientHeight+1),true,'value rows use the dialog scroll, not another vertical scroller');
       const ribbon=await dialog.locator('[data-value-ribbon]').boundingBox();
@@ -144,15 +182,22 @@ export async function runBetaVisualCases({page,check,url,output}) {
       await expect(composition.locator('[data-segment-key="'+key+'"]')).toHaveCSS('transform','none');
       await page.screenshot({path:path.join(output,`beta-value-${width}.png`)});
       await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);
-      await today.getByRole('button',{name:'오늘의 변동 기여율 상세',exact:true}).click();
+      const contributor=page.getByRole('button',{name:'오늘의 기여 종목 상세 보기',exact:true});
+      await contributor.click();
+      const contributors=page.getByRole('dialog',{name:'기여 상세',exact:true});
+      const contributorRows=contributors.getByLabel('종목별 변동 기여 목록').getByRole('button');
+      await expect(contributorRows).toHaveCount(8);
+      await expect(contributorRows.first()).toHaveAttribute('aria-label',/가격 변동 .+ 환율 변동/);
+      await page.keyboard.press('Escape');
+      await expect(contributor).toBeFocused();
+      await today.getByRole('button',{name:'오늘의 변동',exact:true}).click();
       const list=dialog.getByLabel('종목별 변동 기여 목록',{exact:true});await expect(list.getByRole('button')).toHaveCount(8);
       const realized = dialog.getByRole('region',{name:'누적 실현손익',exact:true});
       await expect(realized).toContainText('+10,000원');
       await expect(realized).toContainText('취득원가 미확인 1건');
       const boxes=await list.getByRole('button').evaluateAll(els=>els.map(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,bottom:r.bottom};}));
-      if(width>1000){const panel=await dialog.locator('[data-beta-panel]').boundingBox();assert.ok(Math.abs(boxes[0].y-boxes[1].y)<1&&boxes[1].x>boxes[0].x,'desktop shows two columns');assert.ok(panel&&boxes.filter(r=>r.bottom<panel.y+panel.height-8).length>=6,'six holdings must fit inside the panel without scrolling');}
-      else {
-        assert.ok(boxes[1].y>boxes[0].y&&Math.abs(boxes[1].x-boxes[0].x)<1,'mobile retains readable single column');
+      assert.ok(boxes.slice(1).every((row,index)=>row.y>=boxes[index].bottom-1&&Math.abs(row.x-boxes[0].x)<1),'narrow drawer retains a readable single column');
+      if(mobile){
         const sizes=await dialog.locator('header [data-cairn-metric] > dd:first-of-type').evaluateAll(els=>els.map(el=>parseFloat(getComputedStyle(el).fontSize)));
         assert.equal(sizes.length,2);assert.ok(sizes.every(size=>size>=23&&size<=32),'two mobile metrics fit at readable matched sizes');
       }
@@ -163,7 +208,7 @@ export async function runBetaVisualCases({page,check,url,output}) {
       assert.ok(closeBounds&&scrollBounds&&closeBounds.y+closeBounds.height<=scrollBounds.y,'close control must remain outside scrolling financial content');
       await page.screenshot({path:path.join(output,`beta-today-${width}.png`)});
       await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);
-      await page.getByRole('button',{name:'히스토리 확대',exact:true}).click();
+      await page.getByRole('button',{name:'추이 상세',exact:true}).click();
       const periods=dialog.getByRole('group',{name:'히스토리 기간'});
       const quarter=periods.getByRole('button',{name:'3개월',exact:true});
       await quarter.focus();await page.keyboard.press('Enter');await expect(quarter).toHaveAttribute('aria-pressed','true');
@@ -175,7 +220,7 @@ export async function runBetaVisualCases({page,check,url,output}) {
       await expect(history).toHaveAttribute('aria-label',/2026-07-03/);await page.keyboard.press('End');await expect(history).toHaveAttribute('aria-label',/2026-10-03/);
       await page.screenshot({path:path.join(output,`beta-history-${width}.png`)});
       await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);
-      await page.getByRole('button',{name:'포트 구조 확대',exact:true}).click();
+      await structureTrigger.click();
       const detailRing=dialog.locator('[data-allocation-ring] svg');await expect(detailRing).toBeVisible();
       const donutBounds=await detailRing.boundingBox(),panelBounds=await dialog.locator('[data-beta-panel]').boundingBox();
       assert.ok(donutBounds&&panelBounds&&donutBounds.y+donutBounds.height<panelBounds.y+panelBounds.height,'entire donut fits first viewport');
@@ -241,7 +286,7 @@ export async function runBetaVisualCases({page,check,url,output}) {
   await check('beta-composition-motion-keyboard',async()=>{
     await page.setViewportSize({width:1440,height:900});
     await page.goto(url+'/qa-beta-visual?mode=domain&scope=all&currency=KRW');
-    await page.getByRole('button',{name:'현재 평가액 확대',exact:true}).click();
+    await page.getByRole('button',{name:'현재 평가액',exact:true}).click();
     const bar=page.getByRole('dialog').locator('[data-composition-bar]');
     const segment=bar.getByRole('button',{name:/KODEX 200/});await segment.hover();
     await expect(segment).toHaveCSS('transform','matrix(1, 0, 0, 1, 0, -4)');

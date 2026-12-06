@@ -35,9 +35,44 @@ test('date form rejects missing, invalid, out-of-range and reversed dates in pla
   }
 });
 
+test('V16 calculator submits only a valid shared draft, including explicit zero, and opens settings independently', async () => {
+  const h = hooks();
+  let draft, opened;
+  const [card, parser] = await importUiWithPorts([
+    'src/components/cairn-v2/v16-investment-card.tsx', 'src/lib/cairn-v2/planning-contract.ts',
+  ], {...i18n, react:h.react, '@/components/cairn-v2/v16-investment-draft':{useV16InvestmentDraft:() => draft}});
+  const setText = text => { draft = {text, won:parser.wonFromManwon(text), setText}; };
+  const render = () => {
+    h.begin();
+    return walk(card.V16InvestmentCard({view:{scopeLabel:'계좌'},context:{currency:'KRW'},onView:(...args)=>{opened=args;}}));
+  };
+  const submit = rows => rows.find(n => n.type === 'form').props.onSubmit({preventDefault(){}});
+  const submitButton = {role:'submit'};
+  setText('');
+  const rows = render();
+  assert.equal(rows.find(row => row.props.id === 'beta-contribution').type, 'article');
+  assert.equal(rows.find(row => row.props['aria-label'] === '추가 투자 설정').props.id, undefined);
+  rows.find(n => n.props.type === 'submit').props.ref.current = submitButton;
+  rows.find(n => n.props['aria-label'] === '추가 투자 설정').props.onClick({currentTarget:submitButton});
+  assert.deepEqual(opened, [submitButton,undefined,'settings']);
+  opened = undefined;
+  for (const invalid of ['', '-3', '1.00001', '10000000.0001']) {
+    setText(invalid);
+    submit(render());
+    assert.equal(opened, undefined);
+    assert.ok(render().some(n => n.props.role === 'alert'));
+  }
+  for (const [text,won] of [['0','0'],['100.0001','1000001']]) {
+    setText(text);
+    submit(render());
+    assert.deepEqual(opened,[submitButton,won]);
+  }
+});
+
 test('home contribution keeps detail entry to expand and allocation controls and validates their current input', async () => {
   const runtime = hooks();
   const [{ ContributionEntry }] = await importUiWithPorts(['src/components/cairn-v2/home-contribution-entry.tsx'], {
+    ...i18n,
     react: runtime.react,
     '@/components/cairn-v2/home-contribution': { ContributionHome: () => null },
   });

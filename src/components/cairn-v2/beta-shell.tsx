@@ -1,5 +1,5 @@
 "use client";
-import { Check, ChevronDown, Moon, Sun } from "lucide-react";
+import { Check, Moon, Sun } from "lucide-react";
 import { T } from "@/components/i18n/localized-text";
 import { useHomeTheme } from "./use-home-theme";
 import homeNavigation from "@/components/home/home-navigation.module.css";
@@ -28,7 +28,10 @@ import { fixtureNotice, fixtureScopes } from "@/lib/cairn-v2/fixtures";
 import { BetaDialog, type ExpansionOrigin } from "./beta-dialog";
 import { useBetaPreferences, useBetaReadFreshness, useBetaExistingCrudAvailable } from "./beta-provider";
 import { BrandLogo } from "@/components/brand-logo";
-import { PortfolioRefreshButton } from '@/components/home/portfolio-refresh-button';
+import { V16QuoteProvider } from "./v16-refresh";
+import { V16Navigation } from "./v16-navigation";
+import type { CardKind } from "./card-definition";
+import v16 from "./v16-shell.module.css";
 import styles from "./beta.module.css";
 import tokens from "./ui/tokens.module.css";
 import controls from "./workspace-controls.module.css";
@@ -43,7 +46,9 @@ const primaryTitles: Readonly<Record<string, string>> = {
 };
 
 /* eslint-disable @next/next/no-img-element -- Figma SVG assets retain their own root dimensions. */
-export function BetaShell({ children, context, setContext, readView, workspace, fixedAnalysisCurrency, homeSummary, originalPath = "/" }: {
+export function BetaShell({ children, context, setContext, readView, workspace, fixedAnalysisCurrency, homeSummary, onHomeDetail, onHomeHoldings, originalPath = "/" }: {
+  onHomeDetail?: (kind: CardKind, trigger: HTMLElement) => void;
+  onHomeHoldings?: (trigger: HTMLElement) => void;
   homeSummary?: { count: number | null; balance: string | null; change: string | null };
   fixedAnalysisCurrency?: "KRW";
   children: ReactNode; context: BetaContext; setContext: (value: BetaContext) => void;
@@ -105,40 +110,36 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
   const observedTimes = !workspace ? (readView?.domain?.priceObservedAt ?? []).map(date => date ? Date.parse(date) : NaN).filter(Number.isFinite) : [];
   const latestQuote = observedTimes.length ? new Date(Math.max(...observedTimes)) : null;
   const currentLink = (href: string) => isCurrentWorkspaceLink(pathname, context.analysis, href) ? 'page' as const : undefined;
-return <div ref={rootRef} className={`${styles.scope} ${tokens.scope} ${styles.shell} ${workspace ? styles.workspaceShell : styles.homeShell} ${homeNavigation.shell} ${homeDesign.shell} ${workspace ? controls.workspaceFrame : ""}`} data-home-theme={dark ? "dark" : "light"} data-beta-workspace={workspace} data-home-dashboard={!workspace || undefined} data-reduced={reduceEffects} data-read-mode={context.mode ?? "demo"} data-beta-root>
-    <aside className={styles.navigation} aria-label="목적별 내비게이션">
+  const openScope = (trigger: HTMLButtonElement) => { setSearch(""); setScopeOrigin({ rect: trigger.getBoundingClientRect(), trigger }); };
+  const tradeHref = !workspace && context.mode === "domain" && existingCrudAvailable
+    ? readHref(remainingWorkspaceHref("ledger", context, undefined, { accountId: ledgerAccount, action: "buy" })) : undefined;
+  const shell = <div ref={rootRef} className={`${styles.scope} ${tokens.scope} ${workspace ? [styles.shell, styles.workspaceShell, homeNavigation.shell, homeDesign.shell, controls.workspaceFrame].join(" ") : v16.frame}`} data-home-theme={dark ? "dark" : "light"} data-beta-workspace={workspace} data-home-dashboard={!workspace || undefined} data-reduced={reduceEffects} data-read-mode={context.mode ?? "demo"} data-beta-root>
+    {workspace && <aside className={styles.navigation} aria-label="목적별 내비게이션">
       <Link prefetch={context.mode === "domain" ? false : undefined} className={styles.brand} href={readHref(betaHref("/beta", context))}><BrandLogo /></Link>
-      <nav id={!workspace ? "beta-home-navigation" : undefined} aria-label="주요 메뉴">{purposeDestinations.map((item) => <div key={item.label}>
-        {"beta" in item && (item.label !== "분석" || context.mode === "domain") && (item.label !== "계획" || context.mode === "domain") ? <Link prefetch={context.mode === "domain" ? false : undefined} className={styles.purposeLink} aria-current={((workspace === "plans" && item.label === "계획") || (!workspace && item.label === "홈") || ((workspace === "history" || workspace === "ledger") && item.label === "기록") || ((workspace === "structure" || workspace === "holdings" || workspace === "accounts" || workspace === "groups" || workspace === "targets") && item.label === "자산") || ((workspace === "analysis" || workspace === "simulation" || workspace === "etfs" || workspace === "lab") && item.label === "분석")) ? "page" : undefined} href={readHref(purposeHref(item))}>
+      <nav aria-label="주요 메뉴">{purposeDestinations.map((item) => <div key={item.label}>
+        {"beta" in item && (item.label !== "분석" || context.mode === "domain") && (item.label !== "계획" || context.mode === "domain") ? <Link prefetch={context.mode === "domain" ? false : undefined} className={styles.purposeLink} aria-current={((workspace === "plans" && item.label === "계획") || ((workspace === "history" || workspace === "ledger") && item.label === "기록") || ((workspace === "structure" || workspace === "holdings" || workspace === "accounts" || workspace === "groups" || workspace === "targets") && item.label === "자산") || ((workspace === "analysis" || workspace === "simulation" || workspace === "etfs" || workspace === "lab") && item.label === "분석")) ? "page" : undefined} href={readHref(purposeHref(item))}>
           <span className={styles.navIcon}><img src={`/cairn-v2/figma/${item.icon}`} alt="" /></span><span>{item.label}</span>
-        </Link> : <a className={styles.purposeLink} href={originalHref(item.original, context)} title="기존 화면에서 계속"><span className={styles.navIcon}><img src={`/cairn-v2/figma/${item.icon}`} alt="" /></span><span>{item.label}</span>{workspace && <small>기존 ↗</small>}</a>}
+        </Link> : <a className={styles.purposeLink} href={originalHref(item.original, context)} title="기존 화면에서 계속"><span className={styles.navIcon}><img src={`/cairn-v2/figma/${item.icon}`} alt="" /></span><span>{item.label}</span><small>기존 ↗</small></a>}
       </div>)}</nav>
-      {!workspace && context.mode === "domain" && existingCrudAvailable && (
-        <Link prefetch={false} className={homeDesign.tradeEntry}
-          href={readHref(remainingWorkspaceHref("ledger", context, undefined, { accountId: ledgerAccount, action: "buy" }))}>
-          <T ko="매수·매도 기록" en="Record a trade" />
-        </Link>
-      )}
-      <CairnButton variant="bare" className={workspace ? controls.workspaceThemeToggle : homeDesign.themeToggle} type="button" aria-label={dark ? "라이트 모드로 전환" : "다크 모드로 전환"} onClick={toggle}>
+      <CairnButton variant="bare" className={controls.workspaceThemeToggle} type="button" aria-label={dark ? "라이트 모드로 전환" : "다크 모드로 전환"} onClick={toggle}>
         {dark ? <Sun key="sun" size={17} aria-hidden /> : <Moon key="moon" size={17} aria-hidden />}
       </CairnButton>
       <CairnButton variant="bare" className={`${styles.settingsLink} ${controls.settingsTrigger}`} type="button" aria-label="화면 설정" aria-haspopup="dialog" aria-expanded={!!settingsOrigin} onClick={e=>openSettings(e.currentTarget)}><span className={styles.navIcon}><img src="/cairn-v2/figma/75-319-0ad84.svg" alt="" /></span><span>설정</span></CairnButton>
-    </aside>
-    <main className={styles.main}>
-      <header className={`${styles.topbar} ${workspace ? controls.workspaceTopbar : ""}`}>
+    </aside>}
+    <main className={workspace ? styles.main : v16.main}>
+      {workspace ? <header className={`${styles.topbar} ${controls.workspaceTopbar}`}>
         <CairnPageTitle>{pageTitle}</CairnPageTitle>
-        <CairnButton variant="bare" className={styles.scopeTrigger} type="button" aria-haspopup="dialog" aria-expanded={!!scopeOrigin} onClick={(e) => { setSearch(""); setScopeOrigin({ rect: e.currentTarget.getBoundingClientRect(), trigger: e.currentTarget }); }}>{!workspace ? <><span className={homeDesign.scopeName}>{selectedScope.label}</span>{homeSummary?.count != null && <small aria-label={`보유 ${homeSummary.count}건`}>{homeSummary.count}</small>}<ChevronDown size={15} strokeWidth={1.75} aria-hidden /></> : <><span className={controls.scopeName}>{selectedScope.label}</span><span aria-hidden>⌄</span></>}</CairnButton>
+        <CairnButton variant="bare" className={styles.scopeTrigger} type="button" aria-haspopup="dialog" aria-expanded={!!scopeOrigin} onClick={e=>openScope(e.currentTarget)}><span className={controls.scopeName}>{selectedScope.label}</span><span aria-hidden>⌄</span></CairnButton>
         <div className={styles.topbarActions}>
-          {!workspace && context.mode === 'domain' && (existingCrudAvailable
-            ? <PortfolioRefreshButton compact homeQuoteAt={latestQuote?.toISOString() ?? null} />
-            : latestQuote && <time className={homeDesign.quoteTime} dateTime={latestQuote.toISOString()} title="최근 가격 기준 · 한국시간">{latestQuote.toLocaleString("ko-KR", {month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit", hourCycle:"h23", timeZone:"Asia/Seoul"})}</time>)}
-          {!workspace && readUnavailable && <CairnButton variant="bare" className={styles.retryRead} type="button" onClick={() => router.refresh()}>조회 다시 시도</CairnButton>}
-        {fixedAnalysisCurrency ? <span className={styles.currency}>분석 기준 · {fixedAnalysisCurrency}</span> : !workspace ? <div className={homeDesign.currency} data-currency={context.currency} role="group" aria-label="표시 통화">{(["KRW","USD"] as const).map(currency => <CairnButton variant="bare" type="button" key={currency} aria-pressed={context.currency === currency} onClick={() => setContext({...context,currency})}>{currency}</CairnButton>)}</div> : <CairnField className={styles.currency}><span className={styles.visuallyHidden}>표시 통화</span><CairnSelect aria-label="표시 통화" value={context.currency} onChange={(e) => setContext({ ...context, currency: e.target.value === "USD" ? "USD" : "KRW" })}><option>KRW</option><option>USD</option></CairnSelect></CairnField>}
+          {fixedAnalysisCurrency ? <span className={styles.currency}>분석 기준 · {fixedAnalysisCurrency}</span> : <CairnField className={styles.currency}><span className={styles.visuallyHidden}>표시 통화</span><CairnSelect aria-label="표시 통화" value={context.currency} onChange={(e) => setContext({ ...context, currency: e.target.value === "USD" ? "USD" : "KRW" })}><option>KRW</option><option>USD</option></CairnSelect></CairnField>}
         <CairnButton variant="bare" className={controls.mobileSettingsTrigger} type="button" aria-label="화면 설정" aria-haspopup="dialog" aria-expanded={!!settingsOrigin} onClick={e=>openSettings(e.currentTarget)}><img src="/cairn-v2/figma/75-319-0ad84.svg" alt="" /></CairnButton>
         </div>
-      </header>
+      </header> : <V16Navigation items={purposeDestinations.map(item=>({label:item.label, href:
+        context.mode !== "domain" && (item.label === "분석" || item.label === "계획") ? originalHref(item.original,context) : readHref(purposeHref(item))}))}
+        dark={dark} toggleTheme={toggle} onDetail={onHomeDetail} onHoldings={onHomeHoldings} scope={openScope} settings={openSettings}
+        scopeLabel={selectedScope.label} currency={context.currency} scopeOpen={!!scopeOrigin} settingsOpen={!!settingsOrigin} tradeHref={tradeHref} />}
       {!workspace && readView?.domain && (readView.domain.valueState !== "ready" || readUnavailable) && <CairnStatus as="p" role="status" data-read-state={readView.domain.state} className={styles.readStatus}>{readUnavailable ? "일부 자료를 불러오지 못했어요. 다시 조회해 주세요." : readView.domain.message}</CairnStatus>}
-      {workspace && readUnavailable && <CairnButton variant="bare" className={styles.continueLink} type="button" onClick={() => router.refresh()}>조회 다시 시도</CairnButton>}
+      {readUnavailable && <CairnButton variant="bare" className={styles.continueLink} type="button" onClick={() => router.refresh()}>조회 다시 시도</CairnButton>}
       {readView?.domain?.state === "unauthorized" && <CairnButton type="button" variant="bare" className={styles.continueLink}
         onClick={() => context.scope === "all" ? router.refresh() : setContext({ ...context, scope: "all" })}>
         {context.scope === "all" ? "접근 다시 확인" : "전체 계좌로 다시 보기"}
@@ -148,8 +149,9 @@ return <div ref={rootRef} className={`${styles.scope} ${tokens.scope} ${styles.s
         <nav aria-label={presentation?.menuLabel ?? '작업 메뉴'}>{subnav.map(sub => sub.beta && sub.href ? <Link key={sub.label} prefetch={false} href={readHref(sub.href)} aria-current={currentLink(sub.href)} onClick={e=>{const menu=e.currentTarget.closest('details');menu?.removeAttribute('open');menu?.querySelector('summary')?.focus({preventScroll:true});}}>{sub.label}</Link> : 'note' in sub ? <span key={sub.label}>{sub.label}</span> : <a key={sub.label} href={sub.href}>{sub.label} ↗</a>)}</nav>
       </details>}
       {children}
-      <div className={`${styles.homeUtilities} ${existingCrudAvailable && workspace ? styles.crudUtilities : ""}`}>
-      <footer className={styles.homeFooter}><span>{context.mode === "domain" ? existingCrudAvailable ? "" : "읽기 전용 · 관리·저장 화면 미연결" : fixtureNotice}</span>{context.mode !== "domain" && <a href={originalHref(originalPath, context)}>기존 화면으로 ↗</a>}</footer>
+      <div className={workspace ? `${styles.homeUtilities} ${existingCrudAvailable ? styles.crudUtilities : ""}` : v16.utilities}>
+      {!workspace && <CairnButton variant="bare" type="button" className={v16.mobileSettings} aria-haspopup="dialog" aria-expanded={!!settingsOrigin} onClick={e=>openSettings(e.currentTarget)}><T ko="화면 설정" en="Display settings"/></CairnButton>}
+      <footer className={styles.homeFooter}>{tradeHref && <Link href={tradeHref} prefetch={false}><T ko="매수·매도 기록" en="Record a trade" /></Link>}<span>{context.mode === "domain" ? existingCrudAvailable ? "" : "읽기 전용 · 관리·저장 화면 미연결" : fixtureNotice}</span>{context.mode !== "domain" && <a href={originalHref(originalPath, context)}>기존 화면으로 ↗</a>}</footer>
       {context.mode === "domain" && <details className={styles.developmentTools}><summary id="beta-read-support">지원 범위 안내</summary><p>{existingCrudAvailable ? "계좌·보유·범위·목표·거래·계획 관리는 기존 처리 경로를 사용합니다. 각 작업에서 로그인·소유권과 지원 조건을 확인합니다. 원장 기록은 증권사 주문이 아닙니다. 보유 기반 추가 투자 계획의 새 계산·저장과 기타 온보딩은 별도입니다. 시세 수집은 관리 기능과 별도 설정을 따릅니다." : "이 환경에서는 연결된 읽기 화면을 사용할 수 있습니다. 관리·저장 화면은 제공하지 않습니다. 기존 관리 화면으로 이동하지 않습니다."}</p></details>}
       {context.mode !== "domain" && <details className={styles.developmentTools} aria-label="개발용 검증 설정"><summary>개발 검증 설정</summary><div className={styles.developmentSettings}>
         <CairnField>Fixture <CairnSelect aria-label="개발용 fixture 상태" value={context.fixture} onChange={(e) => setContext({ ...context, fixture: e.target.value as BetaContext["fixture"] })}><option value="standard">기본</option><option value="empty">빈 상태</option><option value="partial">부분 데이터</option><option value="large">큰 금액 · 긴 이름</option></CairnSelect></CairnField>
@@ -157,7 +159,7 @@ return <div ref={rootRef} className={`${styles.scope} ${tokens.scope} ${styles.s
       </div></details>}
       </div>
     </main>
-    {settingsOrigin && <BetaDialog homeMotion={!workspace} popover label="화면 설정" origin={settingsOrigin} onClosed={()=>setPopover(null)}>
+    {settingsOrigin && <BetaDialog v16={!workspace} homeMotion={!workspace} popover={!!workspace} label="화면 설정" origin={settingsOrigin} onClosed={()=>setPopover(null)}>
       <div className={controls.settingsContent}>
         <CairnSectionTitle level="h2">화면 설정</CairnSectionTitle>
         {workspace && <CairnField className={`${controls.effectSetting} ${controls.mobileThemeSetting}`}><CairnCheckbox checked={dark} onChange={toggle} /><span>다크 모드</span></CairnField>}
@@ -168,11 +170,13 @@ return <div ref={rootRef} className={`${styles.scope} ${tokens.scope} ${styles.s
         <p className={controls.settingsNote}>화면 설정은 입력값·선택·금융 데이터를 변경하지 않습니다.</p>
       </div>
     </BetaDialog>}
-    {scopeOrigin && <BetaDialog homeMotion={!workspace} popover compactScope={!workspace} label="조회 범위" origin={scopeOrigin} onClosed={() => setScopeOrigin(null)}>
+    {scopeOrigin && <BetaDialog v16={!workspace} homeMotion={!workspace} popover={!!workspace} compactScope={!workspace} label="조회 범위" origin={scopeOrigin} onClosed={() => setScopeOrigin(null)}>
       <div data-scope-content className={`${styles.scopeContent} ${workspace ? "" : homeDesign.scopeMenu}`}><CairnSectionTitle level="h2">조회 범위</CairnSectionTitle>{(workspace || scopes.length > 6) && <CairnField><span className={styles.visuallyHidden}>계좌 또는 범위 찾기</span><CairnInput type="search" placeholder="계좌 또는 범위 찾기" value={search} onChange={(e) => setSearch(e.target.value)} /></CairnField>}
+        {!workspace && <div className={v16.currency} role="group" aria-label="표시 통화">{(["KRW","USD"] as const).map(currency=><CairnButton variant="bare" key={currency} type="button" aria-pressed={context.currency === currency} onClick={()=>setContext({...context,currency})}>{currency}</CairnButton>)}</div>}
         <div className={styles.scopeOptions} role="group" aria-label={context.mode === "domain" ? "소유 조회 범위" : "가상 조회 범위"}>{scopes.filter((s) => `${s.label} ${s.detail}`.toLowerCase().includes(search.toLowerCase())).map((s) => <CairnButton variant="selection" type="button" key={s.key} aria-pressed={s.key === context.scope} onClick={() => { setContext({ ...context, scope: s.key }); setScopeOrigin(null); }}><span>{s.label}<small>{!workspace && s.key === context.scope && homeSummary?.balance ? homeSummary.balance : s.detail}</small></span><span className={workspace ? undefined : homeDesign.scopeSelection}>{!workspace && s.key === context.scope && homeSummary?.change && <small>{homeSummary.change}</small>}{s.key === context.scope && <Check size={14} aria-hidden />}</span></CairnButton>)}{scopes.filter((s) => `${s.label} ${s.detail}`.toLowerCase().includes(search.toLowerCase())).length === 0 && <p className={styles.empty}>일치하는 범위 없음</p>}</div>
         {context.mode === "domain" ? existingCrudAvailable ? <Link prefetch={false} className={styles.scopeManage} href={readHref(ownedManagementHref("groups",context))} onClick={()=>setScopeOrigin(null)}>분석 범위 관리 ↗</Link> : <p className={styles.scopeManage}>기존 조회 범위 선택만 지원 · 계좌·범위 생성/편집 미연결</p> : <a className={styles.scopeManage} href={originalHref("/portfolio/groups", context)}>분석 범위 관리 · 기존 화면에서 계속 ↗</a>}
       </div>
     </BetaDialog>}
   </div>;
+  return workspace ? shell : <V16QuoteProvider enabled={context.mode === "domain" && existingCrudAvailable} asOf={latestQuote?.toISOString() ?? null}>{shell}</V16QuoteProvider>;
 }
