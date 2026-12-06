@@ -8,7 +8,26 @@ import {originalCurrentComposition,originalCurrentValueSummary,originalLegacyVal
 import {getFixtureView} from '../src/lib/cairn-v2/fixtures.ts';
 import {investmentHoldingReturn} from '../src/lib/cairn-v2/investment-return.ts';
 import {valuationFxLabel} from '../src/lib/valuation-fx-basis.ts';
+import {historyCurve,historyPlotRuns,initialHistorySeries,toggleHistorySeries} from '../src/lib/cairn-v2/history-plot-geometry.ts';
 const [{readBetaDomain},{blankDomainView,visibleDomainRead},{readBetaHome}]=await importWithPorts(['src/lib/cairn-v2/read-service.ts','src/lib/cairn-v2/read-contract.ts','src/lib/cairn-v2/home-read.ts'],{});
+
+test('V28 history preserves one selected series and permits both overlays independently',()=>{
+  const both=toggleHistorySeries(initialHistorySeries,'return');
+  assert.deepEqual(both,{value:true,return:true});
+  const returns=toggleHistorySeries(both,'value');
+  assert.deepEqual(returns,{value:false,return:true});
+  assert.equal(toggleHistorySeries(returns,'return'),returns);
+  assert.equal(toggleHistorySeries(initialHistorySeries,'value'),initialHistorySeries);
+});
+
+test('V28 curves pass through source knots and keep missing, rebased and provisional records separate',()=>{
+  const values=[1,2,null,4,0,6,7];
+  const runs=historyPlotRuns(values.map((value,i)=>({date:'2026-09-0'+(i+1),value,segment:i<4?'first':'second',live:i===6})));
+  assert.deepEqual(runs.map(run=>run.map(row=>row.value)),[[1,2],[4],[0,6]]);
+  const curve=historyCurve([{x:1,y:2},{x:2,y:4},{x:4,y:3},{x:6,y:4}]);
+  assert.match(curve,/^M1,2 C/);
+  assert.deepEqual(curve.match(/(?:2,4|4,3|6,4)(?= C|$)/g),['2,4','4,3','6,4']);
+});
 
 const at='2026-09-02T00:00:00Z',owner='owned-user',scope={kind:'all',key:'all',label:'All'};
 const dashboard=()=>({generatedAt:at,totalValueKrw:999999,usdKrwRate:1400,holdings:[{id:'private-internal-id',name:'VOO',ticker:'VOO',account:'A',market:'us',currency:'USD',quantity:1,currentPrice:101,currentWeight:100,assetType:'etf',groupName:null,valueKrw:141400,priceAsOf:at,priceFetchedAt:at,priceSource:'stored'}],
@@ -263,6 +282,7 @@ test('V16 holding performance uses the selected currency frame and withholds an 
   const [{PerformanceStrip}]=await importUiWithPorts(['src/components/cairn-v2/v16-home-summary.tsx'],{
     '@/components/i18n/locale-provider':{useI18n:()=>({locale:'en',t:(ko,en)=>en??ko})},
     '@/components/cairn-v2/beta-dialog':{BetaDialog:()=>null},
+    '@/components/cairn-v2/beta-provider':{useBetaPreferences:()=>({reduceEffects:false})},
     '@/components/cairn-v2/home-today':{HomeToday:()=>null},
   });
   const frame={complete:true,total:'105',positions:[{cost:'65'},{cost:'35'}]};
@@ -289,7 +309,7 @@ test('V19 mobile preview ranks three holdings by value without changing portfoli
   const props={view:{...view,rows:[...view.rows].reverse()},currency:'KRW',composition:null};
   const home=renderToStaticMarkup(createElement(MobileHomeHoldings,{...props,onOpen(){},onAllHoldings(){}}));
   assert.equal((home.match(/data-mobile-holding=/g)??[]).length,3);
-  assert.equal((home.match(/data-heatmap-cell=/g)??[]).length,21);
+  assert.doesNotMatch(home,/data-heatmap-cell=/); // V28 keeps the single heatmap outside the holdings card.
   assert.ok(home.indexOf('Vanguard S&amp;P')<home.indexOf('Invesco QQQ'));
   assert.match(home,/비중 24.2%/);
   assert.match(home,/전체 8종목/);

@@ -39,48 +39,45 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       const followingSection = page.locator(width === 1440 ? '[data-beta-card=heatmap]' : '[data-mobile-assets]');
       await expect(followingSection).toBeVisible();
       const plot = history.locator("[data-history-plot] svg");
-      const tip = history.getByRole("tooltip");
       // Measure layout without the card group's entrance transform or viewport scrolling.
       const docY = () => followingSection.evaluate(el => {
         let top = 0;
         for (let node = el; node; node = node.offsetParent) top += node.offsetTop;
         return top;
       });
-      await history.locator("button[data-impact=price]").click({ trial: true });
+      const modes = history.getByRole("group", {name:"추이 지표",exact:true});
+      const value = modes.getByRole("button", {name:"평가액",exact:true});
+      const returns = modes.getByRole("button", {name:"수익률",exact:true});
+      await expect(value).toHaveAttribute("aria-pressed","true");
+      await expect(returns).toHaveAttribute("aria-pressed","false");
+      await expect(history.locator("button[data-impact]")).toHaveCount(0);
+      const firstTrace = plot.locator("[data-history-series=value] [data-history-trace]").first();
+      const beforeTrace = await firstTrace.getAttribute("d");
       const before = await docY();
-      for (const factor of ["price", "fx"]) {
-        const button = history.locator(`button[data-impact=${factor}]`);
-        await button.click();
-        await expect(button).toHaveAttribute("aria-pressed", "true");
-        await expect(plot.locator(`[data-history-impact=${factor}]`)).toBeVisible();
-        assert.equal(await docY(), before, `${width}px: toggling ${factor} keeps the next card in place`);
-      }
+      await returns.click();
+      await expect(returns).toHaveAttribute("aria-pressed","true");
+      await expect(value).toHaveAttribute("aria-pressed","true");
+      await expect(firstTrace).toHaveAttribute("d",beforeTrace);
+      assert.equal(await docY(), before, `${width}px: enabling returns keeps the next card in place`);
+      await value.click();
+      await expect(plot.locator("[data-history-series=value]")).toHaveCount(0);
+      await returns.click();
+      await expect(returns).toHaveAttribute("aria-pressed","true");
+      await value.click();
+      await returns.click();
       await plot.scrollIntoViewIfNeeded();
       const box = await plot.boundingBox();
       let lastDate;
       for (const fraction of [.04, .55, .94]) {
         await plot.hover({ position: { x: box.width * fraction, y: box.height / 2 } });
-        const date = tip.locator("time");
-        await expect(date).toBeVisible();
-        if (lastDate) await expect(date).not.toHaveAttribute("datetime", lastDate);
-        lastDate = await date.getAttribute("datetime");
-        await expect(plot).toHaveAttribute("aria-label", new RegExp(lastDate));
-        await expect(tip.locator("[data-tooltip-series] dd")).toHaveCount(3);
+        if (lastDate) await expect(plot).not.toHaveAttribute("aria-label", lastDate);
+        lastDate = await plot.getAttribute("aria-label");
+        await expect(plot).toHaveAttribute("aria-valuetext",new RegExp(lastDate));
       }
-      await expect(tip.locator("[data-tooltip-series=price] dd")).toContainText("원");
-      await expect(tip.locator("[data-tooltip-series=fx] dd")).toContainText("원");
-      const withinPlot = () => tip.evaluate(el => {
-        const a = el.getBoundingClientRect();
-        const b = el.closest("[data-history-plot]").getBoundingClientRect();
-        return a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
-      });
-      await expect.poll(withinPlot).toBe(true);
-      await history.screenshot({ path: path.join(output, `history-tooltip-${width}.png`) });
       await plot.focus();
       await plot.press("Home");
-      await expect(tip.locator("[data-tooltip-series=price] dd")).toHaveText("—");
-      await plot.press("Escape");
-      await expect(tip).toHaveCount(0);
+      await expect(plot).toHaveAttribute("aria-valuenow","0");
+      await history.screenshot({ path: path.join(output, `history-reading-${width}.png`) });
       const dashboard = page.locator("[data-home-dashboard]");
       await page.getByRole("button", { name: "다크 모드로 전환" }).click();
       await expect(dashboard).toHaveAttribute("data-home-theme", "dark");
@@ -133,29 +130,24 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
     });
     try {
       await phone.route("**/*", route => new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort());
-      await phone.goto(url + "/qa-beta-visual?mode=domain&scope=all&currency=KRW");
+      await phone.goto(url + "/qa-beta-visual?mode=domain&scope=all&currency=KRW", { waitUntil: "domcontentloaded" });
+      await expect(phone.locator("[data-beta-root]")).toHaveAttribute("data-beta-ready", "true");
       const card = phone.locator("[data-beta-card=history]");
       const svg = card.locator("[data-history-plot] svg");
-      const tip = card.getByRole("tooltip");
-      const date = tip.locator("time");
       await svg.scrollIntoViewIfNeeded();
       const box = await svg.boundingBox();
       await svg.tap({ position: { x: box.width * .25, y: box.height / 2 } });
-      const first = await date.getAttribute("datetime");
+      const first = await svg.getAttribute("aria-label");
       await svg.tap({ position: { x: box.width * .75, y: box.height / 2 } });
-      await expect(date).not.toHaveAttribute("datetime", first);
+      await expect(svg).not.toHaveAttribute("aria-label", first);
       const nav = phone.getByRole("complementary", { name: "목적별 내비게이션" });
       const menu = await nav.boundingBox();
-      const selected = await date.getAttribute("datetime");
+      const selected = await svg.getAttribute("aria-label");
       const current = await svg.boundingBox();
       // Leave the bottom 40px of the chart behind the floating mobile navigation.
       await phone.evaluate(delta => window.scrollBy({top:delta,behavior:"instant"}), current.y + current.height - menu.y - 40);
-      await expect(date).toBeVisible();
-      await expect(date).toHaveAttribute("datetime",selected);
-      await expect.poll(async () => {
-        const [popup, bottomMenu] = await Promise.all([tip.boundingBox(), nav.boundingBox()]);
-        return popup && bottomMenu && popup.y + popup.height <= bottomMenu.y;
-      }).toBe(true);
+      await expect(svg).toHaveAttribute("aria-label",selected);
+      await expect(card.getByRole("group",{name:"추이 지표"})).toBeVisible();
       await phone.screenshot({ path: path.join(output, "history-touch-360.png") });
     } finally {
       await phone.close();

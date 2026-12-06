@@ -85,18 +85,21 @@ export async function runBetaVisualCases({page,check,url,output}) {
         const todayBox=await today.boundingBox();
         assert.ok(navBox&&todayBox&&navBox.x===0&&navBox.height===height&&navBox.width<=todayBox.x,'desktop navigation stays in the left rail');
         await expect(nav.locator('svg').first()).toBeVisible();
-        for(const label of ['홈','자산','분석','계획','기록'])await expect(nav.getByRole('link',{name:label,exact:true})).toBeVisible();
+        for(const label of ['홈','자산','분석','투자 랩','추가 투자','기록'])await expect(nav.getByRole('link',{name:label,exact:true})).toBeVisible();
         const shortcuts=page.getByRole('navigation',{name:'홈 바로가기'});
-        for(const label of ['자산','분석','계획'])await expect(shortcuts.getByRole('button',{name:label,exact:true})).toHaveAttribute('aria-haspopup','dialog');
+        for(const label of ['자산','분석','추가 투자'])await expect(shortcuts.getByRole('button',{name:label,exact:true})).toHaveAttribute('aria-haspopup','dialog');
         await expect(ring.getByRole('button',{name:/KODEX 200/})).toHaveCount(1);
         await expect(ring.getByRole('button',{name:/069500/})).toHaveCount(0);
         const bounds=await ring.boundingBox();
-        assert.ok(bounds&&Math.abs(bounds.width-bounds.height)<1&&Math.abs(bounds.width-88)<1,'compact allocation chart is square');
+        assert.ok(bounds&&Math.abs(bounds.width-bounds.height)<1&&Math.abs(bounds.width-72)<1,'compact allocation chart is square');
         const cardBounds=await contribution.boundingBox();
-        assert.ok(cardBounds&&Math.abs(cardBounds.height-302)<2,'investment card retains its desktop reference height');
+        const chart=await page.locator('[data-v28-history=home] [data-history-plot]').boundingBox();
+        const allocation=await page.locator('[data-beta-card=structure]').boundingBox();
+        assert.ok(cardBounds&&allocation&&chart&&Math.abs(cardBounds.y-allocation.y)<1&&allocation.x>=cardBounds.x+cardBounds.width&&chart.height>=242&&cardBounds.height<330,'feature pair stays side by side and the plot keeps its reading area');
       } else {
         assert.ok(navBox&&Math.abs(navBox.y+navBox.height-(height-10))<1,'mobile dock stays within the bottom safe area');
-        await expect(nav.getByRole('link')).toHaveCount(4);
+        await expect(nav.getByRole('link')).toHaveCount(3);
+        await expect(nav.getByRole('button',{name:'추가 투자',exact:true})).toBeVisible();
         const assets=page.locator('[data-mobile-assets]');
         await expect(assets.locator('[data-mobile-holding]')).toHaveCount(3);
         const listTrigger=nav.getByRole('button',{name:'자산',exact:true});
@@ -114,9 +117,10 @@ export async function runBetaVisualCases({page,check,url,output}) {
         await expect(assets.locator('[data-mobile-all-holdings]')).toHaveText('전체 8종목');
       }
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-      const homeHeatmap=page.locator(mobile?'[data-mobile-assets]':'[data-beta-card="heatmap"]');
-      const heatTrigger=mobile ? homeHeatmap.locator('[data-mobile-flow-detail]') : homeHeatmap.getByRole('button',{name:'종목 흐름 확대',exact:true});
-      await expect(homeHeatmap.locator('[data-heatmap-cell]')).toHaveCount(mobile ? 3*7 : 5*14);
+      const homeHeatmap=page.locator('[data-beta-card="heatmap"]');
+      const heatTrigger=homeHeatmap.getByRole('button',{name:'종목 흐름 확대',exact:true});
+      await expect(homeHeatmap.locator('[data-heatmap-cell]')).toHaveCount(mobile ? 5*7 : 5*14);
+      await expect(homeHeatmap.locator('[data-heatmap-grid]')).toHaveAttribute('data-orientation',mobile ? 'vertical' : 'horizontal');
       await expect(homeHeatmap.locator('[data-heatmap-cell]').first()).toHaveText('');
       await page.getByRole('button',{name:'다크 모드로 전환'}).click();
       await page.reload();
@@ -138,7 +142,7 @@ export async function runBetaVisualCases({page,check,url,output}) {
       await page.keyboard.press('Escape');
       await expect(dailyPopover).toBeHidden();
       await firstDay.focus();
-      await page.keyboard.press('ArrowRight');await page.keyboard.press('ArrowRight');
+      await page.keyboard.press(mobile ? 'ArrowDown' : 'ArrowRight');await page.keyboard.press(mobile ? 'ArrowDown' : 'ArrowRight');
       await expect(homeHeatmap.locator('[data-cell-index="2"][data-row-index="0"]')).toBeFocused();
       await expect(homeHeatmap.locator('[data-cell-index="2"][data-row-index="0"]')).toHaveAttribute('aria-label',mobile ? /2026-09-29/ : /2026-09-22/);
       await expect(homeHeatmap.locator('[data-cell-index="2"][data-row-index="0"]')).toHaveAttribute('aria-pressed','true');
@@ -209,7 +213,7 @@ export async function runBetaVisualCases({page,check,url,output}) {
       await page.screenshot({path:path.join(output,`beta-today-${width}.png`)});
       await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);
       await page.getByRole('button',{name:'추이 상세',exact:true}).click();
-      const periods=dialog.getByRole('group',{name:'히스토리 기간'});
+      const periods=dialog.getByRole('group',{name:'조회 기간'});
       const quarter=periods.getByRole('button',{name:'3개월',exact:true});
       await quarter.focus();await page.keyboard.press('Enter');await expect(quarter).toHaveAttribute('aria-pressed','true');
       const periodTargets=await periods.getByRole('button').evaluateAll(els=>els.map(el=>({height:el.getBoundingClientRect().height,width:el.getBoundingClientRect().width,duration:getComputedStyle(el).transitionDuration,underlineDuration:getComputedStyle(el,'::after').transitionDuration})));
@@ -283,9 +287,115 @@ export async function runBetaVisualCases({page,check,url,output}) {
     await expect(page.locator('[data-beta-card="heatmap"]')).toContainText('KRW 기준');
   });
   await page.emulateMedia({reducedMotion:'no-preference'});
-  await check('beta-composition-motion-keyboard',async()=>{
+  await check('beta-v28-shared-history-overlays',async()=>{
+    const endpoint='**/beta/api/history/period-attribution?*';
+    const response=async route=>{
+      const params=new URL(route.request().url()).searchParams;
+      await route.fulfill({headers:{'X-Cairn-Display-Binding':'b'.repeat(64)},json:{
+        status:'complete',currency:'KRW',basis:'invested_assets_excluding_cash',range:{start:params.get('start'),end:params.get('end')},
+        points:[
+          {date:'2026-09-12',segment:'2026-04-02',returnPct:-1,dailyReturnPct:0},
+          {date:'2026-09-23',segment:'2026-04-02',returnPct:2.35,dailyReturnPct:0},
+          {date:'2026-10-02',segment:'2026-04-02',returnPct:3.1,dailyReturnPct:0},
+        ],gaps:[],
+      }});
+    };
+    await page.route(endpoint,response);
+    try{
+      await page.setViewportSize({width:1440,height:900});
+      await page.goto(url+'/qa-beta-visual?mode=domain&scope=all&currency=KRW');
+      await expect(page.locator('[data-beta-root]')).toHaveAttribute('data-beta-ready','true');
+      const home=page.locator('[data-v28-history=home]');
+      const chart=home.locator('[data-history-plot] svg');
+      const valueTrace=chart.locator('[data-history-series=value] [data-history-trace]').first();
+      const returnTrace=chart.locator('[data-history-series=return] [data-history-trace]').first();
+      await home.getByRole('button',{name:'전체',exact:true}).click();
+      const valuePath=await valueTrace.getAttribute('d');
+      await home.getByRole('button',{name:'수익률',exact:true}).click();
+      await expect(returnTrace).toBeVisible();
+      await expect(valueTrace).toHaveAttribute('d',valuePath);
+      const returnPath=await returnTrace.getAttribute('d');
+      await home.getByRole('button',{name:'평가액',exact:true}).click();
+      await expect(valueTrace).toHaveCount(0);
+      await expect(returnTrace).toHaveAttribute('d',returnPath);
+      await home.getByRole('button',{name:'평가액',exact:true}).click();
+      const open=home.getByRole('button',{name:'추이 상세',exact:true});
+      await open.click();
+      const panel=page.getByRole('dialog').locator('[data-v28-history=detail]');
+      await expect(panel.getByRole('button',{name:'수익률',exact:true})).toHaveAttribute('aria-pressed','true');
+      await panel.locator('input[type=date]').fill('2026-09-23');
+      await expect(panel.locator('[data-history-plot] svg')).toHaveAttribute('aria-valuetext',/2026-09-23.*\+2\.35%/);
+      await page.keyboard.press('Escape');
+      await expect(open).toBeFocused();
+      await expect(chart).toHaveAttribute('aria-valuetext',/2026-09-23.*\+2\.35%/);
+      await page.setViewportSize({width:390,height:844});
+      await expect(chart).toHaveAttribute('aria-label','2026-09-23');
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    }finally{
+      await page.unroute(endpoint,response);
+    }
+  });
+  await check('beta-home-source-card-motion-and-drawer-fit',async()=>{
     await page.setViewportSize({width:1440,height:900});
     await page.goto(url+'/qa-beta-visual?mode=domain&scope=all&currency=KRW');
+    await expect(page.locator('[data-beta-root]')).toHaveAttribute('data-beta-ready','true');
+    const today=page.locator('[data-beta-card=today]');
+    const contribution=page.locator('[data-beta-card=contribution]');
+    for (const card of [today,contribution,page.locator('[data-beta-card=structure]')]) {
+      await card.hover();
+      await expect(card).toHaveCSS('transform','matrix(1.006, 0, 0, 1.006, 0, -6)');
+    }
+    const map=page.locator('[data-beta-card=heatmap]');
+    const cell=map.locator('[data-row-index="1"][data-cell-index="3"]');
+    const neighbor=map.locator('[data-row-index="1"][data-cell-index="4"]');
+    await cell.scrollIntoViewIfNeeded();
+    const hit=await cell.boundingBox(),neighborHit=await neighbor.boundingBox();
+    await cell.hover();
+    await expect.poll(async()=>{
+      const active=await cell.evaluate(el=>parseFloat(getComputedStyle(el,'::before').right));
+      const pressed=await neighbor.evaluate(el=>parseFloat(getComputedStyle(el,'::before').left));
+      return active < -3 && Math.abs(active + pressed) < .18;
+    }).toBe(true);
+    assert.deepEqual(await cell.boundingBox(),hit);
+    assert.deepEqual(await neighbor.boundingBox(),neighborHit);
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await expect.poll(()=>cell.evaluate(el=>getComputedStyle(el,'::before').right)).toBe('0px');
+    const allocation=page.locator('[data-beta-card=structure]');
+    await allocation.hover();
+    await expect(allocation).toHaveCSS('transform','none');
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    const dialog=page.getByRole('dialog');
+    const panel=dialog.locator('[data-beta-panel]');
+    const structure=page.getByRole('button',{name:'포트 구조 확대',exact:true});
+    await structure.click();
+    await expect(panel).toHaveCSS('width','464px');
+    await page.keyboard.press('Escape');
+    await expect(structure).toBeFocused();
+    const history=page.getByRole('button',{name:'추이 상세',exact:true});
+    await history.click();
+    await expect(panel).toHaveCSS('width','1120px');
+    const modes=dialog.getByRole('group',{name:'추이 지표',exact:true});
+    await modes.getByRole('button',{name:'수익률',exact:true}).press('Enter');
+    await expect(modes.getByRole('button',{name:'평가액',exact:true})).toHaveAttribute('aria-pressed','true');
+    await expect(modes.getByRole('button',{name:'수익률',exact:true})).toHaveAttribute('aria-pressed','true');
+    await expect(dialog.locator('input[type=date]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(history).toBeFocused();
+    await page.setViewportSize({width:320,height:780});
+    await history.click();
+    await expect.poll(() => panel.evaluate(node => {
+      const {left,right,width}=node.getBoundingClientRect();
+      return left>=5 && right<=innerWidth-5 && width>=innerWidth-34;
+    })).toBe(true);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await page.keyboard.press('Escape');
+    await expect(history).toBeFocused();
+  });
+  await check('beta-composition-motion-keyboard',async()=>{
+    await page.setViewportSize({width:1440,height:900});
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.goto(url+'/qa-beta-visual?mode=domain&scope=all&currency=KRW');
+    await expect(page.locator('[data-beta-root]')).toHaveAttribute('data-beta-ready','true');
     await page.getByRole('button',{name:'현재 평가액',exact:true}).click();
     const bar=page.getByRole('dialog').locator('[data-composition-bar]');
     const segment=bar.getByRole('button',{name:/KODEX 200/});await segment.hover();

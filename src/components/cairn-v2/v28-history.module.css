@@ -1,0 +1,95 @@
+.history {
+  --value-line:#a35f49;
+  --return-line:#477a8d;
+  --plot-label:#4b6270;
+  --plot-grid:rgba(75,97,112,.13);
+  --plot-surface:rgba(234,241,243,.72);
+  --plot-depth:rgba(174,197,208,.16);
+  min-width:0;
+  color:var(--v16-ink);
+}
+:global([data-home-theme=dark]) .history {
+  --value-line:#efb697;
+  --return-line:#a4ccda;
+  --plot-label:#a7bdc9;
+  --plot-grid:rgba(170,194,208,.13);
+  --plot-surface:rgba(27,43,55,.78);
+  --plot-depth:rgba(63,100,119,.15);
+}
+.heading {display:flex;align-items:center;min-height:44px;gap:6px;margin-bottom:5px}
+.heading h2 {margin:0 auto 0 0;font:400 18px/1.35 Jua,SUIT,sans-serif;letter-spacing:-.025em}
+.history .metrics[data-cairn-choice] {display:flex;flex:none;gap:1px;padding:0;background:transparent}
+.history .metrics button[data-cairn-button] {
+  display:inline-flex;align-items:center;gap:5px;min-height:44px;min-width:44px;
+  padding:5px 9px;border:0;border-radius:22px;background:transparent;
+  color:var(--v16-ink);font:600 12px/1.2 SUIT,sans-serif;white-space:nowrap;
+}
+.history .metrics button[aria-pressed=true] {background:var(--v16-surface)}
+.metrics i {width:9px;border-top:2px solid var(--value-line)}
+.metrics [data-history-metric=return] i {border-top:2px dashed var(--return-line)}
+.history .expand {display:grid;place-items:center;flex:none;min-height:44px;min-width:36px;padding:0;color:var(--plot-label)}
+.surface {
+  min-width:0;padding:10px 13px;
+  background:radial-gradient(ellipse 90% 85% at 86% 90%,var(--plot-depth),transparent 78%),var(--plot-surface);
+  border:1px solid var(--plot-grid);border-radius:36px/27px;
+  box-shadow:inset 0 1px 0 #ffffff2b,0 10px 28px #23374406;
+}
+.toolbar {min-width:0;display:flex;align-items:flex-start;justify-content:space-between;gap:6px 10px;flex-wrap:wrap;min-height:58px}
+.toolbar [data-cairn-choice] {display:flex;gap:0;padding:0;background:transparent}
+.toolbar [data-cairn-choice] button[data-cairn-button] {
+  min-height:44px;min-width:44px;padding:5px 6px;border:1px solid transparent;
+  border-radius:19px;background:transparent;color:var(--plot-label);font:500 12px SUIT,sans-serif;white-space:nowrap;
+}
+.toolbar [data-cairn-choice] button[aria-pressed=true] {border-color:var(--plot-grid);color:var(--v16-ink)}
+.reading {min-width:0;max-width:100%;display:grid;gap:4px;color:var(--plot-label);font:500 12px/1.4 SUIT,sans-serif}
+.amounts {display:flex;align-items:baseline;flex-wrap:wrap;gap:1px 12px}
+.amounts strong {color:var(--v16-ink);font:400 28px/1.12 Jua,SUIT,sans-serif;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+.amounts strong[data-return-reading] {color:var(--return-line);font:550 14px/1.2 SUIT,sans-serif}
+.amounts small {margin-left:4px;color:var(--plot-label);font:500 12px/1.4 SUIT,sans-serif;letter-spacing:0}
+.plot {position:relative;min-width:0;height:242px;isolation:isolate}
+.plot svg {display:block;width:100%;height:100%;touch-action:pan-y pinch-zoom;cursor:crosshair}
+.plot svg:focus-visible {outline:2px solid var(--v16-fall);outline-offset:2px;border-radius:12px}
+.axis,.dates {fill:var(--plot-label);color:var(--plot-label);font:500 11px SUIT,sans-serif;font-variant-numeric:tabular-nums}
+.dates {position:relative;height:16px;margin-top:3px}
+.dates span {position:absolute;transform:translateX(-50%);white-space:nowrap}
+.grid,.guide {stroke:var(--plot-grid);stroke-dasharray:2 5;pointer-events:none}
+.guide {stroke:var(--plot-label);opacity:.42}
+.trace {fill:none;stroke:currentColor;stroke-width:2.1px;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.valueLine {color:var(--value-line)}
+.returnLine {color:var(--return-line)}
+.returnLine .trace {stroke-dasharray:4 5}
+.plot circle {fill:currentColor}
+.plot .dot {stroke:var(--v16-surface);stroke-width:1.5}
+.empty {position:absolute;inset:0;display:grid;place-items:center;color:var(--plot-label);pointer-events:none}
+.help {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.dateInput {display:flex;align-items:center;gap:8px;min-height:44px;color:var(--plot-label);font:500 12px SUIT,sans-serif}
+.dateInput input {min-height:40px;width:140px;max-width:100%;color:var(--v16-ink);background:transparent;border:0;border-bottom:1px solid var(--plot-grid);font:inherit}
+.note {margin:8px 0 0;color:var(--plot-label);font:400 12px/1.6 SUIT,sans-serif}
+.history[data-v28-history=detail] .surface {border:0;box-shadow:none}
+.history[data-v28-history=detail] .heading {justify-content:flex-end;margin-bottom:1px}
+.history[data-v28-history=detail] .plot {height:clamp(242px,44dvh,360px)}
+.history[data-v28-history=detail] .amounts strong:not([data-return-reading]) {font:530 clamp(25px,3.5vw,39px)/1.2 SUIT,sans-serif}
+@media(max-width:760px) {
+  .heading {margin:0 10px 0;gap:7px}
+  .surface {border:0;border-radius:0;background:transparent;box-shadow:none;padding:5px 0 0}
+  .toolbar {padding-inline:5px;min-height:54px}
+  .plot {height:266px}
+  .history .expand {min-width:30px}
+  .history[data-v28-history=home] .surface {display:grid}
+  .history[data-v28-history=home] .toolbar {display:contents}
+  .history[data-v28-history=home] .reading {grid-row:1;margin:0 14px 7px}
+  .history[data-v28-history=home] .plot {grid-row:2}
+  .history[data-v28-history=home] .dates {grid-row:3}
+  .history[data-v28-history=home] .metrics[data-cairn-choice] {gap:7px;background:transparent}
+  .history[data-v28-history=home] .metrics[data-cairn-choice] [data-cairn-button] {
+    padding:5px 3px;border-bottom:1px solid transparent;border-radius:0;color:var(--plot-label);background:transparent;box-shadow:none
+  }
+  .history[data-v28-history=home] .metrics[data-cairn-choice] [data-cairn-button][aria-pressed=true] {border-bottom:1px solid var(--v16-ink);color:var(--v16-ink);background:transparent}
+  .history[data-v28-history=home] .toolbar [data-cairn-choice] {grid-row:4;justify-self:center;margin-top:5px;gap:5px;background:transparent}
+  .history[data-v28-history=home] .toolbar [data-cairn-button] {padding-inline:9px;background:transparent}
+  .history[data-v28-history=home] .toolbar [data-cairn-button][aria-pressed=true] {background:var(--v16-control);box-shadow:inset 0 1px 0 #ffffff1a}
+}
+@media(max-width:350px) {
+  .plot {height:236px}
+  .toolbar [data-cairn-choice] button[data-cairn-button] {padding-inline:3px}
+}

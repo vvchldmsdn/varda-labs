@@ -1,5 +1,6 @@
 /* V16's final neutral glass, including the solid fallback for reduced effects. */
 dialog.root {
+  --drawer-width: 464px;
   --drawer-bg: #e9eff2;
   --drawer-glass: linear-gradient(145deg, #f1f4f5d9, #eaf0f3c9 52%, #e1e8ecde);
   --drawer-fg: var(--v16-ink, #2b414f);
@@ -19,7 +20,11 @@ dialog.root {
   --cairn-ui-muted: var(--drawer-muted);
   color: var(--drawer-fg);
   font-family: SUIT, "Cairn Sans", sans-serif;
+  overflow: clip;
 }
+dialog.root[data-drawer-kind="value"] { --drawer-width: 536px; }
+dialog.root:is([data-drawer-kind="today"],[data-drawer-kind="contributors"],[data-drawer-kind="drift"]) { --drawer-width: 568px; }
+dialog.root:is([data-drawer-kind="contribution"],[data-drawer-kind="simulation"]) { --drawer-width: 600px; }
 :global([data-home-theme="dark"]) dialog.root {
   --drawer-bg: #263641;
   --drawer-glass: linear-gradient(145deg, #2d404de8, #263641db 58%, #23313eea);
@@ -35,7 +40,7 @@ dialog.root [data-beta-panel] {
   --inset: 16px;
   position: fixed;
   inset: var(--inset) var(--inset) var(--inset) auto;
-  width: min(464px, calc(100% - 2 * var(--inset)));
+  width: min(var(--drawer-width), calc(100% - 2 * var(--inset)));
   height: calc(100dvh - 2 * var(--inset));
   max-height: none;
   border: 1px solid var(--drawer-line);
@@ -58,8 +63,12 @@ dialog.root .scrim {
   background: #172a351d;
   backdrop-filter: none;
 }
+.clip {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
 .header {
-  height: 74px;
+  min-height: 74px;
   display: flex;
   align-items: center;
   gap: 11px;
@@ -67,10 +76,13 @@ dialog.root .scrim {
 }
 .header h2 {
   font:
-    400 23px/1.1 Jua,
+    400 23px/1.2 Jua,
     SUIT,
     sans-serif;
   margin: 0;
+  min-width: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 .header svg {
   flex: none;
@@ -92,12 +104,16 @@ dialog.root .scrim {
   padding: 0;
 }
 .root [data-beta-panel] .scroll {
-  height: calc(100% - 74px);
+  height: auto;
+  min-height: 0;
   width: auto;
   min-width: 0;
   margin: 0;
   padding: 5px 22px 22px;
   overflow-x: clip;
+  scrollbar-gutter: stable;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 .scroll [data-detail-kind] {
   padding: 0;
@@ -108,6 +124,17 @@ dialog.root .scrim {
 }
 .scroll [data-history-plot] {
   min-width: 0;
+}
+.scroll [data-cairn-metric] > dd:first-of-type {
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: no-preference) and (hover:hover) and (pointer:fine) {
+  .root[data-reduced=false] [data-dialog-close] svg {
+    transition: transform 240ms cubic-bezier(.2,0,.38,.9);
+  }
+  .root[data-reduced=false] [data-dialog-close]:hover svg {
+    transform: rotate(90deg);
+  }
 }
 .root[data-reduced="true"] [data-v16-page] {
   animation: none;
@@ -124,6 +151,30 @@ dialog.root .scrim {
     padding: 5px 16px 18px;
   }
 }
+dialog.root[data-graph-panel] [data-beta-panel] {
+  inset:0;
+  margin:auto;
+  width:min(1120px,calc(100% - 48px));
+  height:min(700px,calc(100dvh - 40px));
+  border-radius:42px/32px;
+  transform-origin:center;
+  box-shadow:inset 0 1px 0 #ffffff7a,0 28px 90px #162f4530,0 3px 14px #172d4214;
+}
+dialog.root[data-graph-panel] .header {padding-inline:30px 70px}
+dialog.root[data-graph-panel] [data-beta-panel] .scroll {padding:2px 30px 14px}
+@media (min-width:601px) and (max-width:900px) {
+  dialog.root[data-graph-panel] [data-beta-panel] {width:calc(100% - 24px)}
+}
+@media (max-width:600px) {
+  dialog.root[data-graph-panel] [data-beta-panel] {
+    width:calc(100% - 12px);
+    height:calc(100dvh - 20px);
+    border-radius:29px/23px;
+  }
+  dialog.root[data-graph-panel] .header {min-height:70px;padding:13px 62px 10px 15px}
+  dialog.root[data-graph-panel] .header>svg {display:none}
+  dialog.root[data-graph-panel] [data-beta-panel] .scroll {padding:3px 13px 8px}
+}
 @media (prefers-reduced-motion: reduce) {
   dialog.root[data-reduced="false"] [data-beta-panel] {
     background: var(--drawer-bg);
@@ -139,17 +190,33 @@ dialog.root .scrim {
   position: relative;
   display: grid;
   grid-template-columns: repeat(var(--tabs), minmax(0, 1fr));
+  clip-path: inset(-5px 0 0);
 }
-.tabs:before {
-  content: "";
+.selection {
   z-index: -1;
   position: absolute;
-  inset: 0 auto 0 0;
+  inset: 0 auto 0 calc(var(--selected) * 100% / var(--tabs));
   width: calc(100% / var(--tabs));
   background: var(--joined);
   border-radius: 20px 20px 0 0 / 14px 14px 0 0;
-  transform: translateX(calc(var(--selected) * 100%));
-  transition: transform 0.23s ease;
+  transform-origin: left center;
+  pointer-events: none;
+}
+.selection::before,
+.selection::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+}
+.selection::before {
+  right: 100%;
+  background: radial-gradient(circle at 0 0, transparent 13.7px, var(--joined) 14px);
+}
+.selection::after {
+  left: 100%;
+  background: radial-gradient(circle at 100% 0, transparent 13.7px, var(--joined) 14px);
 }
 .tabs button {
   color: inherit;
@@ -170,21 +237,19 @@ dialog.root .scrim {
   border-radius: 0 0 24px 24px / 0 0 18px 18px;
   min-width: 0;
   padding: 12px;
+  overflow-x: clip;
+  position: relative;
+}
+.outgoing {
+  position:absolute;
+  inset:12px 12px auto;
+  overflow:hidden;
+  pointer-events:none;
+  user-select:none;
 }
 .enterPage {
   min-width: 0;
   overflow-wrap: anywhere;
-  animation: enter-page 0.22s ease-out;
-}
-@keyframes enter-page {
-  from {
-    opacity: 0.6;
-    transform: translateX(calc(var(--direction) * 12px));
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
 }
 .scroll [data-detail-kind] .context {
   margin: 0 0 16px;
@@ -263,15 +328,4 @@ dialog.root .scrim {
   background: transparent;
   margin-bottom: 12px;
   cursor: pointer;
-}
-@media (prefers-reduced-motion: reduce) {
-  .tabs:before {
-    transition: none;
-  }
-  .enterPage {
-    animation: none;
-  }
-}
-.root[data-reduced="true"] .tabs:before {
-  transition: none;
 }

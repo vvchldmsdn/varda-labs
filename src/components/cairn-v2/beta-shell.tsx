@@ -137,7 +137,8 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
       </header> : <V16Navigation items={purposeDestinations.map(item=>({label:item.label, href:
         context.mode !== "domain" && (item.label === "분석" || item.label === "계획") ? originalHref(item.original,context) : readHref(purposeHref(item))}))}
         dark={dark} toggleTheme={toggle} onDetail={onHomeDetail} onHoldings={onHomeHoldings} scope={openScope} settings={openSettings}
-        scopeLabel={selectedScope.label} currency={context.currency} scopeOpen={!!scopeOrigin} settingsOpen={!!settingsOrigin} tradeHref={tradeHref} />}
+        scopeLabel={selectedScope.label} currency={context.currency} scopeOpen={!!scopeOrigin} settingsOpen={!!settingsOrigin} tradeHref={tradeHref}
+        labHref={context.mode === "domain" ? readHref(labHref(context, {})) : originalHref("/investment-lab", context)} />}
       {!workspace && readView?.domain && (readView.domain.valueState !== "ready" || readUnavailable) && <CairnStatus as="p" role="status" data-read-state={readView.domain.state} className={styles.readStatus}>{readUnavailable ? "일부 자료를 불러오지 못했어요. 다시 조회해 주세요." : readView.domain.message}</CairnStatus>}
       {readUnavailable && <CairnButton variant="bare" className={styles.continueLink} type="button" onClick={() => router.refresh()}>조회 다시 시도</CairnButton>}
       {readView?.domain?.state === "unauthorized" && <CairnButton type="button" variant="bare" className={styles.continueLink}

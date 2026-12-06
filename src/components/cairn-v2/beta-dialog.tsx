@@ -5,8 +5,10 @@ import tokens from "./ui/tokens.module.css";
 import motionStyles from "./dialog-motion.module.css";
 import drawer from "./v16-drawer.module.css";
 import { ChevronLeft, Layers2, X } from "lucide-react";
+import { CairnMark } from "@/components/brand-logo";
 import { dialogMotion, panelTransformAtRect } from "./dialog-motion";
 import { useBetaPreferences } from "./beta-provider";
+import type { CardKind } from "./card-definition";
 
 export type ExpansionOrigin = { rect: DOMRect; trigger: HTMLElement };
 let lockCount = 0;
@@ -37,6 +39,7 @@ export function BetaDialog({
   homeMotion = false,
   compactScope = false,
   v16 = false,
+  drawerKind,
   onBack,
 }: {
   children: ReactNode;
@@ -47,6 +50,7 @@ export function BetaDialog({
   homeMotion?: boolean;
   compactScope?: boolean;
   v16?: boolean;
+  drawerKind?: CardKind;
   onBack?: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -58,6 +62,7 @@ export function BetaDialog({
   const closeRef = useRef(onClosed);
   const finishCloseRef = useRef<(() => void) | null>(null);
   const { reduceEffects } = useBetaPreferences();
+  const graph = v16 && (drawerKind === "history" || drawerKind === "heatmap");
   const cancelAnimations = useCallback(() => {
     for (const animation of animationsRef.current) {
       animation.onfinish = null;
@@ -97,10 +102,12 @@ export function BetaDialog({
     const rect = origin.trigger.isConnected
       ? (origin.trigger.closest("[data-beta-card]")?.getBoundingClientRect() ?? origin.rect)
       : origin.rect;
-    const timing = homeMotion && CSS.supports("animation-timing-function", dialogMotion.homeClose.easing) ? dialogMotion.homeClose : popover ? dialogMotion.popoverClose : dialogMotion.close;
-    panel.style.willChange = "transform, opacity";
+    const timing = graph ? dialogMotion.graphClose : v16 ? dialogMotion.drawerClose
+      : homeMotion && CSS.supports("animation-timing-function", dialogMotion.homeClose.easing) ? dialogMotion.homeClose
+      : popover ? dialogMotion.popoverClose : dialogMotion.close;
+    panel.style.willChange = v16 && !graph ? "transform" : "transform, opacity";
     const panelAnimation = panel.animate(
-      [current, { transform: v16 ? "translateX(calc(100% + 16px))" : homeMotion ? `translateY(${popover ? -6 : 10}px) scale(.98)` : panelTransformAtRect(target, rect), opacity: 0 }],
+      [current, { transform: graph ? "translateY(14px) scale(.985)" : v16 ? "translateX(calc(100% + 16px))" : homeMotion ? `translateY(${popover ? -6 : 10}px) scale(.98)` : panelTransformAtRect(target, rect), opacity: v16 && !graph ? 1 : 0 }],
       { ...timing, fill: "forwards" },
     );
     const scrimAnimation = scrim.animate([{ opacity: currentScrimOpacity }, { opacity: 0 }], {
@@ -109,7 +116,7 @@ export function BetaDialog({
     });
     animationsRef.current = [panelAnimation, scrimAnimation];
     panelAnimation.onfinish = finish;
-  }, [cancelAnimations, homeMotion, origin, popover, reduceEffects, v16]);
+  }, [cancelAnimations, graph, homeMotion, origin, popover, reduceEffects, v16]);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current!;
@@ -153,16 +160,18 @@ export function BetaDialog({
     if (content) observer?.observe(content);
     const target = panel.getBoundingClientRect();
     if (!reduceEffects && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const timing = homeMotion && CSS.supports("animation-timing-function", dialogMotion.homeOpen.easing) ? dialogMotion.homeOpen : popover ? dialogMotion.popoverOpen : dialogMotion.open;
-      panel.style.willChange = "transform, opacity";
+      const timing = graph ? dialogMotion.graphOpen : v16 ? dialogMotion.drawerOpen
+        : homeMotion && CSS.supports("animation-timing-function", dialogMotion.homeOpen.easing) ? dialogMotion.homeOpen
+        : popover ? dialogMotion.popoverOpen : dialogMotion.open;
+      panel.style.willChange = v16 && !graph ? "transform" : "transform, opacity";
       const panelAnimation = panel.animate(
         [
-          { transform: v16 ? "translateX(calc(100% + 16px))" : homeMotion ? `translateY(${popover ? -6 : 18}px) scale(${popover ? .98 : .97})` : panelTransformAtRect(target, origin.rect), opacity: homeMotion ? 0 : 0.3 },
+          { transform: graph ? "translateY(22px) scale(.975)" : v16 ? "translateX(calc(100% + 16px))" : homeMotion ? `translateY(${popover ? -6 : 18}px) scale(${popover ? .98 : .97})` : panelTransformAtRect(target, origin.rect), opacity: graph ? .72 : v16 ? 1 : homeMotion ? 0 : 0.3 },
           { transform: "none", opacity: 1 },
         ],
         timing,
       );
-      const scrimAnimation = scrim.animate([{ opacity: 0 }, { opacity: 1 }], timing);
+      const scrimAnimation = scrim.animate([{ opacity: 0 }, { opacity: 1 }], v16 ? { duration: 280, easing: "cubic-bezier(.2,0,.38,.9)" } : timing);
       animationsRef.current = [panelAnimation, scrimAnimation];
       panelAnimation.onfinish = () => {
         panel.style.willChange = "";
@@ -213,6 +222,8 @@ export function BetaDialog({
       className={`${styles.dialog} ${styles.scope} ${tokens.scope} ${motionStyles.motionDialog} ${v16 ? drawer.root : ""}`}
       data-compact-scope={compactScope || undefined}
       data-home-motion={v16 ? "drawer" : homeMotion ? popover ? "popover" : "modal" : undefined}
+      data-drawer-kind={v16 ? drawerKind : undefined}
+      data-graph-panel={graph || undefined}
       data-reduced={reduceEffects}
       aria-label={label}
       onCancel={(event) => {
@@ -252,9 +263,11 @@ export function BetaDialog({
         className={`${popover ? styles.glassPanel : styles.paperPanel} ${motionStyles.panel}`}
         data-beta-panel
       >
-        <div className={styles.panelClip}>
+        <div className={`${styles.panelClip} ${v16 ? drawer.clip : ""}`}>
           {v16 && <header className={drawer.header}>
-            {onBack ? <button type="button" aria-label="이전 화면" onClick={onBack}><ChevronLeft size={16} aria-hidden /></button> : <Layers2 size={17} aria-hidden />}
+            {onBack ? <button type="button" aria-label="이전 화면" onClick={onBack}><ChevronLeft size={16} aria-hidden /></button>
+              : drawerKind === "structure" ? <CairnMark width={24} height={24} data-structure-panel-stones />
+              : <Layers2 size={17} aria-hidden />}
             <h2>{label}</h2>
           </header>}
           <button
@@ -267,7 +280,7 @@ export function BetaDialog({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             {v16 ? <X size={17} aria-hidden /> : <img src="/cairn-v2/figma/75-108-83e03.svg" width="16" height="16" alt="" />}
           </button>
-          <div className={`${styles.panelScroll} ${v16 ? drawer.scroll : ""}`}>{children}</div>
+          <div data-beta-panel-scroll className={`${styles.panelScroll} ${v16 ? drawer.scroll : ""}`}>{children}</div>
         </div>
       </div>
     </dialog>

@@ -3,7 +3,7 @@
 import { Button as CairnButton } from "@/components/cairn-ui";
 import { Fragment } from "react";
 
-import { Banknote, ChartNoAxesCombined, ChevronDown, Clock3, Grid2X2, Info, Landmark, Leaf, Moon, Sun, Wallet } from "lucide-react";
+import { Banknote, ChartNoAxesCombined, ChevronDown, Clock3, FlaskConical, Grid2X2, Info, Landmark, Leaf, Moon, Sun, Wallet } from "lucide-react";
 import { RecoveryJourneyLink as Link } from "@/components/recovery/recovery-return";
 import { CairnMark } from "@/components/brand-logo";
 import { useI18n } from "@/components/i18n/locale-provider";
@@ -23,15 +23,15 @@ type Props = {
   onDetail?: (kind: CardKind, trigger: HTMLElement) => void;
   onHoldings?: (trigger: HTMLElement) => void;
   scopeLabel: string; currency: string; dark: boolean; toggleTheme: () => void;
-  settingsOpen: boolean; scopeOpen: boolean; settings: (button: HTMLButtonElement) => void;
+  settingsOpen: boolean; scopeOpen: boolean; settings: (button: HTMLButtonElement) => void; labHref: string;
   scope: (button: HTMLButtonElement) => void; tradeHref?: string;
 };
 
-export function V16Navigation({ items, onDetail, onHoldings, scopeLabel, currency, dark, toggleTheme, settingsOpen, scopeOpen, settings, scope, tradeHref }: Props) {
+export function V16Navigation({ items, onDetail, onHoldings, scopeLabel, currency, dark, toggleTheme, settingsOpen, scopeOpen, settings, scope, tradeHref, labHref }: Props) {
   const { t } = useI18n();
   const links = (pills: boolean) => items.map(item => {
     const {icon: Icon, en, detail: kind} = menu[item.label];
-    const label = t(item.label, en);
+    const label = item.label === "계획" ? t("추가 투자", "Additional investment") : t(item.label, en);
     const content = <><Icon size={16} aria-hidden="true" /><span>{label}</span></>;
     if (!pills && item.label === "자산" && onHoldings) {
       return <Fragment key={item.label}>
@@ -39,9 +39,16 @@ export function V16Navigation({ items, onDetail, onHoldings, scopeLabel, currenc
         <CairnButton variant="bare" type="button" className={css.mobileAssetLink} aria-haspopup="dialog" onClick={event => onHoldings(event.currentTarget)}>{content}</CairnButton>
       </Fragment>;
     }
-    return pills && kind && onDetail
+    if (!pills && item.label === "계획" && onDetail) return <Fragment key={item.label}>
+      <Link className={css.desktopAnalysis} href={item.href} prefetch={false} aria-label={label} title={label}>{content}</Link>
+      <CairnButton variant="bare" type="button" className={css.mobileAssetLink} aria-haspopup="dialog" onClick={event => onDetail("contribution", event.currentTarget)}>{content}</CairnButton>
+    </Fragment>;
+    const link = pills && kind && onDetail
       ? <CairnButton variant="bare" key={item.label} type="button" aria-haspopup="dialog" onClick={e => onDetail(kind, e.currentTarget)}>{content}</CairnButton>
-      : <Link key={item.label} href={item.href} prefetch={false} aria-label={label} title={label} aria-current={item.label === "홈" ? "page" : undefined}>{content}</Link>;
+      : <Link key={item.label} className={!pills && item.label === "분석" ? css.desktopAnalysis : undefined} href={item.href} prefetch={false} aria-label={label} title={label} aria-current={item.label === "홈" ? "page" : undefined}>{content}</Link>;
+    if (item.label !== "분석") return link;
+    const labLabel = t("투자 랩", "Investment lab");
+    return <Fragment key={item.label}>{link}<Link href={labHref} prefetch={false} aria-label={labLabel} title={labLabel}><FlaskConical size={16} aria-hidden="true"/><span>{labLabel}</span></Link></Fragment>;
   });
   return <>
     <aside className={css.rail} aria-label="목적별 내비게이션">
