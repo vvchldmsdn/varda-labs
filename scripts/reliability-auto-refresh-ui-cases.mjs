@@ -60,7 +60,7 @@ export async function runAutoRefreshUiCases({admin,browser,owner,identityToken,u
         if(surface==='beta') {
           // The initial value is server-rendered. Exercise a real control so
           // focus events are tested after client handlers have hydrated.
-          await page.getByRole('button',{name:'현재 평가액 확대',exact:true}).click();
+          await visible().getByRole('button',{name:'현재 평가액',exact:true}).click();
           await expect(page.getByRole('dialog')).toBeVisible();
           await page.keyboard.press('Escape');
           await expect(page.getByRole('dialog')).toHaveCount(0);
