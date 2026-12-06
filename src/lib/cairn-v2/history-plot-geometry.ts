@@ -29,13 +29,13 @@ export function historyCurve(points: readonly PlotPoint[]) {
   })].join(" ");
 }
 
-export type PlotReading = { date: string; value: number | null; segment?: string | null; live?: boolean; estimated?: boolean; basisDate?: string | null };
+export type PlotReading = { date: string; value: number | null; segment?: string | null; live?: boolean; estimated?: boolean; basisDate?: string | null; partial?: boolean };
 
 export function historyPlotRuns(rows: readonly PlotReading[]) {
   const runs: PlotReading[][] = [];
   let run: PlotReading[] | undefined;
   for (const row of rows) {
-    if (row.value === null || !Number.isFinite(row.value) || row.live) {
+    if (row.value === null || !Number.isFinite(row.value) || row.live || row.partial) {
       run = undefined;
       continue;
     }

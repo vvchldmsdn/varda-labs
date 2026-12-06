@@ -25,9 +25,10 @@ type Props = {
   scopeLabel: string; currency: string; dark: boolean; toggleTheme: () => void;
   settingsOpen: boolean; scopeOpen: boolean; settings: (button: HTMLButtonElement) => void; labHref: string;
   scope: (button: HTMLButtonElement) => void; tradeHref?: string;
+  researchTitle?: string;
 };
 
-export function V16Navigation({ items, onDetail, onHoldings, scopeLabel, currency, dark, toggleTheme, settingsOpen, scopeOpen, settings, scope, tradeHref, labHref }: Props) {
+export function V16Navigation({ items, onDetail, onHoldings, scopeLabel, currency, dark, toggleTheme, settingsOpen, scopeOpen, settings, scope, tradeHref, labHref, researchTitle }: Props) {
   const { t } = useI18n();
   const links = (pills: boolean) => items.map(item => {
     const {icon: Icon, en, detail: kind} = menu[item.label];
@@ -40,15 +41,19 @@ export function V16Navigation({ items, onDetail, onHoldings, scopeLabel, currenc
       </Fragment>;
     }
     if (!pills && item.label === "계획" && onDetail) return <Fragment key={item.label}>
-      <Link className={css.desktopAnalysis} href={item.href} prefetch={false} aria-label={label} title={label}>{content}</Link>
+      <Link className={css.desktopAnalysis} href={item.href} prefetch={false} aria-label={label} title={label} onClick={event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        onDetail("contribution", event.currentTarget);
+      }}>{content}</Link>
       <CairnButton variant="bare" type="button" className={css.mobileAssetLink} aria-haspopup="dialog" onClick={event => onDetail("contribution", event.currentTarget)}>{content}</CairnButton>
     </Fragment>;
     const link = pills && kind && onDetail
       ? <CairnButton variant="bare" key={item.label} type="button" aria-haspopup="dialog" onClick={e => onDetail(kind, e.currentTarget)}>{content}</CairnButton>
-      : <Link key={item.label} className={!pills && item.label === "분석" ? css.desktopAnalysis : undefined} href={item.href} prefetch={false} aria-label={label} title={label} aria-current={item.label === "홈" ? "page" : undefined}>{content}</Link>;
+      : <Link key={item.label} className={!pills && item.label === "분석" ? css.desktopAnalysis : undefined} href={item.href} prefetch={false} aria-label={label} title={label} aria-current={item.label === "홈" && !researchTitle ? "page" : undefined}>{content}</Link>;
     if (item.label !== "분석") return link;
     const labLabel = t("투자 랩", "Investment lab");
-    return <Fragment key={item.label}>{link}<Link href={labHref} prefetch={false} aria-label={labLabel} title={labLabel}><FlaskConical size={16} aria-hidden="true"/><span>{labLabel}</span></Link></Fragment>;
+    return <Fragment key={item.label}>{link}<Link href={labHref} prefetch={false} aria-label={labLabel} title={labLabel} aria-current={researchTitle ? "page" : undefined}><FlaskConical size={16} aria-hidden="true"/><span>{labLabel}</span></Link></Fragment>;
   });
   return <>
     <aside className={css.rail} aria-label="목적별 내비게이션">
@@ -61,12 +66,12 @@ export function V16Navigation({ items, onDetail, onHoldings, scopeLabel, currenc
       <nav className={css.pills} aria-label="홈 바로가기">{links(true)}</nav>
       <div className={css.actions}>
         <CairnButton variant="bare" type="button" className={css.theme} onClick={toggleTheme} aria-label={dark ? t("라이트 모드로 전환","Use light mode") : t("다크 모드로 전환","Use dark mode")} aria-pressed={dark}>{dark ? <Sun size={16} /> : <Moon size={16} />}</CairnButton>
-        <V16QuoteButton />
+        {!researchTitle && <V16QuoteButton />}
         <CairnButton variant="bare" type="button" className={css.settings} aria-label={t("화면 설정","Display settings")} aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={e=>settings(e.currentTarget)}><Info size={17} /></CairnButton>
       </div>
     </header>
     <section className={css.welcome}>
-      <h1><span className={css.desktopTitle}>{t("나의 투자,", "My portfolio,")} <span>{t("한눈에.", "at a glance.")}</span></span><span className={css.mobileTitle}>{t("내 투자자산", "My investments")}</span></h1>
+      <h1>{researchTitle ?? <><span className={css.desktopTitle}>{t("나의 투자,", "My portfolio,")} <span>{t("한눈에.", "at a glance.")}</span></span><span className={css.mobileTitle}>{t("내 투자자산", "My investments")}</span></>}</h1>
       <CairnButton variant="bare" className={css.scopeButton} type="button" aria-label={scopeLabel+" · "+currency+" 조회 범위"} aria-expanded={scopeOpen} aria-haspopup="dialog" onClick={e=>scope(e.currentTarget)}>
         <Landmark size={14} /><span>{scopeLabel}</span><small>{currency}</small><ChevronDown size={12}/>
       </CairnButton>

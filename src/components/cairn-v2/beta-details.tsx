@@ -29,6 +29,7 @@ import evidence from "./reused/holding-evidence.module.css";
 import { dataIssueLabel } from "@/lib/data-issue-presentation";
 import { originalCurrentComposition } from "@/lib/cairn-v2/current-value-presentation";
 import { compositionPriceTime } from "@/lib/current-investment-composition";
+import { instrumentAllocationColor } from "@/components/portfolio/allocation-colors";
 
 function StructureDetail({
   view,
@@ -51,10 +52,10 @@ function StructureDetail({
   const formatAmount = (amount: number | string | null) => compositionRequested
     ? amount === null ? "—" : Number(amount).toLocaleString("ko-KR", {maximumFractionDigits:context.currency === "USD" ? 2 : 0})
     : displayMoney(amount === null ? null : Number(amount), context.currency);
-  const rows = compositionRequested ? composition?.positions.flatMap((row, index) => row.value === null || row.displayWeightPct === null ? [] : [{
+  const rows = compositionRequested ? composition?.positions.flatMap(row => row.value === null || row.displayWeightPct === null ? [] : [{
     ...row, amount: row.value, weightPct: row.displayWeightPct, targetPct: null,
-    color: workspace ? ["#f29579","#b0bcaa","#d9bd97","#78929e","#a499aa"][index % 5] : ["#ef5a32", "#343932", "#cca17b", "#8c9f89", "#697f8c"][index % 5],
-  }]) ?? [] : view.rows.map(row => ({...row,amount:row.valueKrw,manuallyEntered:false}));
+    color: instrumentAllocationColor(row),
+  }]) ?? [] : view.rows.map(row => ({...row,color:instrumentAllocationColor(row),amount:row.valueKrw,manuallyEntered:false}));
   const excluded = compositionRequested ? composition?.positions.filter(row=>row.value === null) ?? [] : view.domain?.excluded ?? [];
   const amount = compositionRequested ? composition?.amount ?? null : view.rows.length ? view.totalKrw : null;
   const stateText = compositionRequested ? !composition ? "현재 평가를 불러오지 못했어요. 다시 조회해 주세요." : !composition.counts.positions ? "보유 자산 없음" : null
@@ -264,6 +265,7 @@ function StructureDetail({
       </div>
       {(view.domain || onTargetDrift) && (
         <ActionGroup label="목표비중 더 살펴보기"><Link
+          data-structure-drift-link
           prefetch={false}
           href={betaReadHref(
             betaHref("/beta", context) + "#beta-target-drift",
@@ -318,14 +320,23 @@ export function BetaDetail({
     return betaReadHref(href, epoch);
   };
   const headingRef = useRef<HTMLElement>(null);
+  const previousKind = useRef(kind);
   const focusTarget = kind === "drift" && !!onTargetDrift;
   useLayoutEffect(() => {
-    if (focusTarget)
+    if (focusTarget) {
+      const scroller = headingRef.current?.closest<HTMLElement>("[data-beta-panel-scroll]");
+      if (scroller) scroller.scrollTop = 0;
       headingRef.current
         ?.closest("dialog")
         ?.querySelector<HTMLButtonElement>("[data-dialog-close]")
         ?.focus({ preventScroll: true });
-  }, [focusTarget]);
+    } else if (kind === "structure" && previousKind.current === "drift") {
+      const link = headingRef.current?.querySelector<HTMLElement>("[data-structure-drift-link]");
+      link?.scrollIntoView({ block: "nearest" });
+      link?.focus({ preventScroll: true });
+    }
+    previousKind.current = kind;
+  }, [focusTarget, kind]);
   const implemented = kind === "history" || kind === "structure";
   return (
     <section ref={headingRef} className={styles.detailContent} data-detail-kind={kind}>
@@ -340,7 +351,7 @@ export function BetaDetail({
         <HistoryDetail v16={v16} view={view} context={context} historyRead={historyRead} onAllAccounts={onAllHistoryAccounts} />
       ) : v16 && kind === "structure" ? (
         <V16JoinedTabs label="포트 구조" value={structureTab} onChange={setStructureTab} items={[{key:"current",label:"현재 비중"},{key:"target",label:"목표 비중"}]}>
-          {structureTab === "current" ? <StructureDetail workspace={false} view={view} context={context} /> : <TargetDetail view={view} />}
+          {structureTab === "current" ? <StructureDetail workspace={false} view={view} context={context} onTargetDrift={onTargetDrift} /> : <TargetDetail view={view} />}
         </V16JoinedTabs>
       ) : kind === "structure" ? (
         <StructureDetail workspace={workspace} view={view} context={context} onTargetDrift={onTargetDrift} />

@@ -94,6 +94,7 @@ export function buildContributionOrderResult(strategy: ReadyContribution, basis:
   return {
     strategy, revised, constraints: projection?.constraints ?? [], unusedAmountKrw: projection?.unusedAmountKrw ?? null,
     newBudgetTargetKrw: amounts?.policy.version.endsWith("_v10") ? null : amounts?.newBudgetKrw ?? null,
+    newFundingUsedKrw: completeSizing && !projection?.constraints.includes("missing_order_data") ? projection?.newFundingUsedKrw ?? null : null,
     netSaleProceedsKrw: projection?.netSaleProceedsKrw ?? null,
     rows, sizing, orderBudgetKrw, remainingOrderBudgetKrw, plannedPrincipalKrw,
     settlementPrincipalKrw, settlementFeesKrw, saleFees, deferredSales, useCashLimits,

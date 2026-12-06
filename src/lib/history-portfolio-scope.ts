@@ -35,6 +35,8 @@ export type PortfolioGroupHistoryRawRow = Readonly<{
   source: string;
   rowKind: "derived" | "partial";
   derivedFromAccounts: readonly string[];
+  valuationCoverage: "complete" | "partial";
+  valuationAccounts: readonly string[];
   cashValue: null;
   investedAmount: null;
   totalCost: string | null;
@@ -136,6 +138,8 @@ function aggregateGroup(
     account: scopeKey,
     source: rows[0]!.source,
     rowKind: complete ? "derived" : "partial",
+    valuationCoverage: marketValue.complete ? "complete" as const : "partial" as const,
+    valuationAccounts: [...new Set(rows.filter(row => finiteNumber(row.marketValueKrw) !== null).map(row => row.account))].sort(),
     derivedFromAccounts: Object.freeze(
       [...new Set(rows.map((row) => row.account))].sort(),
     ),

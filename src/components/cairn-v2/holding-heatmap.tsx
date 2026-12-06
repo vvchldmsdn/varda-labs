@@ -4,7 +4,7 @@ import { instrumentLabel } from "@/lib/instrument-display";
 import {useRef,useState,useSyncExternalStore,type CSSProperties,type KeyboardEvent} from 'react';
 import type {BetaView} from '@/lib/cairn-v2/read-contract';
 import type {PortfolioDashboardHeatmapCell} from '@/lib/cairn-v2/heatmap-model';
-import {eventNumber} from '@/lib/cairn-v2/event-display';
+import {eventNumber,summaryChangePercent,summaryWon} from '@/lib/cairn-v2/event-display';
 import {Button, ChoiceGroup} from '@/components/cairn-ui';
 import styles from './holding-heatmap.module.css';
 import { HeatmapCellPopover } from './heatmap-cell-popover';
@@ -16,7 +16,6 @@ function subscribeWidth(callback: () => void) {
  media.addEventListener('change', callback);
  return () => media.removeEventListener('change', callback);
 }
-const signed=(value:number|null)=>value===null?'—':(value>0?'+':'')+eventNumber(value);
 const basisLabel=(cell:PortfolioDashboardHeatmapCell)=>cell.basis==='live_price'?'가격 등락률':cell.basis==='unit_value'?'단위 평가 변동률':cell.basis==='market_value'?'평가액 변동률':cell.basis==='live_movement'?'현재 평가액 변동률':'변동률 비교 불가';
 // Selection/arrow-key behavior and color scale are a limited port of the original
 // components/home/holding-movement-heatmap.tsx; no data fetching or graph engines.
@@ -41,6 +40,8 @@ export function HoldingHeatmap({view,compact=false,maxDates,adaptive=false}:{vie
  const selection=chosenRow>=0&&chosenDate>=0?{row:chosenRow,cell:chosenDate}:null;
  const selectedRow=selection?history.rows[selection.row]:null;
  const selectedCell=selectedRow&&selection?selectedRow.cells[selection.cell]:null;
+ const popup=compact && anchor && anchor.key===readKey && anchor.row===selection?.row && anchor.cell===selection.cell ? anchor : null;
+ const inlineCell=popup ? null : selectedCell;
  function choose(row:number,cell:number,button?:HTMLButtonElement){
    if(!read?.history || !history.rows[row] || !dates[cell]) return;
    setDraft({key:read.scopeKey,holdingId:history.rows[row].holdingId,date:dates[cell]});
@@ -58,7 +59,7 @@ export function HoldingHeatmap({view,compact=false,maxDates,adaptive=false}:{vie
   const row=history.rows[rowIndex],cell=row.cells[cellIndex];
   if(!cell)return <span key={row.holdingId+':'+history.dates[cellIndex]}/>;
   const selected=selection?.row===rowIndex&&selection.cell===cellIndex;
-  return <button key={row.holdingId+':'+cell.date} type="button" className={styles.cell} data-heatmap-cell data-heat-face={vertical?`${cellIndex}:${rowIndex}`:`${rowIndex}:${cellIndex}`} data-row-index={rowIndex} data-cell-index={cellIndex} data-change-basis={cell.basis} aria-label={instrumentLabel(row)+' · '+row.account+' · '+(read?.currentDate===cell.date?'현재 ':'')+cell.date+' · '+basisLabel(cell)+' '+signed(cell.changePct)+(cell.changePct===null?'':'%')} aria-pressed={selected} tabIndex={selected||(!selection&&rowIndex===0&&cellIndex===0)?0:-1} onClick={event=>choose(rowIndex,cellIndex,event.currentTarget)} onKeyDown={event=>move(event,rowIndex,cellIndex)} style={heatmapStyle(cell)}><span>{cell.changePct===0?'0':cell.changePct===null?!compact?'—':null:selected?eventNumber(cell.changePct):null}</span></button>;
+  return <button key={row.holdingId+':'+cell.date} type="button" className={styles.cell} data-heatmap-cell data-heat-face={vertical?`${cellIndex}:${rowIndex}`:`${rowIndex}:${cellIndex}`} data-row-index={rowIndex} data-cell-index={cellIndex} data-change-basis={cell.basis} aria-label={instrumentLabel(row)+' · '+row.account+' · '+(read?.currentDate===cell.date?'현재 ':'')+cell.date+' · '+basisLabel(cell)+' '+summaryChangePercent(cell.changePct)} aria-pressed={selected} tabIndex={selected||(!selection&&rowIndex===0&&cellIndex===0)?0:-1} onClick={event=>choose(rowIndex,cellIndex,event.detail ? event.currentTarget : undefined)} onKeyDown={event=>move(event,rowIndex,cellIndex)} style={heatmapStyle(cell)}><span>{cell.changePct===0?'0':cell.changePct===null?!compact?'—':null:selected?summaryChangePercent(cell.changePct):null}</span></button>;
  }
  return <div className={styles.surface} data-compact={compact} data-heatmap-state={read.state}>
   {!compact&&<div className={styles.toolbar}><p className={styles.caption}>종목별 평가 변동 · KRW</p><ChoiceGroup label="종목 흐름 기간" appearance="segmented">{[7,14,31].map(value=><Button key={value} variant="selection" type="button" aria-pressed={days===value} onClick={()=>{setDays(value);setDraft(null);}}>{value===31?'전체':`${value}일`}</Button>)}</ChoiceGroup></div>}
@@ -81,11 +82,11 @@ export function HoldingHeatmap({view,compact=false,maxDates,adaptive=false}:{vie
    </div>
   </div>
   {!compact&&<div className={styles.legend}><span>하락 <i className={styles.down}/></span><span>0 <i/></span><span>상승 <i className={styles.up}/></span><span>비교 불가 <i className={styles.missing}/></span></div>}
-  <div className={styles.readout} data-empty={compact&&!selectedCell} aria-live="polite">{selectedRow&&selectedCell?<><p><strong>{instrumentLabel(selectedRow)}</strong> · {selectedRow.account} · {selectedCell.date===read.currentDate?'현재 ':''}{selectedCell.date}<button type="button" onClick={()=>setDraft(null)} aria-label="히트맵 선택 해제">×</button></p><p>{basisLabel(selectedCell)} <strong>{signed(selectedCell.changePct)}{selectedCell.changePct===null?'':'%'}</strong>{selectedCell.changePct===null?' · 비교 자료 없음':''}</p>{!compact&&<dl className={styles.facts}>{[['평가액',selectedCell.marketValueKrw],['평가액 변화',selectedCell.changeKrw],['가격 영향',selectedCell.priceChangeKrw],['환율 영향',selectedCell.fxChangeKrw]].map(([name,value])=><div key={String(name)}><dt>{name}</dt><dd>{eventNumber(value as number|null)} KRW</dd></div>)}</dl>}</>:compact?null:<p>종목·날짜를 선택해 자세히 볼 수 있어요.</p>}</div>
+  <div className={styles.readout} data-empty={compact&&!inlineCell} aria-live="polite">{selectedRow&&inlineCell?<><p><strong>{instrumentLabel(selectedRow)}</strong> · {selectedRow.account} · {inlineCell.date===read.currentDate?'현재 ':''}{inlineCell.date}<button type="button" onClick={()=>setDraft(null)} aria-label="히트맵 선택 해제">×</button></p><p>{basisLabel(inlineCell)} <strong>{summaryChangePercent(inlineCell.changePct)}</strong>{inlineCell.changePct===null?' · 비교 자료 없음':''}</p>{!compact&&<dl className={styles.facts}>{[['평가액',inlineCell.marketValueKrw],['평가액 변화',inlineCell.changeKrw],['가격 영향',inlineCell.priceChangeKrw],['환율 영향',inlineCell.fxChangeKrw]].map(([name,value])=><div key={String(name)}><dt>{name}</dt><dd title={eventNumber(value as number|null)}>{summaryWon(value as number|null)}</dd></div>)}</dl>}</>:compact?null:<p>종목·날짜를 선택해 자세히 볼 수 있어요.</p>}</div>
   {(compact||read.state==='partial')&&<p className={styles.caption} role="status">{compact?'KRW 기준':''}{read.state==='partial'?(compact?' · 일부 비교 자료 없음':'일부 날짜의 비교 자료가 없습니다.'):''}</p>}
   {!compact&&<details className={styles.evidence}><summary>날짜·수치의 근거</summary><p>{read.message} · 저장 KRW와 현재 평가를 구분하며 표시 통화로 재환산하지 않습니다. 평가액 변화는 투자 수익률과 다릅니다.</p><p>최근 최대 31일 · 다음 날 오전 7시에 저장한 값을 전날 마감으로 표시합니다.</p>{selectedCell&&<p>원본 비율 {selectedCell.changePct===null?'—':String(selectedCell.changePct)}% · {basisLabel(selectedCell)} · {selectedCell.date===read.currentDate?'현재 평가':'저장 기록'}</p>}</details>}
-  {compact && anchor && selection && anchor.key === readKey && anchor.row === selection.row && anchor.cell === selection.cell && selectedRow && selectedCell &&
-    <HeatmapCellPopover key={anchor.press} anchor={anchor.button} name={instrumentLabel(selectedRow)} account={selectedRow.account} cell={selectedCell} basis={basisLabel(selectedCell)} />}
+  {popup && selectedRow && selectedCell &&
+    <HeatmapCellPopover key={popup.press} anchor={popup.button} name={instrumentLabel(selectedRow)} account={selectedRow.account} cell={selectedCell} basis={basisLabel(selectedCell)} />}
  </div>;
 }
 const subscribeStatic = () => () => {};

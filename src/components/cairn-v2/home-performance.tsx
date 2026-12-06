@@ -16,7 +16,7 @@ import { buildCycleForSnapshotDate } from "@/lib/snapshots/market-calendar";
 import { useBetaPreferences } from "./beta-provider";
 import styles from "./beta.module.css";
 
-type Read = { status: "ready" | "loading" | "empty" | "error"; data: PeriodPerformance | null; message?: [string, string]; retryable?: boolean; limitedHistory?: boolean };
+type Read = { status: "ready" | "loading" | "empty" | "error"; data: PeriodPerformance | null; message?: [string, string]; retryable?: boolean; limitedHistory?: boolean; needsAccount?: boolean };
 const Context = createContext<(Read & { retry: () => void }) | null>(null);
 export const usePeriodPerformance = () => useContext(Context);
 const pending: Read = { status: "loading", data: null };
@@ -138,7 +138,7 @@ export function HomePerformanceProvider({ view, context, read, showReturn = fals
   const data = current?.data ? visiblePerformance(review ? reviewedPerformance(current.data, review) : current.data, period) : null;
   let state = current ?? pending;
   if (!authorized || readingAll) state = pending;
-  else if (group) state = { status: "error", data: null, message: ["기간 수익률을 볼 계좌를 선택해 주세요.", "Select an account to view period returns."] };
+  else if (group) state = { status: "error", data: null, needsAccount: true, message: ["이 범위에서는 수익률을 비교할 수 없어요.", "Returns cannot be compared in this scope."] };
   else if (rangeUnavailable) state = { status: "error", data: null, message: ["10년이 넘는 기록이에요. 더 짧은 기간을 선택해 주세요.", "Select a shorter period for histories over ten years."] };
   else if (!start) state = { status: "empty", data: null, message: ["기간을 정할 수 있는 평가 기록이 없어요.", "No dated valuations are available for this period."] };
   else if (current?.status === "ready") state = { ...current, data, limitedHistory };
@@ -147,11 +147,19 @@ export function HomePerformanceProvider({ view, context, read, showReturn = fals
   return <Context.Provider value={active ? { ...state, retry } : null}>{children}</Context.Provider>;
 }
 
-export function PerformanceStatus() {
+export function PerformanceStatus({ className, empty = false, onSelectAccount }: {
+  className?: string; empty?: boolean; onSelectAccount?: ((trigger: HTMLButtonElement) => void) | null;
+} = {}) {
   const read = usePeriodPerformance();
   const { t } = useI18n();
-  return <Status as="div" role="status" className={styles.empty}>
-    {read?.message ? t(...read.message) : t("거래와 평가 기록을 확인하고 있어요.", "Checking trades and valuations.")}
+  const mixed = read?.data?.basis === "mixed";
+  const choose = (mixed || read?.needsAccount) && onSelectAccount;
+  return <Status as="div" role="status" className={className ?? styles.empty}>
+    {mixed ? t("평가 기준이 다른 계좌를 함께 보고 있어요.", "These accounts use different valuation bases.")
+      : read?.message ? t(...read.message)
+      : empty ? t("수익률을 계산할 거래·평가 기록이 부족해요.", "There are insufficient trade or valuation records.")
+      : t("수익률 확인 중", "Checking returns")}
+    {choose && <Button type="button" variant="bare" onClick={event => choose(event.currentTarget)}>{t("계좌 선택", "Select account")}</Button>}
     {read?.retryable && <Button type="button" variant="bare" onClick={read.retry}>{t("다시 조회", "Retry")}</Button>}
   </Status>;
 }

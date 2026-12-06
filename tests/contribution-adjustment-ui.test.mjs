@@ -139,7 +139,7 @@ describe("contribution assumption display", () => {
     const [{ContributionFundingBar}] = await importUiWithPorts(["src/components/cairn-v2/contribution-funding-bar.tsx"], {});
     for (const showLeadingBuys of [true, false]) {
       const bar = renderToStaticMarkup(createElement(ContributionFundingBar, {result:preview, basis, showLeadingBuys}));
-      assert.equal(headline(bar), "매도대금이 들어오면 100원 2개 종목 매수 예정");
+      assert.equal(headline(bar), "예상 총매수 원금 100원 2개 종목 매수 예정");
       assert.doesNotMatch(bar, /data-funding-amount|<dd>0원<\/dd>/);
       assert.match(bar, /<summary>[\s\S]*?예상 환전[\s\S]*?20원 → \$0\.02[\s\S]*?<\/summary>/);
       assert.match(bar, /12\.01 00:30 KST/);
@@ -185,7 +185,7 @@ describe("contribution assumption display", () => {
       }))};
       for (const showLeadingBuys of [true,false]) {
         const bar = renderToStaticMarkup(createElement(ContributionFundingBar,{result:preview,basis,showLeadingBuys}));
-        assert.equal(headline(bar), shares ? "매도대금이 들어오면 " + target + "원 1개 종목 매수 예정" : "결제 전 예상 매수액 0원");
+        assert.equal(headline(bar), shares ? "예상 총매수 원금 " + target + "원 1개 종목 매수 예정" : "예상 총매수 원금 0원");
         assert.doesNotMatch(bar, /data-funding-amount/);
         if (showLeadingBuys && shares) assert.ok(bar.includes("결제 후 " + shares + "주"));
         if (secondSale) assert.match(bar, /현금화할 매도대금 · Test · 50원/);
@@ -224,7 +224,7 @@ describe("contribution assumption display", () => {
     for (const showLeadingBuys of [true,false]) {
       const bar = renderToStaticMarkup(createElement(ContributionFundingBar,{result:preview,basis,showLeadingBuys}));
       assert.match(bar,/결제 후 매수 수수료 1,000원/);
-      assert.equal(headline(bar),"매도대금이 들어오면 99,000원 1개 종목 매수 예정");
+      assert.equal(headline(bar),"예상 총매수 원금 99,000원 1개 종목 매수 예정");
     }
     const detail = renderToStaticMarkup(createElement(ContributionOrderPreview,{preview,basis,formatWon:n => n+"원",onIncludeCash(){}}));
     assert.match(detail,/매도 수수료<\/dt><dd>500원/);
@@ -311,7 +311,7 @@ describe("contribution assumption display", () => {
     const detail = renderToStaticMarkup(createElement(ContributionFundingBar, { result, basis }));
     const home = renderToStaticMarkup(createElement(ContributionFundingBar, { result, basis, showLeadingBuys: true }));
     for (const html of [home, detail]) {
-      assert.equal(headline(html), "결제 전 예상 매수액 0원");
+      assert.equal(headline(html), "예상 총매수 원금 0원");
       assert.match(visibleText(html), /예산과 비중 상한을 지키는 예상 매수 수량을 찾지 못했어요/);
       assert.match(visibleText(html), /주문 후 잔액 800원/);
       assert.match(visibleText(html), /전략 유보금 200원/);

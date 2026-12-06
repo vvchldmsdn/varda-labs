@@ -6,7 +6,7 @@ import { PortfolioText, usePortfolioText } from "@/components/portfolio/portfoli
 import { useState, type CSSProperties } from "react";
 import styles from "../portfolio-structure/allocation-ring.module.css";
 
-type Entry = Readonly<{ key: string; name: string; weightPct: number }>;
+type Entry = Readonly<{ key: string; name: string; weightPct: number; color?: string }>;
 const COLORS = ["#ef5a32", "#343932", "#cca17b", "#8c9f89", "#697f8c", "#c98e76", "#9a96a8", "#bbbcaa"];
 const TAU = Math.PI * 2;
 
@@ -27,7 +27,7 @@ export function PortfolioAllocationRing({ entries, selectedKey, onSelect, compos
       (angle, previous) => angle + previous.weightPct / total * TAU,
       -Math.PI / 2,
     );
-    return { ...entry, start, span, color: COLORS[index % COLORS.length] };
+    return { ...entry, start, span, color: entry.color ?? COLORS[index % COLORS.length] };
   });
 
   return (

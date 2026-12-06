@@ -27,6 +27,8 @@ export type PortfolioHistoryRawRow = {
   source: string;
   rowKind?: "stored" | "derived" | "partial";
   derivedFromAccounts?: readonly string[];
+  valuationCoverage?: "complete" | "partial";
+  valuationAccounts?: readonly string[];
   cashValue: string | null;
   investedAmount: string | null;
   totalCost: string | null;
@@ -47,6 +49,8 @@ export type PortfolioHistoryDisplayRow = {
   source: string;
   rowKind: "stored" | "derived" | "partial";
   derivedFromAccounts: string[];
+  valuationCoverage?: "complete" | "partial";
+  valuationAccounts?: string[];
   cashValue: number | null;
   investedAmount: number | null;
   totalCost: number | null;
@@ -141,6 +145,8 @@ function storedPortfolioRow(
     source: row.source,
     rowKind: row.rowKind ?? "stored",
     derivedFromAccounts: [...(row.derivedFromAccounts ?? [])],
+    ...(row.valuationCoverage && { valuationCoverage: row.valuationCoverage }),
+    ...(row.valuationAccounts && { valuationAccounts: [...row.valuationAccounts] }),
     cashValue: numberOrNull(row.cashValue),
     investedAmount: numberOrNull(row.investedAmount),
     totalCost: numberOrNull(row.totalCost),
@@ -213,6 +219,7 @@ function derivedAllPortfolioRow(
   );
   const totalCost = sumComplete(availableRows, (row) => numberOrNull(row.totalCost));
   const totalPnl = sumComplete(availableRows, (row) => numberOrNull(row.totalPnl));
+  const valuationAccounts = availableRows.filter(row => numberOrNull(row.totalMarketValue) !== null).map(row => row.account);
 
   return {
     snapshotDate: representative.snapshotDate,
@@ -224,6 +231,8 @@ function derivedAllPortfolioRow(
         ? "derived"
         : "partial",
     derivedFromAccounts: [...availableAccounts],
+    valuationCoverage: valuationAccounts.length === expectedAccounts.length ? "complete" : "partial",
+    valuationAccounts,
     cashValue: sumNullable(availableRows, (row) => row.cashValue),
     investedAmount: sumNullable(availableRows, (row) => row.investedAmount),
     totalCost,

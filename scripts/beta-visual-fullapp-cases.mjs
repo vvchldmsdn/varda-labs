@@ -112,6 +112,18 @@ export async function runBetaVisualCases({page,check,url,output}) {
         await expect(stock).toContainText('평가 단가');
         await stock.getByRole('button',{name:'이전 화면'}).click();
         await expect(holdingRows.first()).toBeFocused();
+        await page.setViewportSize({width,height:540});
+        const scroll=page.getByRole('dialog').locator('[data-beta-panel-scroll]');
+        const last=holdingRows.last();
+        await last.scrollIntoViewIfNeeded();
+        const listTop=await scroll.evaluate(el=>el.scrollTop);
+        assert.ok(listTop>0,'the short mobile viewport can scroll the full holdings list');
+        await last.click();
+        await expect.poll(()=>scroll.evaluate(el=>el.scrollTop)).toBe(0);
+        await stock.getByRole('button',{name:'이전 화면'}).click();
+        await expect(last).toBeFocused();
+        await expect.poll(()=>scroll.evaluate(el=>el.scrollTop)).toBe(listTop);
+        await page.setViewportSize({width,height});
         await page.keyboard.press('Escape');
         await expect(listTrigger).toBeFocused();
         await expect(assets.locator('[data-mobile-all-holdings]')).toHaveText('전체 8종목');
@@ -135,10 +147,13 @@ export async function runBetaVisualCases({page,check,url,output}) {
       const viewport=homeHeatmap.getByRole('region',{name:'종목 흐름 · 가로 탐색',exact:true});
       assert.equal(await viewport.evaluate(el=>el.scrollHeight<=el.clientHeight+1),true,'inline heatmap must show all holding rows without a nested vertical scroller');
       const firstDay=homeHeatmap.locator('[data-row-index="0"][data-cell-index="0"]');
+      const position=() => firstDay.evaluate(el => el.getBoundingClientRect().top + window.scrollY);
+      const beforeSelection=await position();
       await firstDay.click();
       const dailyPopover=page.getByRole('region',{name:'선택한 종목의 날짜별 변동',exact:true});
       await expect(dailyPopover).toContainText('가격 영향');
       await expect(dailyPopover).toContainText('환율 영향');
+      assert.ok(Math.abs(await position()-beforeSelection)<1,'selecting a heatmap cell does not move the matrix');
       await page.keyboard.press('Escape');
       await expect(dailyPopover).toBeHidden();
       await firstDay.focus();
@@ -369,6 +384,11 @@ export async function runBetaVisualCases({page,check,url,output}) {
     const structure=page.getByRole('button',{name:'포트 구조 확대',exact:true});
     await structure.click();
     await expect(panel).toHaveCSS('width','464px');
+    const drift=dialog.getByRole('link',{name:/목표와 얼마나 달라졌을까요/});
+    await drift.click();
+    await expect(dialog.locator('[data-detail-kind=drift]')).toBeVisible();
+    await dialog.getByRole('button',{name:'이전 화면'}).click();
+    await expect(drift).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(structure).toBeFocused();
     const history=page.getByRole('button',{name:'추이 상세',exact:true});
@@ -390,6 +410,39 @@ export async function runBetaVisualCases({page,check,url,output}) {
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await page.keyboard.press('Escape');
     await expect(history).toBeFocused();
+  });
+  await check('beta-v28-partial-valuation-and-unavailable-return',async()=>{
+    await page.setViewportSize({width:1440,height:900});
+    const endpoint='**/beta/api/history/period-attribution?*';
+    const mixed=async route=>{
+      const query=new URL(route.request().url()).searchParams;
+      const binding=route.request().headers()['x-cairn-display-binding'];
+      await route.fulfill({headers:{'X-Cairn-Display-Binding':binding},json:{
+        range:{start:query.get('start'),end:query.get('end')},currency:'KRW',basis:'mixed',points:[],gaps:[],
+      }});
+    };
+    await page.route(endpoint,mixed);
+    try {
+      await page.goto(url+'/qa-beta-visual?mode=domain&scope=all&currency=KRW&coverage=partial');
+      await expect(page.locator('[data-beta-root]')).toHaveAttribute('data-beta-ready','true');
+      const home=page.locator('[data-beta-card=history]');
+      await expect(home.locator('[data-history-partial=off-scale]')).toHaveCount(1);
+      await home.getByRole('button',{name:'추이 상세',exact:true}).click();
+      const panel=page.getByRole('dialog');
+      await panel.locator('input[type=date]').fill('2026-09-23');
+      await expect(panel.locator('[data-history-plot] svg')).toHaveAttribute('aria-valuetext',/2026-09-23 .*일부 평가 소계/);
+      await page.keyboard.press('Escape');
+      await home.getByRole('button',{name:'수익률',exact:true}).click();
+      await expect(home.locator('[data-history-series=value]')).toHaveCount(1);
+      await expect(home.getByText('평가 기준이 다른 계좌를 함께 보고 있어요.')).toBeVisible();
+      await home.getByRole('button',{name:'평가액',exact:true}).click();
+      await expect(home.locator('[data-history-series]')).toHaveCount(0);
+      await home.getByRole('button',{name:'계좌 선택',exact:true}).click();
+      await expect(page.getByRole('dialog',{name:'조회 범위',exact:true})).toBeVisible();
+      await page.keyboard.press('Escape');
+    } finally {
+      await page.unroute(endpoint,mixed);
+    }
   });
   await check('beta-composition-motion-keyboard',async()=>{
     await page.setViewportSize({width:1440,height:900});

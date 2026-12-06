@@ -18,6 +18,8 @@ import { formatNumber, formatPercent } from "./ui/format";
 import { instrumentLabel } from "@/lib/instrument-display";
 import { CompositionBar } from "@/components/portfolio/composition-bar";
 import { isManualValuationSource } from "@/lib/current-investment-composition";
+import { instrumentAllocationColor } from "@/components/portfolio/allocation-colors";
+import { formatLiveValuationTime } from "@/lib/cairn-v2/history-date";
 
 // Limited presentation reuse: portfolio overview's value hierarchy and the
 // original structure HoldingEvidenceTable/selected holding roles. All figures,
@@ -56,7 +58,7 @@ export function ValueDetail({ view, context }: { view: BetaView; context: BetaCo
     <section className={styles.composition} aria-label="투자자산 구성">
       <SectionHeading title="투자자산 구성"  />
       <div className={styles.ribbon} data-value-ribbon>
-        <CompositionBar label="투자자산 비중 · 종목 선택" entries={view.rows.map(row => ({key:row.key,label:instrumentLabel(row),share:row.weightPct,color:row.color}))}
+        <CompositionBar label="투자자산 비중 · 종목 선택" entries={view.rows.map(row => ({key:row.key,label:instrumentLabel(row),share:row.weightPct,color:instrumentAllocationColor(row)}))}
           selectedKey={selectedKey} hoveredKey={hoveredKey} onHover={setHoveredKey} onSelect={setSelectedKey} />
       </div>
       <div className={styles.explorer}>
@@ -82,7 +84,7 @@ export function ValueDetail({ view, context }: { view: BetaView; context: BetaCo
             <div><dt>수량</dt><dd>{snapshotDecimal(active.quantity)}<small>개</small></dd></div>
             <div><dt>{isManualValuationSource(active.priceSource) ? "직접 입력한 가격" : "원본 가격"}</dt><dd>{snapshotDecimal(active.currentPrice)}<small>{active.currency ?? "통화 미제공"}</small></dd></div>
             <div><dt>소계 내 비중</dt><dd title={String(active.weightPct) + "%"}>{active.weightPct.toFixed(2)}<small>%</small></dd></div>
-            <div className={styles.timestamp}><dt>{isCollectionPriceSource(active.priceSource) ? "시세 수집 시각" : "가격 관측"}</dt><dd>{(isCollectionPriceSource(active.priceSource) ? active.priceAsOf : active.priceAsOf) ?? "미제공"}</dd></div>
+            <div className={styles.timestamp}><dt>{isCollectionPriceSource(active.priceSource) ? "시세 수집 시각" : "가격 관측"}</dt><dd>{active.priceAsOf ? <time dateTime={active.priceAsOf} title={active.priceAsOf}>{formatLiveValuationTime(active.priceAsOf)}</time> : "미제공"}</dd></div>
           </dl>
         </section>}
       </div>

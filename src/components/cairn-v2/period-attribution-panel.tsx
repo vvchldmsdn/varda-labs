@@ -59,7 +59,15 @@ export function PeriodAttributionPanel({ scope, binding, receipt }: ReadContext)
 
 type ReadResult = { kind: "ready"; data: PeriodAttribution } | { kind: "error" | "session" };
 
-function PeriodRead({ range, scope, binding }: ReadContext & { range: PeriodAttributionRange }) {
+export function SelectedDateAttribution({ date, scope, binding, receipt }: ReadContext & { date: string }) {
+  const { t } = useI18n();
+  const lastClose = valuationDateForCutoff(liveHistoryDate(new Date()));
+  if (date > lastClose) return <p role="status">{t("마감 후 가격·환율 영향을 확인할 수 있어요.", "Price and FX attribution is available after the close.")}</p>;
+  if (scope.startsWith("portfolio:")) return <p role="status">{t("개별 계좌에서 가격·환율 영향을 볼 수 있어요.", "Select an account to view price and FX impact.")}</p>;
+  return <PeriodRead key={JSON.stringify([binding, receipt, scope, date])} range={{ start: date, end: date }} scope={scope} binding={binding} oneDay />;
+}
+
+function PeriodRead({ range, scope, binding, oneDay = false }: ReadContext & { range: PeriodAttributionRange; oneDay?: boolean }) {
   const { t } = useI18n();
   const [result, setResult] = useState<ReadResult | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -90,7 +98,7 @@ function PeriodRead({ range, scope, binding }: ReadContext & { range: PeriodAttr
     return () => controller.abort();
   }, [attempt, binding, end, scope, start]);
 
-  if (result?.kind === "ready") return <AttributionResult data={result.data} />;
+  if (result?.kind === "ready") return <AttributionResult data={result.data} oneDay={oneDay} />;
   return <div className={styles.status}>
     <p role="status">{!result ? t("기간 기록을 불러오고 있어요.", "Loading period records.") :
       result.kind === "session" ? t("계좌 연결이 바뀌었어요. 화면을 새로고침해 주세요.", "Your account connection changed. Refresh this page.") :
@@ -115,7 +123,7 @@ const reasons: Record<PeriodGapReason, [string, string]> = {
 const dateLabel = (value: string) => value.replaceAll("-", ".");
 const rangeLabel = ({ start, end }: PeriodAttributionRange) => start === end ? dateLabel(start) : dateLabel(start) + " – " + dateLabel(end);
 
-function AttributionResult({ data }: { data: PeriodAttribution }) {
+function AttributionResult({ data, oneDay }: { data: PeriodAttribution; oneDay: boolean }) {
   const { locale, t } = useI18n();
   const money = (value: number | null) => formatWon(value, locale);
   const partial = data.state === "partial";
@@ -132,7 +140,7 @@ function AttributionResult({ data }: { data: PeriodAttribution }) {
           <div data-factor="fx"><dt>{fxLabel}</dt><dd>{money(data.fxKrw)}</dd></div>
         </dl>
       </>}
-    <PeriodImpactChart days={data.days} />
+    {!oneDay && <PeriodImpactChart days={data.days} />}
     {!!data.gaps.length && <InfoDisclosure summary={t(`자료가 빠진 구간 · ${data.gaps.length}건`, `Missing records · ${data.gaps.length}`)} className={styles.disclosure}>
       <ul className={styles.gaps}>{data.gaps.map(gap => <li key={JSON.stringify([gap.start,gap.end,gap.account,gap.holding,gap.reason])}>
         <span>{rangeLabel(gap)}</span><div><strong>{t(...reasons[gap.reason])}</strong>

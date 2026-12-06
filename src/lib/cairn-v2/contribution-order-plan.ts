@@ -530,6 +530,7 @@ function settlementOrders(basis: ContributionOrderBasis, settings: ContributionO
 
   let future = protectedNew + [...proposed.values()].reduce((sum,amount) => sum+amount,0);
   let spent = 0, principal = 0, reservedKrw = 0, approximate = shared?.limited ?? (competing || !!jointObjective), relaxed = false;
+  let newFundingUsed = Decimal.from(0);
   const orders:SizedContributionOrder[] = [], conditionalBuys:SizedContributionOrder[] = [];
   const conversions:Conversion[] = [], settlementWallets:SettlementFunds[] = [];
   const accepted = new Set<string>();
@@ -560,6 +561,7 @@ function settlementOrders(basis: ContributionOrderBasis, settings: ContributionO
     if (remainingMinimum !== undefined) remainingMinimum -= (now?.principalKrw ?? 0) + (later?.principalKrw ?? 0);
     approximate ||= !!timingLimited;
     if (now) {
+      newFundingUsed = newFundingUsed.add(newCashDebit(now,usdKrw));
       orders.push(...now.orders);
       conversions.push(...conversion("immediate",group,now));
       spent += now.spentKrw;
@@ -569,6 +571,7 @@ function settlementOrders(basis: ContributionOrderBasis, settings: ContributionO
     }
     const remainder = basis.executionPolicy ? {...group.a} : emptyBalance();
     if (later) {
+      newFundingUsed = newFundingUsed.add(newCashDebit(later,usdKrw));
       accepted.add(group.key);
       conditionalBuys.push(...later.orders);
       conversions.push(...conversion("settlement",group,later));
@@ -593,13 +596,13 @@ function settlementOrders(basis: ContributionOrderBasis, settings: ContributionO
     return !!basis.executionPolicy || !row.prioritySale || accepted.has(contributionWalletAccount(row.walletKey));
   }), conditionalBuys, settlementWallets, reinvestmentRemainders:settlementWallets.filter(wallet => wallet.aMinor > 0)
     .map(({wallet,accountName,currency,aMinor}) => ({wallet,accountName,currency,minor:aMinor})),
-    reservedKrw, approximateReinvestment:approximate, immediateOrderBudgetKrw:budget-reservedKrw};
+    reservedKrw, newFundingUsedKrw:newFundingUsed.toNumber(), approximateReinvestment:approximate, immediateOrderBudgetKrw:budget-reservedKrw};
 }
 
 function invalidOrderPlan() {
   return {status:"invalid" as const, result:null, sales:[] as SettledSale[], conditionalBuys:[] as SizedContributionOrder[],
     settlementWallets:[] as SettlementFunds[], reinvestmentRemainders:[], conversions:[] as Conversion[],
-    immediateOrderBudgetKrw:0, approximateReinvestment:false, reservedKrw:0, relaxed:false};
+    immediateOrderBudgetKrw:0, approximateReinvestment:false, reservedKrw:0, newFundingUsedKrw:null, relaxed:false};
 }
 
 function sizePlan(basis: ContributionOrderBasis, settings: ContributionOrderSettings, previousSales?: ProjectedSales) {

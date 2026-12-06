@@ -21,7 +21,7 @@ function HoldingRows({rows, partial, open, restoredFocus}: {
   const { t } = useI18n();
   const restoreRef = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    if (restoredFocus) restoreRef.current?.focus();
+    if (restoredFocus) restoreRef.current?.focus({ preventScroll: true });
   }, [restoredFocus]);
   return <div className={css.rows}>{rows.map(row => {
     const description = row.fullName !== row.name ? row.fullName : [row.account, row.market].filter(Boolean).join(" · ");
@@ -98,7 +98,11 @@ export function MobileHoldingsDialog({origin, onClosed, ...props}: HoldingReadPr
   const [restored, setRestored] = useState<string | null>(null);
   const selected = rows.find(row => row.key === selection);
   const heading = useRef<HTMLHeadingElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const listScroll = useRef(0);
   useLayoutEffect(() => {
+    const scroller = (selection ? heading.current : list.current)?.closest<HTMLElement>("[data-beta-panel-scroll]");
+    if (scroller) scroller.scrollTop = selection ? 0 : listScroll.current;
     if (selection) heading.current?.focus({preventScroll:true});
   }, [selection]);
   return <BetaDialog v16 homeMotion origin={origin} onClosed={onClosed}
@@ -106,9 +110,12 @@ export function MobileHoldingsDialog({origin, onClosed, ...props}: HoldingReadPr
     onBack={selection ? () => { setRestored(selection); setSelection(null); } : undefined}>
     {selection ? <><h2 className={css.readerOnly} ref={heading} tabIndex={-1}>{selected?.name ?? t("종목 상세", "Holding details")}</h2>
       <HoldingFacts selected={selected} view={props.view} composition={props.composition}/></> :
-      <div className={css.fullList} data-mobile-holdings-list>
+      <div ref={list} className={css.fullList} data-mobile-holdings-list>
         <h3>{t("나의 자산들", "My assets")}{count != null && count > 0 && <small>{t(count + "개 종목", count + " holdings")}</small>}</h3>
-        {rows.length ? <HoldingRows rows={rows} partial={state === "partial"} restoredFocus={restored} open={row=>setSelection(row.key)}/> : <HoldingReadStatus state={state} className={css.empty}/>}
+        {rows.length ? <HoldingRows rows={rows} partial={state === "partial"} restoredFocus={restored} open={(row, button) => {
+          listScroll.current = button.closest<HTMLElement>("[data-beta-panel-scroll]")?.scrollTop ?? 0;
+          setSelection(row.key);
+        }}/> : <HoldingReadStatus state={state} className={css.empty}/>}
       </div>}
   </BetaDialog>;
 }

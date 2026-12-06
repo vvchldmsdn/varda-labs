@@ -69,6 +69,6 @@
   .matrix [data-heatmap-grid] {--heatmap-label-width:68px}
 }
 @media (prefers-reduced-motion: no-preference) {
-  .rows .row {transition:background-color 160ms,transform 160ms}
-  .rows .row:active {transform:scale(.985)}
+  :global([data-reduced=false]) .rows .row {transition:background-color 160ms,transform 160ms}
+  :global([data-reduced=false]) .rows .row:active {transform:scale(.985)}
 }

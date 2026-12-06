@@ -120,8 +120,6 @@
 .miniLegend button {max-width:100%;padding:3px 0;display:flex;align-items:center;gap:3px;text-align:left}
 .miniLegend button i {width:5px;height:5px;border-radius:50%;flex:none}
 .structureFoot {margin-top:auto;padding:12px 0 0;color:#fff;font-weight:500}
-.historyEvidence {margin-top:12px;border-top:1px solid var(--v16-line);color:var(--v16-muted);font:500 13px/1.5 SUIT,sans-serif}
-.historyEvidence>summary {cursor:pointer;min-height:44px;padding-block:12px}
 .dashboard .stat [data-compact] [data-impact]::before {content:none}
 .dashboard .stat [data-compact] [data-impact]>[data-tone] {color:var(--v16-muted);font-weight:500}
 .dashboard .leaders span>svg {display:inline;vertical-align:baseline}
@@ -179,6 +177,7 @@
 .stockDetail dl {margin-top:18px}
 .stockDetail dl>div {display:flex;justify-content:space-between;gap:10px;padding:8px 0}
 .stockDetail dd {overflow-wrap:anywhere;text-align:right}
+.stockDetail .performanceRecovery {display:inline-flex;align-items:center;min-height:44px;margin-top:8px;text-decoration:underline}
 .mobileOnly {display:none}
 .desktopChartValue {display:inline-flex;align-items:baseline;gap:4px;white-space:nowrap}
 .overview {grid-template-areas:"wealth stats" "quote stats" "performance stats";grid-template-rows:auto auto 1fr;row-gap:0}
