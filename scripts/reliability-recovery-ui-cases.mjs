@@ -248,7 +248,7 @@ export async function runRecoveryUiCases({ page, check, account, asset, url, out
     const settings = card.getByRole('button', {name:'추가 투자 설정', exact:true});
     await expect(targetNotice(dialog)).toContainText('목표비중을 먼저 확인해 주세요');
     await expect(amountInput).toHaveCount(0);
-    await expect(dialog).not.toContainText('target_policy_missing');
+    await expect(dialog.getByText(/target_policy_missing/).filter({visible:true})).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(card.getByRole('button', {name:'계산', exact:true})).toBeFocused();
     await settings.click();

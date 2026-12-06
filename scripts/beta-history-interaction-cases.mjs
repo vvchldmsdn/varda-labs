@@ -33,11 +33,15 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       await expect(page.locator("[data-beta-root]")).toHaveAttribute("data-beta-ready", "true");
       await page.evaluate(() => document.fonts.ready.then(() => true));
       const history = page.locator("[data-beta-card=history]");
-      const structure = page.locator("[data-beta-card=structure]");
+      const structureTrigger = width === 1440
+        ? page.getByRole("button", {name:"포트 구조 확대",exact:true})
+        : page.locator('[data-mobile-structure]');
+      const followingSection = page.locator(width === 1440 ? '[data-beta-card=heatmap]' : '[data-mobile-assets]');
+      await expect(followingSection).toBeVisible();
       const plot = history.locator("[data-history-plot] svg");
       const tip = history.getByRole("tooltip");
       // Measure layout without the card group's entrance transform or viewport scrolling.
-      const docY = () => structure.evaluate(el => {
+      const docY = () => followingSection.evaluate(el => {
         let top = 0;
         for (let node = el; node; node = node.offsetParent) top += node.offsetTop;
         return top;
@@ -78,20 +82,21 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       await plot.press("Escape");
       await expect(tip).toHaveCount(0);
       const dashboard = page.locator("[data-home-dashboard]");
-      const darkButton = page.getByRole("button", { name: "다크 모드로 전환" });
-      if (await darkButton.count()) await darkButton.click();
+      await page.getByRole("button", { name: "다크 모드로 전환" }).click();
       await expect(dashboard).toHaveAttribute("data-home-theme", "dark");
       if (width === 1440) {
-        const allocation = page.locator("[data-beta-card=contribution]").locator("..");
-        const heatmap = page.locator("[data-beta-card=heatmap]");
-        for (const panel of [structure, allocation, heatmap]) {
-          await page.mouse.move(0, 0);
-          const normal = (await panel.evaluate(luminancePair)).background;
-          await panel.hover({ position: { x: 12, y: 14 } });
-          await expect.poll(async () => (await panel.evaluate(luminancePair)).background).toBeLessThan(normal);
+        const calculate = page.locator('[data-beta-card=contribution]').getByRole('button', {name:'계산',exact:true});
+        const flowTrigger = followingSection.getByRole('button', {name:'종목 흐름 확대',exact:true});
+        for (const control of [structureTrigger, calculate, flowTrigger]) {
+          await control.hover();
+          await expect(control).toBeEnabled();
+          await page.keyboard.press('Tab');
+          await control.focus();
+          await expect(control).toBeFocused();
+          await expect(control).toHaveCSS('outline-style','solid');
         }
       }
-      await structure.locator("[data-expand]").click();
+      await structureTrigger.click();
       const facts = page.getByRole("dialog").locator("aside dl dt");
       await expect(facts.first()).toBeVisible();
       for (const label of await facts.all()) {
@@ -108,6 +113,7 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
         await choice.click();
       }
       await page.keyboard.press("Escape");
+      await expect(structureTrigger).toBeFocused();
       if (width === 1440) {
         await page.locator("[data-beta-card=today] [data-expand]").click();
         const loss = page.getByRole("dialog").locator("[data-tone=negative]").first();
