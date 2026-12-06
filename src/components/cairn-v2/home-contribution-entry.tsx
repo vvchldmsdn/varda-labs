@@ -4,18 +4,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { Button, Field, Form, Input } from "@/components/cairn-ui";
 import type { BetaContext } from "@/lib/cairn-v2/navigation";
-import { parseContributionInput } from "@/lib/cairn-v2/planning-contract";
+import { parseContributionInput, wonFromManwon } from "@/lib/cairn-v2/planning-contract";
 import type { BetaView } from "@/lib/cairn-v2/read-contract";
 import { ContributionHome } from "./home-contribution";
 import { HomeCard } from "./home-card";
 import styles from "./home-contribution.module.css";
-
-function wonFromManwon(value: string) {
-  const match = /^(\d+)(?:\.(\d{0,4}))?$/.exec(value.trim());
-  if (!match) return null;
-  const won = (match[1] + (match[2] ?? "").padEnd(4, "0")).replace(/^0+/, "") || "0";
-  return parseContributionInput(won).state === "ready" ? won : null;
-}
 
 export function ContributionEntry({ view, context, dirty, className, onCalculate, onView }: {
   view: BetaView; context: BetaContext; dirty: boolean;

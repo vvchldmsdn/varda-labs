@@ -1,0 +1,154 @@
+import { useMemo } from "react";
+import { createPortal } from "react-dom";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { instrumentLabel } from "@/lib/instrument-display";
+import { compositionPriceTime, type CurrentInvestmentComposition } from "@/lib/current-investment-composition";
+import { displayReadMoney, type BetaView } from "@/lib/cairn-v2/read-contract";
+import type { BetaCurrency } from "@/lib/cairn-v2/navigation";
+import { isKrxGoldManualInstrumentCandidate, KRX_GOLD_MANUAL_ASSET_BINDING } from "@/lib/market-data/manual-asset-price";
+import s from "./v16-home.module.css";
+import { BetaDialog, type ExpansionOrigin } from "./beta-dialog";
+
+function holdings(view: BetaView, currency: BetaCurrency, composition: CurrentInvestmentComposition | null, t: ReturnType<typeof useI18n>["t"]) {
+  const source = view.domain?.currentValuePresentation;
+  const targets = view.domain?.planning?.targets;
+  const targetMap = new Map(
+    targets?.state === "ready" && (!source || (source.kind === "legacy" && composition?.complete))
+      ? targets.rows.map((row) => [row.key, row.effectiveTargetPct])
+      : [],
+  );
+  const unit = currency === "KRW" ? t("원", " KRW") : " USD";
+  const timeLabels: Record<string, string> = { "수동 평가 기록일": "Manual valuation date", "종가 기준일": "Closing date", "시세 수집 시각": "Quote received", "가격 관측": "Price observed" };
+  const observations = source?.kind === "tracked"
+    ? new Map(source.evidence.current.positions.map(row => [row.id, row.observation]))
+    : null;
+  if (source)
+    return (composition?.positions ?? []).map((row, index) => {
+      const legacy = source.kind === "legacy" ? source.data.holdings[index] : null;
+      const observed = observations?.get(row.key);
+      const time = compositionPriceTime(row);
+      return {
+        key: row.key,
+        name: instrumentLabel(row),
+        fullName: row.name,
+        ticker: row.ticker ?? "",
+        account: row.account,
+        market: row.market,
+        weight: row.displayWeightPct,
+        target: targetMap.get(row.key) ?? null,
+        gold: legacy ? isKrxGoldManualInstrumentCandidate(legacy) : row.reason === "manual_gold" ||
+          (row.name === KRX_GOLD_MANUAL_ASSET_BINDING.name && row.market === "korea" && !row.ticker &&
+            row.currency === "KRW" && row.priceTimestampBasis === "stored_valuation" && row.manuallyEntered),
+        rawValue: row.value === null ? null : Number(row.value),
+        unit,
+        amount:
+          row.value === null
+            ? "—"
+            : Number(row.value).toLocaleString("ko-KR", { maximumFractionDigits: currency === "KRW" ? 0 : 2 }) + unit,
+        quantity: legacy?.quantity ?? observed?.quantity ?? null,
+        price: legacy?.currentPrice ?? observed?.price ?? null,
+        nativeCurrency: row.currency,
+        time: time.value,
+        timeLabel: t(time.label, timeLabels[time.label]),
+      };
+    });
+  return view.rows.map((row) => {
+    const amount = displayReadMoney(view, row.valueKrw, currency);
+    return {
+      key: row.key,
+      name: instrumentLabel(row),
+      fullName: row.name,
+      ticker: row.ticker ?? "",
+      account: row.account,
+      market: row.market,
+      weight: row.weightPct,
+      target: view.domain ? (targetMap.get(row.key) ?? null) : row.targetPct,
+      gold: false,
+      unit,
+      rawValue: row.valueKrw,
+      amount: amount === "—" ? amount : amount + unit,
+      quantity: row.quantity,
+      price: row.currentPrice,
+      nativeCurrency: row.currency,
+      time: row.priceAsOf,
+      timeLabel: t("가격 관측", "Price observed"),
+    };
+  });
+}
+
+export function percent(value: number | null) {
+  return value == null ? "—" : value.toLocaleString("ko-KR", { maximumFractionDigits: 2 }) + "%";
+}
+
+export type HoldingReadProps = {
+  view: BetaView;
+  currency: BetaCurrency;
+  composition: CurrentInvestmentComposition | null;
+};
+export type HoldingSummary = ReturnType<typeof holdings>[number];
+
+/** Keep the open drawer in the themed shell while responsive preview rows trade places. */
+export function HoldingDetailDialog({origin,onClosed,selected,view,composition}: Pick<HoldingReadProps,"view"|"composition"> & {
+  origin: ExpansionOrigin; onClosed: () => void; selected?: HoldingSummary;
+}) {
+  const {t} = useI18n();
+  const shell = origin.trigger.closest("[data-home-dashboard]") ?? origin.trigger.ownerDocument.body;
+  return createPortal(
+    <BetaDialog v16 homeMotion origin={origin} onClosed={onClosed} label={selected?.name ?? t("종목 상세","Holding details")}>
+      <HoldingFacts selected={selected} view={view} composition={composition}/>
+    </BetaDialog>,
+    shell
+  );
+}
+
+export function useHoldingRows({view, currency, composition}: HoldingReadProps) {
+  const { t } = useI18n();
+  return useMemo(() => holdings(view, currency, composition, t)
+    .sort((a, b) => (b.rawValue ?? -1) - (a.rawValue ?? -1)), [view, currency, composition, t]);
+}
+
+export function HoldingFacts({ selected, view, composition }: Pick<HoldingReadProps, "view" | "composition"> & {selected?: HoldingSummary}) {
+  const { t } = useI18n();
+  return (
+    <>
+    {selected ? (
+            <div className={s.stockDetail}>
+              <p>{[selected.fullName, selected.account, selected.market].filter(Boolean).join(" · ")}</p>
+              <span>{t("현재 평가액", "Current value")}</span>
+              <strong>{selected.amount}</strong>
+              <dl>
+                {[
+                  [
+                    t("보유 수량", "Quantity"),
+                    selected.quantity != null
+                      ? Number(selected.quantity).toLocaleString("ko-KR", { maximumFractionDigits: 8 })
+                      : "—",
+                  ],
+                  [
+                    t("평가 단가", "Price per unit"),
+                    Number(selected.price) > 0
+                      ? Number(selected.price).toLocaleString("ko-KR", { maximumFractionDigits: 6 }) +
+                        " " +
+                        (selected.nativeCurrency ?? "")
+                      : "—",
+                  ],
+                  [composition && !composition.complete ? t("확인 소계 내 비중", "Weight in confirmed subtotal") : t("현재 비중", "Weight"), percent(selected.weight)],
+                  [t("목표 비중", "Target"), percent(selected.target)],
+                  [selected.timeLabel, selected.time ?? "—"],
+                ].map(([label, value]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              {view.domain?.currentValuePresentation?.kind === "tracked" && selected.target == null && (
+                <p>{t("이 평가 기록에서 같은 계좌의 목표 설정을 확인할 수 없어요.", "This valuation does not identify a target for the same account.")}</p>
+              )}
+            </div>
+          ) : (
+            <p>{t("현재 조회 범위에서 이 종목을 확인할 수 없어요.", "This holding is unavailable in the selected scope.")}</p>
+          )}
+    </>
+  );
+}

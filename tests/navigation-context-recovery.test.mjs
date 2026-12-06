@@ -33,7 +33,10 @@ it('the beta home opens trade entry in the viewed account and currency, only whe
     'next/link': { default: link },
     'next/navigation': { usePathname: () => '/beta', useRouter: () => ({}) },
     '@/components/recovery/recovery-return': { RecoveryJourneyLink: link },
-    '@/components/home/portfolio-refresh-button': { PortfolioRefreshButton: () => null },
+    '@/components/home/portfolio-refresh-button': {
+      usePortfolioQuoteRefresh: () => ({ displayState:'idle', pending:false, busy:false }),
+      progressLabel: () => [], syncLabel: () => '',
+    },
     '@/components/cairn-v2/beta-provider': {
       useBetaReadFreshness: () => ({store:{pendingEpoch: () => epoch}}),
       useBetaExistingCrudAvailable: () => allowed, useBetaPreferences: () => ({}),

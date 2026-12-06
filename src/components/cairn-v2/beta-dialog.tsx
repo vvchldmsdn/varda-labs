@@ -3,6 +3,8 @@ import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import styles from "./beta.module.css";
 import tokens from "./ui/tokens.module.css";
 import motionStyles from "./dialog-motion.module.css";
+import drawer from "./v16-drawer.module.css";
+import { ChevronLeft, Layers2, X } from "lucide-react";
 import { dialogMotion, panelTransformAtRect } from "./dialog-motion";
 import { useBetaPreferences } from "./beta-provider";
 
@@ -34,6 +36,8 @@ export function BetaDialog({
   popover = false,
   homeMotion = false,
   compactScope = false,
+  v16 = false,
+  onBack,
 }: {
   children: ReactNode;
   label: string;
@@ -42,6 +46,8 @@ export function BetaDialog({
   popover?: boolean;
   homeMotion?: boolean;
   compactScope?: boolean;
+  v16?: boolean;
+  onBack?: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -94,7 +100,7 @@ export function BetaDialog({
     const timing = homeMotion && CSS.supports("animation-timing-function", dialogMotion.homeClose.easing) ? dialogMotion.homeClose : popover ? dialogMotion.popoverClose : dialogMotion.close;
     panel.style.willChange = "transform, opacity";
     const panelAnimation = panel.animate(
-      [current, { transform: homeMotion ? `translateY(${popover ? -6 : 10}px) scale(.98)` : panelTransformAtRect(target, rect), opacity: 0 }],
+      [current, { transform: v16 ? "translateX(calc(100% + 16px))" : homeMotion ? `translateY(${popover ? -6 : 10}px) scale(.98)` : panelTransformAtRect(target, rect), opacity: 0 }],
       { ...timing, fill: "forwards" },
     );
     const scrimAnimation = scrim.animate([{ opacity: currentScrimOpacity }, { opacity: 0 }], {
@@ -103,7 +109,7 @@ export function BetaDialog({
     });
     animationsRef.current = [panelAnimation, scrimAnimation];
     panelAnimation.onfinish = finish;
-  }, [cancelAnimations, homeMotion, origin, popover, reduceEffects]);
+  }, [cancelAnimations, homeMotion, origin, popover, reduceEffects, v16]);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current!;
@@ -116,6 +122,7 @@ export function BetaDialog({
     dialog.style.visibility = "hidden";
     dialog.showModal();
     const measure = () => {
+      if (v16) return; // The drawer follows the dynamic viewport and its content width in CSS.
       const mobile = window.innerWidth < 700;
       const width = popover
         ? Math.min(compactScope ? 256 : 362, window.innerWidth - 24)
@@ -150,7 +157,7 @@ export function BetaDialog({
       panel.style.willChange = "transform, opacity";
       const panelAnimation = panel.animate(
         [
-          { transform: homeMotion ? `translateY(${popover ? -6 : 18}px) scale(${popover ? .98 : .97})` : panelTransformAtRect(target, origin.rect), opacity: homeMotion ? 0 : 0.3 },
+          { transform: v16 ? "translateX(calc(100% + 16px))" : homeMotion ? `translateY(${popover ? -6 : 18}px) scale(${popover ? .98 : .97})` : panelTransformAtRect(target, origin.rect), opacity: homeMotion ? 0 : 0.3 },
           { transform: "none", opacity: 1 },
         ],
         timing,
@@ -162,7 +169,8 @@ export function BetaDialog({
       };
     }
     dialog.style.visibility = "";
-    panel.querySelector<HTMLElement>("[data-dialog-close]")?.focus({ preventScroll: true });
+    const firstFocus = v16 ? panel.querySelector<HTMLElement>("[data-v16-initial-focus]") : null;
+    (firstFocus ?? panel.querySelector<HTMLElement>("[data-dialog-close]"))?.focus({ preventScroll: true });
     const resize = () => {
       cancelAnimations();
       if (closingRef.current) finishCloseRef.current?.();
@@ -177,7 +185,11 @@ export function BetaDialog({
       observer?.disconnect();
       dialog.close();
       unlock();
-      origin.trigger.focus({ preventScroll: true });
+      if (origin.trigger.isConnected && origin.trigger.getClientRects().length) {
+        origin.trigger.focus({ preventScroll: true });
+      } else if (v16) {
+        document.querySelector<HTMLElement>("[data-home-focus-anchor]")?.focus({ preventScroll: true });
+      }
     };
     // Mount once per dialog. Scope and selection can change without restarting motion.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -198,9 +210,9 @@ export function BetaDialog({
   return (
     <dialog
       ref={dialogRef}
-      className={`${styles.dialog} ${styles.scope} ${tokens.scope} ${motionStyles.motionDialog}`}
+      className={`${styles.dialog} ${styles.scope} ${tokens.scope} ${motionStyles.motionDialog} ${v16 ? drawer.root : ""}`}
       data-compact-scope={compactScope || undefined}
-      data-home-motion={homeMotion ? popover ? "popover" : "modal" : undefined}
+      data-home-motion={v16 ? "drawer" : homeMotion ? popover ? "popover" : "modal" : undefined}
       data-reduced={reduceEffects}
       aria-label={label}
       onCancel={(event) => {
@@ -234,13 +246,17 @@ export function BetaDialog({
         }
       }}
     >
-      <div ref={scrimRef} className={motionStyles.scrim} aria-hidden="true" />
+      <div ref={scrimRef} className={`${motionStyles.scrim} ${v16 ? drawer.scrim : ""}`} aria-hidden="true" />
       <div
         ref={panelRef}
         className={`${popover ? styles.glassPanel : styles.paperPanel} ${motionStyles.panel}`}
         data-beta-panel
       >
         <div className={styles.panelClip}>
+          {v16 && <header className={drawer.header}>
+            {onBack ? <button type="button" aria-label="이전 화면" onClick={onBack}><ChevronLeft size={16} aria-hidden /></button> : <Layers2 size={17} aria-hidden />}
+            <h2>{label}</h2>
+          </header>}
           <button
             className={styles.close}
             type="button"
@@ -249,9 +265,9 @@ export function BetaDialog({
             data-dialog-close
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/cairn-v2/figma/75-108-83e03.svg" width="16" height="16" alt="" />
+            {v16 ? <X size={17} aria-hidden /> : <img src="/cairn-v2/figma/75-108-83e03.svg" width="16" height="16" alt="" />}
           </button>
-          <div className={styles.panelScroll}>{children}</div>
+          <div className={`${styles.panelScroll} ${v16 ? drawer.scroll : ""}`}>{children}</div>
         </div>
       </div>
     </dialog>

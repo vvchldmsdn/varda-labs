@@ -14,6 +14,38 @@ const holdingSummaries = html => Object.fromEntries(Array.from(
 const headline = html => visibleText(html.match(/<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>/)[1]);
 
 describe("contribution assumption display", () => {
+  it("keeps the V19 submitted amount in the result view through routing, read and missing data", async () => {
+    const [{ContributionDetail}] = await importUiWithPorts(["src/components/cairn-v2/planning-details.tsx"], {
+      "@/components/cairn-v2/use-beta-context": {useBetaContext: context => [context, () => {}]},
+      "@/components/cairn-v2/beta-provider": {useBetaExistingCrudAvailable: () => false},
+      "@/components/cairn-v2/contribution-order-context": {useContributionOrderPlan: () => ({settings:{rules:{}}})},
+      "@/components/cairn-v2/contribution-order-options": {ContributionOrderOptions: () => null},
+      "@/components/cairn-v2/contribution-funding-bar": {ContributionFundingBar: () => null},
+      "@/components/cairn-v2/contribution-order-preview": {ContributionOrderPreview: () => null},
+      "@/components/cairn-v2/home-contribution": {ContributionHome: () => null},
+      "@/components/recovery/recovery-return": {RecoveryJourneyLink: () => null},
+      "@/components/cairn-v2/contribution-rule-receipt": {ContributionRuleReceipt: () => null},
+      "@/components/cairn-v2/reused/allocation-list": {AdditionalContributionAllocationTable: () => null},
+      "@/components/recovery/recovery-notice": {RecoveryNotice: ({kind}) => createElement("p", null, kind)},
+    });
+    for (const investmentAmount of ["0", "1000000"]) {
+      const render = (cashAmountKrw, contribution) => renderToStaticMarkup(createElement(ContributionDetail, {
+        v16:true, investmentAmount, context:{currency:"KRW",scope:"all",mode:"domain",cashAmountKrw},
+        view:{domain:{state:"ready",planning:contribution ? {contribution,targets:{rows:[]}} : undefined}},
+      }));
+      const waiting = render(undefined);
+      assert.match(visibleText(waiting), /배분을 계산 중/);
+      assert.doesNotMatch(waiting, /<form/);
+      const unavailable = render(investmentAmount);
+      assert.match(visibleText(unavailable), /retry.*금액·조건 변경/);
+      assert.doesNotMatch(unavailable, /<form|계산 조건 확인 중/);
+      const ready = render(investmentAmount, {state:"ready",inputKrw:Number(investmentAmount),
+        result:{cashAmountKrw:Number(investmentAmount),rows:[],totalAllocatedKrw:0,totalAvailableFundsKrw:0,
+          totalTrimProceedsKrw:0,calculationParameters:{minimumExecutionRatioPct:67}}});
+      assert.match(visibleText(ready), /계산 결과.*최소 매수 67%/);
+      assert.doesNotMatch(ready, /<form/);
+    }
+  });
   it("shows the base, reduction, eligible top-up and final won on each holding", async () => {
     const [{ ContributionRuleReceipt }] = await importUiWithPorts([
       "src/components/cairn-v2/contribution-rule-receipt.tsx",
@@ -65,6 +97,14 @@ describe("contribution assumption display", () => {
     const html = render(basis);
     const {fund, gold, missing: pending} = holdingSummaries(html);
     assert.match(fund, /90원 3주/);
+    const drill = asset => renderToStaticMarkup(createElement(ContributionRuleReceipt, {
+      result, basis, formatWon: value => value + "원", drill: {asset, select() {}},
+    }));
+    assert.match(drill(null), /data-v16-asset-link="true" data-holding-key="fund"/);
+    const assetDetails = drill("fund");
+    assert.match(assetDetails, /data-v16-back/);
+    assert.match(visibleText(assetDetails), /90원 지금 매수 · 3주/);
+    assert.doesNotMatch(assetDetails, /금현물|1g당/);
     assert.doesNotMatch(fund, /80원|1주당/);
     assert.match(visibleText(html), /1주당 30원 목표 매수액 80원 주문 수량 조정 \+10원 예상 매수 원금 90원/);
     assert.match(gold, /0원 예산·주문 단위 적용 후 매수 수량 없음/);

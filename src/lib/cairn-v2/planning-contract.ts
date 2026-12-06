@@ -57,6 +57,12 @@ export function parseContributionInput(raw: string | string[] | undefined): Cont
   const amount = Number(raw);
   return Number.isSafeInteger(amount) && amount >= 0 && amount <= 100_000_000_000 ? { state: "ready", amount, raw } : { state: "invalid", amount: null, raw };
 }
+export function wonFromManwon(value: string) {
+  const match = /^(\d+)(?:\.(\d{0,4}))?$/.exec(value.trim());
+  if (!match) return null;
+  const won = (match[1] + (match[2] ?? "").padEnd(4, "0")).replace(/^0+/, "") || "0";
+  return parseContributionInput(won).state === "ready" ? won : null;
+}
 export function unavailableTargets(message = "승인 목표 조회 실패"): BetaTargetRead {
   return { state: "unavailable", message, provenance: null, projection: null, rows: [], maxDrift: null };
 }
