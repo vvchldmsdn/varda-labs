@@ -1,4 +1,5 @@
 "use client";
+import { instrumentAllocationColor } from "@/components/portfolio/allocation-colors";
 
 import { instrumentLabel } from "@/lib/instrument-display";
 import { QuickTradeActions } from "@/components/quick-trade-actions";
@@ -133,7 +134,7 @@ export function CurrencyTrackedView({ evidence, investmentEvidence, reports, inv
       : active?.priceObservedAt ? date(active.priceObservedAt) : "—";
   const native = currentEvidence.current.positions.find(row => row.id === active?.id)?.observation;
   const positionLabel = (row: {id: string; name: string}) => instrumentLabel(currentEvidence.current.positions.find(position => position.id === row.id) ?? row);
-  const entries = composition.positions.flatMap(row => row.displayWeightPct === null || row.displayWeightPct <= 0 ? [] : [{key:row.key,name:positionLabel({id:row.key,name:row.name}),weightPct:row.displayWeightPct}]);
+  const entries = composition.positions.flatMap(row => row.displayWeightPct === null || row.displayWeightPct <= 0 ? [] : [{key:row.key,name:positionLabel({id:row.key,name:row.name}),weightPct:row.displayWeightPct,color:instrumentAllocationColor(row)}]);
   const currentCalculation = calculation?.evidence === evidence ? calculation.result : null;
   const ready = currentCalculation?.status === "ready" ? currentCalculation : null;
   const resultMoney = (value: number) => money(value, ready?.context.reportingCurrency ?? currency);

@@ -98,7 +98,7 @@ it('beta contribution card explains blocked reads without showing internal codes
     const html = render(read(state, blockers));
     assert.match(html, expected);
     for (const code of blockers) assert.equal(html.includes(code), false);
-    assert.doesNotMatch(html, /목표 매수액|결제 전 예상 매수액|예상 매수|data-funding-amount/);
+    assert.doesNotMatch(html, /목표 매수액|예상 총매수 원금|예상 매수|data-funding-amount/);
   }
   const dirty = render(read('blocked', ['target_policy_missing']), true);
   assert.match(dirty, /변경한 금액으로 계산/);
@@ -109,7 +109,7 @@ it('beta contribution card explains blocked reads without showing internal codes
   } });
   assert.match(ready, /목표 매수액<\/span><strong>0원/);
   assert.match(ready, /남는 현금<\/dt><dd>10,000원/);
-  assert.doesNotMatch(ready, /role="img"|결제 전 예상 매수액/);
+  assert.doesNotMatch(ready, /role="img"|예상 총매수 원금/);
 });
 it('shows one fractional setting per eligible account holding independently of sale exclusions', async () => {
   const [{ ContributionOrderOptions }, { defaultContributionOrderRule, withFractionalOrders }] = await importUiWithPorts([
@@ -168,7 +168,7 @@ it('the home and detail allocation bars account for all new money across strateg
       .map(([, amount, width]) => [Number(amount), Number(width)]);
     assert.deepEqual(segments.map(([amount]) => amount), [123820, 238075, 638105]);
     for (const [amount, width] of segments) assert.ok(Math.abs(width - amount / 1000000 * 100) < 1e-10);
-    assert.match(html, /결제 전 예상 매수액<\/span><strong>123,820원/);
+    assert.match(html, /예상 총매수 원금<\/span><strong>123,820원/);
     assert.match(html, /전략 유보금<\/dt><dd>638,105원/);
     assert.match(html, /주문 후 잔액<\/dt><dd>238,075원/);
     if (showLeadingBuys) {
@@ -178,16 +178,16 @@ it('the home and detail allocation bars account for all new money across strateg
   }
   const noBasis = renderToStaticMarkup(createElement(ContributionFundingBar, { result }));
   assert.match(noBasis, /목표 매수액<\/span><strong>361,895원/);
-  assert.doesNotMatch(noBasis, /결제 전 예상 매수액|주문 후 잔액/);
+  assert.doesNotMatch(noBasis, /예상 총매수 원금|주문 후 잔액/);
   const unpriced = renderToStaticMarkup(createElement(ContributionFundingBar, {
     result, basis: { ...basis, rows: [], unavailable: ['Large cap', 'TransMedics'] },
   }));
   assert.match(unpriced, /예상 수량을 계산할 수 없어 목표 배분/);
-  assert.doesNotMatch(unpriced, /결제 전 예상 매수액|주문 후 잔액/);
+  assert.doesNotMatch(unpriced, /예상 총매수 원금|주문 후 잔액/);
   const partial = renderToStaticMarkup(createElement(ContributionFundingBar, {
     result, basis: { ...basis, rows: basis.rows.slice(1), unavailable: ['Large cap'] }, showLeadingBuys: true,
   }));
-  assert.match(partial, /결제 전 예상 매수액<\/span><strong>123,820원/);
+  assert.match(partial, /예상 총매수 원금<\/span><strong>123,820원/);
   assert.match(partial, /주문 조건이 확인된 종목의 합계/);
   assert.match(partial, /LARGE<\/strong>.*?주문 기준 확인 필요<\/strong>/);
 });

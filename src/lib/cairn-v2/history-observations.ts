@@ -24,6 +24,8 @@ export function selectHistoryObservations(input: readonly HistoryReadRow[]) {
   return { rows, excludedCount };
 }
 const coverage = (r: HistoryReadRow) => JSON.stringify([r.account,[...r.derivedFromAccounts].sort()]);
+export const hasPartialValuation = (row: { valuationCoverage?: string; rowKind?: string }) =>
+  row.valuationCoverage ? row.valuationCoverage === "partial" : row.rowKind === "partial";
 export function historyObservationPoints(input: readonly HistoryReadRow[], canonical: boolean) {
   const selection = canonical ? selectHistoryObservations(input) : {rows:[...input],excludedCount:0};
   const dated = selection.rows.map(row=>({row,date:historyObservationDate(row)})).filter((r):r is {row:HistoryReadRow;date:string}=>!!r.date).toSorted((a,b)=>a.date.localeCompare(b.date));
@@ -31,8 +33,9 @@ export function historyObservationPoints(input: readonly HistoryReadRow[], canon
   const rows=dated.map(({row,date},i)=>{
     const prior=dated[i-1];
     if (prior && (prior.row.source!==row.source || prior.row.rowKind!==row.rowKind || coverage(prior.row)!==coverage(row) || Date.parse(date)-Date.parse(prior.date)!==86400000)) segment++;
-    if (prior && (prior.row.rowKind==='partial' || row.rowKind==='partial')) valueSegment++;
+    if (prior && (hasPartialValuation(prior.row) || hasPartialValuation(row))) valueSegment++;
     return { date,storageSnapshotDate:row.storageSnapshotDate ?? row.snapshotDate,source:row.source,rowKind:row.rowKind,account:row.account,includedAccounts:[...row.derivedFromAccounts],
+      valuationCoverage:row.valuationCoverage,valuationAccounts:row.valuationAccounts,
       segment:'evidence:'+segment, valueSegment:canonical?'observations:'+valueSegment:'evidence:'+segment,
       valueKrw:row.totalMarketValue,exampleReturnPct:row.rowKind==='partial'?null:row.totalReturnPct };
   });

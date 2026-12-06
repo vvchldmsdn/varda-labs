@@ -57,11 +57,27 @@ export async function runPeriodAttributionCases({ page, check, url, output }) {
         const openHistory = page.getByRole("button", { name:"추이 상세",exact:true });
         if (modal) await openHistory.click();
         const screen = modal ? page.getByRole("dialog") : page.locator("main");
-        if (modal) await screen.getByText("수익률 기준·가격 및 환율 영향",{exact:true}).click();
-        const controls = modal ? screen.getByRole("tablist", {name:"히스토리",exact:true}) : screen;
-        const impact = modal ? controls.getByRole("tab", {name:"가격·환율",exact:true}) : controls.getByRole("button", {name:"가격·환율 영향",exact:true});
+        if (modal) {
+          const date = screen.locator("input[type=date]");
+          await date.fill("2026-09-23");
+          await screen.getByText("선택 날짜의 근거와 가격·환율 영향",{exact:true}).click();
+          const result = screen.locator("[data-attribution-result]");
+          await expect(result).toHaveAttribute("data-state","complete");
+          assert.deepEqual(requests.at(-1), {start:"2026-09-23",end:"2026-09-23"});
+          await expect(screen.locator("[data-history-plot] svg")).toHaveCount(1);
+          await expect(result.locator("[data-period-selection]")).toHaveCount(0);
+          await expect(result.locator("[data-factor=price]")).toContainText("1,700");
+          await expect(result.locator("[data-factor=fx]")).toContainText("450");
+          await expect(screen.getByRole("link",{name:"이날 거래 보기"})).toBeVisible();
+          await date.fill("2026-09-24");
+          await expect.poll(() => requests.at(-1)?.start).toBe("2026-09-24");
+          await page.keyboard.press("Escape");
+          await expect(openHistory).toBeFocused();
+          return;
+        }
+        const impact = screen.getByRole("button", {name:"가격·환율 영향",exact:true});
         await impact.click();
-        await expect(impact).toHaveAttribute(modal ? "aria-selected" : "aria-pressed", "true");
+        await expect(impact).toHaveAttribute("aria-pressed", "true");
         const panel = screen.locator("[data-period-attribution]");
         const result = panel.locator("[data-attribution-result]");
         await expect(result).toHaveAttribute("data-state","complete");
@@ -115,19 +131,8 @@ export async function runPeriodAttributionCases({ page, check, url, output }) {
         await expect(chart.locator("[data-period-valuation-plot] polyline")).toHaveCount(0);
         await expect(cursor).toHaveAttribute("aria-valuetext", /990,000원/);
         await expect(chart.locator("[data-period-impact-plot] i[data-series]")).toHaveCount(0);
-        await controls.getByRole(modal ? "tab" : "button",{name:"평가액",exact:true}).click();
+        await screen.getByRole("button",{name:"평가액",exact:true}).click();
         await expect(panel).toHaveCount(0);
-        if (modal) {
-          const valuePlot = screen.locator("[data-v28-history=detail] [data-history-plot] svg");
-          await valuePlot.scrollIntoViewIfNeeded();
-          await valuePlot.focus();
-          await valuePlot.press("Home");
-          const firstDate = await valuePlot.getAttribute("aria-label");
-          await valuePlot.press("ArrowRight");
-          await expect(valuePlot).not.toHaveAttribute("aria-label", firstDate);
-          await page.keyboard.press("Escape");
-          await expect(openHistory).toBeFocused();
-        }
       } finally {
         await page.unroute(endpoint,intercept);
       }

@@ -14,7 +14,7 @@ export type BetaHistoryRead = Omit<Pick<ReadOnlyHistoryBalance, "selectedScope" 
 export type DemoView = ReturnType<typeof getFixtureView>;
 export type ReadState = "ready" | "empty" | "partial" | "unavailable" | "unauthorized" | "loading";
 export type BetaView = Omit<DemoView, "rows" | "totalKrw" | "fxRate" | "drift" | "history"> & {
-  history: (DemoView["history"][number] & { storageSnapshotDate?: string; liveAsOf?: string; valueSegment?: string; segment?: string; source?: string; rowKind?: string; account?: string; includedAccounts?: string[] })[];
+  history: (DemoView["history"][number] & { storageSnapshotDate?: string; liveAsOf?: string; valueSegment?: string; segment?: string; source?: string; rowKind?: string; account?: string; includedAccounts?: string[]; valuationCoverage?: "complete" | "partial"; valuationAccounts?: string[] })[];
   rows: (Omit<DemoView["rows"][number], "targetPct" | "ticker" | "market"> & { targetPct: number | null; ticker?: string | null; market?: string | null; currency?: string; priceAsOf?: string | null; priceSource?: string | null; quantity?: number; currentPrice?: number })[];
   totalKrw: number | null; fxRate: number | null;
   drift: DemoView["drift"] | undefined;
@@ -95,6 +95,7 @@ export function applyBetaHistory(view: BetaView, history: BetaHistoryRead, curre
   const observed = history.observationPolicy === "production_observed_v1" ? historyObservationPoints(history.portfolioRows, true) : null;
   const ambiguous = !observed && (trajectory.sourceCount > 1 || trajectory.ambiguousPointCount > 0);
   let rows: BetaView["history"] = history.portfolioRows.map(row => ({ date: row.snapshotDate, source: row.source, rowKind: row.rowKind, account: row.account, includedAccounts: [...row.derivedFromAccounts],
+    valuationCoverage:row.valuationCoverage,valuationAccounts:row.valuationAccounts,
     segment: trajectory.segments.find(s => s.source === row.source && s.rowKind === row.rowKind && s.points.some(p => p.date === row.snapshotDate))?.key ?? row.snapshotDate,
     valueKrw: supported && !ambiguous ? row.totalMarketValue : null,
     exampleReturnPct: supported && !ambiguous && row.rowKind !== "partial" ? row.totalReturnPct : null,

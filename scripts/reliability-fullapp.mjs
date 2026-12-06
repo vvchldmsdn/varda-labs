@@ -79,6 +79,9 @@ import type {DomainRead} from '@/lib/cairn-v2/read-contract';
 import type {RecoveredReturnCurve} from '@/lib/period-return-recovery';
 import data from './fixture.json';
 export default async function Page({searchParams}:{searchParams:Promise<Record<string,string|undefined>>}){const search=await searchParams;const read={...data,context:{...data.context,currency:search.currency==='USD'?'USD':'KRW'}} as DomainRead;
+if(search.coverage==='partial'){
+  read.view={...read.view,history:read.view.history.map(row=>row.date==='2026-09-23'?{...row,valueKrw:100000,valuationCoverage:'partial',valuationAccounts:['QA account']}:row)};
+}
 if(search.workspace==='history')return <BetaProvider><BetaWorkspace kind="history" initialContext={read.context} read={read}/></BetaProvider>;
 return <BetaProvider><BetaHome initialContext={read.context} read={read}/><section aria-label="Synthetic funding" style={{maxWidth:900,margin:"40px auto",padding:24}}><ContributionFundingVisual cash={1000000} trims={400000} total={1400000} residual={200000} rows={[{key:"VOO",name:"VOO",amount:700000},{key:"KR",name:"KODEX 200",amount:500000}]}/></section><section aria-label="Synthetic recovered history" style={{maxWidth:1000,margin:'40px auto',padding:20}}><ReturnTimelineChart stored={data.returns.stored} curve={data.returns.curve as RecoveredReturnCurve}/></section></BetaProvider>}
 `);

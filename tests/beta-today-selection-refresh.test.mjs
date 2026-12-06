@@ -137,7 +137,10 @@ it('daily change and contributor controls open distinct panels through the same 
     '@/components/i18n/locale-provider': { useI18n: () => ({ t: ko => ko }) },
     '@/components/cairn-v2/original-value-detail': {OriginalValueDetail: () => null},
     '@/components/cairn-v2/value-detail': {ValueDetail: () => null},
-    '@/components/cairn-v2/beta-provider': { useBetaPreferences: () => ({}), useBetaReadFreshness: () => null },
+    '@/components/cairn-v2/beta-provider': {
+      useBetaPreferences: () => ({}), useBetaReadFreshness: () => null, useBetaExistingCrudAvailable: () => false,
+    },
+    '@/components/recovery/recovery-return': { RecoveryJourneyLink: () => null },
     'next/link': { default: () => null },
   });
   const calls = [];

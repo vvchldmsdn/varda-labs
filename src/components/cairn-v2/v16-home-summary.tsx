@@ -5,9 +5,13 @@ import { BetaDialog, type ExpansionOrigin } from "./beta-dialog";
 import { V16JoinedTabs } from "./v16-joined-tabs";
 import { ArrowDownRight, ArrowUpRight, ChartNoAxesCombined, Grid2X2 } from "lucide-react";
 import { CairnMark } from "@/components/brand-logo";
+import { RecoveryJourneyLink as Link } from "@/components/recovery/recovery-return";
 import { reviewedMovementForView } from "@/lib/cairn-v2/reviewed-current-movement";
 import { todayChangeForHistory } from "@/lib/cairn-v2/history-current";
-import type { BetaCurrency } from "@/lib/cairn-v2/navigation";
+import type { BetaContext, BetaCurrency } from "@/lib/cairn-v2/navigation";
+import { originalCurrentComposition } from "@/lib/cairn-v2/current-value-presentation";
+import { ownedManagementHref } from "@/lib/cairn-v2/owned-management-contract";
+import { remainingWorkspaceHref } from "@/lib/cairn-v2/remaining-workspace-contract";
 import { displayReadMoney, type BetaView } from "@/lib/cairn-v2/read-contract";
 import { instrumentLabel } from "@/lib/instrument-display";
 import { Decimal } from "@/lib/money";
@@ -16,6 +20,7 @@ import type { HomeAllocationEntry } from "@/components/home/home-allocation";
 import { PortfolioAllocationRing } from "./portfolio-allocation-ring";
 import { HomeToday } from "./home-today";
 import { useReducedEffects } from "./use-home-theme";
+import { useBetaExistingCrudAvailable, useBetaReadFreshness } from "./beta-provider";
 import type { CardKind } from "./card-definition";
 import s from "./v16-home.module.css";
 
@@ -41,8 +46,29 @@ function costMetrics(view: BetaView, currency: BetaCurrency) {
   return result ? { cost: result.costKrw, pnl: result.pnlKrw, pct: result.returnPct } : null;
 }
 
-export function PerformanceStrip({ view, currency }: { view: BetaView; currency: BetaCurrency }) {
+function missingPerformanceInputs(view: BetaView, currency: BetaCurrency) {
+  const read = view.domain?.currentValuePresentation;
+  if (read?.kind === "tracked") {
+    const current = read.reports[currency].current;
+    const byId = new Map(current?.positions.map(row => [row.id, row]));
+    const native = read.evidence.current.positions;
+    const valuation = native.filter(row => byId.get(row.id)?.value === null);
+    const unrecorded = native.filter(row => row.kind === "holding" && byId.has(row.id) && row.costLots === null);
+    const recorded = new Set(unrecorded.map(row => row.id));
+    const cost = current?.positions.filter(row => row.value !== null && row.cost === null && !recorded.has(row.id)) ?? [];
+    return { valuation, unrecorded, cost, scopeIncomplete: current?.coverage.scopeComplete === false };
+  }
+  const composition = read?.kind === "legacy" ? originalCurrentComposition(read, currency) : null;
+  const valuation = composition?.positions.filter(row => row.value === null) ?? [];
+  const result = currency === "KRW" ? read?.kind === "legacy" ? read.data.investmentReturn : view.domain?.investmentReturn : null;
+  const cost = result?.rows?.filter(row => row.costKrw === null && !valuation.some(v => v.name === row.name && v.account === row.account && v.ticker === row.ticker)) ?? [];
+  return { valuation, unrecorded: [], cost, scopeIncomplete: false };
+}
+
+export function PerformanceStrip({ view, currency, context }: { view: BetaView; currency: BetaCurrency; context?: BetaContext }) {
   const { t } = useI18n();
+  const canManage = useBetaExistingCrudAvailable() && context?.mode === "domain";
+  const freshness = useBetaReadFreshness();
   const [reduced] = useReducedEffects();
   const rolling = useRef<{ stone: HTMLElement; animation: Animation } | null>(null);
   useEffect(() => {
@@ -55,6 +81,18 @@ export function PerformanceStrip({ view, currency }: { view: BetaView; currency:
     return () => { media.removeEventListener("change", reset); reset(); };
   }, [reduced]);
   const metrics = costMetrics(view, currency);
+  const gaps = missingPerformanceInputs(view, currency);
+  const hasValuationGap = gaps.valuation.length > 0 || gaps.scopeIncomplete;
+  const hasCostGap = gaps.unrecorded.length + gaps.cost.length > 0;
+  const unavailableLabel = hasValuationGap && hasCostGap ? t("평가액·취득원가 확인 필요", "Valuation and cost basis need review")
+    : hasValuationGap ? t("평가액 확인 필요", "Valuation needs review")
+    : hasCostGap ? t("취득원가 확인 필요", "Cost basis needs review")
+    : t("보유 성과 확인 전", "Holding performance unavailable");
+  const single = gaps.unrecorded.length === 1 ? gaps.unrecorded[0] : null;
+  const action = canManage && context && (hasCostGap || gaps.valuation.length) ? gaps.unrecorded.length
+    ? remainingWorkspaceHref("ledger", context, freshness?.store.pendingEpoch(),
+      { action: "cost_basis", accountId: single?.accountId, assetId: single?.id })
+    : ownedManagementHref("holdings", context, freshness?.store.pendingEpoch()) : null;
   const [open, setOpen] = useState<ExpansionOrigin | null>(null);
   const [tab, setTab] = useState<"return" | "pnl" | "cost">("return");
   function roll(button: HTMLButtonElement) {
@@ -153,7 +191,7 @@ export function PerformanceStrip({ view, currency }: { view: BetaView; currency:
         ))}
       </div>
       <small>{items.every(item => item.value == null)
-        ? t("평가액·취득원가 확인 전", "Valuation or cost basis unavailable")
+        ? unavailableLabel
         : t("현재 보유분의 성과", "Holding performance")}</small>
       {open && (
         <BetaDialog v16 homeMotion origin={open} label={t("현재 보유분의 성과", "Holding performance")} onClosed={() => setOpen(null)}>
@@ -164,7 +202,16 @@ export function PerformanceStrip({ view, currency }: { view: BetaView; currency:
                 {format(active.value, tab, false)}{" "}
                 {active.value == null ? "" : tab === "return" ? "%" : currency === "KRW" ? t("원", "KRW") : "USD"}
               </strong>
-              <p>{active.value == null ? t("현재 보유분의 평가액과 취득원가가 확인되면 표시돼요.", "Available once value and cost basis are confirmed.") : active.note}</p>
+              <p>{active.value == null ? unavailableLabel : active.note}</p>
+              {active.value == null && <>
+                {metrics?.cost === 0 && tab === "return" && <p>{t("취득원가가 0원이면 보유 수익률을 계산할 수 없어요.", "A holding return needs a nonzero cost basis.")}</p>}
+                {gaps.scopeIncomplete && <p>{t("조회 범위의 전체 보유 내역을 확인하지 못했어요.", "The full holdings in this scope could not be confirmed.")}</p>}
+                {gaps.valuation.length > 0 && <p>{t(`평가액 확인 필요 ${gaps.valuation.length}건`, `${gaps.valuation.length} valuations need review`)} · {gaps.valuation.map(row => instrumentLabel(row)).join(", ")}</p>}
+                {gaps.unrecorded.length > 0 && <p>{t(`취득원가 미등록 ${gaps.unrecorded.length}건`, `${gaps.unrecorded.length} missing cost records`)} · {gaps.unrecorded.map(row => instrumentLabel(row)).join(", ")}</p>}
+                {gaps.cost.length > 0 && <p>{t(`취득원가 근거·환산 확인 ${gaps.cost.length}건`, `${gaps.cost.length} cost records need review`)} · {gaps.cost.map(row => row.name).join(", ")}</p>}
+                {action && <Link prefetch={false} className={s.performanceRecovery} href={action}>{gaps.unrecorded.length
+                  ? t("취득원가 보완하기", "Complete cost basis records") : t("보유 정보 확인하기", "Review holdings")}</Link>}
+              </>}
             </div>
           </V16JoinedTabs>
         </BetaDialog>

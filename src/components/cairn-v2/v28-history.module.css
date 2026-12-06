@@ -60,7 +60,19 @@
 .returnLine .trace {stroke-dasharray:4 5}
 .plot circle {fill:currentColor}
 .plot .dot {stroke:var(--v16-surface);stroke-width:1.5}
-.empty {position:absolute;inset:0;display:grid;place-items:center;color:var(--plot-label);pointer-events:none}
+.empty {position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--plot-label);pointer-events:none}
+.seriesStatus {display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:0 8px;margin:0;color:var(--plot-label);font:500 12px/1.5 SUIT,sans-serif}
+.seriesStatus button {pointer-events:auto;min-height:44px;text-decoration:underline;font:inherit;color:var(--v16-ink)}
+.seriesOverlay {position:absolute;inset:0 38px auto;z-index:1;display:flex;justify-content:center;text-align:center;pointer-events:none}
+.seriesOverlay .seriesStatus {max-width:100%;width:max-content;padding-inline:8px;border-radius:12px;background:var(--v16-surface)}
+.partialReading {font-weight:650;color:var(--value-line)}
+.plot .partialDot {fill:var(--plot-surface);stroke:var(--value-line);stroke-width:1.5}
+.partialArrow {fill:none;stroke:var(--value-line);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.evidence {margin-top:12px;border-top:1px solid var(--v16-line);color:var(--v16-muted);font:500 13px/1.5 SUIT,sans-serif}
+.evidence summary {cursor:pointer;min-height:44px;padding-block:12px}
+.evidenceFacts,.evidenceLinks {display:flex;flex-wrap:wrap;gap:8px 20px;margin-block:8px 14px}
+.evidenceFacts dd {margin:2px 0 0;color:var(--v16-ink)}
+.evidenceLinks a {min-height:44px;align-content:center;color:var(--v16-ink);text-decoration:underline}
 .help {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .dateInput {display:flex;align-items:center;gap:8px;min-height:44px;color:var(--plot-label);font:500 12px SUIT,sans-serif}
 .dateInput input {min-height:40px;width:140px;max-width:100%;color:var(--v16-ink);background:transparent;border:0;border-bottom:1px solid var(--plot-grid);font:inherit}
@@ -74,7 +86,7 @@
   .surface {border:0;border-radius:0;background:transparent;box-shadow:none;padding:5px 0 0}
   .toolbar {padding-inline:5px;min-height:54px}
   .plot {height:266px}
-  .history .expand {min-width:30px}
+  .history .expand {min-width:44px}
   .history[data-v28-history=home] .surface {display:grid}
   .history[data-v28-history=home] .toolbar {display:contents}
   .history[data-v28-history=home] .reading {grid-row:1;margin:0 14px 7px}

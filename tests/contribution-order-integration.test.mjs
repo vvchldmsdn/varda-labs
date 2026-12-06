@@ -262,6 +262,7 @@ test("combines both pools for one whole unit after settlement without counting t
   assert.equal(plan.sales[0].principalKrw,50);
   assert.equal(plan.conditionalBuys[0].principalKrw,100);
   assert.equal(plan.reservedKrw,50);
+  assert.equal(plan.newFundingUsedKrw,50);
   assert.equal(plan.result.remainingKrw,50);
   const limited = projectContributionOrderPlan(basis,{...defaultContributionOrderSettings,useCashLimits:true,cashByWallet:{"account:KRW":"49"}});
   assert.deepEqual(limited.sales,[]);
@@ -557,7 +558,7 @@ test("home and detail render the same executable orders from the shared calculat
     assert.ok(bar(home));
     assert.equal(bar(detail), bar(home));
     for (const markup of [home, detail]) {
-      assert.ok(markup.includes("결제 전 예상 매수액</span><strong>" + won(sized.principalKrw) + "</strong>"));
+      assert.ok(markup.includes("예상 총매수 원금</span><strong>" + won(sized.principalKrw) + "</strong>"));
       for (const [label, amount] of [["주문 후 잔액",sized.remainingKrw],["전략 유보금",200_000]]) {
         if (amount > 0) assert.ok(markup.includes("<dt>" + label + "</dt><dd>" + won(amount) + "</dd>"));
       }

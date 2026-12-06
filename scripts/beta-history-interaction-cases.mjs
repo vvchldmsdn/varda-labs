@@ -143,6 +143,15 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       const nav = phone.getByRole("complementary", { name: "목적별 내비게이션" });
       const menu = await nav.boundingBox();
       const selected = await svg.getAttribute("aria-label");
+      const touch = await phone.context().newCDPSession(phone);
+      await svg.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+      const gestureBox = await svg.boundingBox();
+      const start = {x:Math.round(gestureBox.x+gestureBox.width*.2),y:Math.round(gestureBox.y+gestureBox.height*.65)};
+      await touch.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[start]});
+      await touch.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{...start,y:start.y-75}]});
+      await touch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+      await expect(svg).toHaveAttribute("aria-label",selected);
+      await touch.detach();
       const current = await svg.boundingBox();
       // Leave the bottom 40px of the chart behind the floating mobile navigation.
       await phone.evaluate(delta => window.scrollBy({top:delta,behavior:"instant"}), current.y + current.height - menu.y - 40);

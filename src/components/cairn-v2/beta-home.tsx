@@ -44,8 +44,7 @@ const BetaDetail = dynamic(() => import("./beta-details").then((module) => modul
 import { useBetaPreferences } from "./beta-provider";
 import { useBetaContext } from "./use-beta-context";
 import styles from "./beta.module.css";
-
-const HOME_ALLOCATION_COLORS = ["#eaa37d", "#d4c092", "#91a7ac", "#b6a8bb", "#a6ba9a", "#e6c8b6", "#a8bbd0"];
+import { instrumentAllocationColor } from "@/components/portfolio/allocation-colors";
 
 export function BetaHome({
   initialContext,
@@ -58,7 +57,6 @@ export function BetaHome({
   const [context, setContext] = useBetaContext(initialContext);
   const { selected, setSelected, period, metric } = useBetaPreferences();
   const [series, setSeries] = useState<HistorySeries>(() => metric === "return" ? { value:false, return:true } : initialHistorySeries);
-  const [showHistoryEvidence, setShowHistoryEvidence] = useState(false);
   const toggleSeries = (name: keyof HistorySeries) => setSeries(current => toggleHistorySeries(current, name));
   const [expanded, setExpanded] = useState<{ kind: CardKind; entry?: "settings"; investmentAmount?: string; origin: ExpansionOrigin } | null>(null);
   const [holdingsOrigin, setHoldingsOrigin] = useState<ExpansionOrigin | null>(null);
@@ -76,10 +74,10 @@ export function BetaHome({
   const originalValue = currentHistoryValuation(view, context.currency);
   const composition = view.domain?.currentValuePresentation ? originalCurrentComposition(view.domain.currentValuePresentation, context.currency) : null;
   const compositionRequested = !!view.domain?.currentValuePresentation;
-  const allocationEntries = compositionRequested ? composition?.positions.flatMap((row, index) => row.displayWeightPct === null || row.displayWeightPct <= 0 ? [] : [{
+  const allocationEntries = compositionRequested ? composition?.positions.flatMap(row => row.displayWeightPct === null || row.displayWeightPct <= 0 ? [] : [{
     key: row.key, name: instrumentLabel(row), weightPct: row.displayWeightPct,
-    color: HOME_ALLOCATION_COLORS[index % HOME_ALLOCATION_COLORS.length],
-  }]) ?? [] : view.rows.map((row,index) => ({key:row.key,name:instrumentLabel(row),weightPct:row.weightPct,color:HOME_ALLOCATION_COLORS[index % HOME_ALLOCATION_COLORS.length]}));
+    color: instrumentAllocationColor(row),
+  }]) ?? [] : view.rows.map(row => ({key:row.key,name:instrumentLabel(row),weightPct:row.weightPct,color:instrumentAllocationColor(row)}));
   const displayMoney = (value: number | null, currency: BetaContext["currency"], signed = false) =>
     displayReadMoney(view, value, currency, signed);
   const unit = context.currency === "KRW" ? t("원", "KRW") : "USD";
@@ -162,7 +160,7 @@ export function BetaHome({
           </div>
           <DailyCards view={view} currency={context.currency} open={open}/>
           <div className={v16.quote}><V16WealthRefresh/></div>
-          <PerformanceStrip view={view} currency={context.currency}/>
+          <PerformanceStrip view={view} currency={context.currency} context={context}/>
         </section>
         <section className={v16.middle} aria-label={t("투자와 히스토리", "Portfolio and history")}>
           <div className={v16.column}>
@@ -201,18 +199,14 @@ export function BetaHome({
           onBack={expanded.kind === "drift" ? () => setExpanded({...expanded, kind:"structure"}) : undefined}
           label={t(cardTitles[expanded.kind], cardEnglishTitles[expanded.kind])}
           origin={expanded.origin}
-          onClosed={() => { setExpanded(null); setShowHistoryEvidence(false); }}
+          onClosed={() => setExpanded(null)}
         >
           {expanded.kind === "history" && history.error ? <CairnStatus as="div" role="status">
             <p>{history.error === 'session' ? t("계좌 연결이 바뀌었어요. 화면을 새로고침해 주세요.", "Account connection changed. Refresh to continue.") : t("전체 이력을 불러오지 못했어요.", "Could not load the full history.")}</p>
             <CairnButton type="button" variant="secondary" onClick={() => history.error === 'session' ? window.location.reload() : history.retry()}>{history.error === 'session' ? t("새로고침", "Refresh") : t("다시 조회", "Try again")}</CairnButton>
           </CairnStatus> : null}
-          {expanded.kind === "history" && <V28History view={chartView} currency={context.currency} series={series} onToggle={toggleSeries} detail />}
-          {expanded.kind === "history" ? <details className={v16.historyEvidence} onToggle={event => setShowHistoryEvidence(event.currentTarget.open)}>
-            <summary>{t("수익률 기준·가격 및 환율 영향", "Return basis and price and FX effects")}</summary>
-            {showHistoryEvidence && <BetaDetail v16 kind="history" view={view} context={context} historyRead={read}
-              onAllHistoryAccounts={() => setContext({ ...context, scope: "all" })} />}
-          </details> : (
+          {expanded.kind === "history" ? <V28History view={chartView} currency={context.currency} series={series}
+            onToggle={toggleSeries} detail evidence={{ context, read }} /> : (
             <BetaDetail v16 initialInvestmentSettings={expanded.entry === "settings"} investmentAmount={expanded.investmentAmount}
               onTargetDrift={() =>
                 setExpanded((current) => (current ? { ...current, kind: "drift" } : null))

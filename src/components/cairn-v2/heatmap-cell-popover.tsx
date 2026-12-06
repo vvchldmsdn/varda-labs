@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { Button } from "@/components/cairn-ui";
 import type { PortfolioDashboardHeatmapCell } from "@/lib/cairn-v2/heatmap-model";
-import { eventNumber } from "@/lib/cairn-v2/event-display";
+import { eventNumber, summaryChangePercent, summaryWon } from "@/lib/cairn-v2/event-display";
 import styles from "./holding-heatmap.module.css";
 
 export function HeatmapCellPopover({ anchor, name, account, cell, basis }: {
@@ -41,7 +41,7 @@ export function HeatmapCellPopover({ anchor, name, account, cell, basis }: {
         event.stopPropagation(); ref.current?.hidePopover(); anchor.focus({ preventScroll: true });
       }}>×</Button></header>
     <dl>{[["평가액 변화",cell.changeKrw],["가격 영향",cell.priceChangeKrw],["환율 영향",cell.fxChangeKrw]].map(([label,value]) => <div key={label}>
-      <dt>{label}</dt><dd>{typeof value === "number" ? eventNumber(value) + "원" : "—"}</dd>
-    </div>)}<div><dt>{basis}</dt><dd>{cell.changePct === null ? "비교 자료 없음" : eventNumber(cell.changePct) + "%"}</dd></div></dl>
+      <dt>{label}</dt><dd title={typeof value === "number" ? eventNumber(value) + "원" : undefined}>{summaryWon(typeof value === "number" ? value : null)}</dd>
+    </div>)}<div><dt>{basis}</dt><dd title={cell.changePct === null ? undefined : eventNumber(cell.changePct) + "%"}>{cell.changePct === null ? "비교 자료 없음" : summaryChangePercent(cell.changePct)}</dd></div></dl>
   </div>;
 }

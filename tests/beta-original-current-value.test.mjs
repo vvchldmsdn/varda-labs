@@ -246,8 +246,9 @@ test('the actual beta value card shows original partial coverage and never subst
     'next/dynamic':{default:()=>empty},
     '@/components/cairn-v2/use-beta-view':{useBetaView:()=>view},
     '@/components/cairn-v2/use-beta-context':{useBetaContext:initial=>[initial,()=>{}]},
-    '@/components/cairn-v2/beta-provider':{useBetaPreferences:()=>({selected:'',setSelected:()=>{}})},
-    '@/components/cairn-v2/beta-shell':{BetaShell:({children})=>createElement('div',null,children)},
+    '@/components/cairn-v2/beta-provider':{useBetaPreferences:()=>({selected:'',setSelected:()=>{}}),useBetaExistingCrudAvailable:()=>false,useBetaReadFreshness:()=>null},
+    '@/components/cairn-v2/beta-shell':{BetaShell:({children})=>createElement('div',null,children),useBetaScopePicker:()=>null},
+    '@/components/recovery/recovery-return':{RecoveryJourneyLink:empty},
     '@/components/cairn-v2/home-card':{HomeCard:({kind,children})=>createElement('section',{'data-beta-card':kind},children)},
     '@/components/cairn-v2/home-today':{HomeToday:empty},
     '@/components/cairn-v2/v16-investment-card':{V16InvestmentCard:empty},
@@ -282,12 +283,15 @@ test('V16 holding performance uses the selected currency frame and withholds an 
   const [{PerformanceStrip}]=await importUiWithPorts(['src/components/cairn-v2/v16-home-summary.tsx'],{
     '@/components/i18n/locale-provider':{useI18n:()=>({locale:'en',t:(ko,en)=>en??ko})},
     '@/components/cairn-v2/beta-dialog':{BetaDialog:()=>null},
-    '@/components/cairn-v2/beta-provider':{useBetaPreferences:()=>({reduceEffects:false})},
+    '@/components/cairn-v2/beta-provider':{useBetaPreferences:()=>({reduceEffects:false}),useBetaExistingCrudAvailable:()=>false,useBetaReadFreshness:()=>null},
+    '@/components/recovery/recovery-return':{RecoveryJourneyLink:()=>null},
     '@/components/cairn-v2/home-today':{HomeToday:()=>null},
   });
-  const frame={complete:true,total:'105',positions:[{cost:'65'},{cost:'35'}]};
+  const frame={complete:true,total:'105',coverage:{scopeComplete:true},positions:[
+    {id:'first',name:'First',value:'70',cost:'65'},{id:'second',name:'Second',value:'35',cost:'35'},
+  ]};
   const view=blankDomainView('ready','');
-  view.domain.currentValuePresentation={kind:'tracked',reports:{USD:{current:frame}}};
+  view.domain.currentValuePresentation={kind:'tracked',reports:{USD:{current:frame}},evidence:{current:{positions:[]}}};
   const render=()=>renderToStaticMarkup(createElement(PerformanceStrip,{view,currency:'USD'}));
   assert.match(render(),/View Holding return details/);
   assert.match(render(),/Holding performance/);
@@ -295,6 +299,7 @@ test('V16 holding performance uses the selected currency frame and withholds an 
   assert.match(render(),/100<small>USD/);
   frame.positions[1].cost=null;
   assert.equal((render().match(/—/g)??[]).length,3);
+  assert.match(render(),/Cost basis needs review/);
   view.domain.currentValuePresentation={kind:'unavailable'};
   view.domain.investmentReturn={costKrw:500,pnlKrw:125,returnPct:25};
   const missing=renderToStaticMarkup(createElement(PerformanceStrip,{view,currency:'KRW'}));

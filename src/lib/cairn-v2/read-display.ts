@@ -37,7 +37,7 @@ export function historySourceView(base: BetaView, requested?: string, preferredD
   const rows = selected.rows.map(row => {
     const segment = trajectory.segments.find(s => s.source === row.source && s.rowKind === row.rowKind && s.points.some(p => p.date === row.snapshotDate));
     const point = segment?.points.find(p => p.date === row.snapshotDate);
-    return {date:row.snapshotDate,source:row.source,rowKind:row.rowKind,account:row.account,includedAccounts:[...row.derivedFromAccounts],segment:segment?.key ?? row.snapshotDate,valueKrw:point?.valueKrw ?? null,exampleReturnPct:point && row.rowKind !== "partial" ? row.totalReturnPct : null};
+    return {date:row.snapshotDate,source:row.source,rowKind:row.rowKind,account:row.account,includedAccounts:[...row.derivedFromAccounts],valuationCoverage:row.valuationCoverage,valuationAccounts:row.valuationAccounts,segment:segment?.key ?? row.snapshotDate,valueKrw:point?.valueKrw ?? null,exampleReturnPct:point && row.rowKind !== "partial" ? row.totalReturnPct : null};
   }).sort((a,b)=>a.date.localeCompare(b.date));
   const partial = domain.historyReadStatus === "partial" || trajectory.excludedPointCount > 0 || selected.rows.some(row=>row.rowKind === "partial");
   const view: BetaView = {...base,history:rows,domain:{...domain,historyRecords:selected.rows,historySourceCount:1,historyState:trajectory.status === "ready" ? partial ? "partial" : "ready" : "unavailable"}};

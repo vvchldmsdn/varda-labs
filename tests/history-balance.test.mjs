@@ -34,6 +34,8 @@ describe("history balance helpers", () => {
       assert.equal(result[0].totalCost, totalCost === null ? null : 1850);
       assert.equal(result[0].totalReturnPct, null);
       assert.equal(result[0].rowKind, "partial");
+      assert.equal(result[0].valuationCoverage, "complete");
+      assert.deepEqual(result[0].valuationAccounts, ["brokerage", "isa"]);
     }
   });
 
@@ -127,6 +129,7 @@ describe("history balance helpers", () => {
     assert.equal(rows.length, 1);
     assert.equal(rows[0].rowKind, "partial");
     assert.equal(rows[0].totalMarketValue, 1800);
+    assert.equal(rows[0].valuationCoverage, "partial");
     assert.deepEqual(rows[0].derivedFromAccounts, ["brokerage", "isa"]);
   });
 
