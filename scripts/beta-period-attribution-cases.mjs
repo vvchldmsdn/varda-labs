@@ -116,6 +116,13 @@ export async function runPeriodAttributionCases({ page, check, url, output }) {
         await controls.getByRole(modal ? "tab" : "button",{name:"평가액",exact:true}).click();
         await expect(panel).toHaveCount(0);
         if (modal) {
+          const valuePlot = screen.locator("[data-history-plot] svg");
+          await valuePlot.scrollIntoViewIfNeeded();
+          await valuePlot.focus();
+          await valuePlot.press("Home");
+          const firstDate = await valuePlot.getAttribute("aria-label");
+          await valuePlot.press("ArrowRight");
+          await expect(valuePlot).not.toHaveAttribute("aria-label", firstDate);
           await page.keyboard.press("Escape");
           await expect(openHistory).toBeFocused();
         }

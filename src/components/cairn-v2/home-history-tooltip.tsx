@@ -78,16 +78,23 @@ function useVisiblePlot() {
     const card = ref.current;
     const plot = card?.closest("[data-history-plot]");
     if (!card || !plot) return;
-    const nav = document.getElementById("beta-home-navigation");
-    const header = nav?.closest("aside");
+    const shell = plot.closest("[data-beta-root]");
+    const bars = shell?.querySelectorAll(":scope > aside, :scope > aside > nav, :scope > main > header") ?? [];
     const viewport = window.visualViewport;
     const update = () => {
       const rect = plot.getBoundingClientRect();
       let top = viewport?.offsetTop ?? 0;
       let bottom = top + (viewport?.height ?? window.innerHeight);
-      const heading = header?.getBoundingClientRect();
-      if (heading && heading.left < rect.right && heading.right > rect.left) top = Math.max(top, heading.bottom);
-      if (nav && getComputedStyle(nav).position === "fixed") bottom = Math.min(bottom, nav.getBoundingClientRect().top);
+      const viewportMiddle = (top + bottom) / 2;
+      for (const bar of bars) {
+        const style = getComputedStyle(bar);
+        if (style.position !== "fixed" && style.position !== "sticky") continue;
+        const box = bar.getBoundingClientRect();
+        if (!box.height || box.left >= rect.right || box.right <= rect.left) continue;
+        // Top and bottom bars occupy opposite halves. A full-height side rail occupies both.
+        if (box.bottom <= viewportMiddle) top = Math.max(top, box.bottom);
+        if (box.top >= viewportMiddle) bottom = Math.min(bottom, box.top);
+      }
       const next = {height:card.offsetHeight, top:top - rect.top, bottom:bottom - rect.top};
       setBounds(prev => prev && prev.height === next.height && prev.top === next.top && prev.bottom === next.bottom ? prev : next);
     };

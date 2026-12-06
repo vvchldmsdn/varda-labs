@@ -144,7 +144,14 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       const first = await date.getAttribute("datetime");
       await svg.tap({ position: { x: box.width * .75, y: box.height / 2 } });
       await expect(date).not.toHaveAttribute("datetime", first);
-      const nav = phone.getByRole("navigation", { name: "주요 메뉴" });
+      const nav = phone.getByRole("complementary", { name: "목적별 내비게이션" });
+      const menu = await nav.boundingBox();
+      const selected = await date.getAttribute("datetime");
+      const current = await svg.boundingBox();
+      // Leave the bottom 40px of the chart behind the floating mobile navigation.
+      await phone.evaluate(delta => window.scrollBy({top:delta,behavior:"instant"}), current.y + current.height - menu.y - 40);
+      await expect(date).toBeVisible();
+      await expect(date).toHaveAttribute("datetime",selected);
       await expect.poll(async () => {
         const [popup, bottomMenu] = await Promise.all([tip.boundingBox(), nav.boundingBox()]);
         return popup && bottomMenu && popup.y + popup.height <= bottomMenu.y;
