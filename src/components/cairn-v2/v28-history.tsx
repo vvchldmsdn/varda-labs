@@ -173,12 +173,12 @@ export function V28History({ view, currency, series, onToggle, detail = false, o
     <div className={styles.surface}>
       <div className={styles.toolbar}>
         <div className={styles.reading}>
-          <span>{date?.replaceAll("-", ".") ?? t("조회 가능한 날짜 없음", "No recorded date")}</span>
+          <span>{date?.replaceAll("-", ".") ?? t("조회 가능한 날짜 없음", "No recorded date")}
+            {partialLabel && <b className={styles.partialReading}> · {partialLabel}</b>}</span>
           <div className={styles.amounts}>
             {series.value && <strong>{valueText}{valueText !== "—" && <small>{unit}</small>}</strong>}
             {series.return && <strong data-return-reading>{returnText}</strong>}
           </div>
-          {partialLabel && <span className={styles.partialReading}>{partialLabel}</span>}
         </div>
         <PeriodControls />
         {detail && hasPlot && <Field className={styles.dateInput}>{t("날짜 선택", "Select date")}<Input type="date" min={axis.dates[0]} max={axis.dates.at(-1)} value={date ?? ""} onChange={event => selectDate(event.currentTarget.value)} /></Field>}
@@ -234,8 +234,8 @@ export function V28History({ view, currency, series, onToggle, detail = false, o
                 return <g key={row.date} data-history-partial={offScale ? "off-scale" : "in-range"}>
                   <circle className={styles.partialDot} cx={xx} cy={markerY} r={radius} />
                   {offScale && <path className={styles.partialArrow} d={`M${xx - 2.5},${markerY} L${xx},${markerY + delta} L${xx + 2.5},${markerY}`} />}
-                  <title>{row.date} · {t("일부 평가 소계", "Partial subtotal")} {money(row.value)} {unit}
-                    {offScale ? " · " + t("축 범위 밖", "Outside the axis range") : ""}</title>
+                  <title>{[row.date, `${t("일부 평가 소계", "Partial subtotal")} ${money(row.value)} ${unit}`,
+                    offScale && t("축 범위 밖", "Outside the axis range")].filter(Boolean).join(" · ")}</title>
                 </g>;
               })}
               {date && selected[metric]?.value != null && !selected[metric].partial && <circle className={styles.dot} cx={x(date)} cy={y(selected[metric].value)} r="4" />}
@@ -244,11 +244,11 @@ export function V28History({ view, currency, series, onToggle, detail = false, o
           {hasVisibleSeries && date && <line className={styles.guide} x1={x(date)} x2={x(date)} y1={margin.top} y2={margin.bottom} />}
         </svg>
         {!hasVisibleSeries && <div className={styles.empty}>{returnStatus || <Status as="p" role="status">{view.domain?.historyState === "loading" ? t("이력을 불러오는 중", "Loading history") : t("표시할 평가 기록이 없어요.", "No history to display.")}</Status>}</div>}
+        {hasVisibleSeries && returnStatus && <div className={styles.seriesOverlay}>{returnStatus}</div>}
       </div>
       <div className={styles.dates} aria-hidden="true">
         {axis.labels.map(day => <span key={day} style={{ left: 100 * x(day) / width + "%" }}>{day.slice(5).replace("-", ".")}</span>)}
       </div>
-      {hasVisibleSeries && returnStatus}
       {detail && series.return && available.return && (data ? <PerformanceCaption data={data} /> : <p className={styles.note}>{t("저장·복구 수익률은 기준이 다른 구간을 이어 그리지 않아요.", "Saved and reconstructed returns with different bases are shown separately.")}</p>)}
     </div>
     {detail && evidence && <HistoryDateEvidence date={date} row={valueRows.find(row => row.date === date)}

@@ -63,6 +63,8 @@
 .empty {position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--plot-label);pointer-events:none}
 .seriesStatus {display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:0 8px;margin:0;color:var(--plot-label);font:500 12px/1.5 SUIT,sans-serif}
 .seriesStatus button {pointer-events:auto;min-height:44px;text-decoration:underline;font:inherit;color:var(--v16-ink)}
+.seriesOverlay {position:absolute;inset:0 38px auto;z-index:1;display:flex;justify-content:center;text-align:center;pointer-events:none}
+.seriesOverlay .seriesStatus {max-width:100%;width:max-content;padding-inline:8px;border-radius:12px;background:var(--v16-surface)}
 .partialReading {font-weight:650;color:var(--value-line)}
 .plot .partialDot {fill:var(--plot-surface);stroke:var(--value-line);stroke-width:1.5}
 .partialArrow {fill:none;stroke:var(--value-line);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}

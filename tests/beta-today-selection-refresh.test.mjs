@@ -138,6 +138,7 @@ it('daily change and contributor controls open distinct panels through the same 
     '@/components/cairn-v2/original-value-detail': {OriginalValueDetail: () => null},
     '@/components/cairn-v2/value-detail': {ValueDetail: () => null},
     '@/components/cairn-v2/beta-provider': { useBetaPreferences: () => ({}), useBetaReadFreshness: () => null },
+    '@/components/recovery/recovery-return': { RecoveryJourneyLink: () => null },
     'next/link': { default: () => null },
   });
   const calls = [];
