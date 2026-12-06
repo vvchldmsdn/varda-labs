@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { instrumentLabel } from "@/lib/instrument-display";
 import { compositionPriceTime, type CurrentInvestmentComposition } from "@/lib/current-investment-composition";
-import { displayReadMoney, type BetaView } from "@/lib/cairn-v2/read-contract";
+import { displayReadMoney, type BetaView, type ReadState } from "@/lib/cairn-v2/read-contract";
 import type { BetaCurrency } from "@/lib/cairn-v2/navigation";
 import { isKrxGoldManualInstrumentCandidate, KRX_GOLD_MANUAL_ASSET_BINDING } from "@/lib/market-data/manual-asset-price";
 import s from "./v16-home.module.css";
@@ -101,10 +101,38 @@ export function HoldingDetailDialog({origin,onClosed,selected,view,composition}:
   );
 }
 
-export function useHoldingRows({view, currency, composition}: HoldingReadProps) {
+function holdingState(view: BetaView, composition: CurrentInvestmentComposition | null): ReadState {
+  const domain = view.domain;
+  if (!domain) return view.rows.length ? "ready" : "empty";
+  if (domain.state === "unauthorized" || domain.state === "loading") return domain.state;
+  if (!domain.currentValuePresentation) return domain.valueState;
+  if (domain.currentValuePresentation.kind === "unavailable" || !composition) return "unavailable";
+  if (!composition.positions.length) return "empty";
+  return composition.complete ? "ready" : "partial";
+}
+
+export function useHoldingRead({view, currency, composition}: HoldingReadProps) {
   const { t } = useI18n();
-  return useMemo(() => holdings(view, currency, composition, t)
-    .sort((a, b) => (b.rawValue ?? -1) - (a.rawValue ?? -1)), [view, currency, composition, t]);
+  const state = holdingState(view, composition);
+  const hasRead = state === "empty" || state === "ready" || state === "partial";
+  const rows = useMemo(() => hasRead ? holdings(view, currency, composition, t)
+    .sort((a, b) => (b.rawValue ?? -1) - (a.rawValue ?? -1)) : [], [hasRead, view, currency, composition, t]);
+  // A structure-only partial read omits unvalued holdings from its rows.
+  const count = !hasRead || (state === "partial" && !composition) ? null : rows.length;
+  return { state, count, rows };
+}
+
+export function HoldingReadStatus({state, className}: {state: ReadState; className: string}) {
+  const {t} = useI18n();
+  const text = {
+    loading: t("보유 내역을 불러오는 중이에요.", "Loading holdings…"),
+    unauthorized: t("로그인과 계좌 조회 권한을 확인해 주세요.", "Check your sign-in and account access."),
+    unavailable: t("현재 보유 내역을 확인할 수 없어요.", "Holdings are currently unavailable."),
+    partial: t("현재 평가할 수 있는 종목이 없어요.", "No holdings have a confirmed value."),
+  };
+  return <p className={className} role="status">
+    {state === "empty" || state === "ready" ? t("이 범위에 보유 종목이 없어요.", "There are no holdings in this scope.") : text[state]}
+  </p>;
 }
 
 export function HoldingFacts({ selected, view, composition }: Pick<HoldingReadProps, "view" | "composition"> & {selected?: HoldingSummary}) {

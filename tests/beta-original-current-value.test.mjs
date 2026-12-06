@@ -313,6 +313,40 @@ test('V19 top holding history matches its stable key or a unique account and ins
   assert.deepEqual(rankedHeatmapRows([first],[row],[first,{...first,key:'unranked-twin'}]),[]);
 });
 
+test('holdings show a zero count only after an empty read and withhold rows while their scope is unconfirmed',async()=>{
+  const [{HomeHoldings, MobileHomeHoldings}]=await importUiWithPorts(['src/components/cairn-v2/v16-home-holdings.tsx'],{
+    '@/components/cairn-v2/beta-dialog':{BetaDialog:({children})=>children},
+  });
+  const displayed = (component, view) => renderToStaticMarkup(createElement(component, {
+    view, currency:'KRW', composition:null, onOpen(){}, onAllHoldings(){},
+  }));
+  for (const [state, message] of [
+    ['loading',/보유 내역을 불러오는 중/],
+    ['unauthorized',/계좌 조회 권한을 확인/],
+    ['unavailable',/현재 보유 내역을 확인할 수 없어요/],
+  ]) {
+    const scoped = blankDomainView(state,'');
+    scoped.rows = [{key:'previous',name:'Old holding',ticker:'OLD',account:'QA'}];
+    const desktop = displayed(HomeHoldings,scoped);
+    assert.match(desktop, /보유 종목 <small>—<\/small>/);
+    for (const output of [desktop,displayed(MobileHomeHoldings,scoped)]) {
+      assert.match(output, message);
+      assert.doesNotMatch(output, /Old holding|\bOLD\b|전체 0종목|이 범위에 보유 종목이 없어요/);
+    }
+  }
+  const empty = blankDomainView('empty','');
+  const desktop = displayed(HomeHoldings,empty);
+  assert.match(desktop, /보유 종목 <small>0<\/small>/);
+  assert.match(desktop, /이 범위에 보유 종목이 없어요/);
+  assert.match(displayed(MobileHomeHoldings,empty), /전체 0종목/);
+  const partial = blankDomainView('partial','');
+  assert.match(displayed(HomeHoldings,partial), /보유 종목 <small>—<\/small>/);
+  assert.match(displayed(MobileHomeHoldings,partial), /현재 평가할 수 있는 종목이 없어요/);
+  const valuationFailure = blankDomainView('ready','');
+  valuationFailure.domain.currentValuePresentation = {kind:'unavailable'};
+  assert.match(displayed(HomeHoldings,valuationFailure), /현재 보유 내역을 확인할 수 없어요/);
+});
+
 test('beta structure keeps ring and treemap on current valuation and exposes every excluded holding',async()=>{
   const r=await reader(),read=await r.read('KRW'),context={mode:'domain',scope:'all',currency:'KRW',fixture:'standard'};
   const view={...getFixtureView(context),domain:{...blankDomainView('ready','').domain,currentValuePresentation:read}};

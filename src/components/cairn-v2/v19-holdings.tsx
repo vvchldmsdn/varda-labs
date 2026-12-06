@@ -3,7 +3,7 @@ import { Button } from "@/components/cairn-ui";
 import { CairnMark } from "@/components/brand-logo";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { BetaDialog, type ExpansionOrigin } from "./beta-dialog";
-import { HoldingDetailDialog, HoldingFacts, percent, useHoldingRows, type HoldingReadProps, type HoldingSummary } from "./v16-holding-read";
+import { HoldingDetailDialog, HoldingFacts, HoldingReadStatus, percent, useHoldingRead, type HoldingReadProps, type HoldingSummary } from "./v16-holding-read";
 import { MobileHoldingFlow } from "./v16-home-flow";
 import css from "./v19-holdings.module.css";
 
@@ -40,25 +40,6 @@ function HoldingRows({rows, partial, open, restoredFocus}: {
   })}</div>;
 }
 
-function holdingState(props: HoldingReadProps) {
-  const domain = props.view.domain;
-  const presentation = domain?.currentValuePresentation;
-  if (!domain) return "ready";
-  if (domain.state === "unauthorized" || domain.state === "loading") return domain.state;
-  if (presentation) return presentation.kind === "unavailable" || !props.composition ? "unavailable" :
-    props.composition.complete ? "ready" : "partial";
-  return domain.valueState;
-}
-
-function EmptyHoldings({state}: {state: ReturnType<typeof holdingState>}) {
-  const {t} = useI18n();
-  const text = state === "loading" ? t("보유 내역을 불러오는 중이에요.", "Loading holdings…") :
-    state === "unavailable" || state === "unauthorized" ? t("현재 보유 내역을 확인할 수 없어요.", "Holdings are currently unavailable.") :
-    state === "partial" ? t("현재 평가할 수 있는 종목이 없어요.", "No holdings have a confirmed value.") :
-    t("이 범위에 보유 종목이 없어요.", "There are no holdings in this scope.");
-  return <p className={css.empty} role="status">{text}</p>;
-}
-
 function MarketSummary({rows, count, partial, onOpen}: {
   rows: HoldingSummary[]; count: string; partial: boolean; onOpen: (el: HTMLButtonElement) => void;
 }) {
@@ -88,24 +69,22 @@ export function MobileHomeHoldings({onOpen, onAllHoldings, ...props}: HoldingRea
   onAllHoldings: (trigger: HTMLElement) => void;
 }) {
   const {t} = useI18n();
-  const rows = useHoldingRows(props);
-  const state = holdingState(props);
+  const {rows, state, count} = useHoldingRead(props);
   const partial = state === "partial";
-  const hasRead = !["unavailable", "unauthorized", "loading"].includes(state);
-  const top = hasRead ? rows.filter(row => row.rawValue != null && row.amount !== "—").slice(0,3) : [];
+  const top = rows.filter(row => row.rawValue != null && row.amount !== "—").slice(0,3);
   const [detail, setDetail] = useState<{key:string; origin:ExpansionOrigin} | null>(null);
   const selected = rows.find(row => row.key === detail?.key);
-  const count = hasRead ? t(rows.length + "종목", rows.length + " holdings") : "—";
+  const countLabel = count == null ? "—" : t(count + "종목", count + " holdings");
   return <section className={css.group} data-mobile-assets aria-label={t("내 투자 종목", "My holdings")}>
     <header><h2>{t("내 투자 종목", "My holdings")}</h2>
       <Button type="button" variant="bare" className={css.all} data-mobile-all-holdings
-        onClick={e => onAllHoldings(e.currentTarget)}>{hasRead ? t("전체 " + rows.length + "종목", "All " + rows.length + " holdings") : t("전체 보기","View all")}</Button>
+        onClick={e => onAllHoldings(e.currentTarget)}>{count == null ? t("전체 보기","View all") : t("전체 " + count + "종목", "All " + count + " holdings")}</Button>
     </header>
     {top.length > 0 ? <>
       <p className={css.note}>{t("보유액 상위 " + top.length + "종목", "Top " + top.length + " by value")} · {partial ? t("확인된 소계 내 비중", "Weight in confirmed subtotal") : t("전체 포트 비중", "Portfolio weight")}</p>
       <HoldingRows rows={top} partial={partial} open={(row,el) => setDetail({key:row.key,origin:{trigger:el,rect:el.getBoundingClientRect()}})}/>
-    </> : <EmptyHoldings state={state}/>}
-    <MarketSummary rows={hasRead ? rows : []} count={count} partial={partial} onOpen={el=>onOpen("structure",el)}/>
+    </> : <HoldingReadStatus state={state} className={css.empty}/>}
+    <MarketSummary rows={rows} count={countLabel} partial={partial} onOpen={el=>onOpen("structure",el)}/>
     <div className={css.flow}>
       <div className={css.flowHeading}><div><h3>{t("종목 흐름", "Holding performance")}</h3>
         {top.length > 0 && <small>{t("보유액 상위 " + top.length + "종목", "Top " + top.length + " by value")} · {props.view.domain ? t("7일 · KRW", "7 days · KRW") : t("7개 관측 · 예시", "7 sample observations")}</small>}</div>
@@ -122,8 +101,7 @@ export function MobileHoldingsDialog({origin, onClosed, ...props}: HoldingReadPr
   origin: ExpansionOrigin; onClosed: () => void;
 }) {
   const {t} = useI18n();
-  const rows = useHoldingRows(props);
-  const state = holdingState(props);
+  const {rows, state, count} = useHoldingRead(props);
   const [selection, setSelection] = useState<string | null>(null);
   const [restored, setRestored] = useState<string | null>(null);
   const selected = rows.find(row => row.key === selection);
@@ -137,8 +115,8 @@ export function MobileHoldingsDialog({origin, onClosed, ...props}: HoldingReadPr
     {selection ? <><h2 className={css.readerOnly} ref={heading} tabIndex={-1}>{selected?.name ?? t("종목 상세", "Holding details")}</h2>
       <HoldingFacts selected={selected} view={props.view} composition={props.composition}/></> :
       <div className={css.fullList} data-mobile-holdings-list>
-        <h3>{t("나의 자산들", "My assets")}{rows.length > 0 && <small>{t(rows.length + "개 종목", rows.length + " holdings")}</small>}</h3>
-        {rows.length ? <HoldingRows rows={rows} partial={state === "partial"} restoredFocus={restored} open={row=>setSelection(row.key)}/> : <EmptyHoldings state={state}/>}
+        <h3>{t("나의 자산들", "My assets")}{count != null && count > 0 && <small>{t(count + "개 종목", count + " holdings")}</small>}</h3>
+        {rows.length ? <HoldingRows rows={rows} partial={state === "partial"} restoredFocus={restored} open={row=>setSelection(row.key)}/> : <HoldingReadStatus state={state} className={css.empty}/>}
       </div>}
   </BetaDialog>;
 }

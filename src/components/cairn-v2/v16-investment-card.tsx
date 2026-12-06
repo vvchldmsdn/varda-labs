@@ -34,7 +34,7 @@ export function V16InvestmentCard({
     ? configuredFloor.value ?? view.domain?.planning?.contribution?.result?.calculationParameters?.minimumExecutionRatioPct
     : undefined;
   return (
-    <article aria-label={t("추가 투자", "Additional investment")} data-beta-card="contribution" className={`${css.feature} ${className ?? ""}`}>
+    <article id="beta-contribution" tabIndex={-1} aria-label={t("추가 투자", "Additional investment")} data-beta-card="contribution" className={`${css.feature} ${className ?? ""}`}>
       <div className={css.top}>
         <span className={css.icon}>
           <Leaf size={17} aria-hidden />
@@ -47,7 +47,6 @@ export function V16InvestmentCard({
           variant="bare"
           type="button"
           data-expand
-          id="beta-contribution"
           className={css.settings}
           aria-label={t("추가 투자 설정", "Investment settings")}
           aria-haspopup="dialog"

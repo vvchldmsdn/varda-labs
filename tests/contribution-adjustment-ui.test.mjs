@@ -16,6 +16,7 @@ const headline = html => visibleText(html.match(/<figcaption\b[^>]*>([\s\S]*?)<\
 describe("contribution assumption display", () => {
   it("keeps the V19 submitted amount in the result view through routing, read and missing data", async () => {
     const [{ContributionDetail}] = await importUiWithPorts(["src/components/cairn-v2/planning-details.tsx"], {
+      "@/components/cairn-v2/v16-investment-draft": {useV16InvestmentDraft: () => ({text:"12",won:"120000"})},
       "@/components/cairn-v2/use-beta-context": {useBetaContext: context => [context, () => {}]},
       "@/components/cairn-v2/beta-provider": {useBetaExistingCrudAvailable: () => false},
       "@/components/cairn-v2/contribution-order-context": {useContributionOrderPlan: () => ({settings:{rules:{}}})},

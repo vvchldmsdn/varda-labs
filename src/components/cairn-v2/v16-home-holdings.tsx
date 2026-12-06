@@ -2,7 +2,7 @@ import { useI18n } from "@/components/i18n/locale-provider";
 import { Button as CairnButton, Input } from "@/components/cairn-ui";
 import { useId, useState } from "react";
 import { ChevronDown, ChevronRight, Search, X } from "lucide-react";
-import { HoldingDetailDialog, percent, useHoldingRows } from "./v16-holding-read";
+import { HoldingDetailDialog, HoldingReadStatus, percent, useHoldingRead } from "./v16-holding-read";
 export { MobileHomeHoldings, MobileHoldingsDialog } from "./v19-holdings";
 import { type CurrentInvestmentComposition } from "@/lib/current-investment-composition";
 import { type BetaView } from "@/lib/cairn-v2/read-contract";
@@ -26,7 +26,7 @@ export function HomeHoldings({
   const [all, setAll] = useState(false);
   const [detail, setDetail] = useState<{ key: string; origin: ExpansionOrigin } | null>(null);
   const id = useId();
-  const rows = useHoldingRows({view, currency, composition});
+  const { rows, state, count } = useHoldingRead({view, currency, composition});
   const normalized = query.trim().toLocaleLowerCase("ko");
   const match = (...parts: (string | null | undefined)[]) =>
     parts.some((part) => part?.toLocaleLowerCase("ko").includes(normalized));
@@ -51,7 +51,7 @@ export function HomeHoldings({
             aria-controls={id}
             onClick={() => setTab("holdings")}
           >
-            {t("보유 종목", "Holdings")} <small>{rows.length}</small>
+            {t("보유 종목", "Holdings")} <small>{count ?? "—"}</small>
           </CairnButton>
           <CairnButton
             variant="bare"
@@ -86,6 +86,8 @@ export function HomeHoldings({
           <div className={s.flowBody}>
             <HomeFlow key={normalized} view={view} query={normalized} />
           </div>
+        ) : !rows.length ? (
+          <HoldingReadStatus state={state} className={s.empty}/>
         ) : (
           <>
             <div className={s.tableViewport}>
@@ -140,7 +142,7 @@ export function HomeHoldings({
               </table>
             </div>
             {!matched.length && (
-              <p className={s.empty}>{query ? t("검색 결과가 없어요.", "No matching holdings.") : t("조회된 보유 종목이 없어요.", "No holdings to show.")}</p>
+              <p role="status" className={s.empty}>{t("검색 결과가 없어요.", "No matching holdings.")}</p>
             )}
             {matched.length > 5 && !normalized && (
               <CairnButton

@@ -17,7 +17,7 @@ import { HomeSimulationPending } from "./home-simulation";
 import { V16InvestmentCard } from "./v16-investment-card";
 import { ContributionOrderProvider } from "./contribution-order-context";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import dynamic from "next/dynamic";
 const LazyHomeSimulation = dynamic(() => import("./home-simulation-lazy").then(module => module.LazyHomeSimulation), { loading: () => <HomeSimulationPending detail /> });
 import { HomeCard as Card } from "./home-card";
@@ -32,6 +32,7 @@ import { currentHistoryValuation, todayChangeForHistory } from "@/lib/cairn-v2/h
 import { useBetaView } from "./use-beta-view";
 import { useHomeHistoryRead } from "./use-home-history-read";
 import type { BetaContext } from "@/lib/cairn-v2/navigation";
+import { parseContributionInput } from "@/lib/cairn-v2/planning-contract";
 import { BetaShell } from "./beta-shell";
 import { BetaDialog, type ExpansionOrigin } from "./beta-dialog";
 const BetaDetail = dynamic(() => import("./beta-details").then((module) => module.BetaDetail), {
@@ -90,22 +91,25 @@ export function BetaHome({
   const calculateContribution = useCallback((amount: string) => {
     if (amount !== context.cashAmountKrw) setContext({ ...context, cashAmountKrw: amount }, { replace: true });
   }, [context, setContext]);
-  useEffect(() => {
-    const resume = () => {
-      if (location.hash === '#beta-target-drift') {
-        const trigger = Array.from(document.querySelectorAll<HTMLElement>('[data-beta-card="structure"] [data-expand], [data-mobile-structure]')).find(element => element.getClientRects().length);
-        if (trigger) {
-          // A fragment can open the dialog without a click. Give the native
-          // dialog the same focus origin it would have on keyboard activation.
-          trigger.focus({ preventScroll: true });
-          open("drift", trigger);
-        }
-        return;
+  const resumeFragment = useEffectEvent(() => {
+    if (location.hash === '#beta-target-drift') {
+      const trigger = Array.from(document.querySelectorAll<HTMLElement>('[data-beta-card="structure"] [data-expand], [data-mobile-structure]')).find(element => element.getClientRects().length);
+      if (trigger) {
+        trigger.focus({ preventScroll: true });
+        open("drift", trigger);
       }
-      if (location.hash !== '#beta-contribution') return;
-      const trigger = document.getElementById('beta-contribution');
-      if (trigger) trigger.click();
-    };
+      return;
+    }
+    if (location.hash !== '#beta-contribution') return;
+    const card = document.getElementById('beta-contribution');
+    if (!card) return;
+    const trigger = card.querySelector<HTMLElement>('button[type="submit"]:enabled') ?? card;
+    const saved = parseContributionInput(context.cashAmountKrw);
+    trigger.focus({ preventScroll: true });
+    open("contribution", trigger, undefined, saved.state === "ready" ? String(saved.amount) : undefined);
+  });
+  useEffect(() => {
+    const resume = () => resumeFragment();
     resume(); window.addEventListener('hashchange', resume);
     return () => window.removeEventListener('hashchange', resume);
   }, []);

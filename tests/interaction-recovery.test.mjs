@@ -50,6 +50,8 @@ test('V16 calculator submits only a valid shared draft, including explicit zero,
   const submitButton = {role:'submit'};
   setText('');
   const rows = render();
+  assert.equal(rows.find(row => row.props.id === 'beta-contribution').type, 'article');
+  assert.equal(rows.find(row => row.props['aria-label'] === '추가 투자 설정').props.id, undefined);
   rows.find(n => n.props.type === 'submit').props.ref.current = submitButton;
   rows.find(n => n.props['aria-label'] === '추가 투자 설정').props.onClick({currentTarget:submitButton});
   assert.deepEqual(opened, [submitButton,undefined,'settings']);

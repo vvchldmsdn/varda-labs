@@ -62,7 +62,10 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
   const [draft, setDraft] = useState({ key: queryKey, amount: submitted, keys: committedKeys, floor: submittedFloor });
   const homeDraft = useV16InvestmentDraft();
   const shared = v16 ? homeDraft : null;
-  const amount = shared ? (shared.won ?? "") : draft.key === queryKey ? draft.amount : submitted;
+  const [requestedAmount, setRequestedAmount] = useState(investmentAmount);
+  const [editorKey, setEditorKey] = useState<string | null>(initialSettings ? queryKey : null);
+  const editableAmount = shared ? (shared.won ?? "") : draft.key === queryKey ? draft.amount : submitted;
+  const amount = v16 && requestedAmount !== undefined && editorKey === null ? requestedAmount : editableAmount;
   const excludedSales = draft.key === queryKey ? draft.keys : committedKeys;
   const floor = draft.key === queryKey ? draft.floor : submittedFloor;
   const read = view.domain?.planning?.contribution;
@@ -74,8 +77,6 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
   const changedInputs = amount !== submitted || floor !== submittedFloor || JSON.stringify(excludedSales) !== JSON.stringify(committedKeys);
   const dirty = changedInputs || ordersChanged;
   const input = parseContributionInput(submitted);
-  const [requestedAmount, setRequestedAmount] = useState(investmentAmount);
-  const [editorKey, setEditorKey] = useState<string | null>(initialSettings ? queryKey : null);
   const awaitingAmount = v16 && requestedAmount !== undefined && requestedAmount !== submitted && editorKey === null;
   const pending = context.currency === "KRW" && (awaitingAmount || (input.state === "ready" &&
     (view.domain?.state === "loading" || (read != null && read.inputKrw !== input.amount))));
