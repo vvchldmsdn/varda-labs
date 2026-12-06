@@ -4,7 +4,6 @@ import { CairnMark } from "@/components/brand-logo";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { BetaDialog, type ExpansionOrigin } from "./beta-dialog";
 import { HoldingDetailDialog, HoldingFacts, HoldingReadStatus, percent, useHoldingRead, type HoldingReadProps, type HoldingSummary } from "./v16-holding-read";
-import { MobileHoldingFlow } from "./v16-home-flow";
 import css from "./v19-holdings.module.css";
 
 type MarketGroup = "us" | "korea" | "gold" | "other";
@@ -85,13 +84,6 @@ export function MobileHomeHoldings({onOpen, onAllHoldings, ...props}: HoldingRea
       <HoldingRows rows={top} partial={partial} open={(row,el) => setDetail({key:row.key,origin:{trigger:el,rect:el.getBoundingClientRect()}})}/>
     </> : <HoldingReadStatus state={state} className={css.empty}/>}
     <MarketSummary rows={rows} count={countLabel} partial={partial} onOpen={el=>onOpen("structure",el)}/>
-    <div className={css.flow}>
-      <div className={css.flowHeading}><div><h3>{t("종목 흐름", "Holding performance")}</h3>
-        {top.length > 0 && <small>{t("보유액 상위 " + top.length + "종목", "Top " + top.length + " by value")} · {props.view.domain ? t("7일 · KRW", "7 days · KRW") : t("7개 관측 · 예시", "7 sample observations")}</small>}</div>
-        <Button type="button" variant="bare" className={css.flowAction} data-mobile-flow-detail onClick={e=>onOpen("heatmap",e.currentTarget)}>{t("흐름 상세", "View details")}</Button>
-      </div>
-      <MobileHoldingFlow view={props.view} ranked={top} allHoldings={rows}/>
-    </div>
     {detail && <HoldingDetailDialog selected={selected} view={props.view} composition={props.composition}
       origin={detail.origin} onClosed={()=>setDetail(null)}/>}
   </section>;

@@ -60,14 +60,14 @@ function earliestPerformanceDate(view: BetaView, end: string) {
     date && date <= end && (!first || date < first) ? date : first, undefined);
 }
 
-export function HomePerformanceProvider({ view, context, read, children }: {
-  view: BetaView; context: BetaContext; read?: DomainRead; children: ReactNode;
+export function HomePerformanceProvider({ view, context, read, showReturn = false, children }: {
+  view: BetaView; context: BetaContext; read?: DomainRead; showReturn?: boolean; children: ReactNode;
 }) {
   const { metric, period } = useBetaPreferences();
   const binding = read?.displayBinding;
   const scope = context.scope;
   const domain = view.domain;
-  const active = metric === "return" && !!binding && !!domain && context.mode === "domain";
+  const active = (showReturn || metric === "return") && !!binding && !!domain && context.mode === "domain";
   const authorized = active && read.context.scope === scope && read.context.currency === context.currency &&
     domain.state !== "loading" && domain.state !== "unauthorized";
   const now = new Date();

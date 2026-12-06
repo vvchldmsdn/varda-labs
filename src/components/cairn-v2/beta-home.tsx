@@ -5,7 +5,7 @@ import { useI18n } from "@/components/i18n/locale-provider";
 
 import { instrumentLabel } from "@/lib/instrument-display";
 import { Button as CairnButton, Status as CairnStatus } from "@/components/cairn-ui";
-import { ArrowUpRight, ChartNoAxesCombined, ChevronRight, Grid2X2, History, Wallet } from "lucide-react";
+import { ChevronRight, Grid2X2, Wallet } from "lucide-react";
 import { formatQuoteTime, V16RefreshStones, V16WealthRefresh } from "./v16-refresh";
 import { V16InvestmentDraftProvider } from "./v16-investment-draft";
 import { DailyCards, PerformanceStrip, StructureCard } from "./v16-home-summary";
@@ -13,18 +13,17 @@ import { HomeHoldings, MobileHomeHoldings, MobileHoldingsDialog } from "./v16-ho
 import v16 from "./v16-home.module.css";
 import { HomeFlow } from "./v16-home-flow";
 
-import { HomeSimulationPending } from "./home-simulation";
 import { V16InvestmentCard } from "./v16-investment-card";
 import { ContributionOrderProvider } from "./contribution-order-context";
 
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import dynamic from "next/dynamic";
-const LazyHomeSimulation = dynamic(() => import("./home-simulation-lazy").then(module => module.LazyHomeSimulation), { loading: () => <HomeSimulationPending detail /> });
 import { HomeCard as Card } from "./home-card";
 import { cardTitles, cardEnglishTitles, type CardKind } from "./card-definition";
-import { MetricControls, PeriodControls } from "./history-detail-controls";
-import { HomeImpactControls, HomeImpactProvider } from "./home-impact";
-import { HomePerformanceProvider, usePeriodPerformance } from "./home-performance";
+import { HomeImpactProvider } from "./home-impact";
+import { HomePerformanceProvider } from "./home-performance";
+import { V28History } from "./v28-history";
+import { initialHistorySeries, toggleHistorySeries, type HistorySeries } from "@/lib/cairn-v2/history-plot-geometry";
 import { readStateText } from "@/lib/cairn-v2/read-presentation";
 import { displayReadMoney, type DomainRead } from "@/lib/cairn-v2/read-contract";
 import { originalCurrentComposition } from "@/lib/cairn-v2/current-value-presentation";
@@ -42,17 +41,11 @@ const BetaDetail = dynamic(() => import("./beta-details").then((module) => modul
     </CairnStatus>
   ),
 });
-import { HistoryChart } from "./beta-charts";
 import { useBetaPreferences } from "./beta-provider";
 import { useBetaContext } from "./use-beta-context";
 import styles from "./beta.module.css";
 
 const HOME_ALLOCATION_COLORS = ["#eaa37d", "#d4c092", "#91a7ac", "#b6a8bb", "#a6ba9a", "#e6c8b6", "#a8bbd0"];
-
-function HistoryFooter() {
-  const performance = usePeriodPerformance();
-  return <div className={v16.historyFooter}>{!performance && <HomeImpactControls />}</div>;
-}
 
 export function BetaHome({
   initialContext,
@@ -64,15 +57,22 @@ export function BetaHome({
   const { t } = useI18n();
   const [context, setContext] = useBetaContext(initialContext);
   const { selected, setSelected, period, metric } = useBetaPreferences();
+  const [series, setSeries] = useState<HistorySeries>(() => metric === "return" ? { value:false, return:true } : initialHistorySeries);
+  const [showHistoryEvidence, setShowHistoryEvidence] = useState(false);
+  const toggleSeries = (name: keyof HistorySeries) => setSeries(current => toggleHistorySeries(current, name));
   const [expanded, setExpanded] = useState<{ kind: CardKind; entry?: "settings"; investmentAmount?: string; origin: ExpansionOrigin } | null>(null);
   const [holdingsOrigin, setHoldingsOrigin] = useState<ExpansionOrigin | null>(null);
   function openHoldings(trigger: HTMLElement) {
     setHoldingsOrigin({ trigger, rect: trigger.getBoundingClientRect() });
   }
   const needsFullHistory = period === "ALL" || expanded?.kind === "history" ||
-    metric === "return" && !context.scope.startsWith("portfolio:");
-  const history = useHomeHistoryRead(useBetaView(context, read, true), read, context, needsFullHistory);
+    (series.return || metric === "return") && !context.scope.startsWith("portfolio:");
+  const base = useBetaView(context, read, true);
+  const history = useHomeHistoryRead(base, read, context, needsFullHistory);
   const view = history.view;
+  // Keep the already-authorized recent plot while the evidence for a full return
+  // curve is loading. An authorization failure must still hide it.
+  const chartView = period !== "ALL" && !history.error && view.domain?.historyState === "loading" ? base : view;
   const originalValue = currentHistoryValuation(view, context.currency);
   const composition = view.domain?.currentValuePresentation ? originalCurrentComposition(view.domain.currentValuePresentation, context.currency) : null;
   const compositionRequested = !!view.domain?.currentValuePresentation;
@@ -118,11 +118,6 @@ export function BetaHome({
     ? originalValue.amount === null ? "—" : Number(originalValue.amount).toLocaleString("ko-KR", {maximumFractionDigits: context.currency === "USD" ? 2 : 0})
     : displayMoney(view.rows.length ? view.totalKrw : null, context.currency);
   const movement = view.domain?.currentHoldingMovement;
-  const currentAmount = originalValue ? originalValue.amount : view.rows.length ? view.totalKrw : null;
-  const valueInManwon = context.currency === "KRW" && currentAmount != null
-    ? Number(currentAmount) / 10000 : null;
-  const chartLabel = metric === "return" ? t("수익률", "Return") : valueInManwon === null
-    ? formattedValue : valueInManwon.toLocaleString("ko-KR", {maximumFractionDigits:0});
   const change = todayChangeForHistory(view);
   const todayReturn = change ? change.returnPct : !movement?.excludedCount ? movement?.returnPct : null;
   const homeSummary = {
@@ -139,7 +134,7 @@ export function BetaHome({
         result={view.domain?.planning?.contribution?.result}
         options={view.domain?.planning?.contribution?.orderOptions} basis={view.domain?.planning?.contribution?.orderBasis}>
       <HomeImpactProvider read={view.domain?.heatmap} review={view.domain?.accountHistoryReview} reviewed={view.domain?.reviewedDailyImpact}>
-      <HomePerformanceProvider view={view} context={context} read={read}>
+      <HomePerformanceProvider view={view} context={context} read={read} showReturn={series.return}>
 
       <V16InvestmentDraftProvider key={context.scope + ":" + context.currency} committed={context.cashAmountKrw}>
       <div className={v16.dashboard}>
@@ -185,53 +180,39 @@ export function BetaHome({
             </div>
           </div>
           <div className={v16.column} data-beta-card="history">
-            <div className={v16.sectionHeading}><h2><History/>{t("자산의 흐름", "Value history")}</h2><MetricControls compact/></div>
-            <div className={v16.history}>
-              <div className={v16.chartTop}><PeriodControls/><CairnButton variant="bare" type="button" data-expand aria-label={t("추이 상세", "View history details")} onClick={e=>open("history",e.currentTarget)}>
-                <span className={v16.desktopChartValue}>{chartLabel} {metric === "value" && formattedValue !== "—" && <small>{context.currency === "KRW" ? t("만원", "×10k KRW") : "USD"}</small>} <ArrowUpRight/></span>
-                <span className={v16.mobileOnly}>{t("추이 상세", "Details")}</span></CairnButton></div>
-              <HistoryChart view={view} compact interactive showScale currency={context.currency}/>
-              <HistoryFooter/>
-              {history.error && <CairnStatus as="div" role="status">
+            <V28History view={chartView} currency={context.currency} series={series} onToggle={toggleSeries} onExpand={button => open("history", button)} />
+            {history.error && <CairnStatus as="div" role="status">
                 <p>{history.error === 'session' ? t("계좌 연결이 바뀌었어요. 화면을 새로고침해 주세요.", "Account connection changed. Refresh to continue.") : t("전체 이력을 불러오지 못했어요.", "Could not load the full history.")}</p>
                 <CairnButton type="button" variant="bare" onClick={() => history.error === 'session' ? window.location.reload() : history.retry()}>{history.error === 'session' ? t("새로고침", "Refresh") : t("다시 조회", "Try again")}</CairnButton>
-              </CairnStatus>}
-            </div>
+            </CairnStatus>}
           </div>
         </section>
         <section className={v16.flow} data-beta-card="heatmap" aria-label={t("홈 종목 흐름", "Holding performance preview")}>
           <div className={v16.sectionHeading}><h2><Grid2X2/>{t("종목 흐름", "Holding performance")}</h2><CairnButton variant="bare" type="button" data-expand onClick={e=>open("heatmap",e.currentTarget)} aria-label={t("종목 흐름 확대","View holding performance details")}>{t("전체 보기", "View all")} <ChevronRight/></CairnButton></div>
-          <p>{view.domain ? t("최근 14일 · KRW", "Last 14 days · KRW") : t("가상 관측 · KRW", "Sample observations · KRW")}</p>
+          <p>{view.domain ? <><span className={v16.desktopOnly}>{t("보유액 기준 · 최근 14일", "By holding value · 14 days")}</span><span className={v16.mobileOnly}>{t("보유액 기준 · 최근 7일", "By holding value · 7 days")}</span></> : t("가상 관측 · KRW", "Sample observations · KRW")}</p>
           <div className={v16.flowBody}><HomeFlow view={view} preview/></div>
         </section>
         <div className={v16.desktopHoldings}><HomeHoldings key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition}/></div>
         <div className={v16.mobileOnly}><MobileHomeHoldings key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition} onOpen={open} onAllHoldings={openHoldings}/></div>
-        {view.rows.length > 0 && <CairnButton variant="bare" type="button" data-beta-card="simulation" className={v16.simulation} onClick={event=>open("simulation",event.currentTarget)}><ChartNoAxesCombined/>{t("시뮬레이션 살펴보기", "Explore simulation")} <ChevronRight/></CairnButton>}
       </div>
       {holdingsOrigin && <MobileHoldingsDialog key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition} origin={holdingsOrigin} onClosed={() => setHoldingsOrigin(null)}/>}
       {expanded && (
-        <BetaDialog homeMotion v16
+        <BetaDialog homeMotion v16 drawerKind={expanded.kind}
           onBack={expanded.kind === "drift" ? () => setExpanded({...expanded, kind:"structure"}) : undefined}
           label={t(cardTitles[expanded.kind], cardEnglishTitles[expanded.kind])}
           origin={expanded.origin}
-          onClosed={() => setExpanded(null)}
+          onClosed={() => { setExpanded(null); setShowHistoryEvidence(false); }}
         >
           {expanded.kind === "history" && history.error ? <CairnStatus as="div" role="status">
             <p>{history.error === 'session' ? t("계좌 연결이 바뀌었어요. 화면을 새로고침해 주세요.", "Account connection changed. Refresh to continue.") : t("전체 이력을 불러오지 못했어요.", "Could not load the full history.")}</p>
             <CairnButton type="button" variant="secondary" onClick={() => history.error === 'session' ? window.location.reload() : history.retry()}>{history.error === 'session' ? t("새로고침", "Refresh") : t("다시 조회", "Try again")}</CairnButton>
           </CairnStatus> : null}
-          {expanded.kind === "simulation" && view.domain ? (
-            view.domain.state === "loading" ? (
-              <HomeSimulationPending detail />
-            ) : read?.displayBinding ? (
-              <LazyHomeSimulation
-                context={context}
-                binding={read.displayBinding}
-                receipt={read.readReceipt}
-                epoch={read.readEpoch}
-              />
-            ) : <CairnStatus as="p" role="status">{t("계좌 연결을 확인한 뒤 다시 열어 주세요.", "Check your account connection and try again.")}</CairnStatus>
-          ) : (
+          {expanded.kind === "history" && <V28History view={chartView} currency={context.currency} series={series} onToggle={toggleSeries} detail />}
+          {expanded.kind === "history" ? <details className={v16.historyEvidence} onToggle={event => setShowHistoryEvidence(event.currentTarget.open)}>
+            <summary>{t("수익률 기준·가격 및 환율 영향", "Return basis and price and FX effects")}</summary>
+            {showHistoryEvidence && <BetaDetail v16 kind="history" view={view} context={context} historyRead={read}
+              onAllHistoryAccounts={() => setContext({ ...context, scope: "all" })} />}
+          </details> : (
             <BetaDetail v16 initialInvestmentSettings={expanded.entry === "settings"} investmentAmount={expanded.investmentAmount}
               onTargetDrift={() =>
                 setExpanded((current) => (current ? { ...current, kind: "drift" } : null))

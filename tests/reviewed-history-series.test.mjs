@@ -180,6 +180,9 @@ test('reviewed heatmap displays the marked weekend and Monday close before the s
 
   const [ui] = await importUiWithPorts(['src/components/cairn-v2/holding-heatmap.tsx'],{});
   const html = renderToStaticMarkup(createElement(ui.HoldingHeatmap,{view:{...base,domain:{...base.domain,heatmap:model.heatmap}},compact:true}));
-  for (const day of calendar.slice(1,3)) assert.match(html,new RegExp(`aria-label="[^\"]*${day} · 단위 평가 변동률 0%"[^>]*>0</button>`));
+  for (const day of calendar.slice(1,3)) {
+    const cell = html.match(new RegExp(`<button[^>]*aria-label="[^"]*${day} · 단위 평가 변동률 0%"[^>]*>(.*?)</button>`));
+    assert.equal(cell?.[1].replace(/<[^>]+>/g, ''), '0', `${day} shows a confirmed zero`);
+  }
   assert.match(html,/aria-label="[^"]*현재 2026-11-24 · 현재 평가액 변동률/);
 });

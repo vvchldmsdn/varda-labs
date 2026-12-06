@@ -1,9 +1,10 @@
 import { useI18n } from "@/components/i18n/locale-provider";
 import { Button as CairnButton } from "@/components/cairn-ui";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BetaDialog, type ExpansionOrigin } from "./beta-dialog";
 import { V16JoinedTabs } from "./v16-joined-tabs";
-import { ArrowDownRight, ArrowUpRight, ChartNoAxesCombined, Grid2X2, Layers } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, ChartNoAxesCombined, Grid2X2 } from "lucide-react";
+import { CairnMark } from "@/components/brand-logo";
 import { reviewedMovementForView } from "@/lib/cairn-v2/reviewed-current-movement";
 import { todayChangeForHistory } from "@/lib/cairn-v2/history-current";
 import type { BetaCurrency } from "@/lib/cairn-v2/navigation";
@@ -14,6 +15,7 @@ import { percentOrNull } from "@/lib/portfolio-math";
 import type { HomeAllocationEntry } from "@/components/home/home-allocation";
 import { PortfolioAllocationRing } from "./portfolio-allocation-ring";
 import { HomeToday } from "./home-today";
+import { useReducedEffects } from "./use-home-theme";
 import type { CardKind } from "./card-definition";
 import s from "./v16-home.module.css";
 
@@ -41,9 +43,53 @@ function costMetrics(view: BetaView, currency: BetaCurrency) {
 
 export function PerformanceStrip({ view, currency }: { view: BetaView; currency: BetaCurrency }) {
   const { t } = useI18n();
+  const [reduced] = useReducedEffects();
+  const rolling = useRef<{ stone: HTMLElement; animation: Animation } | null>(null);
+  useEffect(() => {
+    const media = matchMedia("(prefers-reduced-motion: reduce)");
+    const reset = () => {
+      rolling.current?.animation.cancel();
+      rolling.current = null;
+    };
+    media.addEventListener("change", reset);
+    return () => { media.removeEventListener("change", reset); reset(); };
+  }, [reduced]);
   const metrics = costMetrics(view, currency);
   const [open, setOpen] = useState<ExpansionOrigin | null>(null);
   const [tab, setTab] = useState<"return" | "pnl" | "cost">("return");
+  function roll(button: HTMLButtonElement) {
+    if (reduced || !matchMedia("(min-width:761px) and (prefers-reduced-motion:no-preference)").matches) return;
+    const stone = button.querySelector<HTMLElement>("[data-stone]");
+    if (!stone || !stone.getClientRects().length || rolling.current?.stone === stone) return;
+    const available = button.getBoundingClientRect().right - parseFloat(getComputedStyle(button).paddingRight) - stone.getBoundingClientRect().left;
+    if (available < 22) return;
+    rolling.current?.animation.cancel();
+    const distance = Math.min(24, Math.floor(available) - 22);
+    const angle = distance > 0 ? Math.min(134, 32 + distance * 4.25) : 14;
+    const animation = stone.animate([
+      { transform: "none", easing: "ease-out" },
+      { transform: "translate(-.7px,0) rotate(-7deg)", offset: .13, easing: "cubic-bezier(.2,.65,.2,1)" },
+      { transform: `translate(${distance+1}px,-3px) rotate(${angle+9}deg)`, offset: .7, easing: "ease-out" },
+      { transform: `translate(${Math.max(0,distance-.35)}px,-1.2px) rotate(${angle-4}deg)`, offset: .86, easing: "ease-out" },
+      { transform: `translate(${distance}px,-1.5px) rotate(${angle}deg)` },
+    ], { duration: 550, easing: "linear", fill: "forwards" });
+    rolling.current = { stone, animation };
+  }
+  function settle(button: HTMLButtonElement) {
+    const active = rolling.current;
+    if (!active || !button.contains(active.stone)) return;
+    const from = getComputedStyle(active.stone).transform;
+    active.animation.cancel();
+    const animation = active.stone.animate([
+      { transform: from, easing: "cubic-bezier(.24,.7,.24,1)" },
+      { transform: "translate(-.7px,0) rotate(-6deg)", offset: .76, easing: "ease-out" },
+      { transform: "none" },
+    ], { duration: 390, easing: "linear" });
+    rolling.current = { stone:active.stone, animation };
+    void animation.finished.then(() => {
+      if (rolling.current?.animation === animation) rolling.current = null;
+    }, () => {});
+  }
   const items = [
     {
       key: "return",
@@ -88,7 +134,12 @@ export function PerformanceStrip({ view, currency }: { view: BetaView; currency:
             key={item.key}
             aria-haspopup="dialog"
             aria-label={t(item.label + " 상세 보기", "View " + item.label + " details")}
+            onPointerEnter={event => {if (event.pointerType === "mouse") roll(event.currentTarget);}}
+            onPointerLeave={event => settle(event.currentTarget)}
+            onFocus={event => {if (event.currentTarget.matches(":focus-visible")) roll(event.currentTarget);}}
+            onBlur={event => settle(event.currentTarget)}
             onClick={(e) => {
+              settle(e.currentTarget);
               setTab(item.key);
               setOpen({ trigger: e.currentTarget, rect: e.currentTarget.getBoundingClientRect() });
             }}
@@ -222,7 +273,7 @@ export function StructureCard({
     <section className={s.structure} data-beta-card="structure">
       <div className={s.featureTitle}>
         <i>
-          <Layers />
+          <CairnMark data-structure-stones />
         </i>
         <div>
           <h3>{t("포트 구조", "Allocation")}</h3>

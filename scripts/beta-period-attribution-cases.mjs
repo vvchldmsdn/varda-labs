@@ -53,9 +53,11 @@ export async function runPeriodAttributionCases({ page, check, url, output }) {
         await page.setViewportSize({ width, height: width === 1440 ? 900 : width === 390 ? 844 : 800 });
         const modal = width === 390;
         await page.goto(url + "/qa-beta-visual?mode=domain&scope=all&currency=USD" + (modal ? "" : "&workspace=history"));
+        if (modal) await expect(page.locator("[data-beta-root]")).toHaveAttribute("data-beta-ready", "true");
         const openHistory = page.getByRole("button", { name:"추이 상세",exact:true });
         if (modal) await openHistory.click();
         const screen = modal ? page.getByRole("dialog") : page.locator("main");
+        if (modal) await screen.getByText("수익률 기준·가격 및 환율 영향",{exact:true}).click();
         const controls = modal ? screen.getByRole("tablist", {name:"히스토리",exact:true}) : screen;
         const impact = modal ? controls.getByRole("tab", {name:"가격·환율",exact:true}) : controls.getByRole("button", {name:"가격·환율 영향",exact:true});
         await impact.click();
@@ -116,7 +118,7 @@ export async function runPeriodAttributionCases({ page, check, url, output }) {
         await controls.getByRole(modal ? "tab" : "button",{name:"평가액",exact:true}).click();
         await expect(panel).toHaveCount(0);
         if (modal) {
-          const valuePlot = screen.locator("[data-history-plot] svg");
+          const valuePlot = screen.locator("[data-v28-history=detail] [data-history-plot] svg");
           await valuePlot.scrollIntoViewIfNeeded();
           await valuePlot.focus();
           await valuePlot.press("Home");

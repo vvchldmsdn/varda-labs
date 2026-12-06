@@ -62,19 +62,23 @@ export function V16WealthRefresh() {
   const { t } = useI18n();
   const status = quoteStatus(live, t);
   const progress = live?.receipt?.progress;
+  const fx = progress?.items.find(item => item.label === "USD/KRW");
+  const quotes = progress?.items.filter(item => item !== fx) ?? [];
+  const completed = quotes.filter(item => item.state === "ready").length;
   return <>
     <CairnButton variant="bare" className={css.quoteStatus} type="button" aria-haspopup="dialog" onClick={e =>
       setOrigin({ trigger: e.currentTarget, rect: e.currentTarget.getBoundingClientRect() })}>
-      <span aria-live="polite">{status}{asOf && live?.displayState === "idle" ? " · " + formatQuoteTime(asOf) : ""}</span><ChevronRight size={12} />
+      <span aria-live="polite">{status}{progress && quotes.length > 0 ? ` · ${completed}/${quotes.length}` : ""}{asOf && live?.displayState === "idle" ? " · " + formatQuoteTime(asOf) : ""}</span><ChevronRight size={12} />
     </CairnButton>
     {origin && <BetaDialog v16 label={t("시세 갱신","Price refresh")} origin={origin} onClosed={() => setOrigin(null)}>
       <section className={css.receipt}><p role="status">{status}</p>
         <dl><dt>{t("최근 가격 기준","Latest price as of")}</dt><dd>{formatQuoteTime(asOf)}</dd>
-        {progress && <><dt>{t("확인한 항목","Items checked")}</dt><dd>{progress.completed} / {progress.total}</dd></>}</dl>
+        {progress && <><dt>{t("종목 시세 완료","Quotes completed")}</dt><dd>{completed} / {quotes.length}</dd></>}
+        {fx && <><dt>{t("USD/KRW 환율","USD/KRW rate")}</dt><dd>{t(...progressLabel(fx.state))}{fx.priceAsOf && " · " + formatQuoteTime(fx.priceAsOf)}</dd></>}</dl>
         {!!live?.receipt?.comparison?.pending && <p>{t("일부 변동 비교 기준을 확인하고 있어요.","Some comparison prices are still being checked.")}</p>}
         {!!live?.receipt?.comparison?.failed && <p>{t("일부 종목의 변동 비교 기준을 확인하지 못했어요.","Some comparison prices could not be confirmed.")}</p>}
         {live?.connectionLost && <p>{t("연결을 확인하지 못했어요. 마지막으로 확인한 가격을 표시해요.","Connection unavailable. Showing the last confirmed prices.")}</p>}
-        {progress && <ul>{progress.items.map(item => <li key={item.id}><strong>{item.label}</strong>
+        {quotes.length > 0 && <ul>{quotes.map(item => <li key={item.id}><strong>{item.label}</strong>
           <span>{t(...progressLabel(item.state))}</span>
           {item.priceAsOf && <small>{t("가격 기준","Price as of")} {formatQuoteTime(item.priceAsOf)}</small>}
           {item.checkedAt && <small>{t("조회","Checked")} {formatQuoteTime(item.checkedAt)}</small>}

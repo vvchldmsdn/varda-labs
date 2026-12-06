@@ -180,6 +180,13 @@
 }
 :global([data-home-theme="dark"]) .foot .calculate { background: #21313e; color: #f0f4f6; }
 @media (min-width: 761px) {
+  .feature {padding:18px}
+  .cardForm {margin-top:14px}
+  .feature .cardForm label[data-cairn-field] {font-size:13px;margin-bottom:4px}
+  .feature .amount input[data-cairn-control][data-presentation="amount"] {font-size:32px}
+  .presets {margin:9px 0 12px}
+  .presets button {min-height:32px}
+  .foot {padding-top:8px}
   .icon {width:28px;height:28px;border-color:transparent}
   .feature .settings {width:34px;height:30px;min-height:30px;border-radius:18px/15px;background:#172d393d}
   .presets button:not([aria-pressed="true"]) {background:transparent;border-color:transparent}
@@ -290,4 +297,18 @@
 .feature :focus-visible {
   outline: 2px solid white;
   outline-offset: 2px;
+}
+@media (prefers-reduced-motion:no-preference) {
+  :global([data-reduced=false]) .feature :is(.presets button,.settings,button[type="submit"]) {
+    transition:transform 150ms cubic-bezier(.2,0,.38,.9),background-color 200ms cubic-bezier(.2,0,.38,.9);
+  }
+  :global([data-reduced=false]) .feature :is(.presets button,.settings,button[type="submit"]):not(:disabled):active {
+    transform:scale(.96);
+    transition-duration:90ms;
+  }
+  @media (hover:hover) and (pointer:fine) {
+    :global([data-reduced=false]) .feature :is(.presets button,.settings,button[type="submit"]):not(:disabled):hover:not(:active) {
+      transform:translateY(-2px);
+    }
+  }
 }
