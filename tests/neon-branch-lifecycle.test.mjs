@@ -230,3 +230,99 @@ test("live adapter verifies actual endpoint ownership, provider identity and env
   assert.equal(failed.actions.length, 0);
   assert.match(failed.checks.neon, /403/);
 });
+
+test("read job uses scoped Neon MCP and Vercel OAuth, and defers on partial inventory", async () => {
+  const data = fixture();
+  const endpoint = { id: "ep-prod", branch_id: "br-main", current_state: "active", project_id: "project-a" };
+  const reviewedEnv = { id: "e1", updatedAt: 1, key: "DATABASE_URL", target: ["production"] };
+  data.policy.vercelProjects[0].envFingerprint = environmentFingerprint([reviewedEnv]);
+  const hash = v => "sha256:" + createHash("sha256").update(v).digest("hex");
+  const branches = data.branches.map(branch => ({
+    id: branch.id, project_id: branch.projectId, name: branch.name, parent_id: branch.parentId,
+    default: branch.default, protected: branch.protected, current_state: branch.state,
+    created_at: branch.createdAt, updated_at: branch.updatedAt,
+    creation_source: branch.creationSource, written_data_bytes: branch.writtenBytes,
+  }));
+  let truncated = false;
+  let vercelDenied = false;
+  let foreignCompute = false;
+  const calledTools = new Set();
+  const request = async (url, options) => {
+    assert.equal(options.redirect, "error");
+    if (url.hostname === "mcp.neon.tech") {
+      assert.equal(options.method, "POST");
+      assert.equal(options.headers.authorization, "Bearer neon-oauth");
+      assert.equal(url.searchParams.get("projectId"), "project-a");
+      assert.equal(url.searchParams.get("readonly"), "true");
+      assert.equal(url.searchParams.get("secrets"), "none");
+      assert.deepEqual(url.searchParams.getAll("category"), ["projects", "branches", "endpoints"]);
+      const { id, method, params } = JSON.parse(options.body);
+      if (method === "initialize") {
+        return Response.json({ jsonrpc: "2.0", id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} } } },
+          { headers: { "mcp-session-id": "test-session" } });
+      }
+      assert.equal(options.headers["mcp-session-id"], "test-session");
+      assert.equal(options.headers["mcp-protocol-version"], "2025-06-18");
+      if (method === "notifications/initialized") return new Response(null, { status: 202 });
+      assert.equal(method, "tools/call");
+      assert.equal(params.arguments.project_id, "project-a");
+      const payloads = {
+        describe_project: { project: { id: "project-a", name: "Test" } },
+        list_branches: { branches, pagination: truncated ? { next: "remaining" } : undefined },
+        list_postgres_endpoints: { endpoints: [foreignCompute ? { ...endpoint, project_id: "other" } : endpoint] },
+      };
+      assert.ok(Object.hasOwn(payloads, params.name));
+      calledTools.add(params.name);
+      const message = { jsonrpc: "2.0", id, result: { structuredContent: { data: payloads[params.name] } } };
+      return params.name === "list_branches"
+        ? new Response("event: message\r\ndata: " + JSON.stringify(message) + "\r\n\r\n",
+          { headers: { "content-type": "text/event-stream" } })
+        : Response.json(message);
+    }
+    assert.equal(options.method, "GET");
+    assert.notEqual(url.hostname, "console.neon.tech");
+    const path = url.pathname;
+    if (url.hostname === "api.github.com") {
+      if (path === "/repos/" + REPOSITORY) return Response.json({ id: 17, default_branch: "master", full_name: REPOSITORY });
+      if (path.endsWith("/branches")) return Response.json([...data.github.branches, { name: "master", protected: true, commit: { sha: head } }]);
+      if (path.endsWith("/pulls")) return Response.json(data.github.pulls);
+    }
+    assert.equal(url.hostname, "api.vercel.com");
+    assert.equal(options.headers.authorization, "Bearer vercel-oauth");
+    if (vercelDenied) return new Response(null, { status: 403 });
+    if (path === "/v9/projects/prj_a") return Response.json({ id: "prj_a", link: { repoId: 17, productionBranch: "master" } });
+    if (path === "/v2/teams") return Response.json({ teams: [] });
+    if (path === "/v9/projects") return Response.json({ projects: [] });
+    if (path.endsWith("/env")) {
+      assert.equal(url.searchParams.get("decrypt"), "false");
+      return Response.json({ envs: [reviewedEnv] });
+    }
+    if (path === "/v6/deployments") return Response.json({ deployments: [] });
+    if (path === "/v4/aliases") return Response.json({ aliases: [] });
+    assert.fail("unexpected API path " + path);
+  };
+  const inventory = inventoryReader({
+    policy: data.policy, env: { NEON_LIFECYCLE_MCP_READ_TOKEN: "neon-oauth", VERCEL_LIFECYCLE_OAUTH_READ_TOKEN: "vercel-oauth" },
+    productionPins: { expectedNeonIntegrationProjectSha256: hash("project-a"), productionEndpointSha256: hash("ep-prod") }, request,
+    includeUsage: true,
+  });
+  const report = await runLifecycle({ inventory, now: () => now });
+  assert.equal(report.complete, true);
+  assert.deepEqual(calledTools, new Set(["describe_project", "list_branches", "list_postgres_endpoints"]));
+  assert.equal(report.checks.usage, "unavailable with the project-scoped MCP grant");
+  assert.equal(report.actions[0].status, "would_delete");
+  truncated = true;
+  const incomplete = await runLifecycle({ inventory, now: () => now });
+  assert.match(incomplete.checks.neon, /paginated inventory/);
+  assert.equal(incomplete.complete, false);
+  assert.equal(incomplete.actions.length, 0);
+  truncated = false;
+  foreignCompute = true;
+  assert.equal((await inventory()).complete, false);
+  foreignCompute = false;
+  vercelDenied = true;
+  const denied = await runLifecycle({ inventory, now: () => now });
+  assert.equal(denied.checks.neon, "ok");
+  assert.match(denied.checks.vercel, /403/);
+  assert.equal(denied.actions.length, 0);
+});

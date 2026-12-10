@@ -41,8 +41,8 @@ jobs:
       - name: Classify current inventory
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          NEON_LIFECYCLE_READ_TOKEN: ${{ secrets.NEON_LIFECYCLE_READ_TOKEN }}
-          VERCEL_LIFECYCLE_READ_TOKEN: ${{ secrets.VERCEL_LIFECYCLE_READ_TOKEN }}
+          NEON_LIFECYCLE_MCP_READ_TOKEN: ${{ secrets.NEON_LIFECYCLE_MCP_READ_TOKEN }}
+          VERCEL_LIFECYCLE_OAUTH_READ_TOKEN: ${{ secrets.VERCEL_LIFECYCLE_OAUTH_READ_TOKEN }}
           LIFECYCLE_MODE: ${{ inputs.mode || 'DRY_RUN' }}
         run: node --no-warnings scripts/neon-branch-lifecycle.mjs --mode "$LIFECYCLE_MODE" --usage
 
