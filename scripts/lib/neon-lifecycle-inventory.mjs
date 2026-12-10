@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
+import { readNeonMcpProject } from "./neon-lifecycle-mcp.mjs";
 import { DEFAULT_BRANCH, REPOSITORY, mtdProjection } from "./neon-lifecycle-policy.mjs";
 
 const githubBase = "https://api.github.com/";
@@ -132,6 +133,47 @@ export async function githubInventory(call) {
 const neonPages = (call, path, field) => cursorPages(call, neonBase, path, field, "neon");
 const vercelPages = (call, path, field) => cursorPages(call, vercelBase, path, field, "vercel");
 
+function addNeonProjectInventory(project, projectBranches, endpoints, annotations, productionPins, result) {
+  const previewRefs = new Map();
+  for (const annotation of annotations) {
+    const gitRef = annotation.value?.["github-commit-ref"];
+    if (annotation.object?.type === "branch" && typeof gitRef === "string" &&
+        /^[A-Za-z0-9._/-]{1,250}$/.test(gitRef)) previewRefs.set(annotation.object.id, gitRef);
+  }
+  uniqueRows(projectBranches, row => row.id, "Neon branches");
+  uniqueRows(endpoints, row => row.id, "Neon endpoints");
+  const branchIds = new Set(projectBranches.map(row => row.id));
+  if (projectBranches.filter(row => row.default === true).length !== 1 ||
+      projectBranches.some(row => row.project_id !== project.id || typeof row.default !== "boolean" || typeof row.protected !== "boolean" ||
+        !row.name || !row.current_state || !Number.isFinite(Date.parse(row.created_at)) ||
+        (row.parent_id && !branchIds.has(row.parent_id))) ||
+      endpoints.some(endpoint => endpoint.project_id !== project.id || !endpoint.current_state ||
+        !branchIds.has(endpoint.branch_id))) {
+    throw new InventoryError("Neon branch hierarchy or compute inventory is incomplete");
+  }
+  if (hash(project.id) === productionPins.expectedNeonIntegrationProjectSha256) {
+    result.pinned.push(...endpoints.filter(row => hash(row.id) === productionPins.productionEndpointSha256)
+      .map(row => project.id + "/" + row.branch_id));
+  }
+  const byBranch = Object.groupBy(endpoints, row => row.branch_id);
+  for (const branch of projectBranches) {
+    const computes = byBranch[branch.id] ?? [];
+    result.branches.push({
+      projectId: project.id, id: branch.id, name: branch.name, state: branch.current_state,
+      parentId: branch.parent_id ?? null, default: branch.default, protected: branch.protected,
+      creationSource: branch.creation_source ?? null,
+      writtenBytes: branch.written_data_bytes ?? null,
+      providerGitRef: previewRefs.get(branch.id) ?? null,
+      createdAt: branch.created_at, updatedAt: branch.updated_at, expiresAt: branch.expires_at ?? null,
+      lastActiveAt: computes.filter(row => row.last_active)
+        .map(row => row.last_active).sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null,
+      computeStates: computes.flatMap(row => row.pending_state ? [row.current_state, row.pending_state] : [row.current_state]),
+      computeFingerprints: computes.map(row => hash(row.id)),
+    });
+  }
+  result.projects.push(project);
+}
+
 async function neonInventory(call, policy, productionPins) {
   const orgRows = await neonPages(call, "users/me/organizations", "organizations");
   const orgs = uniqueRows(orgRows, row => row.id, "Neon organizations");
@@ -144,53 +186,37 @@ async function neonInventory(call, policy, productionPins) {
     }
   }
   if (policy.projects.some(project => !projectsById.has(project.id))) throw new InventoryError("An allowlisted Neon project is outside the readable inventory");
-  const projects = [...projectsById.values()];
-  const branches = [];
-  const pinned = [];
-  for (const project of projects) {
+  const result = { projects: [], branches: [], pinned: [], organizations: orgs.map(row => ({ id: row.id, plan: row.plan ?? null })) };
+  for (const project of projectsById.values()) {
     const projectPath = "projects/" + part(project.id);
-    const previewRefs = new Map();
+    const annotations = [];
     const [projectBranches, endpoints] = await Promise.all([
       cursorPages(call, neonBase, projectPath + "/branches?limit=100", "branches", "neon", page => {
-        for (const annotation of Object.values(page?.annotations ?? {})) {
-          const gitRef = annotation.value?.["github-commit-ref"];
-          if (annotation.object?.type === "branch" && typeof gitRef === "string" &&
-              /^[A-Za-z0-9._/-]{1,250}$/.test(gitRef)) previewRefs.set(annotation.object.id, gitRef);
-        }
+        annotations.push(...Object.values(page?.annotations ?? {}));
       }),
       neonPages(call, projectPath + "/endpoints", "endpoints"),
     ]);
-    uniqueRows(projectBranches, row => row.id, "Neon branches");
-    uniqueRows(endpoints, row => row.id, "Neon endpoints");
-    if (!projectBranches.some(row => row.default === true) ||
-        projectBranches.some(row => row.project_id !== project.id || typeof row.default !== "boolean" || typeof row.protected !== "boolean" ||
-          !row.name || !row.current_state || !Number.isFinite(Date.parse(row.created_at)) ||
-          (row.parent_id && !projectBranches.some(parent => parent.id === row.parent_id))) ||
-        endpoints.some(endpoint => endpoint.project_id !== project.id || !endpoint.current_state ||
-          !projectBranches.some(row => row.id === endpoint.branch_id))) {
-      throw new InventoryError("Neon branch hierarchy or compute inventory is incomplete");
-    }
-    if (hash(project.id) === productionPins.expectedNeonIntegrationProjectSha256) {
-      pinned.push(...endpoints.filter(row => hash(row.id) === productionPins.productionEndpointSha256)
-        .map(row => project.id + "/" + row.branch_id));
-    }
-    for (const branch of projectBranches) {
-      const computes = endpoints.filter(row => row.branch_id === branch.id);
-      branches.push({
-        projectId: project.id, id: branch.id, name: branch.name, state: branch.current_state,
-        parentId: branch.parent_id ?? null, default: branch.default, protected: branch.protected,
-        creationSource: branch.creation_source ?? null,
-        writtenBytes: branch.written_data_bytes ?? null,
-        providerGitRef: previewRefs.get(branch.id) ?? null,
-        createdAt: branch.created_at, updatedAt: branch.updated_at, expiresAt: branch.expires_at ?? null,
-        lastActiveAt: computes.filter(row => row.last_active)
-          .map(row => row.last_active).sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null,
-        computeStates: computes.flatMap(row => row.pending_state ? [row.current_state, row.pending_state] : [row.current_state]),
-        computeFingerprints: computes.map(row => hash(row.id)),
-      });
-    }
+    addNeonProjectInventory(project, projectBranches, endpoints, annotations, productionPins, result);
   }
-  return { projects, branches, pinned, organizations: orgs.map(row => ({ id: row.id, plan: row.plan ?? null })) };
+  return result;
+}
+
+async function neonMcpInventory(token, request, policy, productionPins) {
+  const result = { projects: [], branches: [], pinned: [], organizations: [] };
+  for (const entry of policy.projects) {
+    let data;
+    try {
+      data = await readNeonMcpProject(entry.id, token, request);
+    } catch (error) {
+      const detail = /^Neon MCP (HTTP \d{3}|returned a mismatched or paginated inventory|inventory result is incomplete|inventory protocol is unsupported)$/
+        .test(error.message) ? error.message : "Neon MCP inventory request failed";
+      throw new InventoryError(detail);
+    }
+    const { project, branchPage, endpoints } = data;
+    addNeonProjectInventory({ id: project.id, name: project.name, organizationId: project.org_id ?? null },
+      branchPage.branches, endpoints, Object.values(branchPage.annotations ?? {}), productionPins, result);
+  }
+  return result;
 }
 
 // An operator verifies actual env targets and records immutable branch IDs.
@@ -263,7 +289,11 @@ async function vercelInventory(call, configured, github) {
 export function inventoryReader({ policy, env, productionPins, request, includeUsage = false, expectedHead }) {
   const githubCall = api(githubBase, { token: env.GITHUB_TOKEN, request });
   const neonCall = api(neonBase, { token: env.NEON_LIFECYCLE_READ_TOKEN, request });
-  const vercelCall = api(vercelBase, { token: env.VERCEL_LIFECYCLE_READ_TOKEN, request });
+  const mcpToken = env.NEON_LIFECYCLE_MCP_READ_TOKEN;
+  const vercelToken = env.VERCEL_LIFECYCLE_OAUTH_READ_TOKEN || env.VERCEL_LIFECYCLE_READ_TOKEN;
+  const vercelCall = api(vercelBase, { token: vercelToken, request });
+  const readNeon = mcpToken ? () => neonMcpInventory(mcpToken, request, policy, productionPins) :
+    env.NEON_LIFECYCLE_READ_TOKEN && (() => neonInventory(neonCall, policy, productionPins));
   return async () => {
     const checks = {};
     const read = async (name, load) => {
@@ -279,11 +309,11 @@ export function inventoryReader({ policy, env, productionPins, request, includeU
     };
     const [github, neon] = await Promise.all([
       read("github", () => githubInventory(githubCall)),
-      read("neon", env.NEON_LIFECYCLE_READ_TOKEN && (() => neonInventory(neonCall, policy, productionPins))),
+      read("neon", readNeon),
     ]);
     const headMatches = !expectedHead || github?.branches.find(branch => branch.name === DEFAULT_BRANCH)?.commit.sha === expectedHead;
     if (!headMatches) checks.github = "trusted workflow commit is no longer the default-branch tip";
-    const vercel = await read("vercel", github && env.VERCEL_LIFECYCLE_READ_TOKEN &&
+    const vercel = await read("vercel", github && vercelToken &&
       (() => vercelInventory(vercelCall, policy.vercelProjects, github)));
     const expected = new Set(policy.projects.flatMap(project => project.productionBranches.map(id => project.id + "/" + id)));
     const production = new Set([...expected, ...(neon?.pinned ?? [])]);
@@ -297,7 +327,8 @@ export function inventoryReader({ policy, env, productionPins, request, includeU
         project.envFingerprint === expectedEnv.envFingerprint;
     });
     checks.environments = environmentsVerified ? "ok" : "Vercel environment attestation missing or changed";
-    const usage = includeUsage && neon
+    if (includeUsage && neon && mcpToken) checks.usage = "unavailable with the project-scoped MCP grant";
+    const usage = includeUsage && neon && !mcpToken
       ? await read("usage", () => branchUsage(neonCall, neon, policy, Date.now())) : null;
     return {
       policy, checks, complete: !!(github && headMatches && neon && vercel && productionVerified && environmentsVerified && policy.projects.length),
