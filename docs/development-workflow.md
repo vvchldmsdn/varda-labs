@@ -80,3 +80,5 @@ PR 리뷰는 변경된 동작의 재현 조건·영향·파일 위치·증거를
 - `$varda-safe-change 현재 변경의 검증 범위를 정하고 PR 리뷰해줘. 외부 연결과 배포는 하지 마.`
 
 Skill 선택기에 없으면 해당 `SKILL.md` 경로를 직접 지정해 읽게 할 수 있다. 저장소 범위 발견 및 명시적 호출 방식은 [Codex Skills](https://learn.chatgpt.com/docs/build-skills), AGENTS 로딩은 [공식 지침](https://learn.chatgpt.com/docs/agent-configuration/agents-md)을 따른다. 전역 설치·설정 변경은 필요하지 않다. 파일 생성만으로 GitHub 자동 리뷰나 예약 QA가 활성화되는 것은 아니다.
+
+Neon 브랜치 조회와 정리 승인 절차는 [브랜치 수명 주기](neon-branch-lifecycle.md)를 따른다.

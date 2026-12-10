@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "projects": [
+    {
+      "id": "solitary-meadow-01101808",
+      "productionBranches": ["br-wild-fire-atbal64r"],
+      "protectedBranches": [],
+      "retainedBranches": ["br-purple-resonance-atv0qky6", "br-square-art-at3waagw"]
+    }
+  ],
+  "vercelProjects": [
+    {
+      "id": "prj_8WzGiqK2uSmJD6LQ4jMelJOkon9l",
+      "teamId": "team_vODJkZTxYBio1jLMLrXu12Nm",
+      "integration": "unverified",
+      "productionBranch": "master"
+    }
+  ],
+  "records": []
+}
