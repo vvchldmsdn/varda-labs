@@ -471,3 +471,4 @@ import './quote-refresh-operation.test.mjs';
 import './quick-amount-import.test.mjs';
 import './quick-amount-import-ui.test.mjs';
 import './user-allocation-comparison.test.mjs';
+import './neon-branch-lifecycle.test.mjs';

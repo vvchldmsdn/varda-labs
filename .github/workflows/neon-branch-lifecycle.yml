@@ -1,0 +1,73 @@
+name: Cairn Neon branch lifecycle
+
+on:
+  pull_request_target:
+    types: [closed, reopened]
+  schedule:
+    - cron: '17 19 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [DRY_RUN, AUDIT, APPLY]
+        default: DRY_RUN
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: cairn-neon-branch-lifecycle
+  cancel-in-progress: false
+
+jobs:
+  read:
+    if: >-
+      github.repository == 'vvchldmsdn/varda-labs' && github.ref == 'refs/heads/master' &&
+      (github.event_name != 'pull_request_target' || github.event.repository.default_branch == 'master') &&
+      inputs.mode != 'APPLY' &&
+      (github.event_name != 'schedule' || vars.NEON_LIFECYCLE_SCHEDULE_APPLY != '1' || vars.NEON_LIFECYCLE_APPLY_ENABLED != '1')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: neon-lifecycle-read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Classify current inventory
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NEON_LIFECYCLE_READ_TOKEN: ${{ secrets.NEON_LIFECYCLE_READ_TOKEN }}
+          VERCEL_LIFECYCLE_READ_TOKEN: ${{ secrets.VERCEL_LIFECYCLE_READ_TOKEN }}
+          LIFECYCLE_MODE: ${{ inputs.mode || 'DRY_RUN' }}
+        run: node --no-warnings scripts/neon-branch-lifecycle.mjs --mode "$LIFECYCLE_MODE" --usage
+
+  apply:
+    if: >-
+      github.repository == 'vvchldmsdn/varda-labs' && github.ref == 'refs/heads/master' &&
+      vars.NEON_LIFECYCLE_APPLY_ENABLED == '1' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.mode == 'APPLY') ||
+       (github.event_name == 'schedule' && vars.NEON_LIFECYCLE_SCHEDULE_APPLY == '1'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: neon-lifecycle-apply
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Revalidate and delete approved disposable branches
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NEON_LIFECYCLE_READ_TOKEN: ${{ secrets.NEON_LIFECYCLE_READ_TOKEN }}
+          VERCEL_LIFECYCLE_READ_TOKEN: ${{ secrets.VERCEL_LIFECYCLE_READ_TOKEN }}
+          NEON_LIFECYCLE_DELETE_TOKEN: ${{ secrets.NEON_LIFECYCLE_DELETE_TOKEN }}
+          NEON_LIFECYCLE_APPLY_ENABLED: ${{ vars.NEON_LIFECYCLE_APPLY_ENABLED }}
+        run: node --no-warnings scripts/neon-branch-lifecycle.mjs --mode APPLY
