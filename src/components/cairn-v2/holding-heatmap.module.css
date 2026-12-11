@@ -69,3 +69,57 @@
 :global([data-home-theme=dark]) .popover :is(dt,small) { color:#a6b1b8; }
 :global([data-home-theme=dark]) .popover dl { background:#23303a; border-color:#35444f; }
 :global([data-home-theme=dark]) .popover dl > div { border-color:#35444f; }
+
+/* The journey keeps its axes visible while the full date range scrolls within the card. */
+.surface[data-v38-heat] {
+  --heatmap-label-width: 74px;
+  flex: 1;
+  min-height: 0;
+}
+.surface[data-v38-heat] .viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: auto;
+  margin: 0 -5px;
+  padding: 1px 5px 7px;
+}
+.surface[data-v38-heat] .matrix {
+  --heatmap-cell-width: 28px;
+  gap: 4px;
+  width: 100%;
+  min-width: min-content;
+}
+.surface[data-v38-heat][data-wide] .matrix { --heatmap-cell-width: 32px; }
+.surface[data-v38-heat] :is(.corner,.date,.label) {
+  position: sticky;
+  background: var(--solid);
+  color: var(--muted);
+  font-size: 10px;
+}
+.surface[data-v38-heat] :is(.corner,.date) { top: 0; z-index: 2; min-height: 24px; align-content: center; }
+.surface[data-v38-heat] :is(.label,.corner) { left: 0; padding: 0 5px 0 0; box-shadow: 4px 0 var(--solid), -6px 0 var(--solid); z-index: 3; }
+.surface[data-v38-heat] .corner { z-index: 4; }
+.surface[data-v38-heat] .cell {
+  min-width: 0;
+  height: clamp(28px,4.2dvh,38px);
+  min-height: 28px;
+  border-radius: 7px;
+  scroll-margin: 26px 4px 4px 78px;
+  touch-action: manipulation;
+  font-size: 9px;
+}
+.surface[data-v38-heat] .cell::before { border-radius: 7px; }
+.surface[data-v38-heat] .readout {
+  flex: none;
+  min-height: 58px;
+  padding-top: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.surface[data-v38-heat] .readout>span { font: 500 12px/1.4 SUIT,sans-serif; color: var(--muted); }
+.surface[data-v38-heat] .readout>strong { font: 400 25px/1.2 Jua, sans-serif; letter-spacing: -.025em; }
+@media(max-width:760px) and (max-height:700px) { .surface[data-v38-heat] .readout { min-height: 48px; } }
+@media(max-width:760px) and (max-height:500px) and (orientation:landscape),(max-width:1024px) and (max-height:500px) and (pointer:coarse) and (orientation:landscape) { .surface[data-v38-heat] .readout { min-height: 40px; } }

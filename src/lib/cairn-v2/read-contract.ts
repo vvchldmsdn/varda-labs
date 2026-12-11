@@ -3,6 +3,7 @@ import { alignedInvestmentReturn } from "./investment-return";
 import { historyObservationPoints, type HistoryReadRow } from "./history-observations.ts";
 import type { BetaPlanningRead } from "./planning-contract";
 import { buildPortfolioHistoryTrajectory } from "../history-trajectory.ts";
+import { availableHoldingValueKrw } from "../home-metrics.ts";
 import type { DashboardData } from "../portfolio-dashboard";
 import { dashboardFxBasis, type ValuationFxBasis } from "../valuation-fx-basis.ts";
 import type { ReadOnlyHistoryBalance } from "../../db/queries/history-balance";
@@ -51,6 +52,7 @@ export type BetaMovementRow = Readonly<{
   changeKrw: number; returnPct: number | null; previousValueKrw: number; tradeFlowKrw: number;
   priceChangeKrw: number | null; fxChangeKrw: number | null;
   currentPrice?: number;
+  currentValueKrw?: number | null;
   execution?: DashboardData["todayMovement"]["contributionRows"][number]["execution"];
   source: DashboardData["todayMovement"]["contributionRows"][number]["source"]; identityStatus: "matched" | "unmatched";
 }>;
@@ -68,6 +70,7 @@ export function movementEvidenceRows(dashboard: DashboardData) {
     return { key: JSON.stringify([identity, occurrence]), name: holding?.name ?? null, ticker: holding?.ticker ?? null, account: holding?.account ?? null, accountLabel: holding ? labels.get(holding.account) ?? holding.account : null, market: holding?.market ?? null, currency: holding?.currency ?? null,
       changeKrw: row.changeKrw, priceChangeKrw: row.priceChangeKrw, fxChangeKrw: row.fxChangeKrw,
       ...(row.execution ? { currentPrice: row.currentPrice, execution: row.execution } : {}),
+      currentValueKrw: holding ? availableHoldingValueKrw(holding, dashboard.usdKrwRate) : null,
       returnPct: row.returnPct, previousValueKrw: row.previousValueKrw, tradeFlowKrw: row.tradeFlowKrw, source: row.source, identityStatus: holding ? 'matched' : 'unmatched' };
   });
   const exclusions: BetaMovementExclusion[] = dashboard.todayMovement.exclusions.map(row => ({subject:row.subject,reason:row.reason,source:row.source,ticker:row.ticker,assetName:row.assetName,account:row.account,currency:row.currency,valueKrw:row.valueKrw}));

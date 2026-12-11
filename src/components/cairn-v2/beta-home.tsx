@@ -112,11 +112,13 @@ export function BetaHome({
     trigger.focus({ preventScroll: true });
     open("contribution", trigger, undefined, saved.state === "ready" ? String(saved.amount) : undefined);
   });
+  const layoutReady = mobile !== undefined;
   useEffect(() => {
+    if (!layoutReady) return;
     const resume = () => resumeFragment();
     resume(); window.addEventListener('hashchange', resume);
     return () => window.removeEventListener('hashchange', resume);
-  }, []);
+  }, [layoutReady]);
   const active = allocationEntries.find((r) => r.key === selected) ?? allocationEntries[0];
   const formattedValue = originalValue
     ? originalValue.amount === null ? "—" : Number(originalValue.amount).toLocaleString("ko-KR", {maximumFractionDigits: context.currency === "USD" ? 2 : 0})

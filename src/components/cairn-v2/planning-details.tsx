@@ -185,7 +185,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
     setEditorKey(queryKey);
     requestAnimationFrame(() => document.getElementById(inputId)?.focus());
   }
-  const receipt = result && <ContributionRuleReceipt result={result} basis={read?.orderBasis} showAccount={context.scope === "all"}
+  const receipt = result && <ContributionRuleReceipt mobileSheet={!!mobileSheet} result={result} basis={read?.orderBasis} showAccount={context.scope === "all"}
     formatWon={formatWon} drill={v16 ? {asset, select: key => { if (key) focusAsset.current = key; setAsset(key); }} : undefined} />;
   if (asset && !showForm && receipt) return <div data-invest-view={mobileSheet ? "result" : undefined} ref={panelRef} className={presentation.surface} data-v16-receipt-body>{receipt}</div>;
   return <div ref={panelRef} className={mobileSheet ? mobile.body : `${styles.planningDetail} ${presentation.surface}`} data-invest-view={mobileSheet ? showForm ? "settings" : "result" : undefined} data-v16-receipt-body={v16 || undefined} data-contribution-state={pending ? "loading" : dirty ? "edited" : read?.state ?? view.domain?.state}>

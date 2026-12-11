@@ -129,6 +129,9 @@ export function BetaDialog({
     closingRef.current = false;
     closedRef.current = false;
     if (homeMotion) panel.style.transformOrigin = popover ? "center top" : "center";
+    const atOpen = location.href;
+    const sourceCardId = origin.trigger.closest<HTMLElement>("[data-beta-card][id]")?.id;
+    const sourceControl = origin.trigger.matches('button[type="submit"]') ? 'button[type="submit"]:enabled' : origin.trigger.matches("[data-expand]") ? "[data-expand]" : null;
     const unlock = lockBackground();
     dialog.style.visibility = "hidden";
     dialog.showModal();
@@ -198,11 +201,19 @@ export function BetaDialog({
       observer?.disconnect();
       dialog.close();
       unlock();
-      if (origin.trigger.isConnected && origin.trigger.getClientRects().length) {
-        origin.trigger.focus({ preventScroll: true });
-      } else if (v16) {
-        document.querySelector<HTMLElement>("[data-home-focus-anchor]")?.focus({ preventScroll: true });
-      }
+      const restoreFocus = () => {
+        const card = sourceCardId ? document.getElementById(sourceCardId) : null;
+        const target = origin.trigger.isConnected && origin.trigger.getClientRects().length ? origin.trigger :
+          card && sourceControl ? card.querySelector<HTMLElement>(sourceControl) : null;
+        (target ?? (v16 ? document.querySelector<HTMLElement>("[data-home-focus-anchor]") : null))?.focus({preventScroll:true});
+      };
+      restoreFocus();
+      // Initial fragment navigation can focus the card itself after the dialog closes.
+      if (closedRef.current && sourceCardId) requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (location.href === atOpen && !document.querySelector("dialog[open]") &&
+            (active === document.body || active?.id === sourceCardId)) restoreFocus();
+      });
     };
     // Mount once per dialog. Scope and selection can change without restarting motion.
     // eslint-disable-next-line react-hooks/exhaustive-deps

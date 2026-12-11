@@ -268,3 +268,19 @@ it('retains Today selection across quote reads while using fresh rows and guardi
   assert.match(active(render(removed)), /^AAA /, 'Removed holding must not reuse stale selected evidence');
   assert.equal(active(render({ ...updated, domain: { ...updated.domain, state: 'unauthorized' } })), undefined);
 });
+
+
+it('movement values follow the matched holding ID and require a valid price and currency basis', async () => {
+  const [{ movementEvidenceRows }] = await importUiWithPorts(['src/lib/cairn-v2/read-contract.ts'], {});
+  const holding = { name: 'Synthetic', ticker: 'ONE', market: 'us', currency: 'USD', currentPrice: 10 };
+  const holdings = [
+    { ...holding, id: 'first', account: 'a', valueKrw: 15000 },
+    { ...holding, id: 'second', account: 'b', valueKrw: 30000 },
+    { ...holding, id: 'unpriced', account: 'c', currentPrice: 0, valueKrw: 45000 },
+  ];
+  const contributionRows = ['second', 'first', 'unpriced', 'unmatched'].map(holdingId => ({ holdingId }));
+  const read = usdKrwRate => movementEvidenceRows({ holdings, usdKrwRate, todayMovement: { contributionRows, exclusions: [] } })
+    .rows.map(row => row.currentValueKrw);
+  assert.deepEqual(read(1500), [30000, 15000, null, null]);
+  assert.deepEqual(read(0), [null, null, null, null]);
+});

@@ -21,7 +21,7 @@ export function ResearchSheet({ title, trigger, onClosed, children }: {
   useLayoutEffect(() => {
     const sheet = dialog.current!;
     const surface = trigger.closest<HTMLElement>("[data-research-dock]") ?? trigger;
-    const priorOpacity = surface.style.opacity;
+    // A scoped class hides only the launch surface while the sheet is expanded.
     const root = document.documentElement;
     const { overflow, scrollbarGutter } = root.style;
     const preference = matchMedia("(prefers-reduced-motion: reduce)");
@@ -39,7 +39,7 @@ export function ResearchSheet({ title, trigger, onClosed, children }: {
     root.style.overflow = "hidden";
     sheet.showModal();
     closeButton.current?.focus({ preventScroll:true });
-    surface.style.opacity = "0";
+    surface.classList.add(styles.sourceHidden);
     if (!reduceEffects && !preference.matches) {
       sheet.dataset.phase = "enter";
       animation = sheet.animate([
@@ -56,7 +56,7 @@ export function ResearchSheet({ title, trigger, onClosed, children }: {
       animation?.cancel();
       sheet.dataset.phase = "return";
       unlock();
-      surface.style.opacity = priorOpacity;
+      surface.classList.remove(styles.sourceHidden);
       if (reduceEffects || preference.matches || !surface.isConnected) { finish.current(); return; }
       animation = sheet.animate([{ transform, opacity }, { transform:fit(), opacity:0 }],
         { duration:360, easing:"cubic-bezier(.4,0,.22,1)", fill:"forwards" });
@@ -74,7 +74,7 @@ export function ResearchSheet({ title, trigger, onClosed, children }: {
       animation?.cancel();
       sheet.close();
       unlock();
-      surface.style.opacity = priorOpacity;
+      surface.classList.remove(styles.sourceHidden);
       if (trigger.isConnected) trigger.focus({ preventScroll:true });
     };
   }, [trigger, reduceEffects]);

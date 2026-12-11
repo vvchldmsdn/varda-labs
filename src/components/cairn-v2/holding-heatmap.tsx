@@ -1,7 +1,7 @@
 "use client";
 
 import { instrumentLabel } from "@/lib/instrument-display";
-import {useRef,useState,useSyncExternalStore,type CSSProperties,type KeyboardEvent} from 'react';
+import {useEffect,useRef,useState,useSyncExternalStore,type CSSProperties,type KeyboardEvent} from 'react';
 import type {BetaView} from '@/lib/cairn-v2/read-contract';
 import type {PortfolioDashboardHeatmapCell} from '@/lib/cairn-v2/heatmap-model';
 import {eventNumber,summaryChangePercent,summaryWon} from '@/lib/cairn-v2/event-display';
@@ -30,6 +30,16 @@ export function HoldingHeatmap({view,compact=false,maxDates,adaptive=false,journ
  const start = compact ? limit ? Math.max(0,(read?.history?.dates.length ?? 0)-limit) : 0 : Math.max(0,(read?.history?.dates.length ?? 0)-days);
  const dates = read?.history?.dates.slice(start) ?? [];
  const readKey=JSON.stringify([read?.scopeKey,view.domain?.refreshedAt,read?.history?.rows.map(r=>r.holdingId),dates]);
+ useEffect(() => {
+   if (!journey) return;
+   const selected = matrix.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+   const viewport = matrix.current?.parentElement;
+   if (!selected || !viewport) return;
+   const tile = selected.getBoundingClientRect();
+   const bounds = viewport.getBoundingClientRect();
+   if (tile.right > bounds.right) viewport.scrollLeft += tile.right - bounds.right;
+   else if (tile.left < bounds.left + 78) viewport.scrollLeft -= bounds.left + 78 - tile.left;
+ }, [journey, readKey]);
  useHeatmapFaces(matrix, readKey + ":" + vertical);
  if(!read?.history)return <p role="status" className={styles.message}>{read?.message??(view.domain?.state==='loading'?'종목 흐름 확인 중':view.domain?.state==='unauthorized'?'로그인과 조회 범위를 확인해 주세요':'종목 흐름의 저장 이력을 확인하지 못했습니다.')}</p>;
  const history={...read.history,dates,rows:read.history.rows.map(row=>({...row,cells:row.cells.slice(start)}))};
@@ -61,7 +71,7 @@ export function HoldingHeatmap({view,compact=false,maxDates,adaptive=false,journ
   const selected=selection?.row===rowIndex&&selection.cell===cellIndex;
   return <button key={row.holdingId+':'+cell.date} type="button" className={styles.cell} data-heatmap-cell data-heat-face={vertical?`${cellIndex}:${rowIndex}`:`${rowIndex}:${cellIndex}`} data-row-index={rowIndex} data-cell-index={cellIndex} data-change-basis={cell.basis} aria-label={instrumentLabel(row)+' · '+row.account+' · '+(read?.currentDate===cell.date?'현재 ':'')+cell.date+' · '+basisLabel(cell)+' '+summaryChangePercent(cell.changePct)} aria-pressed={selected} tabIndex={selected||(!selection&&rowIndex===0&&cellIndex===0)?0:-1} onClick={event=>choose(rowIndex,cellIndex,event.detail ? event.currentTarget : undefined)} onKeyDown={event=>move(event,rowIndex,cellIndex)} style={heatmapStyle(cell)}><span>{cell.changePct===0?'0':cell.changePct===null?!compact?'—':null:selected?summaryChangePercent(cell.changePct):null}</span></button>;
  }
- return <div className={styles.surface} data-compact={compact} data-v38-heat={journey || undefined} data-heatmap-state={read.state}>
+ return <div className={styles.surface} data-compact={compact} data-v38-heat={journey || undefined} data-wide={journey && dates.length > 7 || undefined} data-heatmap-state={read.state}>
   {!compact&&<div className={styles.toolbar}><p className={styles.caption}>종목별 평가 변동 · KRW</p><ChoiceGroup label="종목 흐름 기간" appearance="segmented">{[7,14,31].map(value=><Button key={value} variant="selection" type="button" aria-pressed={days===value} onClick={()=>{setDays(value);setDraft(null);}}>{value===31?'전체':`${value}일`}</Button>)}</ChoiceGroup></div>}
   <div className={styles.viewport} role="region" aria-label="종목 흐름 · 가로 탐색">
    <div ref={matrix} className={styles.matrix} data-heatmap-grid data-orientation={vertical?"vertical":"horizontal"} style={{gridTemplateColumns:vertical?`24px repeat(${history.rows.length},minmax(44px,1fr))`:`var(--heatmap-label-width,132px) repeat(${history.dates.length},minmax(var(--heatmap-cell-width,28px),1fr))`} as CSSProperties}>
@@ -73,7 +83,7 @@ export function HoldingHeatmap({view,compact=false,maxDates,adaptive=false,journ
         {history.rows.map((_,rowIndex)=>tile(rowIndex,cellIndex))}
       </div>)}
     </> : <>
-    {history.dates.map((date,index)=><span key={date} title={(read.currentDate===date?'현재 · ':'')+date} className={styles.date}>{compact?(index===0||history.dates[index-1].slice(0,7)!==date.slice(0,7)?date.slice(5).replace('-','.'):date.slice(8)):<>{read.currentDate===date?'현재 ':''}{date.slice(5).replace('-','.')}</>}</span>)}
+    {history.dates.map((date,index)=><span key={date} title={(read.currentDate===date?'현재 · ':'')+date} className={styles.date}>{journey?date.slice(8):compact?(index===0||history.dates[index-1].slice(0,7)!==date.slice(0,7)?date.slice(5).replace('-','.'):date.slice(8)):<>{read.currentDate===date?'현재 ':''}{date.slice(5).replace('-','.')}</>}</span>)}
     {history.rows.map((row,rowIndex)=><div className={styles.row} key={row.holdingId}>
      <span className={styles.label} title={instrumentLabel(row)+' · '+row.account}><span className={styles.name}>{instrumentLabel(row)}</span><small className={compact&&!repeatedNames.has(instrumentLabel(row))?styles.visuallyHidden:undefined}>{row.account}</small></span>
      {row.cells.map((_,cellIndex)=>tile(rowIndex,cellIndex))}

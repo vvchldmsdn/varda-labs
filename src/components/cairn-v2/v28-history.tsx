@@ -282,7 +282,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
       <div className={styles.dates} aria-hidden="true">
         {(mobileHome && axis.dates.length ? [...new Set([axis.dates[0], axis.dates.at(-1)!])] : mobileDetail && axis.dates.length ? [...new Set([axis.dates[0], axis.dates[Math.floor((axis.dates.length - 1) / 2)], axis.dates.at(-1)!])] : axis.labels).map(day => <span key={day} style={{ left: 100 * x(day) / width + "%" }}>{day.slice(5).replace("-", ".")}</span>)}
       </div>
-      {mobileDetail && <div className={styles.detailPeriods}><PeriodControls detail abbreviated /></div>}
+      {mobileDetail && <div className={styles.detailPeriods}><PeriodControls abbreviated /></div>}
       {detail && series.return && available.return && (data ? <PerformanceCaption data={data} /> : <p className={styles.note}>{t("저장·복구 수익률은 기준이 다른 구간을 이어 그리지 않아요.", "Saved and reconstructed returns with different bases are shown separately.")}</p>)}
     </div>
     {detail && evidence && <HistoryDateEvidence date={date} row={valueRows.find(row => row.date === date)}

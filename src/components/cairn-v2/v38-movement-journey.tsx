@@ -89,7 +89,7 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
     currentValues.set(key, currentValues.has(key) ? null : row.valueKrw);
   }
   const rows = ranked.map(row => ({
-    row, value: "currentValueKrw" in row ? row.currentValueKrw : "valueKrw" in row ? row.valueKrw :
+    row, value: "currentValueKrw" in row ? row.currentValueKrw ?? null : "valueKrw" in row ? row.valueKrw :
       row.identityStatus === "matched" ? currentValues.get(identity(row)) ?? null : null,
   })).sort((a, b) => (b.value ?? -1) - (a.value ?? -1));
   const peak=Math.max(1,...ranked.map(row=>Math.abs(row.changeKrw)));
@@ -100,6 +100,10 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
   const rate=review?review.returnPct:market?.returnPct??null;
   const unit=context.currency==="KRW"?t("원","KRW"):"USD";
   const money=(n:number|null,signed=true)=>displayReadMoney(view,n,context.currency,signed,"dashboard");
+  const withUnit = (amount: number | null, signed = true) => {
+    const formatted = money(amount, signed);
+    return formatted === "—" ? formatted : formatted + " " + unit;
+  };
   const caption=context.mode==="domain"?view.scopeLabel:t("예시","Demo");
   const header=(p:Page)=><header className={css.header}><div><h2 tabIndex={-1}>{labels[p]}</h2><span>{p==="overview"?ranked.length+t("종목"," holdings"):p==="heat"?t("종목별 등락률","Holding returns"):t("오늘의 평가액 변화","Today's change")} · {caption}</span></div><Button variant="bare" type="button" aria-label={labels[p]+" "+t("닫기","Close")} data-dialog-close onClick={close}><X size={15}/></Button></header>;
   const overview=<>{header("overview")}<div className={css.summary}>
@@ -109,13 +113,13 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
     </svg>}
     <div className={css.key}><span data-tone="up">{t("상승","Up")} {rising.length}</span><span data-tone="down">{t("하락","Down")} {falling.length}</span></div></div>
     <div className={css.listLabels}><span>{t("종목 · 평가액","Holding · value")}</span><span>{t("오늘의 변동","Today's change")}</span></div>
-    <div className={css.list}>{rows.map(({row,value})=><div className={css.holding} key={row.key}><div><b>{instrumentLabel(row)}</b><small>{money(value,false)} {unit}</small></div><div data-tone={tone(row.changeKrw)}><strong>{money(row.changeKrw)}{unit}</strong><small>{formatPercent(row.returnPct,2,true)}</small></div></div>)}
+    <div className={css.list}>{rows.map(({row,value})=><div className={css.holding} key={row.key}><div><b>{instrumentLabel(row)}</b><small>{withUnit(value, false)}</small></div><div data-tone={tone(row.changeKrw)}><strong>{money(row.changeKrw)}{unit}</strong><small>{formatPercent(row.returnPct,2,true)}</small></div></div>)}
     {!rows.length&&<p role="status">{t("비교할 종목 정보가 없어요.","No comparable holdings.")}</p>}</div></>;
   const drivers=<>{header("drivers")}<div className={css.net}><span>{t("오늘의 변동","Today's change")}</span><strong data-tone={tone(net)}>{money(net)}<small>{unit}</small></strong></div><div className={css.totals}>
     {[[t("상승","Up"),rising.length,positive],[t("하락","Down"),falling.length,negative]].map(([label,count,value])=><div key={label}><span>{label} {count}{t("종목"," holdings")}</span><strong data-tone={tone(Number(value))}>{ranked.length?money(Number(value)):"—"}<small>{unit}</small></strong></div>)}</div>
     <div className={css.split} aria-hidden="true"><i data-tone="up" style={{flex:positive}}/><i data-tone="down" style={{flex:-negative}}/></div>
     <div className={css.listLabels}><span>{t("기여가 큰 종목부터","Largest contributions first")}</span><span>{t("변동 금액","Change")}</span></div>
-    <div className={css.list}>{[...ranked].sort((a,b)=>Math.abs(b.changeKrw)-Math.abs(a.changeKrw)).map(row=><div key={row.key} className={css.driver}><span>{instrumentLabel(row)}</span><strong data-tone={tone(row.changeKrw)}>{money(row.changeKrw)}<small>{unit}</small></strong><i data-tone={tone(row.changeKrw)} style={{"--strength":100*Math.abs(row.changeKrw)/peak+"%"} as CSSProperties}/></div>)}{!ranked.length&&<p>{t("비교할 종목 정보가 없어요.","No comparable holdings.")}</p>}</div></>;
+    <div className={css.list} role="list" aria-label={t("종목별 변동 기여 목록","Contributions by holding")}>{[...ranked].sort((a,b)=>Math.abs(b.changeKrw)-Math.abs(a.changeKrw)).map(row=><div key={row.key} role="listitem" className={css.driver}><span>{instrumentLabel(row)}</span><strong data-tone={tone(row.changeKrw)}>{money(row.changeKrw)}<small>{unit}</small></strong><i data-tone={tone(row.changeKrw)} style={{"--strength":100*Math.abs(row.changeKrw)/peak+"%"} as CSSProperties}/></div>)}{!ranked.length&&<p>{t("비교할 종목 정보가 없어요.","No comparable holdings.")}</p>}</div></>;
   const heat=<>{header("heat")}<div className={css.period}><span>{view.domain?.heatmap?.history?.dates.slice(-days)[0]?.slice(5).replace("-",".")}{view.domain?.heatmap?.history?.dates.length?"–"+view.domain.heatmap.history.dates.at(-1)?.slice(5).replace("-","."):""} · KRW</span><div role="group" aria-label={t("종목 흐름 기간","Trend period")}>{([7,14] as const).map(n=><Button variant="bare" key={n} aria-pressed={days===n} onClick={()=>setDays(n)}>{n}{t("일","d")}</Button>)}</div></div><div className={css.heat}><HomeFlow view={view} maxDates={days} journey/></div><div className={css.legend}><span>−2%</span><i/><span>+2%</span><small>{t("비교 없음","Unavailable")}</small></div></>;
   function action(page:"heat"|"drivers"){return <Button variant="bare" type="button" onClick={()=>visit(page)}>{page==="heat"?<Grid2X2/>:<ChartNoAxesColumn/>}{labels[page]}</Button>;}
   return <dialog ref={sheet} className={css.dialog} data-v38-movement aria-label={labels[current]} tabIndex={-1} onCancel={e=>{e.preventDefault();close();}} onClick={e=>{if(e.target===e.currentTarget)close();}}>

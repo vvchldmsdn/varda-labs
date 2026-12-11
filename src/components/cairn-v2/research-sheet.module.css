@@ -22,3 +22,5 @@
 @media(max-width:360px){.sheet > header{padding:22px 18px 15px}.body{padding-inline:18px}}
 @media(prefers-reduced-motion:reduce){.sheet::backdrop,.sheet>*{animation:none!important;transition:none!important}}
 :global([data-reduced=true]) .sheet::backdrop,:global([data-reduced=true]) .sheet>*{animation:none!important;transition:none!important}
+
+.sourceHidden { opacity:0; }
