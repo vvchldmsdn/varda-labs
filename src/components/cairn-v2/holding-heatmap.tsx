@@ -7,6 +7,7 @@ import type {PortfolioDashboardHeatmapCell} from '@/lib/cairn-v2/heatmap-model';
 import {eventNumber,summaryChangePercent,summaryWon} from '@/lib/cairn-v2/event-display';
 import {Button, ChoiceGroup} from '@/components/cairn-ui';
 import styles from './holding-heatmap.module.css';
+import { formatPercent } from './ui/format';
 import { HeatmapCellPopover } from './heatmap-cell-popover';
 import { useHeatmapFaces } from './use-heatmap-faces';
 const compactMedia = '(max-width:760px)';
@@ -69,7 +70,10 @@ export function HoldingHeatmap({view,compact=false,maxDates,adaptive=false,journ
   const row=history.rows[rowIndex],cell=row.cells[cellIndex];
   if(!cell)return <span key={row.holdingId+':'+history.dates[cellIndex]}/>;
   const selected=selection?.row===rowIndex&&selection.cell===cellIndex;
-  return <button key={row.holdingId+':'+cell.date} type="button" className={styles.cell} data-heatmap-cell data-heat-face={vertical?`${cellIndex}:${rowIndex}`:`${rowIndex}:${cellIndex}`} data-row-index={rowIndex} data-cell-index={cellIndex} data-change-basis={cell.basis} aria-label={instrumentLabel(row)+' · '+row.account+' · '+(read?.currentDate===cell.date?'현재 ':'')+cell.date+' · '+basisLabel(cell)+' '+summaryChangePercent(cell.changePct)} aria-pressed={selected} tabIndex={selected||(!selection&&rowIndex===0&&cellIndex===0)?0:-1} onClick={event=>choose(rowIndex,cellIndex,event.detail ? event.currentTarget : undefined)} onKeyDown={event=>move(event,rowIndex,cellIndex)} style={heatmapStyle(cell)}><span>{cell.changePct===0?'0':cell.changePct===null?!compact?'—':null:selected?summaryChangePercent(cell.changePct):null}</span></button>;
+  const tileText = journey
+    ? selected ? formatPercent(cell.changePct, 2, true).replace('%', '') : null
+    : cell.changePct===0?'0':cell.changePct===null?!compact?'—':null:selected?summaryChangePercent(cell.changePct):null;
+  return <button key={row.holdingId+':'+cell.date} type="button" className={styles.cell} data-heatmap-cell data-heat-face={vertical?`${cellIndex}:${rowIndex}`:`${rowIndex}:${cellIndex}`} data-row-index={rowIndex} data-cell-index={cellIndex} data-change-basis={cell.basis} aria-label={instrumentLabel(row)+' · '+row.account+' · '+(read?.currentDate===cell.date?'현재 ':'')+cell.date+' · '+basisLabel(cell)+' '+summaryChangePercent(cell.changePct)} aria-pressed={selected} tabIndex={selected||(!selection&&rowIndex===0&&cellIndex===0)?0:-1} onClick={event=>choose(rowIndex,cellIndex,event.detail ? event.currentTarget : undefined)} onKeyDown={event=>move(event,rowIndex,cellIndex)} style={heatmapStyle(cell)}><span>{tileText}</span></button>;
  }
  return <div className={styles.surface} data-compact={compact} data-v38-heat={journey || undefined} data-wide={journey && dates.length > 7 || undefined} data-heatmap-state={read.state}>
   {!compact&&<div className={styles.toolbar}><p className={styles.caption}>종목별 평가 변동 · KRW</p><ChoiceGroup label="종목 흐름 기간" appearance="segmented">{[7,14,31].map(value=><Button key={value} variant="selection" type="button" aria-pressed={days===value} onClick={()=>{setDays(value);setDraft(null);}}>{value===31?'전체':`${value}일`}</Button>)}</ChoiceGroup></div>}

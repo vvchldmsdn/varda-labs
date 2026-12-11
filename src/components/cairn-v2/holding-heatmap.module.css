@@ -86,7 +86,8 @@
 }
 .surface[data-v38-heat] .matrix {
   --heatmap-cell-width: 28px;
-  gap: 4px;
+  column-gap: 4px;
+  row-gap: 8px;
   width: 100%;
   min-width: min-content;
 }
