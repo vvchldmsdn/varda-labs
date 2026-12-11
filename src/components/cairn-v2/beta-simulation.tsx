@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 import { betaHref } from '@/lib/cairn-v2/navigation';
 import { BetaShell } from "./beta-shell";
 import { MobileResearchTabs } from "./mobile-research-tabs";
-import { ResearchDisclosure } from "./research-disclosure";
+import { ResearchDisclosure, ResearchDock } from "./research-disclosure";
 import { useV38Mobile } from "./use-v38-mobile";
 import { useBetaContext } from "./use-beta-context";
 import { useBetaReadFreshness, useBetaExistingCrudAvailable } from "./beta-provider";
@@ -42,12 +42,17 @@ export function BetaSimulation({ read }: { read: SimulationRead }) {
   shell.domain!.scopes = read.scopes;
   const ready = visible.model?.execution.status === "ready";
 
+  const endField = <CairnField>기준일 · 선택
+          <CairnInput disabled={visible.state === "loading"} type="date" name="end" aria-label="저장 관측 기준일"
+            defaultValue={edited?.key === key ? edited.end : typeof context.end === "string" ? context.end : ""} />
+        </CairnField>;
+
   return <BetaShell context={context} setContext={next => { setEdited(null); setContext({ ...next, run: undefined }); }}
     readView={shell} workspace="simulation" originalPath="/simulation">
     <MobileResearchTabs context={context} screen="future" />
-    <section className={styles.workspace} data-simulation-state={visible.state} data-result-identity={visible.resultIdentity}>
+    <section className={styles.workspace} data-simulation-state={visible.state} data-result-identity={visible.resultIdentity}><ResearchDock>
       <p className={styles.intro}>현재 구성을 유지한 가상 경로 · KRW 기준</p>
-      <ResearchDisclosure title="시뮬레이션 조건" caption={horizonLabel + "개 관측 단계 · 현재 보유 비중"} conditions>
+      <ResearchDisclosure title="시뮬레이션 조건" buttonLabel={horizonLabel + "개 관측 단계"} caption="현재 보유 비중" conditions>
       <details className={styles.settings} open={mobile || settingsOpen} onToggle={event => { if (!mobile) setSettingsOpen(event.currentTarget.open); }}>
       <summary>계산 조건<span>거래 관측 {horizonLabel}회</span></summary>
       <CairnForm key={key} className={styles.conditions} aria-label="연구 조건" aria-describedby="simulation-condition-help"
@@ -69,11 +74,8 @@ export function BetaSimulation({ read }: { read: SimulationRead }) {
               <option key={horizon} value={horizon}>거래 관측 {horizon}회</option>)}
           </CairnSelect>
         </CairnField>
-        <CairnField>기준일 · 선택
-          <CairnInput disabled={visible.state === "loading"} type="date" name="end" aria-label="저장 관측 기준일"
-            defaultValue={edited?.key === key ? edited.end : typeof context.end === "string" ? context.end : ""} />
-        </CairnField>
-        <CairnButton variant="primary" type="submit" disabled={visible.state === "loading" || visible.state === "unauthorized"}>{running ? "연구 확인 중…" : "연구 실행"}</CairnButton>
+        {mobile ? <details><summary>기준일 지정 · 선택</summary>{endField}</details> : endField}
+        <CairnButton variant="primary" type="submit" disabled={visible.state === "loading" || visible.state === "unauthorized"}>{running ? "연구 확인 중…" : "시뮬레이션 실행"}</CairnButton>
         <p id="simulation-condition-help">기준일을 비우면 종목들의 공통 자료가 있는 최신 날짜를 써요.</p>
       </CairnForm>
       </details></ResearchDisclosure>
@@ -84,6 +86,6 @@ export function BetaSimulation({ read }: { read: SimulationRead }) {
           action={visible.model?.historyRecovery?<a href={betaHref('/beta/simulation',{...context,end:visible.model.historyRecovery.verifiedEndServiceDate,run:'1'})}>검증된 {visible.model.historyRecovery.verifiedEndServiceDate} 기준으로 보기 ↗</a>:undefined} />}
       {!ready && crudAvailable && visible === read && !['loading','unauthorized','invalid'].includes(visible.state) && <HoldingAnalysisRecovery key={`${context.scope}:${read.readReceipt}:${read.readEpoch}`} scope={context.scope} />}
       {!ready && crudAvailable && ['unavailable','partial','blocked'].includes(visible.state) && <RecoveryNotice beta source="current" scope={context.scope} reasons={simulationRecoveryReasons(visible.model)} kind={!visible.model ? 'retry' : undefined} />}
-    </section>
+    </ResearchDock></section>
   </BetaShell>;
 }

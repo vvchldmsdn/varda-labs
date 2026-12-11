@@ -1,0 +1,68 @@
+"use client";
+
+import { useId, useRef, type PointerEvent } from "react";
+import { nearestLabDateIndex } from "@/components/investment-lab/investment-lab-chart-presentation";
+import { useI18n } from "@/components/i18n/locale-provider";
+import type { LabModel } from "@/lib/cairn-v2/lab-contract";
+import styles from "./mobile-research.module.css";
+
+type Rows = LabModel["comparison"]["rows"];
+const dateTime = (value: string) => Date.parse(value + "T00:00:00Z");
+
+export function ResearchComparisonPlot({ rows, at, onSelect, width, height, reading }: {
+  rows: Rows; at: number; onSelect: (at: number) => void; width: number; height:number; reading:string;
+}) {
+  const uid = useId();
+  const { t } = useI18n();
+  const gesture = useRef<{ x: number; y: number; id: number } | null>(null);
+  const dates = rows.map(row => row.serviceDate);
+  const timestamps = dates.map(dateTime);
+  const start = timestamps[0], duration = timestamps.at(-1)! - start;
+  const left = 14, right = width - 14, top = 18, bottom = height - 30;
+  const x = (i: number) => left + (right - left) * (duration ? (timestamps[i] - start) / duration : .5);
+  let min = Infinity, max = -Infinity;
+  for (const row of rows) {
+    min = Math.min(min, row.actualMarketValueKrw, row.scenarioMarketValueKrw);
+    max = Math.max(max, row.actualMarketValueKrw, row.scenarioMarketValueKrw);
+  }
+  const pad = Math.max((max - min) * .15, rows[0].actualMarketValueKrw * .025, 1), lo = Math.max(0, min - pad), hi = max + pad;
+  const y = (value: number) => top + (hi - value) / (hi - lo) * (bottom - top);
+  const series = [
+    { key:"scenarioMarketValueKrw", color:"var(--mobile-down,#50778c)", opacity:.12 },
+    { key:"actualMarketValueKrw", color:"var(--mobile-up,#996650)", opacity:.18 },
+  ] as const;
+  function pointer(event: PointerEvent<SVGSVGElement>) {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const fraction = ((event.clientX - bounds.left) * width / bounds.width - left) / (right - left);
+    onSelect(nearestLabDateIndex(dates, start + Math.max(0, Math.min(1, fraction)) * duration));
+  }
+  return <svg viewBox={`0 0 ${width} ${height}`} className={styles.pastPlot} data-research-plot tabIndex={0}
+    role="slider" aria-label={t("비교 날짜", "Comparison date")} aria-valuemin={0} aria-valuemax={rows.length - 1} aria-valuenow={at} aria-valuetext={reading}
+    onKeyDown={e => {
+      const next = e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : e.key === "ArrowLeft" ? at-1 : e.key === "ArrowRight" ? at+1 : null;
+      if (next !== null) { e.preventDefault(); onSelect(Math.max(0, Math.min(rows.length - 1, next))); }
+    }}
+    onPointerDown={e => { gesture.current={x:e.clientX,y:e.clientY,id:e.pointerId}; }}
+    onPointerMove={e => {
+      const g=gesture.current;
+      if (e.pointerType === "mouse") { pointer(e); return; }
+      if (!g || g.id !== e.pointerId) return;
+      if (Math.abs(e.clientY-g.y)>8 && Math.abs(e.clientY-g.y)>Math.abs(e.clientX-g.x)) gesture.current=null;
+      else if (Math.abs(e.clientX-g.x)>8) pointer(e);
+    }}
+    onPointerUp={e => { if (gesture.current?.id===e.pointerId) pointer(e); gesture.current=null; }}
+    onPointerCancel={() => { gesture.current=null; }}>
+    <defs>{series.map(s => <linearGradient key={s.key} id={uid+s.key} x1="0" y1="0" x2="0" y2="1">
+      <stop stopColor={s.color} stopOpacity={s.opacity}/><stop offset="1" stopColor={s.color} stopOpacity="0"/>
+    </linearGradient>)}</defs>
+    {[0,1,2].map(n => <line key={n} x1={left} x2={right} y1={top+n*(bottom-top)/2} y2={top+n*(bottom-top)/2} stroke="var(--mobile-line)" opacity=".45"/>)}
+    <g className={styles.pastLines}>{series.map(s => {
+      const line = rows.map((row,i)=>(i?"L":"M")+x(i)+","+y(row[s.key])).join(" ");
+      return <g key={s.key}><path d={line+`L${x(rows.length-1)},${bottom}H${x(0)}Z`} fill={"url(#"+uid+s.key+")"}/>
+        <path d={line} fill="none" stroke={s.color} strokeWidth="2.1" strokeLinejoin="round" strokeLinecap="round"/></g>;
+    })}</g>
+    <g className={styles.pastMarkers}><path d={`M${x(at)},${top}V${bottom}`} stroke="currentColor" strokeDasharray="2 5" opacity=".27"/>
+    {series.map(s=><g key={s.key} fill={s.color}><circle cx={x(at)} cy={y(rows[at][s.key])} r={10} opacity=".12"/><circle cx={x(at)} cy={y(rows[at][s.key])} r={4.2} stroke="var(--mobile-solid)" strokeWidth={2.5}/></g>)}</g>
+    <g fill="var(--mobile-muted)" fontSize={12}><text x={left} y={height-6}>{dates[0].slice(5).replace("-",".")}</text><text x={right} y={height-6} textAnchor="end">{dates.at(-1)!.slice(5).replace("-",".")}</text></g>
+  </svg>;
+}

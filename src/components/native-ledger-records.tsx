@@ -165,7 +165,10 @@ function RecordJournal({records,locale,limited,initialAssetId,createAction,onEdi
     <div className={styles.days}>{[...groups.keys()].sort().reverse().map(group=><section key={group}><h3><time dateTime={group}>{locale==="ko" ? group.slice(0,4)+"년 "+Number(group.slice(5))+"월" : group}</time> <small>{groups.get(group)!.length}{t("건"," records")}</small></h3>
       <ol className={styles.list}>{groups.get(group)!.map(record=><NativeRecordItem key={record.id} record={record} journal locale={locale} onEdit={onEdit} editingDisabled={editingDisabled}/>)}</ol>
     </section>)}{groups.size===0&&<div className={styles.journalEmpty}>
-      <span className={styles.emptyStone} aria-hidden="true"><i/><i/></span>
+      <svg className={styles.emptyStone} viewBox="0 0 90 80" fill="currentColor" aria-hidden="true">
+        <path d="M13 49C16 31 29 22 47 23C68 23 80 34 79 49C78 65 62 69 43 67C24 65 10 61 13 49Z" opacity=".22"/>
+        <path d="M26 23C29 11 39 6 49 9C60 10 68 18 64 27C60 35 43 37 31 32C26 30 24 27 26 23Z" opacity=".65"/>
+      </svg>
       <h3 role="status">{!hasFilter ? t("첫 거래를 남겨보세요","Record your first trade") : t("이 조건의 기록이 없어요","No matching records")}</h3>
       <p>{limited ? t("최근 100건에서 해당 기록을 찾지 못했어요.","No match within the latest 100 records.") : !hasFilter ? t("매수와 매도를 날짜별로 모아볼 수 있어요.","See your trades by date.") : t("조건을 바꾸거나 새 거래를 기록하세요.","Change the filters or record a trade.")}</p>{createAction}
     </div>}</div>

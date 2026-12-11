@@ -8,7 +8,7 @@ import type { BetaView } from "@/lib/cairn-v2/read-contract";
 import { HoldingHeatmap } from "./holding-heatmap";
 import s from "./v16-home.module.css";
 
-export function HomeFlow({ view, query = "", preview = false, maxDates = 14 }: { view: BetaView; query?: string; preview?: boolean; maxDates?: number }) {
+export function HomeFlow({ view, query = "", preview = false, maxDates = 14, journey = false }: { view: BetaView; query?: string; preview?: boolean; maxDates?: number; journey?: boolean }) {
   const { t } = useI18n();
   const [point, setPoint] = useState<string | null>(null);
   const needle = query.trim().toLocaleLowerCase("ko");
@@ -17,7 +17,7 @@ export function HomeFlow({ view, query = "", preview = false, maxDates = 14 }: {
   if (view.domain) {
     const read = view.domain.heatmap;
     const history = read?.history;
-    if (!read || !history) return <HoldingHeatmap view={view} compact maxDates={maxDates} />;
+    if (!read || !history) return <HoldingHeatmap view={view} compact maxDates={maxDates} journey={journey} />;
     const matchesQuery = history.rows.filter(matches);
     if (needle && !matchesQuery.length) return <p className={s.empty}>{t("검색 결과가 없어요.", "No matching holdings.")}</p>;
     const ranked = preview ? rankedHeatmapRows(view.rows.toSorted((a,b) => b.valueKrw - a.valueKrw).map(row => ({
@@ -29,7 +29,7 @@ export function HomeFlow({ view, query = "", preview = false, maxDates = 14 }: {
         view={{ ...view, domain: { ...view.domain, heatmap: { ...read, history: { ...history, rows } } } }}
         compact
         maxDates={maxDates}
-        adaptive={preview}
+        adaptive={preview} journey={journey}
       />
     );
   }
@@ -39,7 +39,7 @@ export function HomeFlow({ view, query = "", preview = false, maxDates = 14 }: {
   const count = Math.min(maxDates, Math.max(...rows.map((row) => row.heatmap.length)));
   if (!count) return <p className={s.empty}>{t("가상 종목 흐름이 없어요.", "No sample observations.")}</p>;
   return (
-    <div className={s.sampleFlow}>
+    <div className={s.sampleFlow} data-v38-heat={journey || undefined}>
       <div className={s.sampleScroll} role="region" aria-label={t("가상 종목 흐름", "Sample holding performance")}>
         <div
           data-heatmap-grid

@@ -55,6 +55,7 @@ export function TodayDetail({view,context,read,contributorsOnly=false}:{
    execution:undefined, currentPrice:undefined,
  }));
  const rows=[...(reviewedRows ?? market?.rows ?? [])].sort((a,b)=>Math.abs(b.changeKrw)-Math.abs(a.changeKrw));
+ const hasCurrentValue = rows.some(row => row.currentValueKrw !== undefined);
  const sources=[...new Set(rows.map(row=>sourceLabel(row.source)))].join(" · ");
  const comparisonDate=reviewChange?.baselineDate ?? d.comparisonDate;
  const factors=reviewMovement ?? market;
@@ -142,7 +143,7 @@ export function TodayDetail({view,context,read,contributorsOnly=false}:{
    {rows.length>0&&<>
    <div className={styles.tableScroll} tabIndex={0} aria-label="종목별 변동 원본 숫자 표">
     <table><caption>종목별 변동 근거 · KRW 원본</caption>
-     <thead><tr><th>종목 · 계좌</th><th>총변동액</th><th>가격 변동</th><th>환율 변동</th>{reviewMovement && <th>수량·기타</th>}<th>변동률</th><th>시작 평가액</th>{reviewMovement && <th>현재 평가액</th>}</tr></thead>
+     <thead><tr><th>종목 · 계좌</th><th>총변동액</th><th>가격 변동</th><th>환율 변동</th>{reviewMovement && <th>수량·기타</th>}<th>변동률</th><th>시작 평가액</th>{hasCurrentValue && <th>현재 평가액</th>}</tr></thead>
      <tbody>{rows.map(row=><tr key={row.key}>
       <th>{instrumentLabel(row)}<small>{row.accountLabel??"계좌 확인 전"}{row.ticker?" · "+row.ticker:""}</small></th>
       <td data-tone={tone(row.changeKrw)}>{exact(row.changeKrw,true)}</td>
@@ -150,7 +151,7 @@ export function TodayDetail({view,context,read,contributorsOnly=false}:{
       <td data-tone={tone(row.fxChangeKrw)}>{exact(row.fxChangeKrw,true)}</td>
       {"quantityChangeKrw" in row && <td data-tone={tone(row.quantityChangeKrw)}>{exact(row.quantityChangeKrw,true)}</td>}
       <td>{row.returnPct===null?"—":exact(row.returnPct,true)+"%"}</td><td>{exact(row.previousValueKrw)}</td>
-      {"currentValueKrw" in row && <td>{exact(row.currentValueKrw)}</td>}
+      {hasCurrentValue && <td>{exact(row.currentValueKrw ?? null)}</td>}
      </tr>)}</tbody></table>
    </div>
 

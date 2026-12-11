@@ -58,7 +58,7 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       const history = page.locator("[data-beta-card=history]:visible");
       const structureTrigger = width === 1440
         ? page.getByRole("button", {name:"포트 구조 확대",exact:true})
-        : page.locator('[data-mobile-structure]');
+        : page.getByRole('button',{name:'종목 구성 상세 보기',exact:true});
       const followingSection = page.locator(mobile ? '[data-mobile-movement]' : '[data-beta-card=heatmap]');
       await expect(followingSection).toBeVisible();
       const plot = history.locator("[data-history-plot] svg");
@@ -80,7 +80,8 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       const traceReading = () => firstTrace.evaluate(trace => {
         const series = trace.closest("[data-history-series]");
         const labels = Array.from(series.querySelectorAll("text"));
-        const top = Number(labels[0].getAttribute("y")), bottom = Number(labels.at(-1).getAttribute("y"));
+        const top = Number(series.getAttribute("data-plot-top")), bottom = Number(series.getAttribute("data-plot-bottom"));
+        if (!Number.isFinite(top) || !(bottom > top)) throw Error("invalid plot bounds");
         const curve = trace.getAttribute("d").replace(/([-\d.]+),([-\d.]+)/g, (_, x, y) =>
           x + "," + ((Number(y) - top) / (bottom - top)).toFixed(6));
         return { curve, ticks: labels.map(label => label.textContent) };
@@ -197,6 +198,7 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       const end = { ...start, x:Math.round(gestureBox.x + gestureBox.width * .9) };
       await touch.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[start]});
       await new Promise(resolve => setTimeout(resolve, 250));
+      await expect(svg).not.toHaveAttribute("aria-label",selected);
       await touch.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[end]});
       await touch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
       await expect(svg).not.toHaveAttribute("aria-label",selected);

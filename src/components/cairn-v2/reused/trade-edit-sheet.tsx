@@ -10,11 +10,11 @@ function canAnimate(dialog: HTMLDialogElement) {
 }
 function originFrame(dialog: HTMLDialogElement, trigger: HTMLElement | null, opening: boolean) {
   const rect = dialog.getBoundingClientRect(), from = trigger?.getBoundingClientRect();
-  if (!from?.width || !rect.width) return {translate:"0 " + (opening ? 35 : 26) + "px", scale:opening ? .94 : .97};
-  return {
-    translate:(from.left + from.width / 2 - rect.left - rect.width / 2) + "px " + (from.top + from.height / 2 - rect.top - rect.height / 2) + "px",
-    scale:Math.max(.12, Math.min(opening ? .75 : 1, from.width / rect.width))
-  };
+  if (!from?.width || !rect.width) return opening ? "translateY(35px) scale(.94)" : "translateY(26px) scale(.97)";
+  const x = from.left + from.width / 2 - rect.left - rect.width / 2;
+  const y = from.top + from.height / 2 - rect.top - rect.height / 2;
+  const scale = Math.max(.12, opening ? Math.min(.75, from.width / rect.width) : from.width / rect.width);
+  return `translate(${x}px,${y}px) scale(${scale})`;
 }
 
 export function TradeEditSheet({ active, title, children, onCancel, locked, origin, ref }: {
@@ -30,8 +30,8 @@ export function TradeEditSheet({ active, title, children, onCancel, locked, orig
     motion.current?.cancel();
     if (!canAnimate(dialog)) { onCancel(); return; }
     const animation = dialog.animate([
-      {translate:"0 0",scale:1,opacity:1},
-      {...originFrame(dialog,trigger.current,false),opacity:0}
+      {transform:"none",opacity:1},
+      {transform:originFrame(dialog,trigger.current,false),opacity:0}
     ],{duration:320,easing:"cubic-bezier(.38,0,.32,1)",fill:"both"});
     motion.current = animation;
     // Cleanup cancels this animation if another account or screen replaces the sheet.
@@ -57,9 +57,9 @@ export function TradeEditSheet({ active, title, children, onCancel, locked, orig
     dialog.showModal();
     dialog.querySelector<HTMLElement>("[data-edit-title]")?.focus({preventScroll:true});
     if (canAnimate(dialog)) motion.current = dialog.animate([
-      {...originFrame(dialog,source,true), opacity:.25},
-      {translate:"0 -5px",scale:1.012,opacity:1,offset:.76},
-      {translate:"0 0",scale:1,opacity:1}
+      {transform:originFrame(dialog,source,true), opacity:.25},
+      {transform:"translateY(-5px) scale(1.012)",opacity:1,offset:.76},
+      {transform:"none",opacity:1}
     ],{duration:530,easing:"cubic-bezier(.2,.75,.25,1)"});
     return () => {
       motion.current?.cancel(); motion.current = null;

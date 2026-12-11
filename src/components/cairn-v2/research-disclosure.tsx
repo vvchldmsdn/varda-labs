@@ -1,26 +1,59 @@
 "use client";
-import { Button as CairnButton } from "@/components/cairn-ui";
 
-import { useState, type ReactNode } from "react";
-import { Maximize2, SlidersHorizontal } from "lucide-react";
-import { BetaDialog, type ExpansionOrigin } from "./beta-dialog";
+import { createContext, useContext, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Scan, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { Button } from "@/components/cairn-ui";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { useBetaPreferences } from "./beta-provider";
+import { ResearchSheet } from "./research-sheet";
 import { useV38Mobile } from "./use-v38-mobile";
 import styles from "./mobile-research.module.css";
 
-export function ResearchDisclosure({ title, caption, children, conditions = false, enabled = true }: {
-  title: string; caption?: string; children: ReactNode; conditions?: boolean; enabled?: boolean;
+const DockContext = createContext<{ conditions: HTMLElement | null; results: HTMLElement | null } | null>(null);
+
+export function ResearchDock({ children }: { children: ReactNode }) {
+  const mobile = useV38Mobile();
+  const [conditions, setConditions] = useState<HTMLDivElement | null>(null);
+  const [results, setResults] = useState<HTMLDivElement | null>(null);
+  const dock = useRef<HTMLDivElement>(null);
+  const { t } = useI18n();
+  const { reduceEffects } = useBetaPreferences();
+  if (!mobile) return <>{children}</>;
+  function replay() {
+    const chart = dock.current?.parentElement?.querySelector<HTMLElement>("[data-research-plot], [data-fan-plot]");
+    if (!chart || reduceEffects || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const future = chart.hasAttribute("data-fan-plot");
+    chart.getAnimations().filter(effect => effect.id === "research-sweep").forEach(effect => effect.cancel());
+    const effect = chart.animate([{ clipPath:"inset(0 100% 0 0)" }, { clipPath:"inset(0)" }],
+      { duration:future ? 1180 : 1020, easing:"cubic-bezier(.22,.7,.22,1)" });
+    effect.id = "research-sweep";
+  }
+  return <DockContext.Provider value={{ conditions, results }}>{children}
+    <div ref={dock} className={styles.combinedDock} data-research-dock>
+      <div className={styles.dockFirst}><div ref={setConditions}/>
+        <Button variant="bare" type="button" className={styles.replay} aria-label={t("그래프 다시 그리기","Replay chart")} onClick={replay}><RotateCcw size={17}/></Button>
+      </div><div className={styles.dockLast} ref={setResults}/>
+    </div>
+  </DockContext.Provider>;
+}
+
+export function ResearchDisclosure({ title, caption, buttonLabel = title, sheetTitle = title, children, conditions = false, enabled = true }: {
+  title: string; caption?: string; buttonLabel?: string; sheetTitle?: string; children: ReactNode; conditions?: boolean; enabled?: boolean;
 }) {
   const mobile = useV38Mobile();
-  const [origin, setOrigin] = useState<ExpansionOrigin | null>(null);
+  const targets = useContext(DockContext);
+  const [origin, setOrigin] = useState<HTMLElement | null>(null);
   if (!mobile || !enabled) return <>{children}</>;
-  const Icon = conditions ? SlidersHorizontal : Maximize2;
-  return <div className={styles.disclosure} data-conditions={conditions || undefined}>
-    <CairnButton variant="bare" type="button" aria-haspopup="dialog" aria-expanded={!!origin}
-      onClick={event => setOrigin({ trigger: event.currentTarget, rect: event.currentTarget.getBoundingClientRect() })}>
-      <span>{caption && <small>{caption}</small>}<b>{title}</b></span><Icon size={17} aria-hidden="true"/>
-    </CairnButton>
-    {origin && <BetaDialog v16 homeMotion origin={origin} label={title} onClosed={() => setOrigin(null)}>
-      <div className={styles.sheetContent} onSubmit={() => setOrigin(null)}>{children}</div>
-    </BetaDialog>}
-  </div>;
+  const button = <Button variant="bare" type="button" className={conditions ? styles.conditionsOpen : styles.resultsOpen}
+    aria-label={title} aria-haspopup="dialog" aria-expanded={!!origin} onClick={event => setOrigin(event.currentTarget)}>
+    {conditions ? <><span><small>{caption}</small><b>{buttonLabel}</b></span><SlidersHorizontal size={19} /></>
+      : <><span>{title}</span><small>{caption}</small><Scan size={14}/></>}
+  </Button>;
+  const slot = targets?.[conditions ? "conditions" : "results"];
+  return <>{slot ? createPortal(button, slot) : !targets && button}
+    {origin && <ResearchSheet title={sheetTitle} trigger={origin} onClosed={() => setOrigin(null)}>
+      <div className={styles.sheetContent}>{children}</div>
+    </ResearchSheet>}
+  </>;
 }

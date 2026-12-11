@@ -79,17 +79,19 @@ export default function SimulationResultDetail({ read, context, heading = true }
     </MetricGroup>}
 
     <section className={styles.chartSection} aria-label="전체 계산 경로">
-      <SimulationFanExplorer key={read.resultIdentity} execution={chart} large initialMode="paths"
+      <SimulationFanExplorer key={read.resultIdentity} execution={chart} large initialMode={compact ? "band" : "paths"}
         mobileReading={compact} pathDetail={model.pathDetail} pathDetailNotice={model.pathDetailNotice} />
     </section>
 
-    <ResearchDisclosure enabled={!heading} title="결과와 계산 가정" caption={formatNumber(pathCount) + "개 경로"}>
-    {compact && sourceInformation}
+    <ResearchDisclosure enabled={!heading} title="결과와 계산 가정" sheetTitle="경로를 읽는 방법" caption={"손실 경로 " + formatPercent(terminal.lossProbabilityPct,1)}>
     {compact && <dl className={research.resultStats}>
+      <div><dt>종료 수익률 중앙값</dt><dd>{formatPercent(terminal.p50ReturnPct,2,true)}</dd></div>
       <div><dt>손실로 끝난 경로</dt><dd>{formatPercent(terminal.lossProbabilityPct,1)}</dd></div>
-      <div><dt>최대 낙폭 중앙값</dt><dd>{formatPercent(terminal.maxDrawdownP50Pct,1)}</dd></div>
-      <div><dt>최대 낙폭 P90</dt><dd>{formatPercent(terminal.maxDrawdownP90Pct,1)}</dd></div>
+      <div><dt>최대 낙폭 중앙값</dt><dd>{formatPercent(terminal.maxDrawdownP50Pct,1)}</dd><small>P90 {formatPercent(terminal.maxDrawdownP90Pct,1)}</small></div>
     </dl>}
+    {compact && chart.bands.length > 0 && <div className={research.bandSummary}><small>{chart.assumptions.horizon}개 관측 단계 · 시작값 100</small>
+      <dl>{(["p10","p50","p90"] as const).map(key => <div key={key}><dt>{key.toUpperCase()}</dt><dd>{formatNumber(chart.bands[chart.bands.length - 1][key],{maximumFractionDigits:1})}</dd></div>)}</dl></div>}
+    {compact && sourceInformation}
     <section className={styles.coverage} aria-label="연구에 포함된 보유 범위">
       <div>
         <SectionHeading title="어디까지 포함했나요?"

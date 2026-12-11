@@ -2,6 +2,7 @@
 import { Button } from "@/components/cairn-ui";
 
 import { ChevronDown } from "lucide-react";
+import mobile from "./v38-investment-sheet.module.css";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { ContributionEvidence } from "@/lib/additional-contribution-modifiers";
 import type { ContributionOrderBasis } from "@/lib/cairn-v2/contribution-order-plan";
@@ -127,7 +128,8 @@ const orderIssues: Record<NonNullable<ContributionOrderRow["issue"]>, [string, s
 
 type HoldingDrill = { asset: string | null; select: (key: string | null) => void };
 
-function AllocationRow({holding, result, showAccount, showTiming, formatWon, risk, drill}: {
+function AllocationRow({holding, result, showAccount, showTiming, formatWon, risk, drill, maxBuy}: {
+  maxBuy?: number;
   holding: ContributionOrderRow; result: ReadyContribution; showAccount: boolean; showTiming: boolean; formatWon: Amount;
   risk?: ContributionEvidence<number>;
   drill?: HoldingDrill;
@@ -149,7 +151,7 @@ function AllocationRow({holding, result, showAccount, showTiming, formatWon, ris
         ? (plannedPrincipalKrw === null ? t("수량 미확정", "Sizing unavailable") : formatWon(plannedPrincipalKrw))
         : t("매수 배분 없음", "No buy allocation")}</span>
       {!drill?.asset && <ChevronDown className={styles.chevron} size={16} aria-hidden />}
-      {(immediate || conditional || issue) && <span className={styles.orders}>
+      {(immediate || conditional || issue) && <span className={styles.orders} data-order-quantity>
         {quote && immediate && <span>{showTiming && t("지금 ", "Now ")}{formatBuyQuantity(immediate, quote, t)}{split && " · " + formatWon(immediate.principalKrw)}</span>}
         {quote && conditional && <span>{showTiming && t("결제 후 ", "After settlement ")}{formatBuyQuantity(conditional, quote, t)}{split && " · " + formatWon(conditional.principalKrw)}</span>}
         {issue && <span>{t(...orderIssues[issue])}</span>}
@@ -197,12 +199,15 @@ function AllocationRow({holding, result, showAccount, showTiming, formatWon, ris
       {quote && conditional && <p>{t("결제 후 매수", "Buy after settlement")} · {formatBuyQuantity(conditional, quote, t)}</p>}
       {contents}
     </section>;
-    return <Button variant="bare" type="button" data-v16-asset-link data-holding-key={key} onClick={() => drill.select(key)}>{label}</Button>;
+    return <Button variant="bare" type="button" data-v16-asset-link data-holding-key={key} onClick={() => drill.select(key)}>{label}
+      {maxBuy != null && maxBuy > 0 && plannedPrincipalKrw != null && <i aria-hidden className={mobile.allocationLine} style={{width: (plannedPrincipalKrw / maxBuy * 100) + "%"}}/>}
+    </Button>;
   }
   return <details className={styles.holding}><summary data-holding-key={row.allocationKey}>{label}</summary>{contents}</details>;
 }
 
-export function ContributionRuleReceipt({result, basis, showAccount, formatWon, drill}: {
+export function ContributionRuleReceipt({result, basis, showAccount, formatWon, drill, mobileSheet = false}: {
+  mobileSheet?: boolean;
   result: ReadyContribution; basis?: ContributionOrderBasis; showAccount: boolean; formatWon: Amount;
   drill?: HoldingDrill;
 }) {
@@ -212,10 +217,11 @@ export function ContributionRuleReceipt({result, basis, showAccount, formatWon, 
   const isActive = ({row, plannedPrincipalKrw}: ContributionOrderRow) =>
     row.strategicAllocationKrw > 0 || row.allocationKrw > 0 || (plannedPrincipalKrw ?? 0) > 0;
   const active = rows.filter(isActive);
+  const maxBuy = mobileSheet ? Math.max(0,...active.map(holding => holding.plannedPrincipalKrw ?? 0)) : undefined;
   const other = rows.filter(row => !isActive(row));
   const riskByKey = new Map((basis?.executionPolicy?.rows ?? result.executionPolicy?.rows ?? [])
     .map(input => [input.allocationKey, input.riskContribution]));
-  const renderHolding = (holding: ContributionOrderRow) => <AllocationRow key={holding.row.allocationKey} holding={holding}
+  const renderHolding = (holding: ContributionOrderRow) => <AllocationRow key={holding.row.allocationKey} holding={holding} maxBuy={maxBuy}
     result={strategy} drill={drill} showAccount={showAccount} showTiming={showTiming} formatWon={formatWon} risk={riskByKey.get(holding.row.allocationKey)} />;
   const heading = t("종목별 예상 매수", "Estimated buys by holding");
   const selected = drill?.asset ? rows.find(({row}) => row.allocationKey === drill.asset) : undefined;

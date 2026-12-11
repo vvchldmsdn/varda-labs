@@ -19,7 +19,6 @@ describe("contribution assumption display", () => {
       "@/components/cairn-v2/v16-investment-draft": {useV16InvestmentDraft: () => ({text:"12",won:"120000"})},
       "@/components/cairn-v2/use-beta-context": {useBetaContext: context => [context, () => {}]},
       "@/components/cairn-v2/beta-provider": {useBetaExistingCrudAvailable: () => false},
-      "@/components/cairn-v2/contribution-order-context": {useContributionOrderPlan: () => ({settings:{rules:{}}})},
       "@/components/cairn-v2/contribution-order-options": {ContributionOrderOptions: () => null},
       "@/components/cairn-v2/contribution-funding-bar": {ContributionFundingBar: () => null},
       "@/components/cairn-v2/contribution-order-preview": {ContributionOrderPreview: () => null},

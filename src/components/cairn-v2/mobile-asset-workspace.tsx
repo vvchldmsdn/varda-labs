@@ -11,14 +11,19 @@ import { type BetaContext } from "@/lib/cairn-v2/navigation";
 import { displayReadMoney, type BetaView } from "@/lib/cairn-v2/read-contract";
 import { remainingWorkspaceHref } from "@/lib/cairn-v2/remaining-workspace-contract";
 import { normalizeTradeRecordHint } from "@/lib/trade-record-intent";
-import { instrumentAllocationColor } from "@/components/portfolio/allocation-colors";
-import { HoldingReadStatus, percent, useHoldingRead } from "./v16-holding-read";
+import { mobileAllocationColor } from "./mobile-allocation-palette";
+import { HoldingReadStatus, useHoldingRead } from "./v16-holding-read";
 import { useBetaExistingCrudAvailable, useBetaReadFreshness } from "./beta-provider";
 import { useMobileTradeEntry } from "./mobile-trade-entry-context";
 import css from "./mobile-asset-workspace.module.css";
 
 type Props = { view: BetaView; context: BetaContext };
 const tabs = ["holdings", "targets"] as const;
+const percent = (value: number | null) => value === null ? "—" : value.toFixed(1) + "%";
+
+function Price({amount, unit}: {amount: string; unit: string}) {
+  return amount.endsWith(unit) ? <>{amount.slice(0, -unit.length)}<small>{unit.trim()}</small></> : <>{amount}</>;
+}
 
 export function MobileAssetWorkspace({ view, context }: Props) {
   const { t } = useI18n();
@@ -39,6 +44,7 @@ export function MobileAssetWorkspace({ view, context }: Props) {
     : source || !hasValues ? "—" : displayReadMoney(view, partial ? view.domain?.knownSubtotalKrw ?? null : view.totalKrw, context.currency);
   const weightLabel = partial ? t("확인된 소계 내 비중", "Weight in confirmed subtotal") : t("현재 비중", "Current weight");
   const term = query.trim().toLocaleLowerCase();
+  const colors = new Map(rows.map((row,index) => [row.key,mobileAllocationColor(index)]));
   const visible = rows.filter(row => [row.name, row.fullName, row.ticker, row.account].some(value=>value?.toLocaleLowerCase().includes(term)));
   if (sort === "name") visible.sort((a,b)=>a.name.localeCompare(b.name,"ko") || a.key.localeCompare(b.key));
   const targetTab = tab === "targets";
@@ -52,7 +58,7 @@ export function MobileAssetWorkspace({ view, context }: Props) {
       <span>{partial ? t("확인 가능한 소계", "Confirmed subtotal") : t("전체 평가액", "Total value")}</span>
       <strong>{total}<small>{context.currency === "KRW" ? t("원", "KRW") : "USD"}</small></strong>
       {rows.some(row => row.weight !== null && row.weight > 0) && <div className={css.strip} aria-hidden="true">
-        {rows.filter(row=>row.weight!==null && row.weight>0).map(row=><i key={row.key} style={{ flexGrow:row.weight!, background:instrumentAllocationColor(row) }}/>)}
+        {rows.filter(row=>row.weight!==null && row.weight>0).map(row=><i key={row.key} style={{ flexGrow:row.weight!, background:colors.get(row.key) }}/>)}
       </div>}
     </section>
     {!hasValues ? <HoldingReadStatus state={state} className={css.status}/> : <>
@@ -71,23 +77,23 @@ export function MobileAssetWorkspace({ view, context }: Props) {
       <Field className={css.search}><Search aria-hidden="true" size={18}/><Input ref={searchInput} type="search" inputMode="search" autoComplete="off" aria-label={t("종목 검색","Search holdings")} placeholder={t("종목 검색","Search holdings")} value={query} onChange={e=>setQuery(e.target.value)}/></Field>
       <section id={panelId} role="tabpanel" aria-labelledby={panelId + "-" + tab}>
         <div className={css.columns}><span aria-live="polite">{term ? t(`검색 결과 ${visible.length}건`, `${visible.length} matches`) : count === null ? t("확인된 보유", "Confirmed holdings") : t(`${count}개 보유`, `${count} holdings`)}</span>
-          <span>{targetTab ? t("현재　 목표","Current　 Target") : partial ? weightLabel : t("평가액 · 비중","Value · weight")}</span></div>
+          {targetTab ? <span className={css.targetColumns}><span>{t("현재","Current")}</span><span>{t("목표","Target")}</span></span> : <span>{partial ? weightLabel : t("평가액 · 비중","Value · weight")}</span>}</div>
         <div className={css.list}>{visible.map(row=>{
           const target = row.target;
           const identity = normalizeTradeRecordHint({assetId:row.assetId,accountId:row.accountId});
           const recordable = context.mode === "domain" && canManage && !!identity.assetId && !!identity.accountId;
           const diff = row.weight === null || target === null || partial ? null : row.weight-target;
           const gap = diff === null ? t("목표 편차 미제공","Drift unavailable") : Number(diff.toFixed(1)) === 0 ? t("목표와 같음","On target") : t("차이 ","Gap ") + (diff>0?"+":"−") + Math.abs(diff).toFixed(1)+"%p";
-          return <details key={row.key} className={css.row} style={{"--asset-stone":instrumentAllocationColor(row)} as CSSProperties} open={row.key===expanded} onToggle={e=>{
+          return <details key={row.key} className={css.row} style={{"--asset-stone":colors.get(row.key)} as CSSProperties} open={row.key===expanded} onToggle={e=>{
             if(e.currentTarget.open) setExpanded(row.key);
             else setExpanded(current=>current===row.key?null:current);
           }}>
-            <summary><i aria-hidden="true" className={css.stone}/><span className={css.rowTitle}><b>{row.name}</b><small>{targetTab ? gap : [row.fullName!==row.name ? row.fullName : row.ticker!==row.name ? row.ticker : null, row.account].filter(Boolean).join(" · ")}</small></span>
-              {targetTab ? <span className={css.targetValues}><span>{percent(row.weight)}</span><b>{percent(target)}</b></span> : <span className={css.rowValue}><strong>{row.amount}</strong><small>{percent(row.weight)}</small></span>}
+            <summary aria-controls={panelId + "-asset-" + row.key}><i aria-hidden="true" className={css.stone}/><span className={css.rowTitle}><b>{row.name}</b><small>{targetTab ? gap : [row.fullName!==row.name ? row.fullName : row.ticker!==row.name ? row.ticker : null, row.account].filter(Boolean).join(" · ")}</small></span>
+              {targetTab ? <span className={css.targetValues}><span>{percent(row.weight)}</span><b>{percent(target)}</b></span> : <span className={css.rowValue}><strong><Price amount={row.amount} unit={row.unit}/></strong><small>{percent(row.weight)}</small></span>}
               <ChevronDown size={14} aria-hidden="true" className={css.caret}/>
-              {targetTab && <span className={css.track} aria-hidden="true">{row.weight !== null && <i style={{width:percent(row.weight)}}/>}{target !== null && <em style={{left:`clamp(1px, ${target}%, calc(100% - 1px))`}}/>}</span>}
+              {targetTab && <span className={css.track} aria-hidden="true">{row.weight !== null && <i style={{width:row.weight + "%"}}/>}{target !== null && <em style={{left:`clamp(1px, ${target}%, calc(100% - 1px))`}}/>}</span>}
             </summary>
-            <div className={css.detail}><dl>{[[t("평가액","Value"),row.amount],[weightLabel,percent(row.weight)],[t("목표 비중","Target"),percent(target)]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+            <div id={panelId + "-asset-" + row.key} className={css.detail}><dl>{[[t("평가액","Value"),<Price key="price" amount={row.amount} unit={row.unit}/>],[weightLabel,percent(row.weight)],[t("목표 비중","Target"),percent(target)]].map(([label,value])=><div key={String(label)}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
               <p>{gap}</p>
               {recordable && <><div className={css.links}>{(["buy","sell"] as const).map(action=><Link key={action} prefetch={false} href={scopeTrade(identity.accountId!,identity.assetId!,action)}
                 onClick={e=>{ if (openTrade && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {e.preventDefault(); openTrade(e.currentTarget, {...identity,action});} }}>

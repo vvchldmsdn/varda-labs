@@ -254,7 +254,9 @@ test('the actual beta value card shows original partial coverage and never subst
   const empty=()=>null;
   let ringEntries;
   const [home]=await importUiWithPorts(['src/components/cairn-v2/beta-home.tsx'],{
+    'next/link':{default:({children,href})=>createElement('a',{href},children)},
     'next/dynamic':{default:()=>empty},
+    '@/components/cairn-v2/v38-investment-sheet':{MobileInvestmentSheet:empty},
     '@/components/cairn-v2/use-beta-view':{useBetaView:()=>view},
     '@/components/cairn-v2/use-beta-context':{useBetaContext:initial=>[initial,()=>{}]},
     '@/components/cairn-v2/beta-provider':{useBetaPreferences:()=>({selected:'',setSelected:()=>{},period:'3M',metric:'value'}),useBetaExistingCrudAvailable:()=>false,useBetaReadFreshness:()=>null},

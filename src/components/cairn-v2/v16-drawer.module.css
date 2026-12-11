@@ -329,3 +329,9 @@ dialog.root[data-graph-panel] [data-beta-panel] .scroll {padding:2px 30px 14px}
   margin-bottom: 12px;
   cursor: pointer;
 }
+
+.clip[data-history-sheet] {grid-template-rows:auto minmax(0,1fr) auto}
+.historyTitle p {margin:5px 0 0;color:var(--drawer-muted);font:500 12px/1.4 SUIT,sans-serif}
+.historyActions {display:flex;justify-content:flex-end;align-items:center;gap:6px;padding:6px 12px calc(7px + env(safe-area-inset-bottom));border-top:1px solid var(--drawer-line)}
+.historyActions button {min-height:44px;background:transparent;color:var(--drawer-fg);font:600 12px SUIT,sans-serif;padding:8px 15px;border:0;border-radius:18px}
+.historyActions button:first-child {border:1px solid var(--drawer-line);background:var(--v16-control)}
