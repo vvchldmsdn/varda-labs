@@ -19,7 +19,6 @@ export function ResearchDock({ children }: { children: ReactNode }) {
   const dock = useRef<HTMLDivElement>(null);
   const { t } = useI18n();
   const { reduceEffects } = useBetaPreferences();
-  if (!mobile) return <>{children}</>;
   function replay() {
     const chart = dock.current?.parentElement?.querySelector<HTMLElement>("[data-research-plot], [data-fan-plot]");
     if (!chart || reduceEffects || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -29,12 +28,12 @@ export function ResearchDock({ children }: { children: ReactNode }) {
       { duration:future ? 1180 : 1020, easing:"cubic-bezier(.22,.7,.22,1)" });
     effect.id = "research-sweep";
   }
-  return <DockContext.Provider value={{ conditions, results }}>{children}
-    <div ref={dock} className={styles.combinedDock} data-research-dock>
+  return <DockContext.Provider value={mobile ? { conditions, results } : null}>{children}
+    {mobile && <div ref={dock} className={styles.combinedDock} data-research-dock>
       <div className={styles.dockFirst}><div ref={setConditions}/>
         <Button variant="bare" type="button" className={styles.replay} aria-label={t("그래프 다시 그리기","Replay chart")} onClick={replay}><RotateCcw size={17}/></Button>
       </div><div className={styles.dockLast} ref={setResults}/>
-    </div>
+    </div>}
   </DockContext.Provider>;
 }
 
