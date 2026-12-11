@@ -1,26 +1,36 @@
 "use client";
 
-
 import { type DomainRead } from "@/lib/cairn-v2/read-contract";
-import { useBetaView } from "./use-beta-view";
 import type { BetaContext } from "@/lib/cairn-v2/navigation";
-import { BetaShell } from "./beta-shell";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { FixtureRecordJournal } from "../native-ledger-records";
 import { BetaDetail } from "./beta-details";
-import { useBetaContext } from "./use-beta-context";
-import {HistoryReturnBoundary} from "./history-return-boundary";
+import { BetaShell } from "./beta-shell";
+import { HistoryReturnBoundary } from "./history-return-boundary";
 import { HomePerformanceProvider } from "./home-performance";
+import { MobileAssetWorkspace } from "./mobile-asset-workspace";
+import { useBetaContext } from "./use-beta-context";
+import { useBetaView } from "./use-beta-view";
+import { useV38Mobile } from "./use-v38-mobile";
 import styles from "./beta.module.css";
+import assets from "./mobile-asset-workspace.module.css";
 
 export function BetaWorkspace({ kind, initialContext, read }: { kind: "history" | "structure"; initialContext: BetaContext; read?: DomainRead }) {
+  const mobile = useV38Mobile();
   const [context, setContext] = useBetaContext(initialContext);
   const view = useBetaView(context, read);
+  const { t } = useI18n();
+  const detail = kind === "history" ? <HomePerformanceProvider context={context} view={view} read={read}>
+    <HistoryReturnBoundary context={context} view={view}>
+      <BetaDetail kind={kind} view={view} context={context} historyRead={read} onAllHistoryAccounts={() => setContext({ ...context, scope: "all" })} workspace/>
+    </HistoryReturnBoundary>
+  </HomePerformanceProvider> : <BetaDetail kind={kind} view={view} context={context} workspace/>;
+  const fixtureJournal = mobile && kind === "history" && context.mode !== "domain";
   return <BetaShell context={context} setContext={setContext} readView={view} workspace={kind} originalPath={kind === "history" ? "/history" : "/portfolio/structure"}>
-    <div className={styles.workspacePaper}>{kind === "history" ? (
-      <HomePerformanceProvider context={context} view={view} read={read}>
-        <HistoryReturnBoundary context={context} view={view}>
-          <BetaDetail kind={kind} view={view} context={context} historyRead={read} onAllHistoryAccounts={() => setContext({ ...context, scope: "all" })} workspace />
-        </HistoryReturnBoundary>
-      </HomePerformanceProvider>
-    ) : <BetaDetail kind={kind} view={view} context={context} workspace />}</div>
+    <div className={styles.workspacePaper}>{fixtureJournal ? <><FixtureRecordJournal/>
+      <details className={assets.more}><summary>{t("평가액 이력","Valuation history")}</summary>{detail}</details></>
+      : mobile && kind === "structure" ? <><MobileAssetWorkspace key={JSON.stringify([context.mode,context.scope,context.currency])} view={view} context={context}/>
+        <details className={assets.more}><summary>{t("포트 구조 상세","Portfolio structure details")}</summary>{detail}</details></>
+      : detail}</div>
   </BetaShell>;
 }

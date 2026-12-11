@@ -27,6 +27,15 @@
 .summary dd {font-family:Georgia,"Cairn Pretendard",serif}
 @media(min-width:700px){.summary > div + div {border-left:1px solid var(--cairn-v2-line)}}
 @media(max-width:699px){.summary>div {display:flex;align-items:center;justify-content:space-between;gap:12px}.summary>div+div{border-top:1px solid var(--cairn-v2-line)}.summary dd{font-size:23px}.summary dt{margin:0}}
+@media(max-width:760px),(max-width:1024px) and (max-height:500px) and (pointer:coarse){
+  .workspace{width:100%;display:flex;flex-direction:column;padding:8px 0 0}
+  .workspace:has(.comparison)>.heading{display:none}
+  .workspace .comparison{order:-1;margin:0}
+  .workspace .comparison>header,.workspace .comparison>.summary{display:none}
+  .workspace .comparison .chart{--cairn-v2-ink:var(--mobile-ink);--cairn-v2-brand:#897ba2;--cairn-v2-muted:var(--mobile-muted);--cairn-v2-line:var(--mobile-line);--cairn-v2-paper:var(--mobile-solid);background:transparent;color:var(--mobile-ink);padding:0;margin:18px 0 10px}
+  .workspace>[data-cairn-actions]{display:none}
+  .workspace .heading h2{font:400 27px/1.4 Jua,SUIT,sans-serif}
+}
 .chart.observedChart {--muted:#625e57;background:#faf8f3;color:#18212a;border:1px solid #d9d3c7}
 .period {border-block:1px solid var(--cairn-v2-line)}.period summary {cursor:pointer;font-size:13px;min-height:44px;padding:12px 0}.period[open]{padding-bottom:12px}
 .comparison {margin-top:20px}

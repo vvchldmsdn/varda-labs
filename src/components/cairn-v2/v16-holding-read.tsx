@@ -20,15 +20,18 @@ function holdings(view: BetaView, currency: BetaCurrency, composition: CurrentIn
   const unit = currency === "KRW" ? t("원", " KRW") : " USD";
   const timeLabels: Record<string, string> = { "수동 평가 기록일": "Manual valuation date", "종가 기준일": "Closing date", "시세 수집 시각": "Quote received", "가격 관측": "Price observed" };
   const observations = source?.kind === "tracked"
-    ? new Map(source.evidence.current.positions.map(row => [row.id, row.observation]))
+    ? new Map(source.evidence.current.positions.map(row => [row.id, row]))
     : null;
   if (source)
     return (composition?.positions ?? []).map((row, index) => {
       const legacy = source.kind === "legacy" ? source.data.holdings[index] : null;
-      const observed = observations?.get(row.key);
+      const position = observations?.get(row.key);
+      const observed = position?.observation;
       const time = compositionPriceTime(row);
       return {
         key: row.key,
+        assetId: legacy?.id ?? position?.id ?? null,
+        accountId: legacy?.accountId ?? position?.accountId ?? null,
         name: instrumentLabel(row),
         fullName: row.name,
         ticker: row.ticker ?? "",
@@ -56,6 +59,8 @@ function holdings(view: BetaView, currency: BetaCurrency, composition: CurrentIn
     const amount = displayReadMoney(view, row.valueKrw, currency);
     return {
       key: row.key,
+      assetId: null,
+      accountId: null,
       name: instrumentLabel(row),
       fullName: row.name,
       ticker: row.ticker ?? "",

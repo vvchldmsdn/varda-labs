@@ -125,6 +125,18 @@ describe("simulation presentation", () => {
     assert.match(samples, /Sample 1 paths/);
     assert.doesNotMatch(samples, /All 1,000 paths|data-fan-path-coverage="all"/);
   });
+  it("shows the selected step's modeled return beside the mobile research chart", async () => {
+    const [provider, fan] = await importUiWithPorts([
+      "src/components/i18n/locale-provider.tsx",
+      "src/components/cairn-v2/reused/simulation-fan-explorer.tsx",
+    ], {});
+    const markup = renderToStaticMarkup(React.createElement(provider.LocaleProvider, { initialLocale: "en" },
+      React.createElement(fan.SimulationFanExplorer, { execution, large: true, mobileReading: true })));
+    assert.match(markup, /data-mobile-reading="true"/);
+    assert.match(markup, /<strong>\+9\.0%<\/strong>/);
+    assert.match(markup, /P10 -15\.0%.*P90 \+28\.0%/);
+    assert.match(markup, /data-fan-plot/);
+  });
   it("converts normalized index to return without changing the underlying data", () => {
     assert.equal(simulationReturnLabel(110), "+10.0%");
     assert.equal(simulationReturnLabel(80), "-20.0%");

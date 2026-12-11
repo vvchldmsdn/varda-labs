@@ -9,7 +9,7 @@ import { betaReadHref, betaHref, normalizeBetaQuery, normalizeBetaContext, type 
 export function useBetaContext(initialContext: BetaContext) {
   const router = useRouter();
   const freshness = useBetaReadFreshness();
-  const pathname = usePathname() as "/beta" | "/beta/history" | "/beta/portfolio/structure" | "/beta/analysis" | "/beta/simulation";
+  const pathname = usePathname() as "/beta/investment-lab/portfolio" | "/beta" | "/beta/history" | "/beta/portfolio/structure" | "/beta/analysis" | "/beta/simulation";
   const search = useSearchParams();
   const query = search?.toString();
   const context = useMemo(() => query === undefined ? initialContext : new URLSearchParams(query).has("mode") ? domainQueryContext(query) : normalizeBetaQuery(query), [query, initialContext]);

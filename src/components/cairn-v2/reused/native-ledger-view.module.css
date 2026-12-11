@@ -15,7 +15,7 @@
 .grid,.executionFields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
 .row{display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:16px}
 .form fieldset{display:grid;gap:20px;border:0;padding:20px 0;margin:0;border-top:1px solid var(--line);min-width:0}
-.form>.entryFields{display:contents;border:0;padding:0;margin:0}
+.form .entryFields{display:contents;border:0;padding:0;margin:0}
 .form legend{font-size:16px;font-weight:550;padding:0 8px 0 0}
 .body .executionFields input[data-cairn-control]{min-height:72px;padding:12px 16px;font-size:clamp(26px,3vw,34px);font-weight:450;letter-spacing:-.035em;font-variant-numeric:tabular-nums;border-radius:16px}
 .holdingQuantity{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--muted);font-size:14px}
@@ -72,3 +72,53 @@
 /* Independent ledger view inside the beta workspace. */
 .embedded{min-height:0;padding-left:0;background:transparent}.embedded .body{padding:8px 0 0;max-width:none}
 .body [hidden]{display:none!important}
+
+.entryBody{display:contents}
+.editSheet {
+  --sheet-inset:clamp(16px,5vh,44px);
+  --cairn-ui-ink:var(--ink);--cairn-ui-muted:var(--muted);--cairn-ui-surface:var(--control);--cairn-ui-paper:var(--paper);--cairn-ui-line:var(--line);--cairn-ui-primary-hover:var(--ink);
+  position:fixed;inset:calc(var(--visible-top,0px) + var(--sheet-inset)) auto auto 50%;transform:translateX(-50%);margin:0;
+  width:min(520px,calc(100vw - 24px));max-width:none;height:min(680px,calc(var(--visible-height,100dvh) - 2 * var(--sheet-inset)));max-height:none;
+  padding:0;border:1px solid var(--cairn-v2-line,var(--line));border-radius:36px;background:var(--cairn-v2-surface,var(--paper));
+  color:var(--cairn-v2-ink,var(--ink));box-shadow:0 26px 80px #1a2b4226;overflow:auto;overscroll-behavior:contain;
+  backdrop-filter:blur(26px);scrollbar-width:thin;
+}
+.editSheet::backdrop{background:#26364d16;backdrop-filter:blur(10px);transition:background 170ms,backdrop-filter 170ms}.editSheet[inert]::backdrop{background:transparent;backdrop-filter:blur(0)}
+@media(prefers-reduced-motion:reduce){.editSheet::backdrop{transition:none}}
+.editSheet .form{display:flex;flex-direction:column;height:100%;box-sizing:border-box;margin:0;padding:22px 24px 16px;gap:12px}
+.editSheet .entryBody{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;gap:16px;scrollbar-width:thin;padding:1px}
+.editSheet .form .entryFields{display:contents}
+.editSheet .entryBody label{color:var(--muted);font-size:13px}
+.editSheet .entryBody input[data-cairn-control]:not([type=checkbox]),.editSheet .entryBody select[data-cairn-control]{color:var(--ink);border:0;border-radius:0;border-bottom:1px solid var(--line);background:transparent;box-shadow:none;width:100%;min-height:44px;padding:7px 1px}
+.editSheet .entryBody .executionFields input[data-cairn-control]{border-radius:0;min-height:48px;text-align:start;font-size:22px;padding-inline:0}
+.editSheet .holdingQuantity{display:none}
+.editSheet :global(.cairn-timestamp)>div{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.editSheet :global(.cairn-timestamp)>span,.editSheet :global(.cairn-timestamp)>details{font-size:12px;color:var(--muted)}
+.editSheet .recordNote{padding:11px 14px;margin:0;border:1px solid var(--line);border-radius:16px;color:var(--muted);font-family:inherit;font-size:12px;line-height:1.6}
+.editIdentity{display:grid;grid-template-columns:1fr auto;gap:5px 12px;border-bottom:1px solid var(--line);padding-bottom:12px}.editIdentity>span{grid-column:1/-1;font-size:13px;color:var(--muted)}.editIdentity>strong{font-size:17px}.editIdentity small{color:var(--muted)}
+.editSheet .executionTotal{padding:10px 0}.editSheet .options[open]{gap:12px}
+.editSheet .editHeading button{font-size:27px;line-height:1}
+.editSheet .editHeading{flex:none}
+.editSheet .editHeading h2{font-family:Jua,"Cairn Sans",sans-serif;font-weight:400}
+.reviewSummary>p{margin:0 0 8px;font-size:15px}.reviewSummary>strong{font-size:clamp(28px,7vw,40px);line-height:1.25;overflow-wrap:anywhere;font-weight:500}.reviewSummary small{font-size:15px;color:var(--muted)}.reviewSummary dl{border-top:1px solid var(--line);margin:20px 0 0;padding-top:14px;display:grid;gap:10px}.reviewSummary dl>div{display:flex;justify-content:space-between;gap:12px;font-size:13px}.reviewSummary dt{color:var(--muted)}.reviewSummary dd{margin:0;overflow-wrap:anywhere;text-align:end}
+
+.editHeading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.editHeading p{margin:0 0 4px;font-size:12px;color:var(--muted)}.editHeading h2{margin:0;font-size:26px;line-height:1.2;letter-spacing:-.025em}
+.editHeading button{min-height:44px;min-width:44px;border-radius:50%}
+.editSheet .executionFields{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.editSheet .executionFields input[data-cairn-control]{min-height:50px;font-size:23px;padding:8px 12px}
+.page .editSheet .actions,.compact .editSheet .actions{position:static;display:flex;gap:9px;flex:none;flex-wrap:nowrap;margin:0;padding:10px 0 0;border:0;background:none}
+.editSheet .actions>button{min-height:46px;flex:0 0 32%;border-radius:24px;color:var(--ink);background:var(--control);border:0}
+.editSheet .actions>.primary{flex:1 1 auto}
+:global([data-home-theme]) .editSheet .actions [data-cairn-button][data-variant=primary]{background:var(--cairn-ui-ink);color:var(--cairn-ui-paper);border-color:transparent}
+:global([data-home-theme]) .editSheet .actions [data-cairn-button][data-variant=primary]:disabled{opacity:1;background:var(--control);color:var(--muted)}
+:global([data-home-theme]) .editSheet .tradeKinds [data-cairn-button][aria-pressed]{color:var(--ink);border-color:var(--line);background:var(--paper)}
+:global([data-home-theme]) .editSheet .tradeKinds [data-cairn-button][aria-pressed=true]{color:var(--ink);background:var(--control);border-color:var(--muted)}
+:global([data-home-theme=dark]) .editSheet{color-scheme:dark;--paper:#263641;--ink:#e3eaee;--muted:#a6b5c0;--line:#a9c4d12e;--control:#364955;--cairn-v2-ink:var(--ink);--cairn-v2-muted:var(--muted);--cairn-v2-surface:var(--paper);--cairn-v2-line:var(--line)}
+:global([data-home-theme=light]) .editSheet{color-scheme:light;--paper:#edf2f7;--ink:#263c49;--muted:#526774;--line:#53677b26;--control:#dbe3ea;--cairn-v2-ink:var(--ink);--cairn-v2-muted:var(--muted);--cairn-v2-surface:var(--paper);--cairn-v2-line:var(--line)}
+
+.editSheet .primary{width:auto;border-radius:26px;min-height:48px}
+.changes{padding:16px;border-radius:20px;background:color-mix(in srgb,var(--muted) 8%,transparent);overflow-wrap:anywhere}
+.changes h3{margin:0;font-size:16px}.changes dl{display:grid;gap:12px}.changes dl>div{display:flex;gap:10px;justify-content:space-between;font-size:13px}.changes dd{margin:0;text-align:end}.changes del,.changes p{color:var(--muted)}.changes p{font-size:13px}
+@media(max-height:640px){.editSheet{--sheet-inset:12px;border-radius:30px}.editSheet .form{gap:13px}}
+@media(max-width:360px){.editSheet .form{padding-inline:18px}}

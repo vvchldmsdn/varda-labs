@@ -4,9 +4,11 @@ import { useRouter } from "next/navigation";
 import { useReducedEffects } from "./use-home-theme";
 import { createBetaReadFreshness } from "@/lib/cairn-v2/read-freshness";
 
+import type { HistoryPeriod } from "@/lib/cairn-v2/read-presentation";
+
 type Preferences = {
   metric: "value" | "return"; setMetric: (value: "value" | "return") => void;
-  period: "1M" | "3M" | "6M" | "ALL"; setPeriod: (value: "1M" | "3M" | "6M" | "ALL") => void;
+  period: HistoryPeriod; setPeriod: (value: HistoryPeriod) => void;
   selected: string; setSelected: (value: string) => void;
   structureView: "ring" | "map"; setStructureView: (value: "ring" | "map") => void;
   reduceEffects: boolean; setReduceEffects: (value: boolean) => void;
@@ -120,7 +122,7 @@ export function BetaProvider({ children, existingCrudAvailable = false }: { chil
     };
   }, [router, store]);
   const [metric, setMetric] = useState<"value" | "return">("value");
-  const [period, setPeriod] = useState<"1M" | "3M" | "6M" | "ALL">("3M");
+  const [period, setPeriod] = useState<HistoryPeriod>("3M");
   const [selected, setSelected] = useState("VOO");
   const [structureView, setStructureView] = useState<"ring" | "map">("ring");
   const [reduceEffects, setReduceEffects] = useReducedEffects();

@@ -220,15 +220,20 @@ export function PerformanceStrip({ view, currency, context }: { view: BetaView; 
   );
 }
 
-export function DailyCards({ view, currency, open }: { view: BetaView; currency: BetaCurrency; open: Open }) {
-  const { t } = useI18n();
+export function rankedDailyMovements(view: BetaView) {
+  if (view.domain && ["loading","unauthorized","unavailable"].includes(view.domain.state)) return [];
   const change = todayChangeForHistory(view);
   const reviewed = reviewedMovementForView(view, change);
   const market = change && !change.manualNames.length ? undefined : view.domain?.currentHoldingMovement;
   const rows = view.domain
     ? (reviewed?.rows ?? market?.rows ?? [])
-    : view.rows.map((row) => ({ ...row, changeKrw: row.priceMove + row.fxMove }));
-  const ranked = [...rows].sort((a, b) => b.changeKrw - a.changeKrw);
+    : view.rows.map((row) => ({ ...row, changeKrw: row.priceMove + row.fxMove, returnPct: percentOrNull(row.priceMove + row.fxMove, row.valueKrw - row.priceMove - row.fxMove) }));
+  return [...rows].sort((a, b) => b.changeKrw - a.changeKrw);
+}
+
+export function DailyCards({ view, currency, open }: { view: BetaView; currency: BetaCurrency; open: Open }) {
+  const { t } = useI18n();
+  const ranked = rankedDailyMovements(view);
   const high = ranked[0]?.changeKrw > 0 ? ranked[0] : null;
   const last = ranked.at(-1);
   const low = last && last.changeKrw < 0 ? last : null;

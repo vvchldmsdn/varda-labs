@@ -8,16 +8,19 @@ import { useI18n } from '@/components/i18n/locale-provider';
 import type { LabModel } from '@/lib/cairn-v2/lab-contract';
 import { labChartPalette } from './lab-presentation';
 import styles from './lab.module.css';
+import research from './mobile-research.module.css';
+import { useV38Mobile } from './use-v38-mobile';
 
 export function LabComparisonResult({rows}: {rows: LabModel['comparison']['rows']}) {
   const [size, ref] = useMeasuredPlot();
+  const mobile = useV38Mobile();
   const [at, setAt] = useState(rows.length - 1);
   const {locale,t} = useI18n();
   const index = Math.min(at, rows.length - 1);
   const row = rows[index];
   if (!row) return null;
   const width = Math.max(120, size.width || 320);
-  const height = Math.round(Math.max(145, Math.min(300, width * .45)));
+  const height = Math.round(Math.max(145, Math.min(320, width * (mobile ? .77 : .45))));
   const money = (value: number, signed = false) => value.toLocaleString(locale, {
     maximumFractionDigits:0, signDisplay:signed?'exceptZero':'auto',
   }) + t('원',' KRW');
@@ -26,6 +29,11 @@ export function LabComparisonResult({rows}: {rows: LabModel['comparison']['rows'
   const benchmark = money(row.scenarioMarketValueKrw);
   const difference = money(row.differenceKrw,true);
   return <section className={styles.comparison} aria-label={t('KRW 과거 비교 차트','Historical comparison in KRW')}>
+    {mobile && <div className={research.hero}>
+      <small>{t('포트 경로','Portfolio path')} · {selected}</small>
+      <strong>{(row.actualMarketValueKrw / 10000).toLocaleString(locale, { maximumFractionDigits: 1 })}<small>{t('만원',' × 10,000 KRW')}</small></strong>
+      <span>KODEX 200　{benchmark}</span><small>{t('가상 − 실제','Scenario − portfolio')}　{difference}</small>
+    </div>}
     <header><time dateTime={row.serviceDate}>{selected}</time><span>{index === rows.length-1 ? t('기말 평가','Closing values') : t('선택일 평가','Selected date')}</span></header>
     <dl className={styles.summary}>
       <div data-series="actual"><dt>{t('실제 평가','Portfolio')}</dt><dd>{actual}</dd></div>

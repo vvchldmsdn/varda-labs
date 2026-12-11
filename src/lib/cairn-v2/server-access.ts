@@ -10,7 +10,7 @@ export async function requireBetaFixtureAccess(){
 export async function betaUsesSharedService(){
  return (await readSharedBackendRuntime()).betaAccess==='service';
 }
-const betaPagePaths=new Set(["/beta/analysis","/beta/etfs","/beta/history/events","/beta/history","/beta/history/position-snapshots","/beta/history/snapshots","/beta/investment-lab","/beta","/beta/plans","/beta/portfolio/accounts/manage","/beta/portfolio/accounts","/beta/portfolio/groups","/beta/portfolio/holdings/manage","/beta/portfolio/holdings/new","/beta/portfolio/holdings","/beta/portfolio/ledger","/beta/portfolio/structure","/beta/portfolio/targets","/beta/simulation"]);
+const betaPagePaths=new Set(["/beta/analysis","/beta/etfs","/beta/history/events","/beta/history","/beta/history/position-snapshots","/beta/history/snapshots","/beta/investment-lab","/beta/investment-lab/portfolio","/beta","/beta/plans","/beta/portfolio/accounts/manage","/beta/portfolio/accounts","/beta/portfolio/groups","/beta/portfolio/holdings/manage","/beta/portfolio/holdings/new","/beta/portfolio/holdings","/beta/portfolio/ledger","/beta/portfolio/structure","/beta/portfolio/targets","/beta/simulation"]);
 export async function prepareBetaPageParams(params:Record<string,string|string[]|undefined>,pathname:string){
  // Pages and layouts may render in parallel: beta admission precedes every read.
  await requireBetaFixtureAccess();

@@ -16,7 +16,7 @@ const ports = {'next/link':{default:()=>null},'@/components/app-navigation':{App
   '@/components/cairn-v2/reused/native-trade-fields':{NativeTradeFields:()=>null},
   '@/components/cairn-v2/reused/money-input':{MoneyInput:()=>null},
   '@/components/cairn-v2/reused/native-locale':{useI18n:()=>({t:(ko,en)=>en,locale:'en'})}};
-const [ui,betaUi] = await importUiWithPorts(['src/components/native-ledger-view.tsx','src/components/cairn-v2/reused/native-ledger-view.tsx'],ports);
+const [ui,betaUi,tradeAdapter] = await importUiWithPorts(['src/components/native-ledger-view.tsx','src/components/cairn-v2/reused/native-ledger-view.tsx','src/components/native-trade-input.ts'],ports);
 function build(at, nowMs, extra={}) { return ui.buildNativeLedgerMutation({account,kind:'buy',fields:{at,assetId,quantity:'1',inputMode:'total',total:'100'},lots:[],operationId:accountId,newAssetId:assetId,confirmed:false,nowMs,...extra}); }
 function globalValue(t,name,value) { const original=Object.getOwnPropertyDescriptor(globalThis,name); Object.defineProperty(globalThis,name,{value,configurable:true,writable:true}); t.after(()=>{if(original) Object.defineProperty(globalThis,name,original);else delete globalThis[name];}); }
 function deviceClock(t,offset) {const RealDate=Date; globalValue(t,'Date',class extends RealDate {constructor(...args){super(...(args.length ? args : [serverMs+offset]));} static now(){return serverMs+offset;}});}
@@ -49,7 +49,7 @@ function hooks() {
 }
 // Real view event handlers with only browser/network ports substituted. Remote
 // authenticated browser QA separately covers the actual provider/session/writer.
-async function harness(t,offset,{entry='src/components/native-ledger-view.tsx',compact=true,trades=[],loseResponse=false,pendingOther=false,otherAccount=false,snapshotAt,postFailure={error:'conflict',status:409}}={}) {
+async function harness(t,offset,{entry='src/components/native-ledger-view.tsx',compact=true,embedded=false,entrySheet,recordLookup=null,trades=[],loseResponse=false,pendingOther=false,otherAccount=false,snapshotAt,postFailure={error:'conflict',status:409}}={}) {
   deviceClock(t,offset);let monotonic=1000,serverNow=SERVER;const sent=[];
   const loadedAccount=snapshotAt?{...account,state:{...account.state,at:snapshotAt}}:account;
   t.mock.method(performance,'now',()=>monotonic);
@@ -63,17 +63,35 @@ async function harness(t,offset,{entry='src/components/native-ledger-view.tsx',c
   }
   globalValue(t,'navigator',{locks:{request:async(_name,callback)=>callback()}});
   t.mock.method(globalThis,'fetch',async(_url,options)=>{
+    if(String(_url).startsWith('/api/portfolio/ledger/records?') && recordLookup) return recordLookup(new URL(_url,'https://local.example'));
     if(options.method==='POST') {const request=JSON.parse(options.body);sent.push(request);if(pendingOther)return Response.json({status:request.mutation?'created':'committed'});if(loseResponse){if(request.mutation)throw new Error('lost_response');return Response.json({status:'committed'});}return Response.json({error:postFailure.error},{status:postFailure.status});}
     return Response.json({serverNow,sessionKey:'a'.repeat(64),accounts:pendingOther||otherAccount?[loadedAccount,{...account,id:"33333333-3333-4333-8333-333333333333",assets:[],state:{...account.state,positions:[]}}]:[loadedAccount],canWrite:true,ordering:[],trades});
   });
   const h=hooks();const [view]=await importUiWithPorts([entry],{...ports,react:h.react});
-  const render=()=>{h.begin();return elements(view.NativeLedgerView({compact,initialSelection:{accountId,assetId,action:'buy'}}));};
+  const render=()=>{h.begin();return elements(view.NativeLedgerView({compact,embedded,entrySheet,initialSelection:{accountId,assetId,action:'buy'}}));};
   render();h.effect();await new Promise(resolve=>setImmediate(resolve));
   const findTime=()=>render().find(e=>e.props?.name==='at');
   const trade=render().find(e=>typeof e.props?.edit==='function');if(!pendingOther){trade.props.edit('quantity','1');trade.props.edit('price','100');}
   return {render,findTime,sent,advance(){monotonic+=5000;serverNow='2026-09-27T07:16:53.000Z';},
     submit:async(controls=[])=>{render().find(e=>e.type==='form').props.onSubmit({preventDefault(){},currentTarget:{elements:controls}});await new Promise(resolve=>setImmediate(resolve));}};
 }
+
+it('mobile trade entry reviews the exact amount before invoking the existing writer, and never sends while closing',async t=>{
+  let open=true;
+  const entrySheet={current:{acceptsSubmission:()=>open}};
+  const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',entrySheet});
+  await h.submit();
+  assert.equal(h.sent.length,0);
+  assert.ok(h.render().some(e=>e.props?.['data-entry-review']!==undefined));
+  open=false;
+  await h.submit();
+  assert.equal(h.sent.length,0);
+  open=true;
+  await h.submit();
+  assert.equal(h.sent.length,1);
+  assert.equal(h.sent[0].mutation.event.quantity,'1');
+  assert.equal(h.sent[0].mutation.event.price,'100');
+});
 
 for(const offset of [60_000,-60_000]) it(`uses server-backed defaults and validation when the device is ${offset>0?'ahead':'behind'} by one minute`,async t=>{
   const h=await harness(t,offset);
@@ -101,6 +119,24 @@ it('minute/date edits preserve retained event seconds and milliseconds',()=>{
   assert.equal(updateNativeLedgerLocalMinute('2026-09-28T11:19:18.123','2026-09-29T12:20'),'2026-09-29T12:20:18.123');
   assert.equal(updateNativeLedgerLocalMinute('2026-09-28T11:19','2026-09-29T12:20'),'2026-09-29T12:20:00');
   assert.equal(updateNativeLedgerLocalMinute('2026-09-28T11:19:18.123',''),'2026-09-28T11:19:18.123');
+});
+
+it('mobile trade review reopens the original fields when the ledger requires historical confirmation', async t => {
+  const entrySheet = { current: { acceptsSubmission: () => true } };
+  const h = await harness(t, 0, { entry: 'src/components/cairn-v2/reused/native-ledger-view.tsx', entrySheet,
+    postFailure: { error: 'event_precedes_recorded_snapshot', status: 409 } });
+  const review = () => h.render().some(element => element.props?.['data-entry-review'] !== undefined);
+  await h.submit();
+  assert.equal(review(), true);
+  assert.equal(h.sent.length, 0);
+  await h.submit();
+  assert.equal(h.sent.length, 1);
+  const fields = h.render().find(element => typeof element.props?.edit === 'function').props.fields;
+  assert.equal(fields.historyMode, 'yes');
+  assert.equal(fields.quantity, '1');
+  assert.equal(review(), false, 'show the required opening-balance confirmation with the retained draft');
+  await h.submit();
+  assert.equal(h.sent.length, 1, 'never retry without the required confirmation');
 });
 
 function text(node) {if(node==null||typeof node==='boolean')return '';if(typeof node!=='object')return String(node);return Array.isArray(node)?node.map(text).join(''):text(node.props?.children);}
@@ -176,6 +212,10 @@ for(const entry of ['src/components/native-ledger-view.tsx','src/components/cair
  for(const [key,value] of Object.entries({quantity:'0.896567',price:'701.263896',memo:'new draft',historyMode:'yes'}))input().props.edit(key,value);
  h.render().find(e=>e.type==='select'&&elements(e).some(child=>child.type==='option'&&child.props.value===id)).props.onChange({target:{value:id}});
  input().props.edit('notInOpening','yes');input().props.edit('reason','correction');
+ if (entry.includes('reused/')) {
+   input().props.edit('memo','Corrected memo'); await h.submit();
+   assert.equal(h.sent.length,0); assert.match(text(h.render()),/Before → After/);
+ }
  await h.submit();await h.submit();assert.equal(h.sent.length,2);assert.equal(h.sent[1].mutation,undefined);
  assert.equal(input().props.fields.quantity,'0.896567');assert.equal(input().props.fields.memo,'new draft');assert.equal(input().props.fields.replaces,undefined);
 });
@@ -238,7 +278,7 @@ for(const entry of ['src/components/native-ledger-view.tsx','src/components/cair
  assert.equal(after.reason,'Add a missing trade from a photo or manual input');
  const disclosure=h.render().find(e=>e.type==='details'&&elements(e).some(child=>child.type==='summary'&&text(child)==='Historical trade entry / correction'));
  assert.equal(disclosure.props.open,true);
- assert.match(text(h.render()),/Choose historical trade entry to recalculate/);
+ assert.match(text(h.render()),entry.includes("reused/") ? /Your input is retained/ : /Choose historical trade entry to recalculate/);
  await h.submit();assert.equal(h.sent.length,0,'the fresh opening-balance confirmation cannot be skipped');
  assert.equal(input().props.fields.quantity,'0.896567');assert.equal(input().props.fields.memo,'Keep this draft');
  input().props.edit('notInOpening','yes');await h.submit();
@@ -276,4 +316,59 @@ for(const entry of ['src/components/native-ledger-view.tsx','src/components/cair
  assert.equal(frames.length,1);frames.shift()();
  assert.deepEqual(focus,['input[name="quantity"]','quantity focused']);
  assert.equal(h.sent.length,0,'applying the photo fills the form without recording a trade');
+});
+
+it('beta journal edits a scoped original outside the latest trades, compares exact evidence, and retries the same correction', async t=>{
+  const id='22222222-2222-4222-8222-222222222222',sessionKey='a'.repeat(64);
+  const event={type:'buy',assetId,quantity:'0.896567',currency:'USD',executionUnitPrice:{amount:'701.263896',currency:'USD'},orderUnitPrice:{amount:'702.12345',currency:'USD'},fee:{amount:'0',currency:'KRW'},settlementStatus:'unconfirmed',memo:'original',at:'2026-09-26T07:00:00.321Z'};
+  const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',compact:false,embedded:true,loseResponse:true,recordLookup:url=>{
+    assert.equal(url.searchParams.get('recordId'),id);assert.equal(url.searchParams.get('accountId'),accountId);
+    return Response.json({id,accountId,sessionKey,event});
+  }});
+  const input=()=>h.render().find(el=>typeof el.props?.edit==='function');
+  const journal=()=>h.render().find(el=>typeof el.props?.onEdit==='function');
+  const draft={...input().props.fields};
+  await journal().props.onEdit(id,'wrong-account'); assert.equal(input().props.fields.replaces,undefined);
+  await journal().props.onEdit(id,accountId);
+  assert.equal(input().props.fields.replaces,id);assert.equal(input().props.fields.price,event.executionUnitPrice.amount);
+  assert.ok(h.render().find(el=>el.type==='button'&&el.props.type==='submit').props.disabled);
+  input().props.edit('memo','corrected');input().props.edit('notInOpening','yes');input().props.edit('reason','correct memo');
+  await h.submit();assert.equal(h.sent.length,0);assert.match(text(h.render()),/original.*corrected/s);
+  await h.submit();const saved=h.sent[0].mutation;
+  assert.equal(saved.history.replaces,id);assert.equal(saved.accountId,accountId);assert.equal(saved.event.quantity,event.quantity);
+  assert.equal(saved.event.price,event.executionUnitPrice.amount);assert.deepEqual(saved.event.orderUnitPrice,event.orderUnitPrice);
+  assert.deepEqual(saved.event.fee,event.fee);assert.equal(saved.event.tax,undefined);assert.equal(saved.event.at,event.at);
+  await h.submit();assert.equal(h.sent[1].operationId,saved.operationId);assert.equal(input().props.fields.price,draft.price);
+});
+
+it('beta journal rejects a mismatched owner response without modifying the new draft', async t=>{
+  const id='22222222-2222-4222-8222-222222222222';
+  const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',compact:false,embedded:true,recordLookup:()=>Response.json({id,sessionKey:'b'.repeat(64),accountId,event:{type:'buy'}})});
+  const before={...h.render().find(el=>typeof el.props?.edit==='function').props.fields};
+  await h.render().find(el=>typeof el.props?.onEdit==='function').props.onEdit(id,accountId);
+  assert.deepEqual(h.render().find(el=>typeof el.props?.edit==='function').props.fields,before);assert.equal(h.sent.length,0);
+  assert.match(text(h.render()),/original trade is unavailable/);
+});
+
+it('keeps separately denominated correction costs out of the settlement cash leg',()=>{
+ const fields={assetId,quantity:'1',inputMode:'total',settlementCurrency:'KRW',total:'100000',feeCurrency:'USD',fee:'2',taxCurrency:'KRW',tax:'0',replaces:'old'};
+ const event=tradeAdapter.tradeInputFromFields('buy',fields,'USD',assetId);
+ assert.deepEqual(event.fee,{currency:'USD',amount:'2'});
+ const preview=tradeAdapter.tradeCashAmount(event);
+ assert.equal(preview.cash.amount,'100000');assert.deepEqual(preview.separateCosts,[event.fee]);
+ assert.throws(()=>tradeAdapter.tradeInputFromFields('buy',{...fields,inputMode:'net',netTotal:'100000'},'USD',assetId),/net_cost_currency_mismatch/);
+});
+
+it('does not dispatch or replace a new draft while resolving the selected journal original',async t=>{
+ const id='22222222-2222-4222-8222-222222222222',event={type:'buy',assetId,quantity:'1',currency:'USD',price:'20',at:'2026-09-26T07:00:00Z'};
+ let finish;
+ const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',compact:false,embedded:true,recordLookup:()=>new Promise(resolve=>{finish=resolve;})});
+ const input=()=>h.render().find(el=>typeof el.props?.edit==='function');
+ input().props.edit('memo','unfinished new trade');const before={...input().props.fields};
+ const lookup=h.render().find(el=>typeof el.props?.onEdit==='function').props.onEdit(id,accountId);
+ input().props.edit('quantity','999');await h.submit();assert.equal(h.sent.length,0);assert.deepEqual(input().props.fields,before);
+ finish(Response.json({id,accountId,sessionKey:'a'.repeat(64),event}));await lookup;
+ assert.equal(input().props.fields.replaces,id);
+ h.render().find(el=>el.type==='button'&&el.props['aria-label']==='Close').props.onClick();
+ assert.deepEqual(input().props.fields,before);assert.equal(h.sent.length,0);
 });

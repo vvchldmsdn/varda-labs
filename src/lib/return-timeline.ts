@@ -8,12 +8,13 @@ export type ReturnTimelinePoint = Readonly<{
 
 /** A shared date axis, not a splice of incompatible financial measures.
  * Stored acquisition-cost returns retain their values. Recovery retains its 0% baseline. */
-export function buildReturnTimeline(stored: readonly StoredReturnPoint[], curve: RecoveredReturnCurve, rangeDays?: number) {
+export function buildReturnTimeline(stored: readonly StoredReturnPoint[], curve: RecoveredReturnCurve, window?: number | ((endDate: string) => string)) {
   const valid = (v: number | null) => v !== null && Number.isFinite(v) ? v : null;
   const rows = stored.filter(p => /^\d{4}-\d{2}-\d{2}$/.test(p.date) && Number.isFinite(Date.parse(p.date)));
   const lastStored = rows.filter(p => valid(p.returnPct) !== null).map(p => p.date).sort().at(-1);
   const end = lastStored && lastStored > curve.endDate ? lastStored : curve.endDate;
-  const start = rangeDays ? new Date(Date.parse(end + 'T00:00:00Z') - rangeDays * 86400000).toISOString().slice(0, 10) : '';
+  const start = typeof window === 'function' ? window(end) :
+    window ? new Date(Date.parse(end + 'T00:00:00Z') - window * 86400000).toISOString().slice(0, 10) : '';
   const saved = new Map<string, StoredReturnPoint>();
   const conflicts = new Set<string>();
   for (const p of rows) {

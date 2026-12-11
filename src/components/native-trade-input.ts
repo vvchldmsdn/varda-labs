@@ -19,8 +19,11 @@ export function tradeInputFromFields(kind: "buy" | "sell", fields: Record<string
   const cashUnit = mode === "unit" || mode === "execution" || mode === "execution_total" ? unit : fields.settlementCurrency ?? unit;
   if (!isCurrency(cashUnit)) throw new Error("invalid_currency");
   if (mode === "net" && (!fields.fee || !fields.tax)) throw new Error("net_costs_required");
-  const fee = fields.fee ? amount(fields.fee, cashUnit, false) : null;
-  const tax = fields.tax ? amount(fields.tax, cashUnit, false) : null;
+  const feeUnit = fields.replaces && isCurrency(fields.feeCurrency) ? fields.feeCurrency : cashUnit;
+  const taxUnit = fields.replaces && isCurrency(fields.taxCurrency) ? fields.taxCurrency : cashUnit;
+  if (mode === "net" && (feeUnit !== cashUnit || taxUnit !== cashUnit)) throw new Error("net_cost_currency_mismatch");
+  const fee = fields.fee ? amount(fields.fee, feeUnit, false) : null;
+  const tax = fields.tax ? amount(fields.tax, taxUnit, false) : null;
   let gross: Decimal | null = null;
   if (mode === "net") {
     const net = amount(fields.netTotal, cashUnit, kind === "buy");
@@ -35,10 +38,10 @@ export function tradeInputFromFields(kind: "buy" | "sell", fields: Record<string
     ...(mode === "execution_total" ? { executionTotal: { amount: amount(fields.executionTotal).toExactString(), currency: unit } } : gross ? { settlement: { amount: gross.toExactString(), currency: cashUnit } } : { price: amount(fields.price).toExactString() }),
     // For cross-currency settlement the engine can preserve a reported price
     // without inventing an FX rate or demanding equality across currencies.
-    ...((mode === "total" || mode === "net") && cashUnit !== unit && fields.price ? { executionUnitPrice: { amount: amount(fields.price).toExactString(), currency: unit } } : {}),
+    ...(((mode === "total" || mode === "net") && (cashUnit !== unit || fields.replaces) || mode === "execution_total" && fields.replaces) && fields.price ? { executionUnitPrice: { amount: amount(fields.price).toExactString(), currency: unit } } : {}),
     ...(fields.orderPrice ? { orderUnitPrice: { amount: amount(fields.orderPrice).toExactString(), currency: unit } } : {}),
-    ...(fee ? { fee: { amount: fee.toExactString(), currency: cashUnit } } : {}),
-    ...(tax ? { tax: { amount: tax.toExactString(), currency: cashUnit } } : {}),
+    ...(fee ? { fee: { amount: fee.toExactString(), currency: feeUnit } } : {}),
+    ...(tax ? { tax: { amount: tax.toExactString(), currency: taxUnit } } : {}),
   };
   resolveNativeTrade(event);
   return event;
@@ -48,8 +51,10 @@ export function tradeCashAmount(event: NativeTradeInput) {
   const resolved = resolveNativeTrade(event);
   if (!resolved.settlement) return null;
   const gross = Decimal.from(resolved.settlement.amount);
-  const costs = Decimal.from(event.fee?.amount ?? "0").add(event.tax?.amount ?? "0");
-  return { gross: resolved.settlement, cash: { amount: (event.type === "buy" ? gross.add(costs) : gross.sub(costs)).toExactString(), currency: resolved.settlement.currency }, costsKnown: event.fee !== undefined && event.tax !== undefined };
+  const currency = resolved.settlement.currency;
+  const costs = Decimal.from(event.fee?.currency === currency ? event.fee.amount : "0").add(event.tax?.currency === currency ? event.tax.amount : "0");
+  const separateCosts = [event.fee,event.tax].flatMap(cost => cost && cost.currency !== currency ? [cost] : []);
+  return { separateCosts, gross: resolved.settlement, cash: { amount: (event.type === "buy" ? gross.add(costs) : gross.sub(costs)).toExactString(), currency: resolved.settlement.currency }, costsKnown: event.fee !== undefined && event.tax !== undefined };
 }
 
 export function tradeConsideration(event: NativeTradeInput) {

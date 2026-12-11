@@ -7,13 +7,13 @@ import { Input as CairnInput } from "@/components/cairn-ui";
 import { useMeasuredPlot } from "@/components/use-measured-plot";
 
 
-export function ReturnTimelineChart({ stored, curve, compact = false, rangeDays, selectedDate, onSelect, onInspect, hideReadout = false, renderOverlay, renderLegend }: {
-  stored: readonly StoredReturnPoint[]; curve: RecoveredReturnCurve; compact?: boolean; rangeDays?: number;
+export function ReturnTimelineChart({ stored, curve, compact = false, rangeDays, windowStart, selectedDate, onSelect, onInspect, hideReadout = false, renderOverlay, renderLegend }: {
+  stored: readonly StoredReturnPoint[]; curve: RecoveredReturnCurve; compact?: boolean; rangeDays?: number; windowStart?: (endDate: string) => string;
   selectedDate?: string | null; onSelect?: (date: string) => void; onInspect?: (date: string | null) => void; hideReadout?: boolean;
   renderOverlay?: (plot: {start:string;end:string;x:(date:string)=>number;top:number;bottom:number}) => ReactNode;
   renderLegend?: (date:string, returnLabel:string, window:{start:string;end:string}, inspecting:boolean) => ReactNode;
 }) {
-  const points = buildReturnTimeline(stored, curve, rangeDays);
+  const points = buildReturnTimeline(stored, curve, windowStart ?? rangeDays);
   const [measured, setPlotElement] = useMeasuredPlot();
   const [localDate, setLocalDate] = useState<string | null>(null);
   const [hoverDate, setHoverDate] = useState<string | null>(null);

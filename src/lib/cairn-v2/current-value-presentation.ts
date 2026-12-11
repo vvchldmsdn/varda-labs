@@ -10,7 +10,7 @@ import { Decimal } from "../money.ts";
 import { isCollectionPriceSource } from '../quote-time-basis.ts';
 import type { AccountHistoryReview } from "./reviewed-history-series";
 
-type LegacyHolding = Pick<DashboardHolding,"name"|"ticker"|"account"|"market"|"currency"|"quantity"|"currentPrice"|"currentWeight"|"assetType"|"groupName"|"valueKrw"|"priceAsOf"|"priceFetchedAt"|"priceSource">;
+type LegacyHolding = Partial<Pick<DashboardHolding, "id" | "accountId">> & Pick<DashboardHolding,"name"|"ticker"|"account"|"market"|"currency"|"quantity"|"currentPrice"|"currentWeight"|"assetType"|"groupName"|"valueKrw"|"priceAsOf"|"priceFetchedAt"|"priceSource">;
 export type OriginalCurrentValuePresentation =
   | {kind:"tracked";evidence:CurrencyTrackedInput;reports:Readonly<Record<Currency,CurrencyTrackedResult>>}
   | {kind:"legacy";data:Pick<DashboardData,"generatedAt"|"totalValueKrw"|"usdKrwRate"> & {fxBasis?:ValuationFxBasis;holdings:LegacyHolding[];investmentReturn?:InvestmentReturn}}

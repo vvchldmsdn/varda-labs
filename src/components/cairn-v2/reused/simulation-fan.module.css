@@ -1,4 +1,10 @@
 .surface { composes: surface from "./theme-surface.module.css"; }
+.mobileReading { margin:14px 12px 4px; min-height:145px; text-align:center; display:grid; place-content:center; gap:4px; color:var(--mobile-ink); }
+.mobileReading strong { font:400 48px/1.08 Jua,SUIT,sans-serif; letter-spacing:-.045em; }
+.mobileReading small,.mobileReading span { font:500 13px/1.5 SUIT,sans-serif; color:var(--mobile-muted); }
+.surface[data-mobile-reading=true] .fanPlot { height:clamp(200px,29dvh,330px);min-height:200px; }
+.surface[data-mobile-reading=true] .fanControls {order:1;gap:6px;margin:6px 0}
+.surface[data-mobile-reading=true] .scrubberRow,.surface[data-mobile-reading=true] [data-fan-path-controls]{order:2}
 .surface figure { margin:0; min-width:0; }
 .stageFan { display:flex; flex-direction:column; min-width:0; }
 .fanControls { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin:12px 0 18px; }

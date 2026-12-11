@@ -1,6 +1,7 @@
 import "server-only";
 import { getTenantSqlClient } from "@/db/tenant-client";
 import type { TenantContext } from "@/lib/session-resolver-contract";
+import type { NativeEvent } from "@/lib/native-portfolio-ledger";
 import { NATIVE_RECORD_ID, NATIVE_RECORD_LIMIT, projectNativeLedgerRecord, type NativeLedgerRecordsRead, type NativeRecordRow } from "@/lib/native-ledger-records";
 
 /** Owner + account are applied before the cap. The effective view preserves corrections. */
@@ -34,4 +35,26 @@ export async function readNativeLedgerRecords(tenant: TenantContext, accountId: 
     const hasMore = row.rows.length > NATIVE_RECORD_LIMIT;
     return { state: "ready", account: { id: accountId, name: row.account.name }, records, hasMore, complete: !hasMore, limit: NATIVE_RECORD_LIMIT };
   } catch { return { state: "unavailable", records: [], complete: false }; }
+}
+
+/** Edit from the effective event, independently of either list's pagination. */
+export async function readNativeTradeForCorrection(tenant: TenantContext, accountId: string, id: string) {
+  if (![tenant.ownerUserId, accountId, id].every(value => NATIVE_RECORD_ID.test(value))) return null;
+  const [, rows] = await getTenantSqlClient().transaction(tx => [
+    tx.query("select set_config('app.current_user_id',$1,true)", [tenant.ownerUserId]),
+    tx.query(`select e.id, e.account_id as "accountId", e.native_data->'event' as event
+      from effective_native_ledger_entries e
+      join accounts a on a.id=e.account_id and a.canonical_owner_user_id=e.canonical_owner_user_id
+      where e.canonical_owner_user_id=$1::uuid and e.account_id=$2::uuid and e.id=$3::uuid
+        and e.native_data->'event'->>'type' in ('buy','sell') limit 2`, [tenant.ownerUserId, accountId, id]),
+  ], { isolationLevel: "RepeatableRead", readOnly: true });
+  if (!rows.length) return null;
+  const row = rows[0];
+  if (rows.length !== 1 || row.id !== id || row.accountId !== accountId) throw new Error("invalid_native_record");
+  projectNativeLedgerRecord({ id, accountId, event: row.event, assetName: null, ticker: null }, accountId);
+  const { type, at, dateEvidence, assetId, quantity, currency, price, executionUnitPrice, executionTotal,
+    orderUnitPrice, settlement, settlementStatus, fee, tax, memo } = row.event as Extract<NativeEvent, { type: "buy" | "sell" }>;
+  if (type !== "buy" && type !== "sell") throw new Error("invalid_native_trade");
+  return { id, accountId, event: { type, at, dateEvidence, assetId, quantity, currency, price, executionUnitPrice,
+    executionTotal, orderUnitPrice, settlement, settlementStatus, fee, tax, memo } };
 }

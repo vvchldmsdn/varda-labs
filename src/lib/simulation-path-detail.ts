@@ -1,4 +1,7 @@
 /** Public, bounded DTOs only. Never add full execution buffers to this module. */
+export type SimulationPathDetailNotice = "disabled" | "limit" | "storage";
+export const SIMULATION_PATH_BINDING_HEADER = "X-Cairn-Execution-Binding";
+
 export type SimulationPathHandle = Readonly<{
   executionId: string;
   binding: string;

@@ -1,5 +1,5 @@
 "use client";
-import { Button as CairnButton, SectionTitle as CairnSectionTitle, Status as CairnStatus, InfoDisclosure, ActionGroup, ActionContent, ChoiceGroup } from "@/components/cairn-ui";
+import { Button as CairnButton, SectionTitle as CairnSectionTitle, Status as CairnStatus, InfoDisclosure, ActionGroup, ActionContent } from "@/components/cairn-ui";
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
@@ -8,7 +8,7 @@ import type { FixtureView } from "@/lib/cairn-v2/fixtures";
 import type { BetaContext } from "@/lib/cairn-v2/navigation";
 import { historySourceView } from "@/lib/cairn-v2/read-display";
 import { reviewedSource } from "@/lib/cairn-v2/reviewed-history-series";
-import { historyComparison, readStateText } from "@/lib/cairn-v2/read-presentation";
+import { historyComparison, historyWindowStart, readStateText } from "@/lib/cairn-v2/read-presentation";
 import { displayReadMoney, type DomainRead } from "@/lib/cairn-v2/read-contract";
 import { historySnapshotHref } from "@/lib/cairn-v2/snapshot-contract";
 import { historyDisplayReturnHref, historyEventHref, historyReturnHref } from "@/lib/cairn-v2/history-return";
@@ -16,7 +16,7 @@ import { useBetaExistingCrudAvailable, useBetaPreferences, useBetaReadFreshness 
 import { RecoveryNotice } from "@/components/recovery/recovery-notice";
 import { HistoryChart, historyRows } from "./beta-charts";
 import { CairnSelect } from "./reused/cairn-select";
-import { MetricControls } from "./history-detail-controls";
+import { MetricControls, PeriodControls } from "./history-detail-controls";
 import { V16JoinedTabs } from "./v16-joined-tabs";
 import { PeriodAttributionPanel } from "./period-attribution-panel";
 import { usePeriodPerformance } from "./home-performance";
@@ -47,17 +47,11 @@ export function HistoryDetail({
   v16?: boolean;
 }) {
   const { t } = useI18n();
-  const { period, setPeriod, metric, setMetric } = useBetaPreferences();
+  const { metric, setMetric } = useBetaPreferences();
   const [impactActive, setImpactActive] = useState(false);
   const [source, setSource] = useState<string>();
   const performance = usePeriodPerformance();
-  const periodControls = <ChoiceGroup appearance="segmented" label={t("히스토리 기간", "History period")}>
-    {(["1M", "3M", "6M", "ALL"] as const).map(option => (
-      <CairnButton variant="selection" key={option} type="button" aria-pressed={option === period} onClick={() => setPeriod(option)}>
-        {{"1M": t("1개월", "1M"), "3M": t("3개월", "3M"), "6M": t("6개월", "6M"), "ALL": t("전체", "All")}[option]}
-      </CairnButton>
-    ))}
-  </ChoiceGroup>;
+  const periodControls = <PeriodControls detail />;
   const metricControls = !v16 && <MetricControls impactActive={impactActive} onImpactChange={context.mode === "domain" ? setImpactActive : undefined} />;
   const renderMetric = () => {
     if (impactActive && context.mode === "domain") {
@@ -116,7 +110,7 @@ function SavedHistoryDetail({ view: inputView, context, source, setSource, perio
             segment: row.segment,
           })),
           view.domain.recoveredReturn,
-          period === "ALL" ? undefined : period === "1M" ? 31 : period === "3M" ? 92 : 183,
+          period === "ALL" ? undefined : end => historyWindowStart(end, period),
         )
       : [];
   const { returnPoint, selectedDate, selected, latestDate } = selectHistoryPoint(rows, timeline, historyDate);

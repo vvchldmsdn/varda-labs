@@ -43,7 +43,7 @@ async function reader({native=true,input=evidence()}={}){
     '@/db/queries/native-portfolio-ledger':{requiresNativePortfolioSurface:async(...args)=>{calls.push(['choice',...args]);return native;}},
     '@/db/queries/currency-tracked-portfolio':{getTrackedCurrencyEvidence:async(...args)=>{calls.push(['evidence',...args]);return input;}},
   });
-  return {calls,read:currency=>module.readOriginalCurrentValue({tenantContext:{ownerUserId:owner},scope,currency,dashboard:dashboard()})};
+  return {calls,read:(currency,source=dashboard())=>module.readOriginalCurrentValue({tenantContext:{ownerUserId:owner},scope,currency,dashboard:source})};
 }
 
 test('beta current value uses the unchanged original native reader and report for both currencies',async()=>{
@@ -59,6 +59,17 @@ test('beta current value uses the unchanged original native reader and report fo
     assert.equal(original.positions[0].value,currency==='KRW'?'130000':'100');
     assert.equal(original.positions[0].priceObservedAt,input.current.positions[0].observation.priceObservedAt);
     assert.equal(original.positions[15].reason,'manual_gold');assert.equal(original.positions[16].reason,'fractional_value_not_dated');
+  }
+});
+
+test('asset journal actions use the paired source account and asset IDs only',async()=>{
+  const source=dashboard(), assetId='22222222-2222-4222-8222-222222222222',accountId='11111111-1111-4111-8111-111111111111';
+  const holding={...source.holdings[0],id:assetId,accountId};
+  const r=await reader({native:false});
+  for(const item of [holding,{...holding,id:'unlinked'},{...holding,accountId:null}]){
+    const result=await r.read('KRW',{...source,holdings:[item]});
+    assert.equal(result.kind,'legacy');
+    assert.deepEqual([result.data.holdings[0].accountId,result.data.holdings[0].id],item===holding ? [accountId,assetId] : [undefined,undefined]);
   }
 });
 
@@ -246,7 +257,7 @@ test('the actual beta value card shows original partial coverage and never subst
     'next/dynamic':{default:()=>empty},
     '@/components/cairn-v2/use-beta-view':{useBetaView:()=>view},
     '@/components/cairn-v2/use-beta-context':{useBetaContext:initial=>[initial,()=>{}]},
-    '@/components/cairn-v2/beta-provider':{useBetaPreferences:()=>({selected:'',setSelected:()=>{}}),useBetaExistingCrudAvailable:()=>false,useBetaReadFreshness:()=>null},
+    '@/components/cairn-v2/beta-provider':{useBetaPreferences:()=>({selected:'',setSelected:()=>{},period:'3M',metric:'value'}),useBetaExistingCrudAvailable:()=>false,useBetaReadFreshness:()=>null},
     '@/components/cairn-v2/beta-shell':{BetaShell:({children})=>createElement('div',null,children),useBetaScopePicker:()=>null},
     '@/components/recovery/recovery-return':{RecoveryJourneyLink:empty},
     '@/components/cairn-v2/home-card':{HomeCard:({kind,children})=>createElement('section',{'data-beta-card':kind},children)},
@@ -384,7 +395,7 @@ test('beta structure keeps ring and treemap on current valuation and exposes eve
     '@/components/cairn-v2/holding-heatmap':{HoldingHeatmap:empty},
     '@/components/cairn-v2/read-summary':{ReadSummary:empty},
     '@/components/cairn-v2/history-detail':{HistoryDetail:empty},
-    '@/components/cairn-v2/history-detail-controls':{MetricControls:empty},
+    '@/components/cairn-v2/history-detail-controls':{MetricControls:empty,PeriodControls:empty},
     '@/components/cairn-v2/reused/cairn-select':{CairnSelect:empty},
     '@/components/cairn-v2/portfolio-allocation-ring':{PortfolioAllocationRing:props=>{entries=props.entries;return null;}},
   });

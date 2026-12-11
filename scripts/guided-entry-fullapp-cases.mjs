@@ -213,7 +213,8 @@ export async function runGuidedTradeQa({page,check,setIdentity,token,account,ass
       await expect(qty).toHaveValue(pendingFill.event.quantity);
       await expect(page.getByLabel('시작 잔액에 이미 포함된 거래가 아닙니다.',{exact:true})).not.toBeChecked();
       await page.reload();
-      await page.getByRole('button',{name:'새 거래 초안으로 돌아가기',exact:true}).click();
+      if(beta) await page.getByRole('dialog',{name:'기록 수정',exact:true}).getByRole('button',{name:'취소',exact:true}).click();
+      else await page.getByRole('button',{name:'새 거래 초안으로 돌아가기',exact:true}).click();
       await expect(qty).toHaveValue('0.000002');await expect(page.getByLabel('체결 단가 · KRW',{exact:true})).toHaveValue('2');
       await optional.click();await expect(page.getByLabel('메모 · 선택',{exact:true})).toHaveValue('새 거래 초안');
       await expect(page.getByLabel('정정할 기록',{exact:true})).toHaveCount(0);

@@ -1,49 +1,67 @@
 "use client";
-import { Button as CairnButton, Field as CairnField, Input as CairnInput, ChoiceGroup } from "@/components/cairn-ui";
+import { Button as CairnButton, Field as CairnField, Input as CairnInput, Select as CairnSelect, ChoiceGroup } from "@/components/cairn-ui";
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { Expand } from "lucide-react";
+import { useI18n } from "@/components/i18n/locale-provider";
+import type { SimulationPathHandle, SimulationPathDetailNotice } from "@/lib/simulation-path-detail";
+import { SimulationPointDetail } from "../simulation-point-detail";
+import { SimulationLandscape } from "./simulation-landscape";
+import landscape from "./simulation-landscape.module.css";
 import { AreaChart, ChartNoAxesCombined, ChevronLeft, ChevronRight, X } from "./icons";
 import { buildMonotoneCurvePath } from "./svg-monotone-curve";
 import { nearestSimulationBand, forEachSimulationFanPathPoint, nearestSimulationFanPath, nearestSimulationFanPathPoint, resolveResearchFanChartValueDomain, resolveSimulationFanPathSource, simulationFanPathCount, simulationFanPathIdentity, simulationReturnLabel, type ResearchFanChartData, type ResearchFanChartValueDomain, } from "./simulation-presentation";
 import styles from "./simulation-fan.module.css";
 import chartStyles from "./simulation-path-chart.module.css";
 import { SimulationPathCanvas } from "./simulation-path-canvas";
-export function SimulationFanExplorer({ execution, valueDomain, large = false, compact = false, preview = false, initialMode, }: {
+export function SimulationFanExplorer({ execution, valueDomain, large = false, compact = false, preview = false, mobileReading = false, initialMode, pathDetail, pathDetailNotice }: {
     execution: ResearchFanChartData;
     valueDomain?: ResearchFanChartValueDomain;
     large?: boolean;
     compact?: boolean;
     /** Home-only graph surface. The full explorer remains unchanged. */
     preview?: boolean;
+    mobileReading?: boolean;
     /** A display preference only; no research or data fetch follows mode changes. */
     initialMode?: "band" | "paths";
+    pathDetail?: SimulationPathHandle;
+    pathDetailNotice?: SimulationPathDetailNotice;
 }) {
+    const { t } = useI18n();
+    const bandGradient = useId();
+    const detailed = !compact && !preview;
     const executionName = execution.id.startsWith("owner-") && execution.name === "내 포트폴리오"
         ? "내 포트폴리오"
         : execution.name;
     const ref = useRef<HTMLDivElement>(null);
+    const inlineChart = useRef<HTMLDivElement>(null);
+    const [expansion, setExpansion] = useState<{ origin: HTMLButtonElement; height: number } | null>(null);
+    const [showInspector, setShowInspector] = useState(true);
+    const closeExpansion = useCallback(() => setExpansion(null), []);
     const source = useMemo(() => resolveSimulationFanPathSource(execution), [execution]);
     const pathCount = simulationFanPathCount(source);
     const [width, setWidth] = useState(960);
     const [plotHeight, setPlotHeight] = useState(430);
     const [mode, setMode] = useState<"band" | "paths">(initialMode ?? (source.kind === "all" ? "paths" : "band"));
     const [activeStep, setActiveStep] = useState<number | null>(null);
-    const [unit, setUnit] = useState<"index" | "return">("index");
+    const [chosenUnit, setUnit] = useState<"index" | "return" | null>(null);
+    const unit = chosenUnit ?? (mobileReading ? "return" : "index");
     const [hoveredPath, setHoveredPath] = useState<number | null>(null);
     const [selectedPath, setSelectedPath] = useState<number | null>(null);
-    const [selectedStep, setSelectedStep] = useState<number | null>(null);
+    const [hoverStep, setHoverStep] = useState<number | null>(null);
+    const drag = useRef<{ id: number; x: number; y: number; vertical: boolean } | null>(null);
     useEffect(() => {
         if (!ref.current)
             return;
         const observer = new ResizeObserver(([entry]) => {
             if (entry.contentRect.width > 0) {
                 setWidth(entry.contentRect.width);
-                setPlotHeight(Math.max(preview ? 90 : 150, entry.contentRect.height));
+                setPlotHeight(Math.max(90, entry.contentRect.height));
             }
         });
         observer.observe(ref.current);
         return () => observer.disconnect();
-    }, [preview]);
+    }, [expansion]);
     const height = preview ? Math.max(90,plotHeight) : compact ? (width < 600 ? 150 : 160) : large ? plotHeight : 280;
     const left = 52;
     const right = width - 16;
@@ -80,11 +98,12 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
             upper: line("p90"),
         };
     }, [execution, valueDomain, right, bottom]);
-    const band = nearestSimulationBand(execution.bands, activeStep ?? execution.assumptions.horizon);
+    const step = hoverStep ?? activeStep ?? execution.assumptions.horizon;
+    const band = nearestSimulationBand(execution.bands, step);
     const format = (value: number) => unit === "return" ? simulationReturnLabel(value) : value.toFixed(1);
-    const pathSelection = hoveredPath ?? selectedPath;
+    const pathSelection = selectedPath ?? hoveredPath;
     const focusedPath = mode === "paths" && pathSelection !== null && pathSelection < pathCount ? pathSelection : null;
-    const pathPoint = focusedPath === null ? null : nearestSimulationFanPathPoint(source, focusedPath, activeStep ?? execution.assumptions.horizon);
+    const pathPoint = focusedPath === null ? null : nearestSimulationFanPathPoint(source, focusedPath, step);
     const displayedStep = pathPoint?.stepIndex ?? band?.stepIndex ?? execution.assumptions.horizon;
     const activeX = geometry.x(displayedStep);
     const focusedIdentity = focusedPath === null ? null : simulationFanPathIdentity(source, focusedPath);
@@ -96,29 +115,63 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
         return points.join(" ");
     }, [source, focusedPath, geometry]);
     const axisSteps = width < 480 ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1];
-    function inspect(event: PointerEvent<SVGSVGElement>) {
-        const bounds = event.currentTarget.getBoundingClientRect();
-        const px = ((event.clientX - bounds.left) / bounds.width) * width;
-        const py = ((event.clientY - bounds.top) / bounds.height) * height;
-        const step = Math.max(0, Math.min(execution.assumptions.horizon, ((px - left) / (right - left)) * execution.assumptions.horizon));
-        setActiveStep(step);
-        if (mode !== "paths")
-            return null;
-        const candidate = nearestSimulationFanPath(source, step, py, geometry.y);
-        setHoveredPath(candidate);
-        return candidate;
+    function pointerPoint(event: PointerEvent<SVGSVGElement>) {
+        const matrix = event.currentTarget.getScreenCTM();
+        if (!matrix) return null;
+        const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+        return Number.isFinite(point.x) && Number.isFinite(point.y) ? point : null;
     }
-    function leave() { setActiveStep(selectedPath === null ? null : selectedStep); setHoveredPath(null); }
-    function inspectStep(step: number) { setActiveStep(step); if (selectedPath !== null)
-        setSelectedStep(step); }
+    function leave() { setHoverStep(null); setHoveredPath(null); }
+    function inspectStep(next: number) { leave(); setActiveStep(next); }
     function selectPath(path: number | null) {
-        setSelectedStep(path === null ? null : Math.round(activeStep ?? execution.assumptions.horizon));
-        setHoveredPath(null);
+        leave();
+        if (path !== null) {
+            setMode("paths");
+            if (selectedPath === null) setShowInspector(true);
+        }
         setSelectedPath(path === null ? null : Math.max(0, Math.min(pathCount - 1, path)));
     }
+    function inspectPoint(point: DOMPoint, commit: boolean) {
+        const next = Math.max(0, Math.min(execution.assumptions.horizon,
+            Math.round(((point.x - left) / Math.max(1, right - left)) * execution.assumptions.horizon)));
+        const canPick = selectedPath === null && mode === "paths" && pathCount > 0;
+        if (commit) {
+            inspectStep(next);
+            if (canPick) selectPath(nearestSimulationFanPath(source, next, point.y, geometry.y, Infinity));
+        } else if (selectedPath === null) {
+            setHoverStep(next);
+            if (canPick) setHoveredPath(nearestSimulationFanPath(source, next, point.y, geometry.y));
+        }
+    }
+    function movePointer(event: PointerEvent<SVGSVGElement>) {
+        const point = pointerPoint(event);
+        if (!point) return;
+        const gesture = drag.current;
+        if (!gesture) {
+            if (event.pointerType === "mouse") inspectPoint(point, false);
+            return;
+        }
+        if (gesture.id !== event.pointerId || gesture.vertical) return;
+        if (!expansion && event.pointerType !== "mouse") {
+            const dx = Math.abs(point.x - gesture.x), dy = Math.abs(point.y - gesture.y);
+            if (dy > 8 && dy > dx) { gesture.vertical = true; return; }
+            if (dx < 8) return;
+        }
+        // Commit a path on release. Revealing its side panel changes the plot's width.
+        if (selectedPath !== null) inspectPoint(point, true);
+        else inspectPoint(point, false);
+    }
+    function openExpansion(origin: HTMLButtonElement, inspect: boolean) {
+        if (inspect && pathCount) selectPath(selectedPath ?? 0);
+        leave();
+        setShowInspector(true);
+        setExpansion({ origin, height: inlineChart.current?.offsetHeight ?? 0 });
+    }
     function inspectWithKeyboard(event: KeyboardEvent<SVGSVGElement>) {
-        const step = Math.round(activeStep ?? execution.assumptions.horizon);
-        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        if (event.key === "Home" || event.key === "End") {
+            event.preventDefault();
+            inspectStep(event.key === "Home" ? 0 : execution.assumptions.horizon);
+        } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
             event.preventDefault();
             setHoveredPath(null);
             inspectStep(Math.max(0, Math.min(execution.assumptions.horizon, step + (event.key === "ArrowRight" ? 1 : -1))));
@@ -127,25 +180,24 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
             event.preventDefault();
             selectPath(selectedPath === null ? 0 : selectedPath + (event.key === "ArrowDown" ? 1 : -1));
         }
-        else if (event.key === "Escape" && (selectedPath !== null || activeStep !== null || hoveredPath !== null)) {
+        else if (!expansion && event.key === "Escape" && (selectedPath !== null || activeStep !== null || hoveredPath !== null)) {
             event.preventDefault();
             event.stopPropagation();
             setHoveredPath(null);
             setSelectedPath(null);
-            setSelectedStep(null);
+            setHoverStep(null);
             setActiveStep(null);
         }
     }
-    return (<div className={styles.surface} data-preview={preview || undefined}>
-    <figure className={`${large ? styles.stageFan : "min-w-0"}`} data-research-fan-chart={execution.id} data-fan-mode={mode} data-fan-path-coverage={source.kind}>
-      {!preview && <div className={styles.fanControls} aria-label="그래프 표시 설정">
+    const figure = <figure className={`${large ? styles.stageFan : "min-w-0"}`} data-research-fan-chart={execution.id} data-fan-mode={mode} data-fan-path-coverage={source.kind}>
+      {!preview && <div className={styles.fanControls} data-fan-toolbar aria-label="그래프 표시 설정">
         <ChoiceGroup label="경로 표시">
           {([
             { key: "paths", label: source.kind === "all" ? "전체 경로" : "표본 경로", en: source.kind === "all" ? "All paths" : "Sample paths", icon: ChartNoAxesCombined },
             { key: "band", label: "분포 구간", en: "Distribution", icon: AreaChart },
         ] as const).map(({ key, label, icon: Icon }) => (<CairnButton variant="ghost" key={key} type="button" aria-pressed={mode === key} onClick={() => setMode(key)} className="flex items-center gap-2">
               <Icon size={14} aria-hidden="true"/>
-              <>{label}</>
+              <>{t(label, key === "paths" ? (source.kind === "all" ? "All paths" : "Sample paths") : "Distribution")}</>
             </CairnButton>))}
         </ChoiceGroup>
         <ChoiceGroup label="차트 단위">
@@ -153,20 +205,35 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
             { key: "return", label: "수익률" },
             { key: "index", label: "시작값 100" },
         ] as const).map(({ key, label }) => (<CairnButton variant="ghost" key={key} type="button" aria-pressed={unit === key} onClick={() => setUnit(key)}>
-              <>{label}</>
+              <>{t(label, key === "return" ? "Return" : "Start at 100")}</>
             </CairnButton>))}
         </ChoiceGroup>
       </div>}
-      {band && !compact && !preview ? <div className={styles.fanReadout} data-fan-readout>
+      {band && !compact && !preview && !expansion && !mobileReading ? <div className={styles.fanReadout} data-fan-readout>
         <p><>{displayedStep === 0 ? "현재" : `${displayedStep}단계`}</><span>{pathPoint && focusedIdentity !== null && focusedIdentity !== undefined ? `${source.kind === "all" ? "경로" : "표본"} ${focusedIdentity + 1}${selectedPath === focusedPath ? " · 선택됨" : ""}` : "분포의 세 지점"}</span></p>
         {pathPoint ? <strong>{format(pathPoint.indexValue)}</strong> : <dl><div><dt>P10</dt><dd>{format(band.p10)}</dd></div><div><dt>P50</dt><dd>{format(band.p50)}</dd></div><div><dt>P90</dt><dd>{format(band.p90)}</dd></div></dl>}
       </div> : null}
-      <div ref={ref} className={`${large ? styles.fanPlot : "w-full"} ${chartStyles.plot}`} style={large || preview ? undefined : { height }}>
-        {execution.bands.length > 0 && mode === "paths" && pathCount > 0 ? <SimulationPathCanvas source={source} width={width} height={height} x={geometry.x} y={geometry.y}/> : null}
-        {execution.bands.length ? (<svg viewBox={`0 0 ${width} ${height}`} className={chartStyles.overlay} role="img" tabIndex={0} onPointerMove={inspect} onPointerDown={inspect} onPointerUp={(event) => { const candidate = inspect(event); if (mode === "paths")
-            selectPath(candidate === selectedPath ? null : candidate); }} onPointerLeave={leave} onPointerCancel={leave} onKeyDown={inspectWithKeyboard} aria-label={`${executionName} 연구 시뮬레이션 ${source.kind === "all" ? "전체" : "표본"} ${pathCount}개 경로와 P10 P50 P90 구간`}>
+      <div ref={ref} data-fan-plot className={`${large ? styles.fanPlot : "w-full"} ${chartStyles.plot}`} style={large || preview ? undefined : { height }}>
+        {execution.bands.length > 0 && mode === "paths" && pathCount > 0 ? <SimulationPathCanvas source={source} width={width} height={height} x={geometry.x} y={geometry.y} neutralPaths={detailed}/> : null}
+        {execution.bands.length ? (<svg viewBox={`0 0 ${width} ${height}`} className={chartStyles.overlay} role="slider" tabIndex={0}
+            aria-valuemin={0} aria-valuemax={execution.assumptions.horizon} aria-valuenow={displayedStep}
+            aria-valuetext={`${displayedStep}단계 · ${pathPoint ? format(pathPoint.indexValue) : band ? format(band.p50) : "—"}`}
+            onPointerMove={movePointer} onPointerDown={event => {
+                if (!event.isPrimary || event.button !== 0) return;
+                const point = pointerPoint(event);
+                if (!point) return;
+                drag.current = { id: event.pointerId, x: point.x, y: point.y, vertical: false };
+                event.currentTarget.setPointerCapture(event.pointerId);
+            }} onPointerUp={event => {
+                const gesture = drag.current;
+                if (!gesture || gesture.id !== event.pointerId) return;
+                drag.current = null;
+                const point = pointerPoint(event);
+                if (point && !gesture.vertical) inspectPoint(point, true);
+            }} onPointerLeave={() => { if (!drag.current) leave(); }} onPointerCancel={() => { drag.current = null; leave(); }}
+            onKeyDown={inspectWithKeyboard} aria-label={`${executionName} 연구 시뮬레이션 ${source.kind === "all" ? "전체" : "표본"} ${pathCount}개 경로와 P10 P50 P90 구간`}>
             <title>{`${executionName} 확률 분포`}</title>
-            <desc>{"좌우 방향키로 시점을, 위아래 방향키로 경로를 선택합니다. Escape로 선택을 해제합니다."}</desc>
+            <desc>좌우 방향키로 시점을, 위아래 방향키로 경로를 선택합니다. Home과 End로 처음과 마지막 시점으로 이동합니다.</desc>
             {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
                 const value = geometry.min + (geometry.max - geometry.min) * ratio;
                 return (<g key={ratio}>
@@ -178,6 +245,17 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
             })}
             <line x1={left} x2={right} y1={geometry.y(100)} y2={geometry.y(100)} stroke="var(--faint)" strokeDasharray="4 5"/>
             <g key={`${execution.id}-${mode}`} className={styles.fanReveal}>
+            {detailed ? <>
+              <defs><linearGradient id={bandGradient} x1="0" y1="0" x2="0" y2="1">
+                <stop stopColor="var(--negative)" stopOpacity=".04"/><stop offset=".48" stopColor="var(--negative)" stopOpacity=".2"/><stop offset="1" stopColor="var(--negative)" stopOpacity=".04"/>
+              </linearGradient></defs>
+              <path d={`${geometry.upperArea} ${geometry.lowerArea}`} fill={`url(#${bandGradient})`}/>
+              <path d={geometry.lower} fill="none" stroke="var(--negative)" strokeOpacity=".18"/>
+              <path d={geometry.upper} fill="none" stroke="var(--negative)" strokeOpacity=".18"/>
+              <path d={geometry.median} fill="none" stroke="var(--accent)" strokeWidth="6" strokeOpacity=".12"/>
+              <path d={geometry.median} fill="none" stroke="var(--accent)" strokeWidth="2.1" strokeLinecap="round"/>
+              {selectedLine && <path d={selectedLine} fill="none" stroke="var(--negative)" strokeWidth="2.1" strokeLinecap="round" data-selected-simulation-path={focusedIdentity}/>}
+            </> : <>
             {mode === "band" ? <>
               <path d={geometry.upperArea} fill="var(--accent)" opacity=".10"/>
               <path d={geometry.lowerArea} fill="var(--negative)" opacity=".08"/>
@@ -187,6 +265,7 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
             <path d={geometry.median} fill="none" stroke="var(--ink)" strokeWidth="1.4"/>
             {selectedLine ? <path d={selectedLine} fill="none" stroke="var(--paper)" strokeWidth="4" pointerEvents="none"/> : null}
             {selectedLine ? <path d={selectedLine} fill="none" stroke="var(--ink)" strokeWidth="2.2" pointerEvents="none" data-selected-simulation-path={focusedIdentity}/> : null}
+            </>}
             </g>
             {axisSteps.map((ratio) => (<text key={ratio} x={geometry.x(Math.round(execution.assumptions.horizon * ratio))} y={height - 10} fill="var(--faint)" fontSize="10" textAnchor={ratio === 0 ? "start" : ratio === 1 ? "end" : "middle"}>
                 <>{ratio === 0
@@ -195,35 +274,33 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
               </text>))}
             {band ? (<g pointerEvents="none">
                 <line x1={activeX} x2={activeX} y1={top} y2={bottom} stroke="var(--line)" strokeDasharray="3 4"/>
-                {pathPoint ? <line x1={activeX - 5} x2={activeX + 5} y1={geometry.y(pathPoint.indexValue)} y2={geometry.y(pathPoint.indexValue)} stroke="var(--ink)" strokeWidth="2"/> : null}
+                {detailed ? <>
+                  <line x1={activeX} x2={activeX} y1={geometry.y(band.p10)} y2={geometry.y(band.p90)} stroke="var(--negative)" strokeWidth="2" strokeOpacity=".22"/>
+                  <circle cx={activeX} cy={geometry.y(band.p10)} r="3" fill="var(--negative)"/>
+                  <circle cx={activeX} cy={geometry.y(band.p90)} r="3" fill="var(--negative)"/>
+                  <circle cx={activeX} cy={geometry.y(pathPoint?.indexValue ?? band.p50)} r="11" fill="var(--accent)" fillOpacity=".12"/>
+                  <circle cx={activeX} cy={geometry.y(pathPoint?.indexValue ?? band.p50)} r="4.2" fill="var(--accent)" stroke="var(--paper)" strokeWidth="2"/>
+                </> : pathPoint ? <line x1={activeX - 5} x2={activeX + 5} y1={geometry.y(pathPoint.indexValue)} y2={geometry.y(pathPoint.indexValue)} stroke="var(--ink)" strokeWidth="2"/> : null}
               </g>) : null}
           </svg>) : (<div className="flex h-full items-center justify-center text-sm text-[var(--muted)]">
             <>{"표시할 확률 경로가 없습니다."}</>{" "}</div>)}
       </div>
-      {mode === "paths" && pathCount > 0 && !compact && !preview ? <div className={chartStyles.pathControls} aria-label={"경로 선택"}>
+      {mode === "paths" && pathCount > 0 && !compact && !preview ? <div className={chartStyles.pathControls} data-fan-path-controls aria-label={t("경로 선택", "Choose a path")}>
         <CairnButton variant="ghost" type="button" disabled={selectedPath === 0} onClick={() => selectPath(selectedPath === null ? 0 : selectedPath - 1)} aria-label={"이전 경로"}><ChevronLeft size={14} aria-hidden="true"/></CairnButton>
-        <CairnField><span>{"경로"}</span><CairnInput type="number" min={1} max={pathCount} step={1} value={selectedPath === null ? "" : selectedPath + 1} placeholder="—" aria-label={"경로 번호"} onChange={(event) => { const raw = event.currentTarget.value; const value = Number(raw); if (raw === "") selectPath(null); else if (Number.isFinite(value)) selectPath(Math.floor(value) - 1); }}/></CairnField>
+        {expansion ? <span>{focusedIdentity == null ? t("경로 선택", "Choose a path") : t(`경로 ${focusedIdentity + 1}`, `Path ${focusedIdentity + 1}`)}</span>
+          : <CairnField><span>{source.kind === "all" ? t("경로", "Path") : t("표본 순번", "Sample no.")}</span><CairnInput type="number" min={1} max={pathCount} step={1} value={selectedPath === null ? "" : selectedPath + 1} placeholder="—" aria-label={source.kind === "all" ? t("경로 번호", "Path number") : t("표본 순번", "Sample number")} onChange={(event) => { const raw = event.currentTarget.value; const value = Number(raw); if (raw === "") selectPath(null); else if (Number.isFinite(value)) selectPath(Math.floor(value) - 1); }}/></CairnField>}
         <CairnButton variant="ghost" type="button" disabled={selectedPath === pathCount - 1} onClick={() => selectPath(selectedPath === null ? 0 : selectedPath + 1)} aria-label={"다음 경로"}><ChevronRight size={14} aria-hidden="true"/></CairnButton>
         {selectedPath !== null ? <CairnButton variant="ghost" type="button" onClick={() => selectPath(null)} aria-label={"경로 선택 해제"}><X size={13} aria-hidden="true"/></CairnButton> : null}
         <span className={chartStyles.pathCount}>{`${source.kind === "all" ? "전체" : "표본"} ${pathCount.toLocaleString()}개`}</span>
       </div> : null}
-      {!preview && <div className={styles.scrubberRow}>
-        <CairnInput className={styles.scrubber} type="range" aria-label={`${executionName} 경로 시점`} min={0} max={execution.assumptions.horizon} value={Math.round(activeStep ?? execution.assumptions.horizon)} onInput={(event) => inspectStep(Number(event.currentTarget.value))} onChange={(event) => inspectStep(Number(event.target.value))} onFocus={(event) => setActiveStep(Number(event.currentTarget.value))} onBlur={() => { setActiveStep(selectedPath === null ? null : selectedStep); }} onKeyDown={(event) => {
-            if (event.key === "Escape" && (selectedPath !== null || activeStep !== null || hoveredPath !== null)) {
-              event.preventDefault();
-              event.stopPropagation();
-              setHoveredPath(null);
-              setSelectedPath(null);
-              setSelectedStep(null);
-                setActiveStep(null);
-            }
-        }} aria-valuetext={band
+      {!preview && !expansion && <div className={styles.scrubberRow}>
+        <CairnInput className={styles.scrubber} type="range" aria-label={`${executionName} 경로 시점`} min={0} max={execution.assumptions.horizon} value={Math.round(step)} onChange={(event) => inspectStep(Number(event.target.value))} aria-valuetext={band
             ? pathPoint ? `${pathPoint.stepIndex}단계, 경로 ${(focusedIdentity ?? 0) + 1}, ${format(pathPoint.indexValue)}` : `${band.stepIndex}단계, 중앙값 ${format(band.p50)}`
             : `${execution.assumptions.horizon}단계`}/>
         <span className="w-16 text-right text-[11px] tabular-nums text-[var(--muted)]">
           {displayedStep}<>{"단계"}</>{" "}</span>
       </div>}
-      {compact || preview ? null : (<figcaption className={large ? "sr-only" : "flex flex-wrap items-center gap-x-5 gap-y-2 py-4 text-[11px] text-[var(--muted)]"}>
+      {compact || preview || expansion ? null : (<figcaption className={large ? "sr-only" : "flex flex-wrap items-center gap-x-5 gap-y-2 py-4 text-[11px] text-[var(--muted)]"}>
           <span className="flex items-center gap-2">
             <i className="h-0.5 w-5 bg-[var(--ink)]"/>
             <>{"중앙값 P50"}</>{" "}</span>
@@ -233,6 +310,42 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
           <span>
             {`${source.kind === "all" ? "전체" : "표본"} ${pathCount.toLocaleString()}개 경로 · 연구 분포, 수익 보장 아님`}</span>
         </figcaption>)}
-    </figure>
-    </div>);
+    </figure>;
+
+    const selected = selectedPath !== null && mode === "paths" && pathPoint !== null && focusedIdentity !== undefined;
+    const canExpand = !compact && !preview && execution.bands.length > 0;
+    const pathLabel = source.kind === "all" ? t("전체 경로", "All paths") : t("표본 경로", "Sample paths");
+    const pointLabel = `${selected ? t(`경로 ${(focusedIdentity ?? 0) + 1}`, `Path ${(focusedIdentity ?? 0) + 1}`) : t("중앙값","Median")} · ${displayedStep === 0 ? t("시작","Start") : t(`${displayedStep}단계`, `Step ${displayedStep}`)}`;
+    const visibleInspector = !!expansion && selected && showInspector;
+    const pathOptions = useMemo(() => visibleInspector ? Array.from({ length: pathCount }, (_, index) =>
+      <option key={index} value={index}>{t("경로","Path")} {String((simulationFanPathIdentity(source, index) ?? index) + 1).padStart(3, "0")}</option>) : null,
+      [visibleInspector, source, pathCount, t]);
+
+    if (!canExpand) return <div className={styles.surface} data-preview={preview || undefined}>{figure}</div>;
+    return <div className={styles.surface} data-mobile-reading={mobileReading || undefined}>
+      {mobileReading && band && <div className={styles.mobileReading} data-fan-readout>
+        <small>{t("몬테카를로","Monte Carlo")} · {displayedStep}{t("단계"," steps")}</small>
+        <strong>{unit === "return" ? simulationReturnLabel(pathPoint?.indexValue ?? band.p50) : format(pathPoint?.indexValue ?? band.p50)}</strong>
+        <span>{pathPoint && focusedIdentity != null ? t("경로 " + (focusedIdentity + 1),"Path " + (focusedIdentity + 1)) : t("중앙값","Median")} · {unit === "return" ? t("수익률","Return") : t("지수 · 시작값 100","Index · starts at 100")}</span>
+        <small>P10 {format(band.p10)}　 P90 {format(band.p90)}</small>
+      </div>}
+      <div className={landscape.entry}><h3>{t("미래 경로","Future paths")}</h3><CairnButton variant="bare" className={landscape.expand} type="button"
+        aria-label={t("시뮬레이션 그래프 가로로 확대","Expand simulation chart in landscape")} aria-haspopup="dialog" aria-expanded={!!expansion}
+        onClick={event => openExpansion(event.currentTarget, false)}><Expand size={19}/><span>{t("확대","Expand")}</span></CairnButton></div>
+      <div ref={inlineChart} style={expansion ? { height: expansion.height } : undefined}>{!expansion && figure}</div>
+      {pathCount > 0 && <CairnButton variant="bare" className={landscape.preview} type="button" data-selected={selected} aria-haspopup="dialog" aria-expanded={!!expansion}
+        onClick={event => openExpansion(event.currentTarget, true)}>
+        <small>{selected ? pointLabel : t("한 경로의 그 순간","A moment on one path")}</small>
+        <strong>{selected ? simulationReturnLabel(pathPoint.indexValue) : t("시점별 종목 정보","Holdings at a point in time")}</strong>
+        <span>{selected ? t("상세 보기","Details") : t("살펴보기","Explore")}</span>
+      </CairnButton>}
+      {expansion && <SimulationLandscape origin={expansion.origin} onClose={closeExpansion}
+        reading={selected ? format(pathPoint.indexValue) : band ? format(band.p50) : "—"}
+        stepLabel={unit === "index" ? `${pointLabel} · ${t("지수","Index")}` : pointLabel} canInspect={pathCount > 0}
+        onToggle={() => { if (selected) setShowInspector(!showInspector); else { selectPath(selectedPath ?? 0); setShowInspector(true); } }}
+        inspector={visibleInspector && <>
+          <CairnField className={landscape.picker} label={pathLabel}><CairnSelect aria-label={t("살펴볼 경로","Path to inspect")} value={selectedPath!} onChange={event => selectPath(Number(event.target.value))}>{pathOptions}</CairnSelect></CairnField>
+          <SimulationPointDetail handle={pathDetail} notice={pathDetailNotice} pathIndex={focusedIdentity ?? null} step={displayedStep} indexValue={pathPoint.indexValue}/>
+        </>}>{figure}</SimulationLandscape>}
+    </div>;
 }

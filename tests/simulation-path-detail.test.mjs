@@ -6,6 +6,9 @@ import { buildSimulationOwnerEconomicResearch } from "../src/lib/simulation-owne
 import { prepareSimulationResearchPaths, executeSimulationResearchPathsFromPrepared } from "../src/lib/simulation-research-execution-core.ts";
 import { readyOwnerMatrix, ownerWeights } from "./support/simulation-owner-ready-matrix.mjs";
 import { importWithPorts } from "./helpers/import-with-ports.mjs";
+import { importUiWithPorts } from "./helpers/import-ui-with-ports.mjs";
+import { SIMULATION_PATH_BINDING_HEADER } from "../src/lib/simulation-path-detail.ts";
+import { inspectSimulationStep, readSelectedSimulationPath } from "../src/lib/simulation-point-inspection.ts";
 
 function fixture() {
   return {
@@ -39,6 +42,123 @@ test("exact selected path, independent numeric expectations, reconciliation, fac
   // Later caller mutation must not silently alter a retained execution.
   input.growth.fill(50); input.assets[0].label = "changed";
   assert.deepEqual(store.read("ownerA", handle, 1), result);
+});
+
+test("V38 step detail distinguishes weighted contribution, cumulative return, step return and economic level", () => {
+  const store = new SimulationPathDetailStore();
+  const handle = store.register("A", fixture());
+  const { detail } = store.read("A", handle, 1);
+  const start = inspectSimulationStep(detail, 0);
+  assert.equal(start.returnPct, 0);
+  assert.equal(start.assets[0].stepReturnPct, null);
+  const point = inspectSimulationStep(detail, 2);
+  assert.equal(point.assets[0].contribution, 48);
+  assert.ok(Math.abs(point.assets[0].returnPct + 20) < 1e-10);
+  assert.ok(Math.abs(point.assets[0].stepReturnPct - (0.8 / 0.9 - 1) * 100) < 1e-10);
+  assert.ok(Math.abs(point.returnPct + 4) < 1e-10);
+  assert.ok(Math.abs(point.factors[0].value - 1440) < 1e-8);
+  assert.equal(inspectSimulationStep(detail, 3), null);
+  assert.equal(inspectSimulationStep({ ...detail, assets: [{...detail.assets[0], values: [0, 0, 0]}] }, 2).assets[0].returnPct, null);
+});
+
+test("selected path client binds owner receipt, execution, model, display currency and real path identity", async () => {
+  const store = new SimulationPathDetailStore();
+  const handle = store.register("A", fixture());
+  const { detail } = store.read("A", handle, 1);
+  const signal = new AbortController().signal;
+  const fetchResponse = (patch = {}, binding = handle.binding) => async (url, options) => {
+    assert.equal(url, "/api/simulation/path-detail");
+    assert.deepEqual(JSON.parse(options.body), { handle, pathIndex: 1 });
+    assert.equal(options.signal, signal);
+    return Response.json({ ...detail, ...patch }, { headers: { [SIMULATION_PATH_BINDING_HEADER]: binding } });
+  };
+  assert.equal((await readSelectedSimulationPath(handle, 1, signal, fetchResponse())).pathIndex, 1);
+  for (const response of [fetchResponse({}, "old"), fetchResponse({ executionId: "old" }), fetchResponse({ model: "bootstrap" }), fetchResponse({ currency: "USD" }), fetchResponse({ pathIndex: 0 })]) {
+    await assert.rejects(readSelectedSimulationPath(handle, 1, signal, response), /execution_mismatch/);
+  }
+  await assert.rejects(readSelectedSimulationPath(handle, 1, signal, async () => Response.json({ error: "execution_preparing" }, {status: 409})), /execution_preparing/);
+});
+
+test("point inspector cancels on exit and ignores late responses from replaced paths and runs", async () => {
+  const requests = [], updates = [];
+  let cleanup;
+  const [ui] = await importUiWithPorts(["src/components/cairn-v2/simulation-point-detail.tsx"], {
+    react: {
+      useState: initial => [initial, value => updates.push(value)],
+      useRef: current => ({current}),
+      useEffect: callback => { cleanup = callback(); },
+    },
+    "@/components/i18n/locale-provider": { useI18n: () => ({t: ko => ko}) },
+    "@/lib/simulation-point-inspection": {
+      inspectSimulationStep,
+      readSelectedSimulationPath: (handle, pathIndex, signal) => new Promise((resolve, reject) => {
+        requests.push({handle, pathIndex, signal, resolve, reject});
+      }),
+    },
+  });
+  const handle = new SimulationPathDetailStore().register("A", fixture());
+  const select = (h, pathIndex, step = 0) => ui.SimulationPointDetail({handle: h, pathIndex, step, indexValue: 100});
+  const a = select(handle, 0);
+  assert.equal(a.key, select({...handle}, 0, 1).key);
+  a.type(a.props); cleanup();
+  const b = select(handle, 1);
+  assert.notEqual(b.key, a.key);
+  b.type(b.props); cleanup();
+  const c = select({...handle, binding: "another run"}, 1);
+  assert.notEqual(c.key, b.key);
+  c.type(c.props);
+  requests[0].resolve({executionId: "old execution"});
+  requests[1].reject(new Error("old request"));
+  requests[2].resolve({executionId: "current execution"});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requests.map(r => r.signal.aborted), [true, true, false]);
+  assert.deepEqual(updates, [{executionId: "current execution"}]);
+  cleanup(); assert.equal(requests[2].signal.aborted, true);
+});
+
+test("beta issues only the handle for an admitted run, preserving the chart when storage is unavailable", async () => {
+  const scope = { kind: "account", key: "account:owned", accountId: "owned", label: "Owned" };
+  const owner = "test-owner", binding = "a".repeat(64), execution = {
+    status: "ready", coverage: { omittedWeightBps: 0 }, displayPaths: {values: [100, 102]},
+  };
+  const inputPreflight = { summary: { fountExcludedHoldingCount: 0 }, instruments: [] };
+  const retained = { privateBuffer: new Float64Array([5]) };
+  const snapshot = fixture();
+  const handle = new SimulationPathDetailStore().register(owner, snapshot);
+  let enabled = false, registration = { handle }, snapshots = 0, writes = 0, runs = 0;
+  const [server] = await importWithPorts(["src/lib/cairn-v2/server-simulation.ts"], {
+    "@/lib/auth/current-tenant-context": { resolveCurrentTenantContext: () => ({ ok: true, tenantContext: {ownerUserId: owner} }) },
+    "@/db/queries/portfolio-analysis-scopes": { getReadOnlyTenantPortfolioAnalysisScopeContext: () => ({state: "ready", catalog: {scopes: [scope]}, resolution: {state: "resolved", scope}}) },
+    "@/lib/cairn-v2/display-session": { displayBindingForScopes: () => binding },
+    "@/lib/simulation-execution-availability": { sharedExecutionOwnerEnabled: (_env, id) => enabled && id === owner },
+    "@/lib/cairn-v2/simulation-shared-research": { getReadOnlyBetaTenantSimulationResearch: (options, keep) => {
+      assert.equal(options.tenantContext.ownerUserId, owner); assert.equal(keep, enabled); runs++;
+      return {execution, inputPreflight, preparedPaths: keep ? retained : undefined};
+    } },
+    "@/lib/simulation-path-snapshot": { bootstrapPathSnapshot: (chart, draws) => {
+      snapshots++; assert.equal(chart, execution); assert.equal(draws, retained); return snapshot;
+    } },
+    "@/lib/server/simulation-path-details": { registerTenantSimulationPath: (tenant, saved) => {
+      writes++; assert.equal(tenant.ownerUserId, owner); assert.equal(saved, snapshot);
+      if (registration instanceof Error) throw registration;
+      return registration;
+    } },
+  });
+  const params = {mode: "domain", scope: scope.key, run: "1"};
+  await server.getBetaSimulationRead({...params, run: undefined}, binding);
+  assert.equal(runs, 0);
+  assert.equal((await server.getBetaSimulationRead(params, binding)).model.pathDetailNotice, "disabled");
+  assert.equal(writes, 0); assert.equal(snapshots, 0);
+  enabled = true;
+  const read = await server.getBetaSimulationRead(params, binding);
+  assert.equal(writes, 1); assert.equal(snapshots, 1);
+  assert.equal(read.state, "ready"); assert.deepEqual(read.model.pathDetail, handle);
+  assert.equal(JSON.stringify(read).includes("privateBuffer"), false);
+  registration = { notice: "limit" };
+  assert.equal((await server.getBetaSimulationRead(params, binding)).model.pathDetailNotice, "limit");
+  registration = new Error("synthetic storage outage");
+  const limited = await server.getBetaSimulationRead(params, binding);
+  assert.equal(limited.state, "ready"); assert.equal(limited.model.pathDetailNotice, "storage");
 });
 
 test("owner/currency/model/path/expiry and memory bounds fail closed", () => {
@@ -100,6 +220,9 @@ test("1000-path actual engines: adapters preserve chart/draw/step identity and o
       }
       if (snapshot.model === "bootstrap") {
         assert.deepEqual(result.detail.factors, []);
+        const point = inspectSimulationStep(result.detail, 1);
+        assert.deepEqual(point.factors, []);
+        assert.deepEqual(point.draw, result.detail.draws[0]);
         for (const draw of result.detail.draws) {
           const original = preview.prepared.drawPlan.paths[p].draws[draw.step - 1];
           assert.equal(draw.from, original.previousServiceDate);
@@ -153,6 +276,7 @@ test("actual HTTP route enforces session, same-origin, bounded bodies, owner bin
   session = { ok: true, tenantContext: { ownerUserId: "A" } };
   const response = await route.POST(request());
   assert.equal(response.status, 200);
+  assert.equal(response.headers.get(SIMULATION_PATH_BINDING_HEADER), handle.binding);
   assert.equal(response.headers.get("cache-control"), "private, no-store");
   assert.equal(response.headers.get("vary"), "Cookie");
   assert.equal((await response.json()).pathIndex, 0);

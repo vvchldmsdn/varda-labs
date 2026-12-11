@@ -8,7 +8,7 @@ import { displayReadMoney, type BetaView } from "@/lib/cairn-v2/read-contract";
 import { historySourceView } from "@/lib/cairn-v2/read-display";
 import { CURRENT_VALUATION_SOURCE, historyWithCurrentValue } from "@/lib/cairn-v2/history-current";
 import { hasPartialValuation } from "@/lib/cairn-v2/history-observations";
-import { historyAxis, historyRows } from "@/lib/cairn-v2/read-presentation";
+import { historyAxis, historyRows, historyWindowStart } from "@/lib/cairn-v2/read-presentation";
 import { historyCurve, historyPlotRuns, type HistorySeries, type PlotReading } from "@/lib/cairn-v2/history-plot-geometry";
 import { buildReturnTimeline } from "@/lib/return-timeline";
 import type { BetaContext, BetaCurrency } from "@/lib/cairn-v2/navigation";
@@ -24,12 +24,13 @@ import styles from "./v28-history.module.css";
 type Metric = keyof HistorySeries;
 const metrics = ["value", "return"] as const;
 
-export function V28History({ view, currency, series, onToggle, detail = false, onExpand, evidence }: {
+export function V28History({ view, currency, series, onToggle, detail = false, mobileHome = false, onExpand, evidence }: {
   view: BetaView;
   currency: BetaCurrency;
   series: HistorySeries;
   onToggle: (metric: Metric) => void;
   detail?: boolean;
+  mobileHome?: boolean;
   onExpand?: (button: HTMLButtonElement) => void;
   evidence?: { context: BetaContext; read?: DomainRead };
 }) {
@@ -41,7 +42,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, o
   const gradientId = useId().replaceAll(":", "");
   const [size, measurePlot] = useMeasuredPlot();
   const plot = useRef<SVGSVGElement>(null);
-  const touch = useRef<{ id: number; x: number; y: number; direction?: "horizontal" | "vertical" } | null>(null);
+  const touch = useRef<{ id: number; x: number; y: number; started: number; direction?: "horizontal" | "vertical" | "page" } | null>(null);
   const lastSelection = useRef({ series, period });
   useEffect(() => {
     const changed = lastSelection.current.series !== series || lastSelection.current.period !== period;
@@ -71,7 +72,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, o
     live: !!row.liveAsOf, estimated: !!(row.estimatedFx || row.reviewEstimated), basisDate: row.segment,
   })) : recovered ? buildReturnTimeline(historyRows(observed, "ALL").map(row => ({
     date: row.date, returnPct: row.exampleReturnPct, segment: row.segment,
-  })), recovered).map(row => ({
+  })), recovered, period === "ALL" ? undefined : end => historyWindowStart(end, period)).map(row => ({
     date: row.date, value: row.returnPct, segment: row.basis + ":" + (row.segment ?? ""),
     estimated: row.basis === "recovered", basisDate: row.basis === "recovered" ? recovered.baseDate : null,
   })) : performance ? [] : storedRows.map(row => ({
@@ -90,7 +91,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, o
   const rate = currency === "KRW" ? 1 : valuation.domain ? valuation.domain.moneyBasis.structure.usdKrwRate : valuation.fxRate;
   const drawableValues = rate && rate > 0 ? values : [];
   const width = size.width || 460, height = size.height || 242;
-  const margin = { left: width < 420 ? 44 : 52, right: width - (width < 420 ? 44 : 48), top: detail ? 24 : 22, bottom: height - 4 };
+  const margin = { left: mobileHome ? 10 : width < 420 ? 44 : 52, right: width - (mobileHome ? 10 : width < 420 ? 44 : 48), top: mobileHome ? 7 : detail ? 24 : 22, bottom: height - 4 };
   const x = (day: string) => margin.left + axis.fraction(day) * (margin.right - margin.left);
   const records = { value: drawableValues, return: visibleReturns };
   const selected = { value: values.find(row => row.date === date), return: visibleReturns.find(row => row.date === date) };
@@ -125,7 +126,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, o
       return;
     }
     if (!hasPlot || !event.isPrimary) return;
-    touch.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    touch.current = { id: event.pointerId, x: event.clientX, y: event.clientY, started: window.performance.now() };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
   function moveInspection(event: PointerEvent<SVGSVGElement>) {
@@ -133,7 +134,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, o
     const gesture = touch.current;
     if (!gesture || gesture.id !== event.pointerId || gesture.direction === "vertical") return;
     const dx = Math.abs(event.clientX - gesture.x), dy = Math.abs(event.clientY - gesture.y);
-    if (!gesture.direction && Math.max(dx, dy) > 8) gesture.direction = dy >= dx ? "vertical" : "horizontal";
+    if (!gesture.direction && Math.max(dx, dy) > 8) gesture.direction = dy >= dx ? "vertical" : mobileHome && window.performance.now() - gesture.started < 180 ? "page" : "horizontal";
     if (gesture.direction === "horizontal") inspect(event);
   }
   function endInspection(event: PointerEvent<SVGSVGElement>) {
@@ -141,7 +142,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, o
     if (gesture?.id !== event.pointerId) return;
     touch.current = null;
     const dx = Math.abs(event.clientX - gesture.x), dy = Math.abs(event.clientY - gesture.y);
-    if (gesture.direction === "vertical" || !gesture.direction && dy > 8 && dy >= dx) return;
+    if (gesture.direction === "page" || gesture.direction === "vertical" || !gesture.direction && dy > 8 && dy >= dx) return;
     inspect(event);
     event.currentTarget.focus({ preventScroll: true });
   }
@@ -164,7 +165,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, o
       <i aria-hidden="true" />{metric === "value" ? t("평가액", "Value") : t("수익률", "Return")}
     </Button>)}
   </ChoiceGroup>;
-  return <section className={styles.history} data-v28-history={detail ? "detail" : "home"}>
+  return <section className={styles.history} data-v28-history={detail ? "detail" : "home"} data-v38-chart={mobileHome || undefined}>
     <div className={styles.heading}>
       {!detail && <h2>{t("자산의 흐름", "Value history")}</h2>}
       {controls}
@@ -247,7 +248,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, o
         {hasVisibleSeries && returnStatus && <div className={styles.seriesOverlay}>{returnStatus}</div>}
       </div>
       <div className={styles.dates} aria-hidden="true">
-        {axis.labels.map(day => <span key={day} style={{ left: 100 * x(day) / width + "%" }}>{day.slice(5).replace("-", ".")}</span>)}
+        {(mobileHome && axis.dates.length ? [...new Set([axis.dates[0], axis.dates.at(-1)!])] : axis.labels).map(day => <span key={day} style={{ left: 100 * x(day) / width + "%" }}>{day.slice(5).replace("-", ".")}</span>)}
       </div>
       {detail && series.return && available.return && (data ? <PerformanceCaption data={data} /> : <p className={styles.note}>{t("저장·복구 수익률은 기준이 다른 구간을 이어 그리지 않아요.", "Saved and reconstructed returns with different bases are shown separately.")}</p>)}
     </div>

@@ -10,6 +10,11 @@
 .conditions p { flex-basis:100%; color:var(--cairn-v2-muted); font-size:12px; line-height:1.7; margin:0; }
 .workspace :focus-visible { outline:2px solid var(--cairn-v2-brand); outline-offset:3px; }
 .result>section { padding:0; }
+@media(max-width:760px),(max-width:1024px) and (max-height:500px) and (pointer:coarse){
+ .workspace{display:flex;flex-direction:column;padding-top:8px}
+ .workspace:has(.result)>.intro{display:none}
+ .workspace .result{order:-1}
+}
 @media(max-width:699px) {
  .workspace { padding-top:16px; }
  .conditions { display:grid; grid-template-columns:minmax(0,1fr); gap:20px; }
