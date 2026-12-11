@@ -1,7 +1,7 @@
 import { resolveCurrentTenantContext } from "@/lib/auth/current-tenant-context";
 import { isSameOriginAuthRequest, readBoundedAuthBody } from "@/lib/auth/auth-request-validation";
 import { simulationPathDetails } from "@/lib/server/simulation-path-details";
-import type { SimulationPathHandle } from "@/lib/simulation-path-detail";
+import { SIMULATION_PATH_BINDING_HEADER, type SimulationPathHandle } from "@/lib/simulation-path-detail";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,6 +42,9 @@ async function processRequest(request: Request, remove = false) {
       return await deleteSharedExecution(owner, h) ? reply({ deleted: true }) : reply({ error: "not_found" }, 404);
     }
     const result = await simulationPathDetails.read(owner, h, body.pathIndex);
-    return result.ok ? reply(result.detail) : reply({ error: result.error }, result.status);
+    if (!result.ok) return reply({ error: result.error }, result.status);
+    const response = reply(result.detail);
+    response.headers.set(SIMULATION_PATH_BINDING_HEADER, h.binding);
+    return response;
   } catch { return reply({ error: "detail_unavailable" }, 503); }
 }

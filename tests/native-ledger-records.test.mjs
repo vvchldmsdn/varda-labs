@@ -18,6 +18,7 @@ const ready=()=>({state:'ready',account:{id:account,name:'A'},records:[projectNa
 
 it('projects exact fractional execution without inventing cash settlement, costs, or profit',()=>{
   const record=projectNativeLedgerRecord(row(),account);
+  assert.equal(record.assetId, asset);
   assert.equal(record.quantity,'0.010709'); assert.equal(record.unitPrice.amount,'701.263896');
   assert.deepEqual(record.amounts,[{kind:'execution',amount:'7.509835062264',currency:'USD'}]);
   assert.equal(record.settlementUnconfirmed,true); assert.equal(record.costLotCount,null);
@@ -66,6 +67,11 @@ it('reads effective corrections under owner RLS and filters the account before t
     const b=await query.readNativeLedgerRecords(tenant,peer);assert.equal(b.records.length,100);assert.equal(b.hasMore,true);assert.equal(b.complete,false);
     assert.deepEqual(await query.readNativeLedgerRecords(tenant,foreign),{state:'not_found',records:[],complete:false});
     assert.equal(calls.every(call=>call.params[0]===owner),true);
+    const editable=await query.readNativeTradeForCorrection(tenant,account,recordId);
+    assert.deepEqual(JSON.parse(JSON.stringify(editable)),{id:recordId,accountId:account,event});
+    assert.equal(await query.readNativeTradeForCorrection(tenant,peer,recordId),null);
+    assert.equal(await query.readNativeTradeForCorrection({ownerUserId:other},account,recordId),null);
+    assert.equal(await query.readNativeTradeForCorrection(tenant,account,openingId),null);
   } finally {await pg.close();}
 });
 
@@ -78,11 +84,15 @@ it('fails closed on incomplete, malformed or cross-account query evidence',async
 });
 
 it('keeps the records route read-only, private and bound to the resolved session owner',async()=>{
-  let authenticated=true,allowed=true;const calls=[];
+  let authenticated=true,allowed=true,canCorrect=false;const calls=[],editCalls=[];
   const [route]=await importWithPorts(['src/app/api/portfolio/ledger/records/route.ts'],{
     '@/lib/auth/current-session-subject':{readCurrentSessionSubject:async()=>authenticated?{state:'authenticated',provider:'credentials',providerSubject:'synthetic'}:{state:'unauthenticated'}},
     '@/lib/auth/current-tenant-context':{resolveCurrentTenantContext:async()=>({ok:true,tenantContext:tenant})},
-    '@/db/queries/native-ledger-records':{readNativeLedgerRecords:async(context,id)=>{calls.push({context,id});return allowed?ready():{state:'not_found',records:[],complete:false};}},
+    '@/lib/release-admission':{releaseOwnerAllowed:()=>canCorrect},
+    '@/db/queries/native-ledger-records':{
+      readNativeLedgerRecords:async(context,id)=>{calls.push({context,id});return allowed?ready():{state:'not_found',records:[],complete:false};},
+      readNativeTradeForCorrection:async(context,accountId,id)=>{editCalls.push({context,accountId,id});return accountId===account?{id,accountId,event}:null;},
+    },
   });
   const get=query=>route.GET(new Request('https://test.invalid/api/portfolio/ledger/records'+query));
   for(const query of ['',`?accountId=${account}&accountId=${peer}`,`?accountId=${account}&owner=${other}`,'?accountId=invalid'])assert.equal((await get(query)).status,400);
@@ -90,6 +100,14 @@ it('keeps the records route read-only, private and bound to the resolved session
   authenticated=true;const response=await get(`?accountId=${account}`);assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'private, no-store');assert.match((await response.json()).sessionKey,/^[a-f0-9]{64}$/);
   assert.deepEqual(calls,[{context:tenant,id:account}]);assert.equal(route.POST,undefined);
   allowed=false;assert.equal((await get(`?accountId=${foreign}`)).status,404);
+  const edit=`?accountId=${account}&recordId=${recordId}`;
+  assert.equal((await get(edit+'&recordId='+recordId)).status,400);
+  assert.equal((await get(edit)).status,403);assert.equal(editCalls.length,0);
+  canCorrect=true;
+  const editable=await (await get(edit)).json();
+  assert.deepEqual(editable.event,event);assert.equal(editable.id,recordId);assert.equal(editable.accountId,account);
+  assert.deepEqual(editCalls,[{context:tenant,accountId:account,id:recordId}]);
+  assert.equal((await get(`?accountId=${foreign}&recordId=${recordId}`)).status,404);
 });
 
 it('renders transaction types in both languages and retains decimal display without raw diagnostics',async()=>{

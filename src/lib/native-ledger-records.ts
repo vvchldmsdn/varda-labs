@@ -6,7 +6,7 @@ export const NATIVE_RECORD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab
 export type NativeRecordType = NativeEvent["type"] | "opening";
 export type NativeRecordAmount = NativeMoney & { kind: "amount" | "execution" | "settlement" | "fee" | "tax" | "debit" | "credit" };
 export type NativeLedgerRecord = {
-  id: string; accountId: string; type: NativeRecordType; at: string; reportedDate: string | null;
+  id: string; accountId: string; assetId?: string; type: NativeRecordType; at: string; reportedDate: string | null;
   assetName: string | null; ticker: string | null; quantity: string | null; unitPrice: NativeMoney | null;
   amounts: NativeRecordAmount[]; settlementUnconfirmed: boolean; memo: string | null;
   direction: "in" | "out" | null; ratio: { n: string; d: string } | null; costLotCount: number | null;
@@ -42,6 +42,7 @@ export function projectNativeLedgerRecord(row: NativeRecordRow, accountId: strin
   const result: NativeLedgerRecord = { id: row.id, accountId, type: event.type as NativeRecordType, at,
     reportedDate: null, assetName: row.assetName, ticker: row.ticker, quantity: null, unitPrice: null,
     amounts: [], settlementUnconfirmed: false, memo: null, direction: null, ratio: null, costLotCount: null };
+  if (typeof event.assetId === "string" && NATIVE_RECORD_ID.test(event.assetId)) result.assetId = event.assetId;
   const add = (kind: NativeRecordAmount["kind"], value: unknown) => { if (value != null) result.amounts.push({ kind, ...money(value) }); };
   switch (event.type) {
     case "opening": break;

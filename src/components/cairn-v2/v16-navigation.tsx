@@ -56,12 +56,12 @@ export function V16Navigation({ items, onDetail, onHoldings, scopeLabel, currenc
     return <Fragment key={item.label}>{link}<Link href={labHref} prefetch={false} aria-label={labLabel} title={labLabel} aria-current={researchTitle ? "page" : undefined}><FlaskConical size={16} aria-hidden="true"/><span>{labLabel}</span></Link></Fragment>;
   });
   return <>
-    <aside className={css.rail} aria-label="목적별 내비게이션">
+    <aside data-mobile-replaced="" className={css.rail} aria-label="목적별 내비게이션">
       <Link className={css.railLogo} href={items[0].href} prefetch={false} aria-label="Cairn Labs 홈"><CairnMark /></Link>
       <nav id="beta-home-navigation" aria-label="주요 메뉴">{links(false)}</nav>
       {tradeHref && <Link className={css.railTrade} href={tradeHref} prefetch={false} aria-label={t("매수·매도 기록","Record a trade")} title={t("매수·매도 기록","Record a trade")}><Banknote size={17} /></Link>}
     </aside>
-    <header className={css.topbar}>
+    <header data-mobile-replaced="" className={css.topbar}>
       <Link href={items[0].href} prefetch={false} className={css.wordmark} data-home-focus-anchor>cairn <span>labs</span></Link>
       <nav className={css.pills} aria-label="홈 바로가기">{links(true)}</nav>
       <div className={css.actions}>
@@ -70,7 +70,7 @@ export function V16Navigation({ items, onDetail, onHoldings, scopeLabel, currenc
         <CairnButton variant="bare" type="button" className={css.settings} aria-label={t("화면 설정","Display settings")} aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={e=>settings(e.currentTarget)}><Info size={17} /></CairnButton>
       </div>
     </header>
-    <section className={css.welcome}>
+    <section data-mobile-replaced="" className={css.welcome}>
       <h1>{researchTitle ?? <><span className={css.desktopTitle}>{t("나의 투자,", "My portfolio,")} <span>{t("한눈에.", "at a glance.")}</span></span><span className={css.mobileTitle}>{t("내 투자자산", "My investments")}</span></>}</h1>
       <CairnButton variant="bare" className={css.scopeButton} type="button" aria-label={scopeLabel+" · "+currency+" 조회 범위"} aria-expanded={scopeOpen} aria-haspopup="dialog" onClick={e=>scope(e.currentTarget)}>
         <Landmark size={14} /><span>{scopeLabel}</span><small>{currency}</small><ChevronDown size={12}/>

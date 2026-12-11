@@ -36,9 +36,9 @@ test('the comparison notice shows the affected publicly named trade, an explicit
   const [{ BetaLab }, { labKey }] = await importUiWithPorts([
     'src/components/cairn-v2/beta-lab.tsx', 'src/lib/cairn-v2/lab-contract.ts',
   ], {
-    'next/navigation': { useSearchParams: () => query, useRouter: () => ({ push() { throw Error('render navigated'); } }) },
+    'next/navigation': { usePathname: () => '/beta/investment-lab', useSearchParams: () => query, useRouter: () => ({ push() { throw Error('render navigated'); } }) },
     'next/link': { default: () => null },
-    '@/components/cairn-v2/beta-provider': { useBetaReadFreshness: () => null, useBetaExistingCrudAvailable: () => false },
+    '@/components/cairn-v2/beta-provider': { useBetaReadFreshness: () => null, useBetaExistingCrudAvailable: () => false, useBetaPreferences: () => ({ reduceEffects: true }) },
     '@/components/cairn-v2/beta-shell': { BetaShell: ({ children }) => children },
     '@/components/holding-analysis-recovery': { HoldingAnalysisRecovery: () => null },
     '@/components/recovery/recovery-notice': { RecoveryNotice: () => null },

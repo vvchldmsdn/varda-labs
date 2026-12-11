@@ -9,7 +9,9 @@ export function movementTone(value: number | null) {
   return value === null ? "unknown" : value > 0 ? "positive" : value < 0 ? "negative" : "neutral";
 }
 export type HistoryPoint = BetaView["history"][number];
-export type HistoryPeriod = "1M" | "3M" | "6M" | "ALL";
+export const historyPeriods = ["1M", "3M", "6M", "1Y", "ALL"] as const;
+export type HistoryPeriod = typeof historyPeriods[number];
+export const isHistoryPeriod = (value: string): value is HistoryPeriod => historyPeriods.some(period => period === value);
 const day = (date: string) => Date.parse(date + "T00:00:00Z") / 86400000;
 // Inclusive calendar window anchored to the latest recorded date, not today.
 // Subtract calendar months, clamping the day to the target month's last day.
@@ -21,7 +23,7 @@ export function historyRows(view: BetaView, period: HistoryPeriod) {
 }
 export function historyWindowStart(endDate: string, period: Exclude<HistoryPeriod, "ALL">) {
   const end = new Date(endDate + "T00:00:00Z");
-  const months = period === "1M" ? 1 : period === "3M" ? 3 : 6;
+  const months = { "1M": 1, "3M": 3, "6M": 6, "1Y": 12 }[period];
   const lastDay = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - months + 1, 0)).getUTCDate();
   return new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - months, Math.min(end.getUTCDate(), lastDay))).toISOString().slice(0, 10);
 }

@@ -3,7 +3,8 @@ import type {ReadOnlyTenantSimulationOwnerResearchResult} from '../../db/queries
 import {PRIVATE_OWNER_RAW_HISTORY_POLICY} from '../simulation-private-owner-raw-history';
 import type {PrivateOwnerRawHistoryResult} from '../shared-domain/simulation-private-owner-raw-history';
 import type {SimulationPriceFrontier} from '../shared-domain/market-data/kis-history-finalization';
-export type SimulationResearchResult=Pick<ReadOnlyTenantSimulationOwnerResearchResult,'inputPreflight'|'execution'> & {priceFrontier?:SimulationPriceFrontier|null;pricePolicy?:PrivateOwnerRawHistoryResult['policy'];historyRecovery?:{requestedEndServiceDate:string;verifiedEndServiceDate:string}|null};
+import type {SimulationPathHandle,SimulationPathDetailNotice} from '../simulation-path-detail';
+export type SimulationResearchResult=Pick<ReadOnlyTenantSimulationOwnerResearchResult,'inputPreflight'|'execution'> & {priceFrontier?:SimulationPriceFrontier|null;pricePolicy?:PrivateOwnerRawHistoryResult['policy'];historyRecovery?:{requestedEndServiceDate:string;verifiedEndServiceDate:string}|null;pathDetail?:SimulationPathHandle;pathDetailNotice?:SimulationPathDetailNotice};
 // Exact public evidence fields only; raw rows, internal owners, and auxiliary research never cross this boundary.
 function evidence(value:unknown,keys:readonly string[]) {
  const o=value && typeof value==='object'?value as Record<string,unknown>:{};
@@ -12,6 +13,8 @@ function evidence(value:unknown,keys:readonly string[]) {
 export function adaptOwnerResearch(read:SimulationResearchResult) {
  const p=read.inputPreflight,e=read.execution;
  return {
+  ...(read.pathDetail && {pathDetail:read.pathDetail}),
+  ...(read.pathDetailNotice && {pathDetailNotice:read.pathDetailNotice}),
   candidate:{status:p.status,policy:p.policy,summary:p.summary,blockers:p.blockers,identityGaps:p.identityGaps,valuationGaps:p.valuationGaps,evidenceSummary:p.evidenceSummary,requestedEndServiceDate:p.requestedEndServiceDate,historicalPriceBasis:p.historicalPriceBasis,corporateActionAdjustment:p.corporateActionAdjustment,distributionAdjustment:p.distributionAdjustment,
    instruments:p.instruments.map(r=>({instrumentKey:r.instrumentKey,accounts:r.accounts,name:r.name,ticker:r.ticker,market:r.market,currency:r.currency,classification:r.classification,currentValueKrw:r.currentValueKrw,weightBps:r.weightBps,historicalStatus:r.historicalStatus,admissionStatus:r.admissionStatus,storedCoverage:evidence(r.storedCoverage,['status','readyReturnCount','requiredReturnCount','reasons']),provenance:evidence(r.provenance,['status','priceBasis','adjustment','storedRowCount','rawCloseRowCount','qualifiedRowCount','sourceDateFrom','sourceDateTo','sources','providerSymbols','providerExchanges','issues'])}))},
   execution:{status:e.status,reason:e.reason,policy:e.policy,source:e.source,endSelection:e.endSelection,coverage:e.coverage,instruments:e.instruments,executionWeights:e.executionWeights,assumptions:e.assumptions,terminal:e.terminal,bands:e.bands,samplePaths:e.samplePaths,displayPaths:e.displayPaths},

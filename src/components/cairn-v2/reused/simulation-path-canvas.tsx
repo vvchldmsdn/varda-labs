@@ -11,13 +11,14 @@ import styles from "./simulation-path-chart.module.css";
 
 /** A single bitmap for the complete ensemble; pointer movement only changes the SVG overlay. */
 export const SimulationPathCanvas = memo(function SimulationPathCanvas({
-  source, width, height, x, y,
+  source, width, height, x, y, neutralPaths = false,
 }: {
   source: SimulationFanPathSource;
   width: number;
   height: number;
   x: (step: number) => number;
   y: (value: number) => number;
+  neutralPaths?: boolean;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -37,12 +38,15 @@ export const SimulationPathCanvas = memo(function SimulationPathCanvas({
       const negative = tokens.getPropertyValue("--negative").trim() || "#648bb0";
       const neutral = tokens.getPropertyValue("--muted").trim() || "#777777";
       const count = simulationFanPathCount(source);
-      context.globalAlpha = count > 100 ? 0.14 : count >= 40 ? 0.24 : 0.38;
+      context.globalAlpha = neutralPaths ? Math.min(.18, 3 / Math.sqrt(count)) : count > 100 ? 0.14 : count >= 40 ? 0.24 : 0.38;
       context.lineWidth = count >= 40 ? 0.8 : 0.9;
       context.lineJoin = "round";
       for (let path = 0; path < count; path += 1) {
-        const terminal = nearestSimulationFanPathPoint(source, path, Number.MAX_SAFE_INTEGER)?.indexValue ?? 100;
-        context.strokeStyle = terminal > 102 ? positive : terminal < 98 ? negative : neutral;
+        if (neutralPaths) context.strokeStyle = negative;
+        else {
+          const terminal = nearestSimulationFanPathPoint(source, path, Number.MAX_SAFE_INTEGER)?.indexValue ?? 100;
+          context.strokeStyle = terminal > 102 ? positive : terminal < 98 ? negative : neutral;
+        }
         context.beginPath();
         let started = false;
         forEachSimulationFanPathPoint(source, path, (step, value) => {
@@ -61,6 +65,8 @@ export const SimulationPathCanvas = memo(function SimulationPathCanvas({
     // React state does not own theme changes or moving a window between different-DPR screens.
     const observer = new MutationObserver(schedule);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme"] });
+    const themeRoot = canvas.closest("[data-home-theme]");
+    if (themeRoot) observer.observe(themeRoot, { attributes: true, attributeFilter: ["data-home-theme"] });
     const colorScheme = window.matchMedia("(prefers-color-scheme: dark)");
     colorScheme.addEventListener("change", schedule);
     window.addEventListener("resize", schedule);
@@ -70,6 +76,6 @@ export const SimulationPathCanvas = memo(function SimulationPathCanvas({
       colorScheme.removeEventListener("change", schedule);
       window.removeEventListener("resize", schedule);
     };
-  }, [source, width, height, x, y]);
+  }, [source, width, height, x, y, neutralPaths]);
   return <canvas ref={ref} className={styles.canvas} aria-hidden="true" data-simulation-path-canvas data-rendered-path-count={simulationFanPathCount(source)} />;
 });

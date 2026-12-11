@@ -17,6 +17,19 @@ it('refreshes a visible return chart after the Korean close with a bounded late-
   assert.equal(next('2026-11-24T07:05:00+09:00', false), '2026-11-24T15:00:00.000Z');
 });
 
+it('selects a calendar year ending on the last recorded day, including through a leap year', async () => {
+  const [history, returns] = await importUiWithPorts(['src/lib/cairn-v2/read-presentation.ts', 'src/lib/cairn-v2/history-return.ts'], {});
+  const dates = ['2022-10-01','2023-02-27','2023-02-28','2023-08-20','2024-02-29'];
+  const view = {history:dates.map(date => ({date}))};
+  assert.deepEqual(history.historyRows(view, '1Y').map(row => row.date), dates.slice(2));
+  assert.deepEqual(history.historyRows(view, 'ALL').map(row => row.date), dates);
+  assert.equal(history.historyWindowStart('2026-02-28','1Y'), '2025-02-28');
+  const context = {mode:'domain',scope:'account:owned',currency:'KRW',fixture:'standard'};
+  const hint = {period:'1Y',metric:'return'};
+  const url = new URL(returns.historyDisplayReturnHref(context, hint), 'https://example.invalid');
+  assert.equal(returns.parseHistoryDisplayReturn(url.searchParams, context).period, '1Y');
+});
+
 it('zooms the cumulative return without rebasing or joining an unverified interval', async () => {
   const [ui] = await importUiWithPorts(['src/components/cairn-v2/home-performance.tsx'], {
     '@/components/cairn-v2/beta-provider': {useBetaPreferences: () => null},
@@ -29,7 +42,7 @@ it('zooms the cumulative return without rebasing or joining an unverified interv
     {date:end,segment:start,dailyReturnPct:1,returnPct:11.1,liveAsOf:'2026-11-23T05:00:00Z'},
   ],gaps:[{start:'2026-09-14',end:'2026-09-14',reason:'trade'},
     {start:'2026-10-19',end:'2026-10-24',reason:'valuation'}]};
-  for(const period of ['1M','3M','6M','ALL']) {
+  for(const period of ['1M','3M','6M','1Y','ALL']) {
     const visible=ui.visiblePerformance(data,period);
     assert.equal(visible.points.at(-1), data.points.at(-1));
     assert.equal(visible.points.at(-1).segment,start);

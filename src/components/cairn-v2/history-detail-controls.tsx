@@ -2,6 +2,8 @@
 import { Button as CairnButton, ChoiceGroup } from "@/components/cairn-ui";
 
 import { useBetaPreferences } from "./beta-provider";
+import { historyPeriods } from "@/lib/cairn-v2/read-presentation";
+import { useV38Mobile } from "./use-v38-mobile";
 import { useI18n } from "@/components/i18n/locale-provider";
 
 /** Existing home/detail controls; state ownership and button semantics are unchanged. */
@@ -21,11 +23,16 @@ export function MetricControls({ compact = false, impactActive = false, onImpact
   </ChoiceGroup>;
 }
 
-export function PeriodControls() {
+export function PeriodControls({ detail = false }: { detail?: boolean } = {}) {
   const { period, setPeriod } = useBetaPreferences();
-  return <ChoiceGroup appearance="segmented" label="조회 기간">
-    {(["1M", "3M", "6M", "ALL"] as const).map(option => <CairnButton variant="bare" key={option} type="button" aria-pressed={option === period} onClick={() => setPeriod(option)}>
-      {{ "1M":"1개월", "3M":"3개월", "6M":"6개월", "ALL":"전체" }[option]}
+  const { t } = useI18n();
+  const mobile = useV38Mobile();
+  // Preserve the active selection when rotating or restoring a historical date.
+  const options = historyPeriods.filter(option => option === period || option !== (mobile ? "ALL" : "1Y"));
+  const labels = { "1M": t("1개월", "1M"), "3M": t("3개월", "3M"), "6M": t("6개월", "6M"), "1Y": t("1년", "1Y"), "ALL": t("전체", "All") };
+  return <ChoiceGroup appearance="segmented" label={detail ? t("히스토리 기간", "History period") : t("조회 기간", "Date range")}>
+    {options.map(option => <CairnButton variant={detail ? "selection" : "bare"} key={option} type="button" aria-pressed={option === period} onClick={() => setPeriod(option)}>
+      {labels[option]}
     </CairnButton>)}
   </ChoiceGroup>;
 }

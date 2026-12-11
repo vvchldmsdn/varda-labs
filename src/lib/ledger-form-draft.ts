@@ -22,7 +22,7 @@ export function editLedgerDraft(fields: Fields, kind: string, name: string, valu
   const beforeCurrency = beforeCash ? fields.settlementCurrency || assetCurrency : assetCurrency;
   const afterCurrency = afterCash ? next.settlementCurrency || assetCurrency : assetCurrency;
   if (beforeCurrency !== afterCurrency) {
-    next = { ...next, fee: "", tax: "", costsReset: "yes" };
+    next = { ...next, fee: "", tax: "", feeCurrency: "", taxCurrency: "", costsReset: "yes" };
   }
   return next;
 }

@@ -11,6 +11,8 @@ import { V16InvestmentDraftProvider } from "./v16-investment-draft";
 import { DailyCards, PerformanceStrip, StructureCard } from "./v16-home-summary";
 import { HomeHoldings, MobileHomeHoldings, MobileHoldingsDialog } from "./v16-home-holdings";
 import v16 from "./v16-home.module.css";
+import { MobileHome } from "./v38-mobile-home";
+import { useV38Mobile } from "./use-v38-mobile";
 import { HomeFlow } from "./v16-home-flow";
 
 import { V16InvestmentCard } from "./v16-investment-card";
@@ -55,6 +57,7 @@ export function BetaHome({
 }) {
   const { t } = useI18n();
   const [context, setContext] = useBetaContext(initialContext);
+  const mobile = useV38Mobile();
   const { selected, setSelected, period, metric } = useBetaPreferences();
   const [series, setSeries] = useState<HistorySeries>(() => metric === "return" ? { value:false, return:true } : initialHistorySeries);
   const toggleSeries = (name: keyof HistorySeries) => setSeries(current => toggleHistorySeries(current, name));
@@ -63,14 +66,15 @@ export function BetaHome({
   function openHoldings(trigger: HTMLElement) {
     setHoldingsOrigin({ trigger, rect: trigger.getBoundingClientRect() });
   }
-  const needsFullHistory = period === "ALL" || expanded?.kind === "history" ||
+  const longWindow = period === "ALL" || period === "1Y";
+  const needsFullHistory = longWindow || expanded?.kind === "history" ||
     (series.return || metric === "return") && !context.scope.startsWith("portfolio:");
   const base = useBetaView(context, read, true);
   const history = useHomeHistoryRead(base, read, context, needsFullHistory);
   const view = history.view;
   // Keep the already-authorized recent plot while the evidence for a full return
   // curve is loading. An authorization failure must still hide it.
-  const chartView = period !== "ALL" && !history.error && view.domain?.historyState === "loading" ? base : view;
+  const chartView = !longWindow && !history.error && view.domain?.historyState === "loading" ? base : view;
   const originalValue = currentHistoryValuation(view, context.currency);
   const composition = view.domain?.currentValuePresentation ? originalCurrentComposition(view.domain.currentValuePresentation, context.currency) : null;
   const compositionRequested = !!view.domain?.currentValuePresentation;
@@ -99,9 +103,10 @@ export function BetaHome({
       return;
     }
     if (location.hash !== '#beta-contribution') return;
-    const card = document.getElementById('beta-contribution');
+    const card = document.querySelector<HTMLElement>('[data-v38-mobile-home] [data-mobile-calculate]')?.getClientRects().length
+      ? document.getElementById('beta-mobile-contribution') : document.getElementById('beta-contribution');
     if (!card) return;
-    const trigger = card.querySelector<HTMLElement>('button[type="submit"]:enabled') ?? card;
+    const trigger = card.querySelector<HTMLElement>('button[type="submit"]:enabled, [data-mobile-calculate]') ?? card;
     const saved = parseContributionInput(context.cashAmountKrw);
     trigger.focus({ preventScroll: true });
     open("contribution", trigger, undefined, saved.state === "ready" ? String(saved.amount) : undefined);
@@ -124,6 +129,13 @@ export function BetaHome({
     change: context.currency === "KRW" && todayReturn != null
       ? `${t("오늘", "Today")} ${todayReturn > 0 ? "+" : ""}${todayReturn.toFixed(2)}%` : null,
   };
+  const historyChart = (mobileHome: boolean) => <>
+      <V28History mobileHome={mobileHome} view={chartView} currency={context.currency} series={series} onToggle={toggleSeries} onExpand={button => open("history", button)} />
+            {history.error && <CairnStatus as="div" role="status">
+                <p>{history.error === 'session' ? t("계좌 연결이 바뀌었어요. 화면을 새로고침해 주세요.", "Account connection changed. Refresh to continue.") : t("전체 이력을 불러오지 못했어요.", "Could not load the full history.")}</p>
+                <CairnButton type="button" variant="bare" onClick={() => history.error === 'session' ? window.location.reload() : history.retry()}>{history.error === 'session' ? t("새로고침", "Refresh") : t("다시 조회", "Try again")}</CairnButton>
+            </CairnStatus>}
+    </>;
   return (
     <BetaShell context={context} setContext={setContext} readView={view} homeSummary={homeSummary} onHomeDetail={open} onHomeHoldings={openHoldings}>
       <ContributionOrderProvider key={JSON.stringify([context.mode, context.scope, context.currency, read?.displayBinding])}
@@ -134,8 +146,12 @@ export function BetaHome({
       <HomeImpactProvider read={view.domain?.heatmap} review={view.domain?.accountHistoryReview} reviewed={view.domain?.reviewedDailyImpact}>
       <HomePerformanceProvider view={view} context={context} read={read} showReturn={series.return}>
 
-      <V16InvestmentDraftProvider key={context.scope + ":" + context.currency} committed={context.cashAmountKrw}>
-      <div className={v16.dashboard}>
+      <V16InvestmentDraftProvider key={context.scope + ":" + context.currency} committed={context.cashAmountKrw ?? (mobile && context.mode !== "domain" ? "1000000" : undefined)}>
+      {mobile !== false && <MobileHome key={context.mode+":"+context.scope+":"+context.currency} view={view} currency={context.currency} composition={composition} context={context} read={read}
+        amount={formattedValue} unit={unit} balance={homeSummary.balance}
+        partial={!!originalValue && !originalValue.complete && originalValue.amount !== null || !originalValue && view.domain?.valueState==="partial"}
+        history={historyChart(true)} open={open} onAllHoldings={openHoldings} onCalculate={calculateContribution}/>}
+      {mobile !== true && <div className={v16.dashboard} data-desktop-home>
         <section className={v16.overview} aria-label={t("자산 요약", "Portfolio overview")}>
           <div className={v16.wealth}>
             <Card onOpen={open} kind="value" className={v16.value} controls={<Wallet aria-hidden/>}>
@@ -178,11 +194,7 @@ export function BetaHome({
             </div>
           </div>
           <div className={v16.column} data-beta-card="history">
-            <V28History view={chartView} currency={context.currency} series={series} onToggle={toggleSeries} onExpand={button => open("history", button)} />
-            {history.error && <CairnStatus as="div" role="status">
-                <p>{history.error === 'session' ? t("계좌 연결이 바뀌었어요. 화면을 새로고침해 주세요.", "Account connection changed. Refresh to continue.") : t("전체 이력을 불러오지 못했어요.", "Could not load the full history.")}</p>
-                <CairnButton type="button" variant="bare" onClick={() => history.error === 'session' ? window.location.reload() : history.retry()}>{history.error === 'session' ? t("새로고침", "Refresh") : t("다시 조회", "Try again")}</CairnButton>
-            </CairnStatus>}
+            {historyChart(false)}
           </div>
         </section>
         <section className={v16.flow} data-beta-card="heatmap" aria-label={t("홈 종목 흐름", "Holding performance preview")}>
@@ -192,7 +204,7 @@ export function BetaHome({
         </section>
         <div className={v16.desktopHoldings}><HomeHoldings key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition}/></div>
         <div className={v16.mobileOnly}><MobileHomeHoldings key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition} onOpen={open} onAllHoldings={openHoldings}/></div>
-      </div>
+      </div>}
       {holdingsOrigin && <MobileHoldingsDialog key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition} origin={holdingsOrigin} onClosed={() => setHoldingsOrigin(null)}/>}
       {expanded && (
         <BetaDialog homeMotion v16 drawerKind={expanded.kind}
@@ -201,6 +213,7 @@ export function BetaHome({
           origin={expanded.origin}
           onClosed={() => setExpanded(null)}
         >
+          {mobile && expanded.kind==="value" && <PerformanceStrip view={view} currency={context.currency} context={context}/>}
           {expanded.kind === "history" && history.error ? <CairnStatus as="div" role="status">
             <p>{history.error === 'session' ? t("계좌 연결이 바뀌었어요. 화면을 새로고침해 주세요.", "Account connection changed. Refresh to continue.") : t("전체 이력을 불러오지 못했어요.", "Could not load the full history.")}</p>
             <CairnButton type="button" variant="secondary" onClick={() => history.error === 'session' ? window.location.reload() : history.retry()}>{history.error === 'session' ? t("새로고침", "Refresh") : t("다시 조회", "Try again")}</CairnButton>

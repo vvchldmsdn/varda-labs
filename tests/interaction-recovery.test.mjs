@@ -263,3 +263,34 @@ test('simulation Escape clears inspection once and preserves keyboard focus befo
   const first=event();slider().props.onKeyDown(first);assert.equal(first.prevented,true);assert.equal(first.stopped,true);
   const second=event();slider().props.onKeyDown(second);assert.equal(second.prevented,false);assert.equal(second.stopped,false);
 });
+
+test('beta expanded chart shares path, step and unit with the original graph and inspects the saved path ID',async()=>{
+  const h=hooks();
+  const [ui]=await importUiWithPorts(['src/components/cairn-v2/reused/simulation-fan-explorer.tsx'],{...i18n,react:h.react});
+  const execution={id:'run-A',name:'Test',assumptions:{horizon:2},bands:[
+    {stepIndex:0,p10:100,p50:100,p90:100},{stepIndex:1,p10:98,p50:101,p90:104},{stepIndex:2,p10:97,p50:102,p90:106}],
+    samplePaths:[{pathIndex:49,points:[100,101,102].map((indexValue,stepIndex)=>({stepIndex,indexValue}))}]};
+  const handle={executionId:'persisted-A',model:'bootstrap'};
+  const rows=()=>{h.begin();return walk(ui.SimulationFanExplorer({execution,pathDetail:handle,large:true,initialMode:'paths'}));};
+  const chart=()=>rows().find(row=>row.type==='svg'&&row.props.role==='slider');
+  const key=value=>({key:value,preventDefault(){},stopPropagation(){}});
+  chart().props.onKeyDown(key('Home'));
+  chart().props.onKeyDown(key('ArrowDown'));
+  chart().props.onKeyDown(key('ArrowRight'));
+  const unit=()=>rows().find(row=>row.type==='button'&&text(row)==='수익률');
+  unit().props.onClick();
+  rows().find(row=>row.props['aria-label']==='시뮬레이션 그래프 가로로 확대').props.onClick({currentTarget:{}});
+  const expanded=()=>rows().find(row=>row.type?.name==='SimulationLandscape');
+  const point=()=>walk(expanded().props.inspector).find(row=>row.type?.name==='SimulationPointDetail');
+  assert.deepEqual(point().props,{handle,notice:undefined,pathIndex:49,step:1,indexValue:101});
+  assert.equal(unit().props['aria-pressed'],true);
+  chart().props.onKeyDown(key('End'));
+  assert.equal(point().props.step,2);
+  expanded().props.onToggle();
+  assert.equal(expanded().props.inspector,false);
+  expanded().props.onClose();
+  assert.equal(expanded(),undefined);
+  assert.equal(chart().props['aria-valuenow'],2);
+  assert.equal(unit().props['aria-pressed'],true);
+  assert.equal(rows().find(row=>row.props['data-selected-simulation-path']!==undefined).props['data-selected-simulation-path'],49);
+});

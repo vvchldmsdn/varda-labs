@@ -6,6 +6,9 @@ import {readBetaSimulation} from './simulation-service';
 import {canonicalBetaReadEpoch} from './read-freshness';
 import {getReadOnlyBetaTenantSimulationResearch} from './simulation-shared-research';
 import {displayBindingForScopes} from './display-session';
+import {sharedExecutionOwnerEnabled} from '@/lib/simulation-execution-availability';
+import {bootstrapPathSnapshot} from '@/lib/simulation-path-snapshot';
+import {registerTenantSimulationPath} from '@/lib/server/simulation-path-details';
 export async function getBetaSimulationRead(params:Record<string,string|string[]|undefined>,expectedBinding?:string) {
  const readReceipt=randomUUID(),readEpoch=canonicalBetaReadEpoch(params._betaRead);
  let displayBinding:string|undefined;
@@ -17,7 +20,17 @@ export async function getBetaSimulationRead(params:Record<string,string|string[]
   }
   return result;
  }};
- const read=await readBetaSimulation(params,{...common,admission:'tenant_owned_shared_history',research:getReadOnlyBetaTenantSimulationResearch});
+ const read=await readBetaSimulation(params,{...common,admission:'tenant_owned_shared_history',research:async options=>{
+  const enabled=sharedExecutionOwnerEnabled(process.env,options.tenantContext.ownerUserId);
+  const research=await getReadOnlyBetaTenantSimulationResearch(options,enabled);
+  if(research.execution.status!=='ready')return research;
+  if(!enabled)return {...research,pathDetailNotice:'disabled'};
+  try {
+   const snapshot=bootstrapPathSnapshot(research.execution,research.preparedPaths);
+   const registration=await registerTenantSimulationPath(options.tenantContext,snapshot);
+   return {...research,pathDetail:registration.handle,pathDetailNotice:registration.notice};
+  } catch {return {...research,pathDetailNotice:'storage'};}
+ }});
  // No shared/global result cache. Receipt binds this authorized request and its exact public result.
  return {...read,readReceipt,readEpoch,displayBinding,resultIdentity:read.model?createHash('sha256').update(JSON.stringify([readReceipt,readEpoch,read.context,read.model])).digest('hex'):undefined};
 }

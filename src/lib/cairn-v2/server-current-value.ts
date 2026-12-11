@@ -8,6 +8,7 @@ import type { PortfolioAnalysisScope } from "@/lib/portfolio-analysis-scope";
 import type { TenantContext } from "@/lib/session-resolver-contract";
 import type { Currency } from "@/lib/money";
 import type { OriginalCurrentValuePresentation } from "./current-value-presentation";
+import { normalizeTradeRecordHint } from "../trade-record-intent";
 import type { InvestmentReturn } from "./investment-return";
 
 /** Mirror the original home presentation choice after session/scope admission.
@@ -21,5 +22,9 @@ export async function readOriginalCurrentValue({tenantContext,scope,currency,das
     return {kind:"tracked",evidence,reports};
   }
   return {kind:"legacy",data:{generatedAt:dashboard.generatedAt,totalValueKrw:dashboard.totalValueKrw,usdKrwRate:dashboard.usdKrwRate,fxBasis:dashboardFxBasis(dashboard),investmentReturn:dashboard.investmentReturn,
-    holdings:dashboard.holdings.map(({name,ticker,account,market,currency,quantity,currentPrice,currentWeight,assetType,groupName,valueKrw,priceAsOf,priceFetchedAt,priceSource})=>({name,ticker,account,market,currency,quantity,currentPrice,currentWeight,assetType,groupName,valueKrw,priceAsOf,priceFetchedAt,priceSource}))}};
+    holdings:dashboard.holdings.map(({id,accountId,name,ticker,account,market,currency,quantity,currentPrice,currentWeight,assetType,groupName,valueKrw,priceAsOf,priceFetchedAt,priceSource})=>{
+      const link = normalizeTradeRecordHint({accountId,assetId:id});
+      return {...(link.accountId && link.assetId ? {accountId:link.accountId,id:link.assetId} : {}),
+        name,ticker,account,market,currency,quantity,currentPrice,currentWeight,assetType,groupName,valueKrw,priceAsOf,priceFetchedAt,priceSource};
+    })}};
 }

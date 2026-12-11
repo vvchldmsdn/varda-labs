@@ -13,6 +13,9 @@ import { betaHref, betaReadHref } from '@/lib/cairn-v2/navigation';
 import {useLayoutEffect,useTransition} from 'react';
 import {useRouter,useSearchParams} from 'next/navigation';
 import {BetaShell} from './beta-shell';
+import {MobileResearchTabs} from './mobile-research-tabs';
+import {ResearchDisclosure} from './research-disclosure';
+import {useV38Mobile} from './use-v38-mobile';
 import {useBetaReadFreshness,useBetaExistingCrudAvailable} from './beta-provider';
 import {LabComparisonResult} from './lab-comparison-result';
 import {ObservedHistoryChart} from './reused/lab-observed-chart';
@@ -22,6 +25,7 @@ import {labPeriodReason,labBlockerLabel,labFundingLabel} from './lab-presentatio
 import styles from './lab.module.css';
 export function BetaLab({read}:{read:LabRead}){
  const crudAvailable=useBetaExistingCrudAvailable();
+ const mobile=useV38Mobile();
  const router=useRouter(),search=useSearchParams(),freshness=useBetaReadFreshness(),p=labParams(new URLSearchParams(search.toString())),context=labContext(p),key=labKey(p);
  const [pending,startTransition]=useTransition();
  const initial:LabPeriodDraft={version:1,scope:context.scope,currency:context.currency,baseStart:typeof p.start==='string'?p.start:'',baseEnd:typeof p.end==='string'?p.end:'',start:typeof p.start==='string'?p.start:'',end:typeof p.end==='string'?p.end:''};
@@ -35,15 +39,16 @@ export function BetaLab({read}:{read:LabRead}){
  const shell=blankDomainView(visible.state==='unauthorized'?'unauthorized':visible.state==='loading'?'loading':'ready',visible.message);shell.domain!.scopes=visible.scopes;
  const scopeLabel=visible.scopes.find(s=>s.key===context.scope)?.label??'현재 조회 범위';
  return <BetaShell workspace="lab" context={context} setContext={next=>startTransition(()=>router.push(labHref(next,{...p,run:undefined},freshness?.store.pendingEpoch()),{scroll:false}))} readView={shell} originalPath="/investment-lab">
+ <MobileResearchTabs context={context} screen="past"/>
  <section className={styles.workspace} id="lab-comparison" data-lab-state={dirty?'dirty':visible.state}>
   <header className={styles.heading}><h2>KODEX 200을 샀다면?</h2><p>같은 기간 · 같은 매매 금액 · KRW</p></header>
-  <DraftPreservationNotice visible={draftNotPreserved} /><details className={styles.period} open={!ready || undefined}><summary>비교 기간 변경</summary><CairnForm className={styles.conditions} onSubmit={e=>{e.preventDefault();nav({...p,start:values.start||undefined,end:values.end||undefined,run:'1'})}}>
+  <DraftPreservationNotice visible={draftNotPreserved} /><ResearchDisclosure title="비교할 기간" caption="같은 자금 흐름" conditions><details className={styles.period} open={mobile || !ready || undefined}><summary>비교 기간 변경</summary><CairnForm className={styles.conditions} onSubmit={e=>{e.preventDefault();nav({...p,start:values.start||undefined,end:values.end||undefined,run:'1'})}}>
    <CairnField>시작일<CairnInput aria-label="과거 비교 시작일" type="date" value={values.start} onChange={e=>setDraft({...values,start:e.target.value})}/></CairnField>
    <CairnField>종료일<CairnInput aria-label="과거 비교 종료일" type="date" value={values.end} onChange={e=>setDraft({...values,end:e.target.value})}/></CairnField>
    <CairnButton variant="primary" className={styles.primary} type="submit" disabled={pending}>{pending?'비교 확인 중…':'과거 비교 실행'}</CairnButton>
    <CairnButton variant="secondary" type="button" disabled={pending} onClick={()=>{nav({...p,start:undefined,end:undefined,run:undefined})}}>기본 기간 선택</CairnButton>
   </CairnForm>
-  <p className={styles.note}>날짜를 비우면 비교 가능한 기본 기간을 사용해요.</p></details>
+  <p className={styles.note}>날짜를 비우면 비교 가능한 기본 기간을 사용해요.</p></details></ResearchDisclosure>
   {model?.defaultContext && <LabDefaultNote context={model.defaultContext} period={model.period} />}
   {(dirty||visible.state!=="ready")&&<CairnStatus as="p" role="status" className={styles.status}>{dirty?'새 기간으로 비교해 주세요.':visible.message}</CairnStatus>}
 
@@ -53,7 +58,7 @@ export function BetaLab({read}:{read:LabRead}){
   {model&&<>
    {ready&&c?.rows.length?<LabComparisonResult key={key} rows={c.rows} />:model.observedHistory.segments.length>0?<div className={`${styles.chart} ${styles.observedChart}`} tabIndex={0} role="region" aria-label="분절된 저장 관측 이력"><ObservedHistoryChart segments={model.observedHistory.segments}/></div>:<p className={styles.empty}>비교할 평가 기록이 아직 없어요.</p>}
 
-   <details className={styles.evidence}><summary>비교 기간과 포함 범위</summary><dl className={styles.context}>
+   <ResearchDisclosure title="차이와 매매 일정" caption="두 선택의 기록"><details className={styles.evidence}><summary>비교 기간과 포함 범위</summary><dl className={styles.context}>
     <div><dt>요청 기간</dt><dd className={styles.dateRange}><span>{model.period.requestedStartServiceDate??'기본'}</span> ~ <span>{model.period.requestedEndServiceDate??'기본'}</span></dd></div>
     <div><dt>{model.tradeEvidence?.blocked.length?'검토 기간':'허용 기간'}</dt><dd className={styles.dateRange}><span>{model.period.selectedStartServiceDate??(ready?c?.summary?.startServiceDate:null)??'—'}</span> ~ <span>{model.period.selectedEndServiceDate??(ready?c?.summary?.endServiceDate:null)??'—'}</span></dd></div>
     <div><dt>포함 범위</dt><dd>{scopeLabel} · {model.scopeEvidence.includedAccountCodes.length}계좌</dd></div>
@@ -73,7 +78,7 @@ export function BetaLab({read}:{read:LabRead}){
     <div className={styles.tableScroll} tabIndex={0} role="region" aria-label="비교일별 근거 표"><table><thead><tr><th>비교일</th><th>가격 관측일</th><th>실제 KRW</th><th>가상 KRW</th><th>차액 KRW</th><th>가격 유지 일수</th><th>체결 대기</th></tr></thead><tbody>{(ready?c?.rows:[])?.map(r=><tr key={r.serviceDate}><td>{r.serviceDate}</td><td>{r.valuationPriceDate}</td><td>{labNumber(r.actualMarketValueKrw)}</td><td>{labNumber(r.scenarioMarketValueKrw)}</td><td>{labNumber(r.differenceKrw)}</td><td>{r.valuationCarryDays}</td><td>{r.hasPendingExecution?'있음':'없음'}</td></tr>)}</tbody></table></div>
     <p>수익률은 차액과 다릅니다. 원본 추정 수익률 상태 {c?.returns?.status??'근거 없음'} · 계산 단위 비율(1 = 100%): 실제 {labNumber(ready?c?.returns?.actualReturn:null)}, 가상 {labNumber(ready?c?.returns?.scenarioReturn:null)}.</p>
     <details><summary>{model.tradeEvidence?.blocked.length?'상태·출처 상세':'원본 상태·출처 상세'}</summary><pre>{JSON.stringify({scopeEvidence:model.scopeEvidence,period:model.period,scenario:c?.scenario,coverage:c?.coverage,source:c?.sourceAuthority,blockers:c?.blockers,observed:model.observedHistory,funding:model.funding,fount:model.fount,returns:c?.returns},null,2)}</pre></details>
-   </details>
+   </details></ResearchDisclosure>
   </>}
   <ActionGroup label="다른 관점으로 살펴보기"><Link href={betaReadHref(betaHref("/beta/simulation",context),freshness?.store.pendingEpoch())}><ActionContent title="여러 시장 경로도 살펴볼까요?" description="현재 구성의 가상 시뮬레이션" /></Link></ActionGroup>
  </section></BetaShell>;

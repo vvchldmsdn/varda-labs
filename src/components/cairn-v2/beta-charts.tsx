@@ -19,7 +19,7 @@ import { alignedRanges, CompactImpactBasis, ImpactLegend, ImpactBars, useHomeImp
 import { HomeHistoryTooltip } from "./home-history-tooltip";
 import { PerformanceCaption, PerformanceStatus, usePeriodPerformance } from "./home-performance";
 
-import { historyRows, historyAxis, historyComparison, readStateText } from "@/lib/cairn-v2/read-presentation";
+import { historyRows, historyAxis, historyComparison, historyWindowStart, readStateText } from "@/lib/cairn-v2/read-presentation";
 import { percentOrNull } from "@/lib/portfolio-math";
 export { historyRows } from "@/lib/cairn-v2/read-presentation";
 const ReturnTimelineChart = dynamic(
@@ -81,7 +81,7 @@ export function HistoryChart({
         }))}
         curve={inputView.domain.recoveredReturn}
         compact={compact}
-        rangeDays={period === "ALL" ? undefined : period === "1M" ? 31 : period === "3M" ? 92 : 183}
+        windowStart={period === "ALL" ? undefined : end => historyWindowStart(end, period)}
         selectedDate={historyDate}
         onSelect={setHistoryDate}
       />

@@ -9,6 +9,9 @@ import { useLayoutEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { betaHref } from '@/lib/cairn-v2/navigation';
 import { BetaShell } from "./beta-shell";
+import { MobileResearchTabs } from "./mobile-research-tabs";
+import { ResearchDisclosure } from "./research-disclosure";
+import { useV38Mobile } from "./use-v38-mobile";
 import { useBetaContext } from "./use-beta-context";
 import { useBetaReadFreshness, useBetaExistingCrudAvailable } from "./beta-provider";
 import { blankDomainView } from "@/lib/cairn-v2/read-contract";
@@ -22,7 +25,8 @@ export function BetaSimulation({ read }: { read: SimulationRead }) {
   const freshness = useBetaReadFreshness();
   const router = useRouter();
   const crudAvailable = useBetaExistingCrudAvailable();
-  const [edited, setEdited] = useState<{key: string; horizon: string} | null>(null);
+  const mobile = useV38Mobile();
+  const [edited, setEdited] = useState<{key: string; horizon: string; end: string} | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(read.model?.execution.status !== "ready");
   const [running, startRun] = useTransition();
   const key = simulationKey(context);
@@ -40,12 +44,17 @@ export function BetaSimulation({ read }: { read: SimulationRead }) {
 
   return <BetaShell context={context} setContext={next => { setEdited(null); setContext({ ...next, run: undefined }); }}
     readView={shell} workspace="simulation" originalPath="/simulation">
+    <MobileResearchTabs context={context} screen="future" />
     <section className={styles.workspace} data-simulation-state={visible.state} data-result-identity={visible.resultIdentity}>
       <p className={styles.intro}>현재 구성을 유지한 가상 경로 · KRW 기준</p>
-      <details className={styles.settings} open={settingsOpen} onToggle={event => setSettingsOpen(event.currentTarget.open)}>
+      <ResearchDisclosure title="시뮬레이션 조건" caption={horizonLabel + "개 관측 단계 · 현재 보유 비중"} conditions>
+      <details className={styles.settings} open={mobile || settingsOpen} onToggle={event => { if (!mobile) setSettingsOpen(event.currentTarget.open); }}>
       <summary>계산 조건<span>거래 관측 {horizonLabel}회</span></summary>
       <CairnForm key={key} className={styles.conditions} aria-label="연구 조건" aria-describedby="simulation-condition-help"
-        onChange={event => setEdited({key, horizon: String(new FormData(event.currentTarget).get("horizon"))})}
+        onChange={event => {
+          const inputs = new FormData(event.currentTarget);
+          setEdited({key, horizon: String(inputs.get("horizon")), end: String(inputs.get("end") || "")});
+        }}
         onSubmit={event => {
           event.preventDefault();
           const data = new FormData(event.currentTarget);
@@ -55,19 +64,19 @@ export function BetaSimulation({ read }: { read: SimulationRead }) {
         }}>
         <CairnField>살펴볼 기간
           <CairnSelect disabled={visible.state === "loading"} name="horizon" aria-label="연구 기간"
-            defaultValue={typeof context.horizon === "string" ? context.horizon : String(SIMULATION_RESEARCH_HORIZON_POLICY.defaultHorizon)}>
+            defaultValue={String(horizonLabel)}>
             {SIMULATION_RESEARCH_HORIZON_POLICY.allowedHorizons.map(horizon =>
               <option key={horizon} value={horizon}>거래 관측 {horizon}회</option>)}
           </CairnSelect>
         </CairnField>
         <CairnField>기준일 · 선택
           <CairnInput disabled={visible.state === "loading"} type="date" name="end" aria-label="저장 관측 기준일"
-            defaultValue={typeof context.end === "string" ? context.end : ""} />
+            defaultValue={edited?.key === key ? edited.end : typeof context.end === "string" ? context.end : ""} />
         </CairnField>
         <CairnButton variant="primary" type="submit" disabled={visible.state === "loading" || visible.state === "unauthorized"}>{running ? "연구 확인 중…" : "연구 실행"}</CairnButton>
         <p id="simulation-condition-help">기준일을 비우면 종목들의 공통 자료가 있는 최신 날짜를 써요.</p>
       </CairnForm>
-      </details>
+      </details></ResearchDisclosure>
       {ready ? <div className={styles.result}><SimulationResultDetail read={visible} context={context} heading={false} /></div> :
         visible.state === "idle" ? (edited?.key === key && <p role="status">조건을 변경했어요. 연구를 실행하면 새 결과를 볼 수 있어요.</p>) :
         <EmptyState title={visible.state === "loading" ? "연구 결과를 준비하고 있습니다" : "연구를 완료할 수 없습니다"}
