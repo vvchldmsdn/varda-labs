@@ -90,9 +90,15 @@ export async function runContextLabDraftCases({ page, check, account, url, outpu
       await page.setViewportSize({ width: beta ? 360 : 390, height: beta ? 800 : 844 });
       const entry = `${url}${beta ? '/beta' : ''}/investment-lab?${new URLSearchParams({ scope, currency: 'KRW', ...(beta ? { mode: 'domain' } : {}) })}`;
       await page.goto(entry);
-      const opener = page.getByRole('button', { name: beta ? /비교할 기간/ : /기간 선택|^\d{4}\.\d{2}\.\d{2} ~ / });
+      const opener = beta
+        ? page.locator('#lab-comparison button[aria-haspopup="dialog"]').filter({ hasText: '비교할 기간' })
+        : page.getByRole('button', { name: /기간 선택|^\d{4}\.\d{2}\.\d{2} ~ / });
       const region = page.getByRole('dialog', { name: beta ? '비교할 기간' : '비교 기간', exact: true });
       const close = region.getByRole('button', { name: beta ? '비교할 기간 닫기' : '닫기', exact: true });
+      async function closePeriod() {
+        await close.click();
+        await expect(region).toBeHidden();
+      }
       await opener.click();
       const start = beta ? region.getByLabel('과거 비교 시작일', { exact: true }) : region.locator('input[name="start"]');
       const end = beta ? region.getByLabel('과거 비교 종료일', { exact: true }) : region.locator('input[name="end"]');
@@ -104,18 +110,18 @@ export async function runContextLabDraftCases({ page, check, account, url, outpu
       assert.equal(new URL(page.url()).searchParams.get('end'), appliedEnd);
       assert.ok(new URL(page.url()).searchParams.get('_labDraft'));
       if (beta) await expect(page.locator('#lab-comparison')).toHaveAttribute('data-lab-state', 'dirty');
-      await close.click();
+      await closePeriod();
       await opener.click();
       await expect(start).toHaveValue('2026-08-17'); await expect(end).toHaveValue('2026-09-02');
       await page.reload();
       await opener.click();
       await expect(start).toHaveValue('2026-08-17'); await expect(end).toHaveValue('2026-09-02');
       await capture(page, output, `context-lab-dates-${beta ? 'beta' : 'original'}`);
-      await close.click();
+      await closePeriod();
       await page.goto(entry);
       await opener.click();
       assert.notEqual(await start.inputValue(), '2026-08-17', 'an explicit fresh URL must clear the pending draft');
-      await close.click();
+      await closePeriod();
     });
   }
   await check('context-presentation-tabs-locales-and-exact-records', async () => {
