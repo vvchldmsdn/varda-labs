@@ -1,13 +1,14 @@
 "use client";
 
+import type { Ref } from "react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { ReadyContribution } from "@/lib/cairn-v2/planning-contract";
 import type { ContributionOrderBasis } from "@/lib/cairn-v2/contribution-order-plan";
 import { useContributionOrderResult } from "./contribution-order-context";
 import s from "./v38-investment-sheet.module.css";
 
-export function MobileInvestmentSummary({result, basis, formatWon}: {
-  result: ReadyContribution; basis?: ContributionOrderBasis; formatWon: (amount: number) => string;
+export function MobileInvestmentSummary({result, basis, formatWon, headingRef}: {
+  result: ReadyContribution; basis?: ContributionOrderBasis; headingRef: Ref<HTMLHeadingElement>; formatWon: (amount: number) => string;
 }) {
   const {t} = useI18n();
   const plan = useContributionOrderResult(result, basis);
@@ -18,7 +19,7 @@ export function MobileInvestmentSummary({result, basis, formatWon}: {
   const partial = plan.rows.some(({row, plannedPrincipalKrw}) => row.allocationKrw > 0 && plannedPrincipalKrw === null);
   const minimum = result.calculationParameters?.minimumExecutionRatioPct ?? result.effectiveMinimumRatioPct;
   return <div className={s.result}>
-    <h3 tabIndex={-1}>{provisional ? t("목표 매수 배분", "Target purchases") : partial ? t("확인된 매수 원금", "Confirmed purchase subtotal") : t("이번 매수 배분", "Planned purchases")}</h3>
+    <h3 ref={headingRef} tabIndex={-1}>{provisional ? t("목표 매수 배분", "Target purchases") : partial ? t("확인된 매수 원금", "Confirmed purchase subtotal") : t("이번 매수 배분", "Planned purchases")}</h3>
     <strong className={s.total}>{Math.round(plan.plannedPrincipalKrw ?? result.totalAllocatedKrw).toLocaleString()}<small>{t("원","KRW")}</small></strong>
     <p className={s.basis}><span>{t("추가", "Budget")} {formatWon(result.cashAmountKrw)}</span>{Number.isFinite(minimum) && <span>{t("최소 매수", "Minimum buy")} {minimum}%</span>}</p>
     <dl className={s.funding}><div><dt>{t("지금 매수", "Buy now")}</dt><dd>{money(now)}</dd></div><div><dt>{t("결제 후 매수", "After settlement")}</dt><dd>{money(later)}</dd></div></dl>

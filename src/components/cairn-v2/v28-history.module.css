@@ -125,9 +125,10 @@
 .history[data-v38-chart] .amounts strong:only-child {font:400 29px/1.2 Jua,SUIT,sans-serif}
 .history[data-v38-chart] .amounts strong:not(:only-child) {font-size:25px}
 .history[data-v38-chart] .amounts strong[data-return-reading]:not(:only-child) {font-size:13px}
-.history[data-v38-chart] .expand {grid-column:2;grid-row:1/3;width:44px;height:44px;align-self:center}
+.history[data-v38-chart] .expand {grid-column:2;grid-row:1/3;width:44px;height:44px;align-self:center;justify-self:end}
 .history[data-v38-chart] .metrics[data-cairn-choice] {grid-row:3;grid-column:1/-1;align-self:center;gap:5px}
 .history[data-v38-chart] .metrics[data-cairn-choice] button[data-cairn-button] {background:transparent;min-height:32px;padding:4px 10px 4px 0;border:0;box-shadow:none}
+.history[data-v38-chart] .metrics[data-cairn-choice] button[data-cairn-button][aria-pressed=true] {border:0;background:transparent;box-shadow:none}
 .history[data-v38-chart] .metrics [aria-pressed=false] {opacity:.55}
 .history[data-v38-chart] .plot {grid-row:4;grid-column:1/-1;height:100%;margin-inline:-12px;min-height:0}
 .history[data-v38-chart] .plot svg {overflow:visible;user-select:none;-webkit-touch-callout:none}
@@ -153,7 +154,11 @@
 .history[data-v38-history-detail] .metrics[data-cairn-choice] button[data-cairn-button],.detailPeriods [data-cairn-choice] button[data-cairn-button] {min-width:44px;min-height:44px;font:550 12px SUIT,sans-serif;border:0;border-radius:16px;padding:5px 10px;color:var(--plot-label);background:transparent}
 .history[data-v38-history-detail] .metrics[data-cairn-choice] button[aria-pressed=true],.detailPeriods [data-cairn-choice] button[aria-pressed=true] {color:var(--v16-ink);background:var(--v16-surface)}
 .history[data-v38-history-detail] .dateInput {display:flex;flex-direction:row;justify-content:space-between;align-items:center;font-size:13px}
-.history[data-v38-history-detail] .dateInput input {text-align:right}
+.history[data-v38-history-detail] .dateInput {white-space:nowrap;display:flex}
+.history[data-v38-history-detail] .dateInput input[data-cairn-control] {text-align:right;width:145px;flex:none;min-height:44px;border:0;border-bottom:1px solid var(--plot-grid);border-radius:0;background:transparent;padding:5px}
+.toggleHint {margin:0;color:var(--v16-ink);font:500 14px/1.5 SUIT,sans-serif}
+.history[data-v38-history-detail] .detailPeriods [data-cairn-choice][data-appearance] {border-radius:21px;background:var(--v16-control);border:1px solid var(--plot-grid);padding:3px}
+.history[data-v38-history-detail] .detailPeriods [data-cairn-choice] button[data-cairn-button][aria-pressed=true] {border-radius:16px;background:var(--v16-surface)}
 .history[data-v38-history-detail] .plot {height:clamp(220px,38dvh,360px)}
 .history[data-v38-history-detail] .axis {fill:currentColor}
 .detailPeriods {display:flex;justify-content:center;margin:9px 0}

@@ -66,10 +66,10 @@ function AllocationCanvas({ data, state, context }: {
           <svg viewBox="0 0 360 284" role="img" aria-label={title + " " + percent(data.topShare) + "%"}>
             {shares.map((share, index) => {
               const start = 150 + 2.4 * shares.slice(0, index).reduce((sum, item) => sum + item, 0);
-              return <path key={index} d={arc(start, start + share * 2.4)} style={{ "--arc-delay": index * 48 + "ms" } as CSSProperties} fill={colors[index]} data-selectable={index < data.top.length || undefined}
+              return <g key={index} style={{ "--arc-delay": index * 48 + "ms" } as CSSProperties}><path d={arc(start, start + share * 2.4)} fill={colors[index]} data-selectable={index < data.top.length || undefined}
                 onClick={index < data.top.length ? () => setSelected(current?.key === data.top[index].key ? null : data.top[index].key) : undefined}
                 data-selected={!!current && current.key === data.top[index]?.key || undefined}
-                opacity={index === 3 ? .27 : current && current.key !== data.top[index]?.key ? .17 : 1} />;
+                opacity={index === 3 ? .27 : current && current.key !== data.top[index]?.key ? .17 : 1} /></g>;
             })}
           </svg>
           <div className={styles.reading} aria-live="polite"><span>{current?.name ?? title}</span>

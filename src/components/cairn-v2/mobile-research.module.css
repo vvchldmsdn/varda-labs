@@ -64,7 +64,7 @@
 .tabs i { position:absolute; inset:4px auto 4px 4px; width:calc((100% - 8px)/3); border-radius:23px/21px; background:var(--mobile-selected,var(--v16-control)); box-shadow:inset 0 1px 0 #ffffff42,0 3px 14px #52647e08; transform:translateX(calc(var(--research-index)*100%)); pointer-events:none; }
 .tabs a { position:relative; z-index:1; }
 .tabs a[aria-current=page] { background:none; box-shadow:none; }
-.figure path { animation:arcEnter 720ms cubic-bezier(.18,.75,.2,1) var(--arc-delay,0ms) backwards; }
+.figure g { transform-origin:180px 166px; animation:arcEnter 720ms cubic-bezier(.18,.75,.2,1) var(--arc-delay,0ms) backwards; }
 .figure path[data-selected] { animation:arcPick 450ms cubic-bezier(.22,.8,.25,1); }
 @keyframes arcEnter { from { opacity:0; transform:translateY(18px) rotate(-7deg) scale(.94); } 80% { transform:translateY(-2px) rotate(.6deg) scale(1.008); } to { transform:none; } }
 @keyframes arcPick { from {transform:none} 65% {transform:translateY(-7px)} to {transform:translateY(-3px)} }
@@ -104,5 +104,5 @@
 .pastLines { animation:plotReveal 1020ms cubic-bezier(.22,.7,.22,1); }.pastMarkers { animation:showReading 320ms 700ms backwards; }
 @keyframes plotReveal { from{ clip-path:inset(0 100% 0 0) } to {clip-path:inset(0)} } @keyframes showReading { from{opacity:0} }
 @media(max-height:700px) and (max-width:760px){.stage{min-height:280px;padding-block:8px 16px}.figure{max-width:290px}.reading strong{font-size:55px}}
-@media(prefers-reduced-motion:reduce){.figure path,.figure path[data-selected],.pastLines,.pastMarkers{animation:none}.combinedDock{transition:none}}
-:global([data-reduced=true]) :is(.figure path,.pastLines,.pastMarkers){animation:none}
+@media(prefers-reduced-motion:reduce){.figure g,.figure path[data-selected],.pastLines,.pastMarkers{animation:none}.combinedDock{transition:none}}
+:global([data-reduced=true]) :is(.figure g,.figure path[data-selected],.pastLines,.pastMarkers){animation:none}

@@ -3,6 +3,7 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Scan, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { Button } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { useBetaPreferences } from "./beta-provider";
 import { ResearchSheet } from "./research-sheet";
@@ -31,7 +32,7 @@ export function ResearchDock({ children }: { children: ReactNode }) {
   return <DockContext.Provider value={{ conditions, results }}>{children}
     <div ref={dock} className={styles.combinedDock} data-research-dock>
       <div className={styles.dockFirst}><div ref={setConditions}/>
-        <button type="button" className={styles.replay} aria-label={t("그래프 다시 그리기","Replay chart")} onClick={replay}><RotateCcw size={17}/></button>
+        <Button variant="bare" type="button" className={styles.replay} aria-label={t("그래프 다시 그리기","Replay chart")} onClick={replay}><RotateCcw size={17}/></Button>
       </div><div className={styles.dockLast} ref={setResults}/>
     </div>
   </DockContext.Provider>;
@@ -44,11 +45,11 @@ export function ResearchDisclosure({ title, caption, buttonLabel = title, sheetT
   const targets = useContext(DockContext);
   const [origin, setOrigin] = useState<HTMLElement | null>(null);
   if (!mobile || !enabled) return <>{children}</>;
-  const button = <button type="button" className={conditions ? styles.conditionsOpen : styles.resultsOpen}
+  const button = <Button variant="bare" type="button" className={conditions ? styles.conditionsOpen : styles.resultsOpen}
     aria-label={title} aria-haspopup="dialog" aria-expanded={!!origin} onClick={event => setOrigin(event.currentTarget)}>
     {conditions ? <><span><small>{caption}</small><b>{buttonLabel}</b></span><SlidersHorizontal size={19} /></>
       : <><span>{title}</span><small>{caption}</small><Scan size={14}/></>}
-  </button>;
+  </Button>;
   const slot = targets?.[conditions ? "conditions" : "results"];
   return <>{slot ? createPortal(button, slot) : !targets && button}
     {origin && <ResearchSheet title={sheetTitle} trigger={origin} onClosed={() => setOrigin(null)}>

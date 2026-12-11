@@ -91,7 +91,7 @@ export async function runContextLabDraftCases({ page, check, account, url, outpu
       const entry = `${url}${beta ? '/beta' : ''}/investment-lab?${new URLSearchParams({ scope, currency: 'KRW', ...(beta ? { mode: 'domain' } : {}) })}`;
       await page.goto(entry);
       const opener = beta
-        ? page.locator('#lab-comparison button[aria-haspopup="dialog"]').filter({ hasText: '비교할 기간' })
+        ? page.locator('#lab-comparison').getByRole('button', { name: '비교할 기간', exact: true })
         : page.getByRole('button', { name: /기간 선택|^\d{4}\.\d{2}\.\d{2} ~ / });
       const region = page.getByRole('dialog', { name: beta ? '비교할 기간' : '비교 기간', exact: true });
       const close = region.getByRole('button', { name: beta ? '비교할 기간 닫기' : '닫기', exact: true });

@@ -2,6 +2,7 @@
 
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { Button } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { useBetaPreferences } from "./beta-provider";
 import styles from "./research-sheet.module.css";
@@ -87,7 +88,7 @@ export function ResearchSheet({ title, trigger, onClosed, children }: {
       if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) requestClose.current();
     }}>
     <header><div><small>{t("투자 랩", "Investment lab")}</small><h2 id={titleId}>{title}</h2></div>
-      <button type="button" ref={closeButton} onClick={() => requestClose.current()} aria-label={t(title + " 닫기", "Close " + title)}><X size={19} strokeWidth={1.4}/></button>
+      <Button variant="bare" type="button" ref={closeButton} onClick={() => requestClose.current()} aria-label={t(title + " 닫기", "Close " + title)}><X size={19} strokeWidth={1.4}/></Button>
     </header>
     <div className={styles.body}>{children}</div>
   </dialog>;

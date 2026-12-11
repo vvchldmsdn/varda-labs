@@ -8,6 +8,7 @@
   --up:#e5a58c;--down:#9dbfd5;--ink:#e8edf5;--muted:#b0bacb;--rule:#c0cce222;--control:#d1def312;--edge:#d6e1f31a;--solid:#283347;--glass:linear-gradient(155deg,#c7d5ef14,#a0b3d30b);--surface:linear-gradient(160deg,#283347f2,#242c3ef5);--shadow:inset 0 1px 0 #e5efff0c,0 6px 24px #07101d12
 }
 .dialog::backdrop,.investDialog::backdrop{background:#253a4f12;backdrop-filter:blur(6px)}
+.investDialog::backdrop{background:#283c571c;backdrop-filter:blur(9px)}
 .dialog[data-returning]::backdrop,.investDialog[data-returning]::backdrop{background:transparent;backdrop-filter:none}
 .dialog:not([open]),.investDialog:not([open]){display:none}
 .viewport{position:relative;box-sizing:border-box;width:100%;height:100%;padding:var(--card-top) 0 calc(100dvh - var(--card-top) - var(--card-h) - var(--step-gap));overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:none;scroll-snap-type:y proximity;scroll-padding-top:var(--card-top);overflow-anchor:none}
@@ -70,6 +71,10 @@
 @media(max-height:700px){.dialog{--step-gap:58px}.step{gap:8px}.card,.investCard{padding:12px 18px}.summary{padding:11px 0 12px}.summary>strong,.net>strong{font-size:31px}.landscape,.key{display:none}.holding{min-height:57px;padding-block:9px}.net{padding-block:14px}.split{margin-bottom:18px}.period{min-height:42px}}
 @media(max-height:500px) and (orientation:landscape){.dialog{--card-top:18px;--card-h:calc(100dvh - 94px)}.card{overflow:auto;padding:10px 20px;border-radius:26px}.list{overflow:visible;flex:none}.period{min-height:34px}}
 @media(max-width:350px){.actions :is(button,a){padding-inline:7px;font-size:12px;gap:4px}}
+@media(prefers-reduced-motion:no-preference){
+  :global(html:not([data-motion=reduced])) .step:not(:first-child) .card{animation:arrive 620ms cubic-bezier(.22,.8,.25,1) 100ms backwards}
+}
+@keyframes arrive{from{opacity:.15;transform:translateY(34px) scale(.975)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.slot{transform:none!important}}
 :global(html[data-motion=reduced]) .slot{transform:none!important}
 @media(prefers-reduced-transparency:reduce){.dialog::backdrop,.investDialog::backdrop{backdrop-filter:none}.card,.actions :is(button,a),.investCard{background:var(--solid);backdrop-filter:none}}

@@ -44,6 +44,9 @@ export function useMobileCardFlight({dialog, origin, source, kind, onClosed}: Op
       animations=[];proxy?.remove();proxy=null;
       if(hiddenCard){hiddenCard.style.visibility="";hiddenCard=null;}
     };
+    function focusClose() {
+      if (!closing && document.activeElement === host) activeCard()?.querySelector<HTMLElement>("[data-dialog-close]")?.focus({preventScroll:true});
+    }
     function layer(card:HTMLElement) {
       const flight=card.cloneNode(true) as HTMLElement;
       flight.inert=true;flight.setAttribute("aria-hidden","true");flight.removeAttribute("data-flight-card");
@@ -86,7 +89,7 @@ export function useMobileCardFlight({dialog, origin, source, kind, onClosed}: Op
     const from=origin.rect;
     const held=from.width < sourceRect.width*.99;
     const radius=getComputedStyle(source).borderRadius;
-    source.style.visibility="hidden";
+    source.style.setProperty("visibility","hidden");
     if(card && motion() && from.width){
       const to=card.getBoundingClientRect(), endRadius=getComputedStyle(card).borderRadius;
       const flight=layer(card);
@@ -103,15 +106,16 @@ export function useMobileCardFlight({dialog, origin, source, kind, onClosed}: Op
       animate(preview,[{opacity:1},{opacity:1,offset:investor?.52:.35},{opacity:0}],{duration:investor&&!held?430:350,easing:"linear",fill:"forwards"});
       const activity=host.querySelector('[data-flight-actions]');
       if(activity)animate(activity,[{opacity:0,transform:"translateY(14px)"},{opacity:1,transform:"none"}],{duration:300,delay:480,fill:"backwards"});
-      animate(flight,frames,{duration,easing:"linear"}).onfinish=settle;
+      animate(flight,frames,{duration,easing:"linear"}).onfinish=()=>{settle();focusClose();};
     }
     // The close control is focused once the actual card is revealed. During
     // a flight the dialog itself owns focus; Escape and backdrop remain usable.
     host.focus({preventScroll:true});
+    if (!proxy) focusClose();
     const resize=()=>{settle();if(closing)latest.current();};
     window.addEventListener("resize",resize);mq.addEventListener("change",resize);
     controller.current={close,settle:resize};
-    return ()=>{controller.current=null;window.removeEventListener("resize",resize);mq.removeEventListener("change",resize);settle();source.style.visibility=oldVisibility;host.close();lock();if(origin.trigger.isConnected)origin.trigger.focus({preventScroll:true});};
+    return ()=>{controller.current=null;window.removeEventListener("resize",resize);mq.removeEventListener("change",resize);settle();source.style.setProperty("visibility",oldVisibility);host.close();lock();if(origin.trigger.isConnected)origin.trigger.focus({preventScroll:true});};
   },[dialog,origin,source,kind]);
   useLayoutEffect(()=>{if(reduced)controller.current?.settle();},[reduced]);
   return useCallback(()=>controller.current?.close(),[]);

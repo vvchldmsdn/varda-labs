@@ -196,7 +196,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
             {series.return && <strong data-return-reading>{returnText}</strong>}
           </div>
         </div>
-        {mobileDetail ? controls : <PeriodControls abbreviated={mobileHome} />}
+        {mobileDetail ? <>{controls}<p className={styles.toggleHint}>{t("두 지표를 함께 선택할 수 있어요.", "Select both series to compare them.")}</p></> : <PeriodControls abbreviated={mobileHome} />}
         {detail && hasPlot && <Field className={styles.dateInput}>{t("날짜 선택", "Select date")}<Input type="date" min={axis.dates[0]} max={axis.dates.at(-1)} value={date ?? ""} onChange={event => selectDate(event.currentTarget.value)} /></Field>}
       </div>
       <span id={descriptionId} className={styles.help}>{t("평가액은 실선, 수익률은 점선입니다. 방향키로 날짜를 선택할 수 있어요.", "Solid line for value, dashed line for return. Use the arrow keys to choose a date.")}</span>
@@ -280,7 +280,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
         {hasVisibleSeries && returnStatus && <div className={styles.seriesOverlay}>{returnStatus}</div>}
       </div>
       <div className={styles.dates} aria-hidden="true">
-        {(mobileHome && axis.dates.length ? [...new Set([axis.dates[0], axis.dates.at(-1)!])] : axis.labels).map(day => <span key={day} style={{ left: 100 * x(day) / width + "%" }}>{day.slice(5).replace("-", ".")}</span>)}
+        {(mobileHome && axis.dates.length ? [...new Set([axis.dates[0], axis.dates.at(-1)!])] : mobileDetail && axis.dates.length ? [...new Set([axis.dates[0], axis.dates[Math.floor((axis.dates.length - 1) / 2)], axis.dates.at(-1)!])] : axis.labels).map(day => <span key={day} style={{ left: 100 * x(day) / width + "%" }}>{day.slice(5).replace("-", ".")}</span>)}
       </div>
       {mobileDetail && <div className={styles.detailPeriods}><PeriodControls detail abbreviated /></div>}
       {detail && series.return && available.return && (data ? <PerformanceCaption data={data} /> : <p className={styles.note}>{t("저장·복구 수익률은 기준이 다른 구간을 이어 그리지 않아요.", "Saved and reconstructed returns with different bases are shown separately.")}</p>)}
