@@ -53,7 +53,10 @@ export async function runPeriodAttributionCases({ page, check, url, output }) {
         await page.setViewportSize({ width, height: width === 1440 ? 900 : width === 390 ? 844 : 800 });
         const modal = width === 390;
         await page.goto(url + "/qa-beta-visual?mode=domain&scope=all&currency=USD" + (modal ? "" : "&workspace=history"));
-        if (modal) await expect(page.locator("[data-beta-root]")).toHaveAttribute("data-beta-ready", "true");
+        if (modal) {
+          await expect(page.locator("[data-beta-root]")).toHaveAttribute("data-beta-ready", "true");
+          await page.getByRole("navigation", { name:"홈 화면 선택" }).getByRole("button", { name:"자산 흐름 그래프" }).click();
+        }
         const openHistory = page.getByRole("button", { name:"추이 상세",exact:true });
         if (modal) await openHistory.click();
         const screen = modal ? page.getByRole("dialog") : page.locator("main");

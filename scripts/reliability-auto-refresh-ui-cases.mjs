@@ -50,17 +50,20 @@ export async function runAutoRefreshUiCases({admin,browser,owner,identityToken,u
         });
         const pathname=surface==='home'?'/':surface==='today'?'/today':'/beta';
         await page.goto(`${url}${pathname}?scope=account%3A${account}${surface==='beta'?'&mode=domain':''}`);
-        const visible=()=>surface==='beta'?page.locator('[data-beta-card="value"]'):page.locator('body');
+        const mobileBeta=surface==='beta' && viewport.width===390;
+        const visible=()=>surface==='beta'?page.locator('[data-beta-card="value"]:visible'):page.locator('body');
+        const movement=surface!=='beta'?page.locator('body'):page.locator(mobileBeta?'[data-mobile-daily]':'[data-beta-card="today"]');
         const expectPrice=async price=>{
           await expect(visible()).toContainText((surface==='today'?(price-100)*10:price*10).toLocaleString('en-US'),{timeout:30000});
-          if(surface==='beta')await expect(page.locator('[data-beta-card="today"]')).toContainText(((price-100)*10).toLocaleString('en-US'));
-          await expect(surface==='beta'?page.locator('[data-beta-card="today"]'):page.locator('body')).toContainText(`${(price-100).toFixed(2)}%`);
+          if(surface==='beta')await expect(movement).toContainText(((price-100)*10).toLocaleString('en-US'));
+          await expect(movement).toContainText(`${(price-100).toFixed(2)}%`);
         };
         await expectPrice(200);
         if(surface==='beta') {
           // The initial value is server-rendered. Exercise a real control so
           // focus events are tested after client handlers have hydrated.
-          await visible().getByRole('button',{name:'현재 평가액',exact:true}).click();
+          const valueButton=mobileBeta?visible():visible().getByRole('button',{name:'현재 평가액',exact:true});
+          await valueButton.click();
           await expect(page.getByRole('dialog')).toBeVisible();
           await page.keyboard.press('Escape');
           await expect(page.getByRole('dialog')).toHaveCount(0);

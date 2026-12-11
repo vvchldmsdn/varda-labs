@@ -2,27 +2,37 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { expect } from "@playwright/test";
 
-// Resolve composited CSS colors in the browser, including translucent panel layers.
-function luminancePair(element) {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 1;
-  const ctx = canvas.getContext("2d");
-  const paint = color => { ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); };
-  const luminance = () => {
-    const rgb = [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).map(channel => {
-      const c = channel / 255;
-      return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
-    });
-    return rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
-  };
-  const chain = [];
-  for (let node = element; node; node = node.parentElement) chain.push(node);
-  paint("white");
-  for (const node of chain.reverse()) paint(getComputedStyle(node).backgroundColor);
-  const background = luminance();
-  paint(getComputedStyle(element).color);
-  const ink = luminance();
-  return { background, contrast: (Math.max(ink, background) + .05) / (Math.min(ink, background) + .05) };
+// Use the composited pixel under the text, including gradients and translucent panels.
+async function contrastOf(label) {
+  await label.evaluate(el => el.setAttribute("data-contrast-sample", ""));
+  let pixel;
+  try {
+    const image = await label.screenshot({scale:"css", caret:"initial", style:"[data-contrast-sample], [data-contrast-sample] * {color:transparent!important;text-shadow:none!important}"});
+    pixel = image.toString("base64");
+  } finally {
+    await label.evaluate(el => el.removeAttribute("data-contrast-sample"));
+  }
+  return label.evaluate(async (element, png) => {
+    const bytes = Uint8Array.from(atob(png), char => char.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], {type:"image/png"}));
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext("2d");
+    const paint = color => { ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); };
+    const luminance = () => {
+      const rgb = [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).map(channel => {
+        const c = channel / 255;
+        return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+      });
+      return rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
+    };
+    ctx.drawImage(bitmap, Math.floor(bitmap.width / 2), Math.floor(bitmap.height / 2), 1, 1, 0, 0, 1, 1);
+    bitmap.close();
+    const background = luminance();
+    paint(getComputedStyle(element).color);
+    const ink = luminance();
+    return (Math.max(ink, background) + .05) / (Math.min(ink, background) + .05);
+  }, pixel);
 }
 
 export async function runHistoryInteractionCases({ page, check, url, output }) {
@@ -32,11 +42,13 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       await page.goto(url + "/qa-beta-visual?mode=domain&scope=all&currency=KRW");
       await expect(page.locator("[data-beta-root]")).toHaveAttribute("data-beta-ready", "true");
       await page.evaluate(() => document.fonts.ready.then(() => true));
-      const history = page.locator("[data-beta-card=history]");
+      const mobile = width !== 1440;
+      if (mobile) await page.getByRole("button", { name: "자산 흐름 그래프", exact: true }).click();
+      const history = page.locator("[data-beta-card=history]:visible");
       const structureTrigger = width === 1440
         ? page.getByRole("button", {name:"포트 구조 확대",exact:true})
         : page.locator('[data-mobile-structure]');
-      const followingSection = page.locator(width === 1440 ? '[data-beta-card=heatmap]' : '[data-mobile-assets]');
+      const followingSection = page.locator(mobile ? '[data-mobile-movement]' : '[data-beta-card=heatmap]');
       await expect(followingSection).toBeVisible();
       const plot = history.locator("[data-history-plot] svg");
       // Measure layout without the card group's entrance transform or viewport scrolling.
@@ -52,12 +64,22 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       await expect(returns).toHaveAttribute("aria-pressed","false");
       await expect(history.locator("button[data-impact]")).toHaveCount(0);
       const firstTrace = plot.locator("[data-history-series=value] [data-history-trace]").first();
-      const beforeTrace = await firstTrace.getAttribute("d");
+      // The compact reading can wrap onto a second line. Compare the trace in
+      // axis coordinates so the responsive plot height can change without changing its data.
+      const traceReading = () => firstTrace.evaluate(trace => {
+        const series = trace.closest("[data-history-series]");
+        const labels = Array.from(series.querySelectorAll("text"));
+        const top = Number(labels[0].getAttribute("y")), bottom = Number(labels.at(-1).getAttribute("y"));
+        const curve = trace.getAttribute("d").replace(/([-\d.]+),([-\d.]+)/g, (_, x, y) =>
+          x + "," + ((Number(y) - top) / (bottom - top)).toFixed(6));
+        return { curve, ticks: labels.map(label => label.textContent) };
+      });
+      const beforeTrace = await traceReading();
       const before = await docY();
       await returns.click();
       await expect(returns).toHaveAttribute("aria-pressed","true");
       await expect(value).toHaveAttribute("aria-pressed","true");
-      await expect(firstTrace).toHaveAttribute("d",beforeTrace);
+      await expect.poll(traceReading).toEqual(beforeTrace);
       assert.equal(await docY(), before, `${width}px: enabling returns keeps the next card in place`);
       await value.click();
       await expect(plot.locator("[data-history-series=value]")).toHaveCount(0);
@@ -94,19 +116,23 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
         }
       }
       await structureTrigger.click();
-      const facts = page.getByRole("dialog").locator("aside dl dt");
+      const dialog = page.getByRole("dialog");
+      const facts = mobile
+        ? dialog.getByText(/^(종목 · 평가액|현재|목표)$/)
+        : dialog.locator("aside dl dt");
+      if (mobile) await expect(facts).toHaveCount(3);
       await expect(facts.first()).toBeVisible();
       for (const label of await facts.all()) {
-        const { contrast } = await label.evaluate(luminancePair);
+        const contrast = await contrastOf(label);
         assert.ok(contrast >= 4.5, `${await label.textContent()} contrast ${contrast.toFixed(2)}`);
       }
       if (width === 1440) {
         const picker = page.getByRole("dialog").locator("aside [aria-haspopup=listbox]");
-        assert.ok((await picker.evaluate(luminancePair)).contrast >= 4.5);
+        assert.ok((await contrastOf(picker)) >= 4.5);
         await picker.click();
         const choice = page.getByRole("option").first();
         await expect(choice).toBeVisible();
-        assert.ok((await choice.evaluate(luminancePair)).contrast >= 4.5);
+        assert.ok((await contrastOf(choice)) >= 4.5);
         await choice.click();
       }
       await page.keyboard.press("Escape");
@@ -114,11 +140,11 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       if (width === 1440) {
         await page.locator("[data-beta-card=today] [data-expand]").click();
         const loss = page.getByRole("dialog").locator("[data-tone=negative]").first();
-        assert.ok((await loss.evaluate(luminancePair)).contrast >= 4.5);
+        assert.ok((await contrastOf(loss)) >= 4.5);
         await page.keyboard.press("Escape");
         await page.locator("[data-beta-card=contribution] [data-expand]").click();
         const submit = page.getByRole("dialog").locator("button[type=submit]").first();
-        assert.ok((await submit.evaluate(luminancePair)).contrast >= 4.5);
+        assert.ok((await contrastOf(submit)) >= 4.5);
         await page.keyboard.press("Escape");
       }
       await page.getByRole("button", { name: "라이트 모드로 전환" }).click();
@@ -131,8 +157,13 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
     try {
       await phone.route("**/*", route => new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort());
       await phone.goto(url + "/qa-beta-visual?mode=domain&scope=all&currency=KRW", { waitUntil: "domcontentloaded" });
-      await expect(phone.locator("[data-beta-root]")).toHaveAttribute("data-beta-ready", "true");
-      const card = phone.locator("[data-beta-card=history]");
+      await expect(phone.locator("[data-beta-root]")).toHaveAttribute("data-beta-ready", "true", {timeout:30000});
+      const pages = phone.getByRole("navigation", { name:"홈 화면 선택" });
+      const graphPage = pages.getByRole("button", { name:"자산 흐름 그래프" });
+      const summaryPage = pages.getByRole("button", { name:"평가액 요약" });
+      await graphPage.tap();
+      await expect(graphPage).toHaveAttribute("aria-current", "true");
+      const card = phone.locator("[data-beta-card=history]:visible");
       const svg = card.locator("[data-history-plot] svg");
       await svg.scrollIntoViewIfNeeded();
       const box = await svg.boundingBox();
@@ -140,22 +171,39 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       const first = await svg.getAttribute("aria-label");
       await svg.tap({ position: { x: box.width * .75, y: box.height / 2 } });
       await expect(svg).not.toHaveAttribute("aria-label", first);
-      const nav = phone.getByRole("complementary", { name: "목적별 내비게이션" });
-      const menu = await nav.boundingBox();
+      const nav = phone.getByRole("navigation", { name: "주요 화면" });
       const selected = await svg.getAttribute("aria-label");
       const touch = await phone.context().newCDPSession(phone);
       await svg.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
       const gestureBox = await svg.boundingBox();
       const start = {x:Math.round(gestureBox.x+gestureBox.width*.2),y:Math.round(gestureBox.y+gestureBox.height*.65)};
+
+      // A held horizontal touch inspects a date; a quick swipe returns to the summary.
+      const end = { ...start, x:Math.round(gestureBox.x + gestureBox.width * .9) };
       await touch.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[start]});
-      await touch.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{...start,y:start.y-75}]});
+      await new Promise(resolve => setTimeout(resolve, 250));
+      await touch.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[end]});
       await touch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
-      await expect(svg).toHaveAttribute("aria-label",selected);
+      await expect(svg).not.toHaveAttribute("aria-label",selected);
+      await expect(graphPage).toHaveAttribute("aria-current", "true");
+      await touch.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[start]});
+      await touch.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[end]});
+      await touch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+      await expect(summaryPage).toHaveAttribute("aria-current", "true");
+      // Chromium suppresses a tap immediately after a native pan; start the next interaction by keyboard.
+      await graphPage.press("Enter");
+      await expect(graphPage).toHaveAttribute("aria-current", "true");
+      await svg.scrollIntoViewIfNeeded();
+      const [chartBox, menuBox] = await Promise.all([svg.boundingBox(), nav.boundingBox()]);
+      assert.ok(chartBox && menuBox && chartBox.y + chartBox.height <= menuBox.y, "floating navigation leaves the V38 chart unobstructed");
+      const verticalStart = {x:Math.round(chartBox.x + chartBox.width * .5),y:Math.round(chartBox.y + chartBox.height * .65)};
+      const heldDate = await svg.getAttribute("aria-label");
+      await touch.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[verticalStart]});
+      await touch.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{...verticalStart,y:verticalStart.y-75}]});
+      await touch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
       await touch.detach();
-      const current = await svg.boundingBox();
-      // Leave the bottom 40px of the chart behind the floating mobile navigation.
-      await phone.evaluate(delta => window.scrollBy({top:delta,behavior:"instant"}), current.y + current.height - menu.y - 40);
-      await expect(svg).toHaveAttribute("aria-label",selected);
+      await expect(svg).toHaveAttribute("aria-label",heldDate);
+      await expect(graphPage).toHaveAttribute("aria-current", "true");
       await expect(card.getByRole("group",{name:"추이 지표"})).toBeVisible();
       await phone.screenshot({ path: path.join(output, "history-touch-360.png") });
     } finally {
@@ -168,7 +216,7 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       await tablet.goto(url + "/qa-beta-visual?mode=domain&scope=all&currency=KRW&workspace=history");
       const root = tablet.locator("[data-beta-root]");
       await expect(root).toHaveAttribute("data-beta-ready", "true");
-      const accountButton = tablet.locator("main > header > button[aria-haspopup=dialog]");
+      const accountButton = tablet.getByRole("button", { name:"QA portfolio", exact:true });
       const fits = () => accountButton.evaluate(el => el.clientHeight >= el.scrollHeight && el.offsetWidth >= 110);
       await expect.poll(fits).toBe(true);
       await tablet.getByRole("button", { name: "다크 모드로 전환" }).click();
@@ -178,7 +226,8 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       await tablet.reload();
       await expect(root).toHaveAttribute("data-home-theme", "dark");
       await tablet.setViewportSize({ width: 360, height: 800 });
-      await tablet.getByRole("button", { name: "화면 설정" }).click();
+      await tablet.getByRole("button", { name: "조회 범위와 메뉴" }).click();
+      await tablet.getByRole("dialog").getByRole("button", { name: "화면 설정" }).click();
       await expect(reduced).toBeChecked();
       await tablet.getByRole("checkbox", { name: "다크 모드" }).uncheck();
       await expect(root).toHaveAttribute("data-home-theme", "light");
