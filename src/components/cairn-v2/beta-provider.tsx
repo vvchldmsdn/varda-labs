@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useReducedEffects } from "./use-home-theme";
 import { createBetaReadFreshness } from "@/lib/cairn-v2/read-freshness";
 
+import { useV38Mobile } from "./use-v38-mobile";
 import type { HistoryPeriod } from "@/lib/cairn-v2/read-presentation";
 
 type Preferences = {
@@ -122,7 +123,9 @@ export function BetaProvider({ children, existingCrudAvailable = false }: { chil
     };
   }, [router, store]);
   const [metric, setMetric] = useState<"value" | "return">("value");
-  const [period, setPeriod] = useState<HistoryPeriod>("3M");
+  const mobile = useV38Mobile();
+  const [chosenPeriod, setPeriod] = useState<HistoryPeriod | null>(null);
+  const period = chosenPeriod ?? (mobile ? "6M" : "3M");
   const [selected, setSelected] = useState("VOO");
   const [structureView, setStructureView] = useState<"ring" | "map">("ring");
   const [reduceEffects, setReduceEffects] = useReducedEffects();

@@ -1,0 +1,6 @@
+[data-v38-press] { -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none; user-select:none; touch-action:manipulation }
+[data-v38-press-surface] { transform-origin:center; transition:transform 155ms cubic-bezier(.2,.8,.3,1)!important }
+[data-v38-press-surface][data-v38-held=true] { will-change:transform; transform:translateY(1px) scale(var(--v38-press-scale,.964)) rotate(var(--v38-press-rotation,0deg))!important }
+[data-v38-press-surface][data-v38-held=reduced] { opacity:.82 }
+[data-v38-press-surface][data-v38-press-reset], [data-reduced=true] [data-v38-press-surface] { transition:none!important }
+@media (prefers-reduced-motion:reduce) { [data-v38-press-surface] {transition:none!important} }

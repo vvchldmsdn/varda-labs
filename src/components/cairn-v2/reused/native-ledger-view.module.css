@@ -77,13 +77,18 @@
 .editSheet {
   --sheet-inset:clamp(16px,5vh,44px);
   --cairn-ui-ink:var(--ink);--cairn-ui-muted:var(--muted);--cairn-ui-surface:var(--control);--cairn-ui-paper:var(--paper);--cairn-ui-line:var(--line);--cairn-ui-primary-hover:var(--ink);
-  position:fixed;inset:calc(var(--visible-top,0px) + var(--sheet-inset)) auto auto 50%;transform:translateX(-50%);margin:0;
+  position:fixed;inset:calc(var(--visible-top,0px) + var(--sheet-inset)) auto auto 50%;margin:0 0 0 max(-260px,calc(-50vw + 12px));
   width:min(520px,calc(100vw - 24px));max-width:none;height:min(680px,calc(var(--visible-height,100dvh) - 2 * var(--sheet-inset)));max-height:none;
   padding:0;border:1px solid var(--cairn-v2-line,var(--line));border-radius:36px;background:var(--cairn-v2-surface,var(--paper));
   color:var(--cairn-v2-ink,var(--ink));box-shadow:0 26px 80px #1a2b4226;overflow:auto;overscroll-behavior:contain;
   backdrop-filter:blur(26px);scrollbar-width:thin;
 }
-.editSheet::backdrop{background:#26364d16;backdrop-filter:blur(10px);transition:background 170ms,backdrop-filter 170ms}.editSheet[inert]::backdrop{background:transparent;backdrop-filter:blur(0)}
+.editSheet::backdrop{background:#26364d16;backdrop-filter:blur(10px);transition:background 170ms,backdrop-filter 170ms}
+@keyframes tradeBackdropIn{from{background:transparent;backdrop-filter:blur(0)}to{background:#26364d16;backdrop-filter:blur(10px)}}
+@media(prefers-reduced-motion:no-preference){
+  :global([data-reduced=false]) .editSheet[open]:not([inert])::backdrop{animation:tradeBackdropIn 200ms ease-out both}
+}
+.editSheet[inert]::backdrop{background:transparent;backdrop-filter:blur(0)}
 @media(prefers-reduced-motion:reduce){.editSheet::backdrop{transition:none}}
 .editSheet .form{display:flex;flex-direction:column;height:100%;box-sizing:border-box;margin:0;padding:22px 24px 16px;gap:12px}
 .editSheet .entryBody{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;gap:16px;scrollbar-width:thin;padding:1px}
@@ -112,12 +117,23 @@
 .editSheet .actions>.primary{flex:1 1 auto}
 :global([data-home-theme]) .editSheet .actions [data-cairn-button][data-variant=primary]{background:var(--cairn-ui-ink);color:var(--cairn-ui-paper);border-color:transparent}
 :global([data-home-theme]) .editSheet .actions [data-cairn-button][data-variant=primary]:disabled{opacity:1;background:var(--control);color:var(--muted)}
-:global([data-home-theme]) .editSheet .tradeKinds [data-cairn-button][aria-pressed]{color:var(--ink);border-color:var(--line);background:var(--paper)}
-:global([data-home-theme]) .editSheet .tradeKinds [data-cairn-button][aria-pressed=true]{color:var(--ink);background:var(--control);border-color:var(--muted)}
+.editSheet .tradeKinds{position:relative;isolation:isolate;display:grid;grid-template-columns:1fr 1fr;gap:0;padding:4px;border-radius:24px;background:var(--mobile-control,var(--control))}
+.editSheet .tradeKinds::before{content:"";position:absolute;inset:4px auto 4px 4px;width:calc(50% - 4px);border-radius:22px;background:var(--mobile-selected,var(--paper));box-shadow:0 1px 4px #41546a0b}
+.editSheet .tradeKinds:has(button:last-child[aria-pressed=true])::before{transform:translateX(100%)}
+:global([data-home-theme]) .editSheet .tradeKinds [data-cairn-button][aria-pressed]{position:relative;min-height:44px;border:0;background:transparent;box-shadow:none;color:var(--muted);font:600 15px/1.4 SUIT,sans-serif}
+:global([data-home-theme]) .editSheet .tradeKinds button:first-child[aria-pressed=true]{color:var(--mobile-up,var(--ink))}
+:global([data-home-theme]) .editSheet .tradeKinds button:last-child[aria-pressed=true]{color:var(--mobile-down,var(--ink))}
+@media(prefers-reduced-motion:no-preference){
+  :global([data-reduced=false]) .editSheet .tradeKinds::before{transition:transform 340ms cubic-bezier(.2,.85,.25,1),background 230ms}
+}
 :global([data-home-theme=dark]) .editSheet{color-scheme:dark;--paper:#263641;--ink:#e3eaee;--muted:#a6b5c0;--line:#a9c4d12e;--control:#364955;--cairn-v2-ink:var(--ink);--cairn-v2-muted:var(--muted);--cairn-v2-surface:var(--paper);--cairn-v2-line:var(--line)}
 :global([data-home-theme=light]) .editSheet{color-scheme:light;--paper:#edf2f7;--ink:#263c49;--muted:#526774;--line:#53677b26;--control:#dbe3ea;--cairn-v2-ink:var(--ink);--cairn-v2-muted:var(--muted);--cairn-v2-surface:var(--paper);--cairn-v2-line:var(--line)}
 
 .editSheet .primary{width:auto;border-radius:26px;min-height:48px}
+@media(max-width:760px),(max-width:1024px) and (max-height:500px) and (pointer:coarse){
+  :global([data-mobile-v38]) .editSheet{background:var(--mobile-detail);color:var(--mobile-ink);border-color:var(--mobile-border);--ink:var(--mobile-ink);--muted:var(--mobile-muted);--line:var(--mobile-line)}
+  :global([data-mobile-v38]) .editSheet .compact{background:none}
+}
 .changes{padding:16px;border-radius:20px;background:color-mix(in srgb,var(--muted) 8%,transparent);overflow-wrap:anywhere}
 .changes h3{margin:0;font-size:16px}.changes dl{display:grid;gap:12px}.changes dl>div{display:flex;gap:10px;justify-content:space-between;font-size:13px}.changes dd{margin:0;text-align:end}.changes del,.changes p{color:var(--muted)}.changes p{font-size:13px}
 @media(max-height:640px){.editSheet{--sheet-inset:12px;border-radius:30px}.editSheet .form{gap:13px}}

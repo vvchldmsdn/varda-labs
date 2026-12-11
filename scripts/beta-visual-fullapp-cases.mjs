@@ -40,7 +40,7 @@ export async function runBetaVisualCases({page,check,url,output}) {
       const showBalance=async()=>{if(mobile)await mobileHome.getByRole('button',{name:'평가액 요약',exact:true}).click();};
       const movement=mobileHome.locator('[data-mobile-movement]');
       const panels=page.getByRole('dialog');
-      const structureTrigger=mobile ? page.locator('[data-mobile-structure]') : page.getByRole('button',{name:'포트 구조 확대',exact:true});
+      const structureTrigger=mobile ? page.getByRole('button',{name:'종목 구성 상세 보기',exact:true}) : page.getByRole('button',{name:'포트 구조 확대',exact:true});
       const headline=mobile ? today.getByRole('button') : today.getByLabel('오늘 변동률 · KRW 기준',{exact:true});
       await expect(headline).toContainText('+0.10%');
       await expect(today.locator('[data-impact="price"]')).toHaveText('가격 +39,000원');
@@ -122,6 +122,7 @@ export async function runBetaVisualCases({page,check,url,output}) {
         await structureTrigger.click();
         const allocationPanel=page.getByRole('dialog',{name:'포트 구성',exact:true});
         await expect(allocationPanel.locator('button[aria-pressed]')).toHaveCount(8);
+        await expect(allocationPanel.getByRole('link',{name:'자산 자세히 보기'})).toHaveAttribute('href',/^\/beta\/portfolio\/structure/);
         await allocationPanel.getByRole('button',{name:'보유 종목 상세',exact:true}).click();
         const fullList=page.getByRole('dialog',{name:'전체 보유 종목',exact:true});
         const holdingRows=fullList.locator('[data-mobile-holding]');
@@ -273,13 +274,13 @@ export async function runBetaVisualCases({page,check,url,output}) {
       await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);
       await showBalance();
       await structureTrigger.click();
-      const detailRing=mobile ? dialog.locator('svg[viewBox="0 0 160 160"]') : dialog.locator('[data-allocation-ring] svg');await expect(detailRing).toBeVisible();
+      const detailRing=mobile ? dialog.locator('[data-allocation-hero] svg') : dialog.locator('[data-allocation-ring] svg');await expect(detailRing).toBeVisible();
       const donutBounds=await detailRing.boundingBox(),panelBounds=await dialog.locator('[data-beta-panel]').boundingBox();
       assert.ok(donutBounds&&panelBounds&&donutBounds.y+donutBounds.height<panelBounds.y+panelBounds.height,'entire donut fits first viewport');
       const domestic=(mobile ? dialog : detailRing).getByRole('button',{name:/KODEX 200/});
       await domestic.click();
       await expect(domestic).toHaveAttribute('aria-pressed','true');
-      if(mobile)await expect(detailRing.locator('path[opacity="1"]')).toHaveCount(1);
+      if(mobile)await expect(detailRing.locator('path[data-highlight="selected"]')).toHaveCount(1);
       else await expect(domestic).toHaveCSS('outline-style','none');
       await page.screenshot({path:path.join(output,`beta-structure-${width}.png`)});
       await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);

@@ -106,29 +106,64 @@
   .toolbar [data-cairn-choice] button[data-cairn-button] {padding-inline:3px}
 }
 
-/* The mobile carousel shares the history model, controls and inspected date with its expanded chart. */
+.history:is([data-v38-chart],[data-v38-history-detail]) {--value-line:#996650;--return-line:#50778c}
+:global([data-home-theme=dark]) .history:is([data-v38-chart],[data-v38-history-detail]) {--value-line:#e5a58c;--return-line:#9dbfd5}
+.history:is([data-v38-chart],[data-v38-history-detail]) .trace {stroke-width:1.8}
+.history:is([data-v38-chart],[data-v38-history-detail]) .returnLine .trace {stroke-dasharray:5 3}
+.plot .ring {fill:none;stroke:currentColor;opacity:.6}
+.plot .aura {filter:blur(7px);opacity:.16;pointer-events:none}
+.axisUnit {fill:currentColor;font:500 11px SUIT,sans-serif}
+
 .history[data-v38-chart] {display:grid;min-height:155px;height:100%;grid-template-columns:minmax(0,1fr) auto;
-  grid-template-rows:auto auto auto minmax(45px,1fr) auto;align-content:stretch;gap:0}
+  grid-template-rows:auto auto 32px minmax(40px,1fr) 40px;align-content:stretch}
 .history[data-v38-chart] :is(.heading,.surface,.toolbar) {display:contents}
-.history[data-v38-chart] .heading h2 {grid-column:1;grid-row:1;font:500 13px/1.5 SUIT,sans-serif;color:var(--plot-label);margin:0}
-.history[data-v38-chart] .reading {grid-column:1;grid-row:2;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;margin:0}
+.history[data-v38-chart] .heading h2 {grid-column:1;grid-row:1;align-self:end;margin:0;color:var(--plot-label);font:500 13px/1.5 SUIT,sans-serif}
+.heading time {margin-left:6px;font-size:12px;opacity:.7}
+.history[data-v38-chart] .reading {grid-column:1;grid-row:2;align-self:start;min-height:33px;margin:0;gap:0}
 .history[data-v38-chart] .reading>span {font-size:11px;order:2}
-.history[data-v38-chart] .amounts strong {font-size:28px}
-.history[data-v38-chart] .amounts strong[data-return-reading] {font-size:16px}
-.history[data-v38-chart] .expand {grid-column:2;grid-row:1/3}
-.history[data-v38-chart] .metrics[data-cairn-choice] {grid-row:3;grid-column:1/-1;align-self:center;gap:7px}
-.history[data-v38-chart] .metrics[data-cairn-choice] [data-cairn-button] {min-height:32px;border:0;padding:3px 7px}
-.history[data-v38-chart] .metrics [aria-pressed=false] {opacity:.65}
-.history[data-v38-chart] .plot {grid-row:4;grid-column:1/-1;height:100%;margin-inline:-9px;min-height:0}
-.history[data-v38-chart] .plot :is(.axis,.grid,.guide) {display:none}
-.history[data-v38-chart] .dates {grid-row:5;grid-column:1;display:flex;align-items:center;gap:4px;height:auto;color:var(--plot-label);font-size:11px}
+.history[data-v38-chart] .amounts {gap:9px}
+.history[data-v38-chart] .amounts strong:only-child {font:400 29px/1.2 Jua,SUIT,sans-serif}
+.history[data-v38-chart] .amounts strong:not(:only-child) {font-size:25px}
+.history[data-v38-chart] .amounts strong[data-return-reading]:not(:only-child) {font-size:13px}
+.history[data-v38-chart] .expand {grid-column:2;grid-row:1/3;width:44px;height:44px;align-self:center}
+.history[data-v38-chart] .metrics[data-cairn-choice] {grid-row:3;grid-column:1/-1;align-self:center;gap:5px}
+.history[data-v38-chart] .metrics[data-cairn-choice] button[data-cairn-button] {background:transparent;min-height:32px;padding:4px 10px 4px 0;border:0;box-shadow:none}
+.history[data-v38-chart] .metrics [aria-pressed=false] {opacity:.55}
+.history[data-v38-chart] .plot {grid-row:4;grid-column:1/-1;height:100%;margin-inline:-12px;min-height:0}
+.history[data-v38-chart] .plot svg {overflow:visible;user-select:none;-webkit-touch-callout:none}
+.history[data-v38-chart] .plot .guide {display:none}
+.history[data-v38-chart] .plot .aura {opacity:.1}
+.history[data-v38-chart] .plot path[fill] {opacity:.7}
+.history[data-v38-chart] .dates {grid-row:5;grid-column:1;display:flex;align-items:center;gap:4px;height:auto;margin:0;font-size:11px}
 .history[data-v38-chart] .dates span {position:static;transform:none}
 .history[data-v38-chart] .dates span+span::before {content:"—";margin-right:4px}
-.history[data-v38-chart] .toolbar [data-cairn-choice] {grid-row:5;grid-column:2;align-items:center;margin:0;gap:0}
-.history[data-v38-chart] .toolbar [data-cairn-button] {min-width:32px;min-height:34px;padding:4px;color:var(--plot-label);font:500 11px SUIT,sans-serif}
-.history[data-v38-chart] .surface>.dates {min-height:34px}
+.history[data-v38-chart] .toolbar [data-cairn-choice] {grid-row:5;grid-column:2;align-items:center;margin:0;gap:2px}
+.history[data-v38-chart] .toolbar [data-cairn-choice] button[data-cairn-button] {min-width:34px;min-height:38px;padding:6px;border:0;border-radius:15px/12px;font:500 12px SUIT,sans-serif}
 .history[data-v38-chart] .seriesOverlay {max-height:90%;overflow:auto}
-@media(max-width:350px), (max-height:400px) {
-  .history[data-v38-chart] .dates {font-size:10px}
-  .history[data-v38-chart] .expand {min-height:32px}
+@media(prefers-reduced-motion:no-preference) {
+  :global([data-page="1"]) .history[data-v38-chart]:not([data-motion=reduced]) .plot svg {animation:chartReveal 650ms cubic-bezier(.2,.7,.2,1) 80ms both}
+}
+@keyframes chartReveal {from{clip-path:inset(0 100% 0 0);opacity:.35}to{clip-path:inset(-20px);opacity:1}}
+
+.history[data-v38-history-detail] .heading {display:none}
+.history[data-v38-history-detail] .surface {background:none;padding:0}
+.history[data-v38-history-detail] .toolbar {display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:0 2px}
+.history[data-v38-history-detail] .amounts strong:not([data-return-reading]) {font:550 28px/1.3 SUIT,sans-serif}
+.history[data-v38-history-detail] .metrics[data-cairn-choice],.detailPeriods [data-cairn-choice] {align-self:center;display:flex;gap:0;background:var(--v16-control);border:1px solid var(--plot-grid);border-radius:20px;padding:3px}
+.history[data-v38-history-detail] .metrics[data-cairn-choice] button[data-cairn-button],.detailPeriods [data-cairn-choice] button[data-cairn-button] {min-width:44px;min-height:44px;font:550 12px SUIT,sans-serif;border:0;border-radius:16px;padding:5px 10px;color:var(--plot-label);background:transparent}
+.history[data-v38-history-detail] .metrics[data-cairn-choice] button[aria-pressed=true],.detailPeriods [data-cairn-choice] button[aria-pressed=true] {color:var(--v16-ink);background:var(--v16-surface)}
+.history[data-v38-history-detail] .dateInput {display:flex;flex-direction:row;justify-content:space-between;align-items:center;font-size:13px}
+.history[data-v38-history-detail] .dateInput input {text-align:right}
+.history[data-v38-history-detail] .plot {height:clamp(220px,38dvh,360px)}
+.history[data-v38-history-detail] .axis {fill:currentColor}
+.detailPeriods {display:flex;justify-content:center;margin:9px 0}
+@media(max-width:350px) {.history[data-v38-chart] .amounts strong:not(:only-child){font-size:22px}}
+@media(max-height:500px) and (pointer:coarse) and (orientation:landscape) {
+  .history[data-v38-chart] {min-height:102px;grid-template-rows:18px 26px minmax(30px,1fr) 36px}
+  .history[data-v38-chart] .metrics[data-cairn-choice] {grid-column:1;grid-row:4}
+  .history[data-v38-chart] .toolbar [data-cairn-choice] {grid-row:4}
+  .history[data-v38-chart] .reading {min-height:26px}
+  .history[data-v38-chart] .amounts strong:only-child {font-size:23px}
+  .history[data-v38-chart] .dates {display:none}
+  .history[data-v38-chart] .plot {grid-row:3}
 }

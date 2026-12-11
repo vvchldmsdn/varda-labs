@@ -21,6 +21,9 @@ import { useBetaContext } from "./use-beta-context";
 import { useBetaExistingCrudAvailable } from './beta-provider';
 import { ContributionOrderPreview } from "./contribution-order-preview";
 import { ContributionFundingBar } from "./contribution-funding-bar";
+import { createPortal } from "react-dom";
+import { MobileInvestmentSummary } from "./v38-investment-summary";
+import mobile from "./v38-investment-sheet.module.css";
 import { ContributionRuleReceipt } from "./contribution-rule-receipt";
 import { useV16InvestmentDraft } from "./v16-investment-draft";
 import styles from "./beta.module.css";
@@ -46,7 +49,7 @@ export function TargetDetail({view}: {view: BetaView}) {
     {target?.state === "ready" && target.rows.length > 0 && <div className={styles.planningTableViewport}><table className={styles.planningTable}><caption>승인 목표와 비교 가능한 현재 비중</caption><thead><tr><th>종목 · 계좌</th><th>현재</th><th>승인 목표</th><th>편차</th></tr></thead><tbody>{target.rows.map(row => <tr key={row.key}><th>{instrumentLabel(row)}<small>{instrumentLabel(row)} · {row.account} · {row.currency}{row.plannedOnly ? " · 미보유 계획" : ""}</small></th><td>{row.currentWeightPct.toFixed(2)}%</td><td>{row.effectiveTargetPct?.toFixed(2) ?? "—"}%</td><td>{driftNumber(row.driftPct, 2)}%p</td></tr>)}</tbody></table></div>}
   </div>;
 }
-export function ContributionDetail({view, context, onEdit, onCalculate, v16 = false, initialSettings = false, investmentAmount}: {view: BetaView; context: BetaContext; v16?: boolean; initialSettings?: boolean; investmentAmount?: string; onEdit?: (dirty: boolean) => void; onCalculate?: (amount: string, keys?: string[], minBuyPct?: string, pnl?: string) => void}) {
+export function ContributionDetail({view, context, onEdit, onCalculate, v16 = false, initialSettings = false, investmentAmount, mobileSheet}: {mobileSheet?: {footer:HTMLElement|null}; view: BetaView; context: BetaContext; v16?: boolean; initialSettings?: boolean; investmentAmount?: string; onEdit?: (dirty: boolean) => void; onCalculate?: (amount: string, keys?: string[], minBuyPct?: string, pnl?: string) => void}) {
   const inputId = useId();
   const { locale, t } = useI18n();
   const available = useBetaExistingCrudAvailable();
@@ -170,13 +173,25 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
   const minimumTopup = result?.rows.reduce((sum, row) =>
     sum + (row.ruleSteps?.find(step => step.rule === "minimum")?.deltaKrw ?? 0), 0) ?? 0;
 
+  const minimumPct = floor ? Number(floor) : savedFloor ?? read?.result?.effectiveMinimumRatioPct;
+  const setOrderOptions = <ContributionOrderOptions options={read?.orderOptions ?? []} settings={orders} excluded={excludedSales}
+    onSettings={next => {
+      setOrderDraft({key:queryKey, settings:next});
+      setOrderError("");
+      onEdit?.(true);
+    }}
+    onExclude={keys => edit(amount, keys)} />;
+  function editInputs() {
+    setEditorKey(queryKey);
+    requestAnimationFrame(() => document.getElementById(inputId)?.focus());
+  }
   const receipt = result && <ContributionRuleReceipt result={result} basis={read?.orderBasis} showAccount={context.scope === "all"}
     formatWon={formatWon} drill={v16 ? {asset, select: key => { if (key) focusAsset.current = key; setAsset(key); }} : undefined} />;
-  if (asset && !showForm && receipt) return <div ref={panelRef} className={presentation.surface} data-v16-receipt-body>{receipt}</div>;
-  return <div ref={panelRef} className={`${styles.planningDetail} ${presentation.surface}`} data-v16-receipt-body={v16 || undefined} data-contribution-state={pending ? "loading" : dirty ? "edited" : read?.state ?? view.domain?.state}>
-    {showForm && !pending && <CairnForm className={presentation.form} noValidate onSubmit={calculate}>
-      <CairnField htmlFor={inputId}>{t("얼마를 더 투자할까요?", "How much will you add?")}</CairnField>
-      <div className={presentation.amountInput}>
+  if (asset && !showForm && receipt) return <div data-invest-view={mobileSheet ? "result" : undefined} ref={panelRef} className={presentation.surface} data-v16-receipt-body>{receipt}</div>;
+  return <div ref={panelRef} className={mobileSheet ? mobile.body : `${styles.planningDetail} ${presentation.surface}`} data-invest-view={mobileSheet ? showForm ? "settings" : "result" : undefined} data-v16-receipt-body={v16 || undefined} data-contribution-state={pending ? "loading" : dirty ? "edited" : read?.state ?? view.domain?.state}>
+    {showForm && !pending && <CairnForm id={inputId + "-form"} className={mobileSheet ? mobile.form : presentation.form} noValidate onSubmit={calculate}>
+      <CairnField htmlFor={inputId}>{mobileSheet ? t("이번에 더할 금액", "Amount to add") : t("얼마를 더 투자할까요?", "How much will you add?")}</CairnField>
+      <div className={mobileSheet ? mobile.amount : presentation.amountInput}>
         {shared ? <Input presentation="amount" id={inputId} name="cashAmountManwon" inputMode="decimal" enterKeyHint="go" autoComplete="off" data-v16-initial-focus
           aria-label={t("신규 투자금 (만원)", "New investment (₩10,000)")} placeholder="0"
           value={shared.text} aria-invalid={invalid || undefined} aria-describedby={invalid ? inputId + "-error" : undefined}
@@ -188,14 +203,22 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
         <span>{shared ? t("만원", "× ₩10k") : t("원", "KRW")}</span>
       </div>
       {invalid && <p role="alert" id={inputId + "-error"}>{t("0원부터 1,000억 원까지 원 단위로 입력해 주세요.", "Enter a whole amount from ₩0 to ₩100 billion.")}</p>}
-      <div className={presentation.presets} role="group" aria-label={t("투입 금액 빠른 선택", "Investment presets")}>
+      {mobileSheet && <div className={mobile.equivalent}>{amount ? formatWon(Number(amount)) : "—"}</div>}
+      <div className={mobileSheet ? mobile.presets : presentation.presets} role="group" aria-label={t("투입 금액 빠른 선택", "Investment presets")}>
         {(shared ? [500000, 1000000, 2000000, 5000000] : [1000000, 3000000, 5000000, 10000000]).map(value => <CairnButton variant="bare" type="button"
           key={value} aria-pressed={amount === String(value)}
-          onClick={() => { shared?.setText(String(value / 10000)); edit(String(value), excludedSales); document.getElementById(inputId)?.focus(); }}>
-          {locale === "en" ? `₩${value / 1000000}M` : `${value / 10000}만`}
+          onClick={() => { shared?.setText(String(value / 10000)); edit(String(value), excludedSales); if (!mobileSheet) document.getElementById(inputId)?.focus(); }}>
+          {mobileSheet && locale !== "en" ? <>{value/10000}<small>만원</small></> : locale === "en" ? `₩${value / 1000000}M` : `${value / 10000}만`}
         </CairnButton>)}
       </div>
-      <div className={presentation.floorInput}>
+      {mobileSheet && Number.isFinite(minimumPct) ? <div className={mobile.minimum}>
+        <label htmlFor={inputId + "-floor"}>{t("최소 매수", "Minimum buy")}<b>{minimumPct}%</b></label>
+        <input type="range" id={inputId + "-floor"} min={0} max={100} step={0.01} value={minimumPct}
+          onChange={event => edit(amount, excludedSales, event.target.value)} />
+        <div className={mobile.ends}><span>0%</span><span>100%</span></div>
+        <div className={mobile.minimumMoney}><span>{t("신규 자금 매수 목표", "Minimum from new funds")}</span>
+          <b>{amount ? formatWon(Number(amount) * minimumPct! / 100) : "—"}</b></div>
+      </div> : <div className={presentation.floorInput}>
         <CairnField htmlFor={inputId + "-floor"}>{t("이번 계산의 최소 매수비율 (%)", "Minimum buy ratio for this calculation (%)")}</CairnField>
         <Input id={inputId + "-floor"} inputMode="decimal" autoComplete="off"
           placeholder={savedFloor != null ? String(savedFloor) : t("저장된 설정", "Saved setting")}
@@ -204,16 +227,14 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
         <p id={inputId + "-floor-help"}>{invalidFloor
           ? t("0~100 사이의 비율을 소수 둘째 자리까지 입력해 주세요.", "Enter 0–100 with up to two decimal places.")
           : t("새 투자금 중 매수할 최소 비율이에요. 재투자할 매도대금은 전액을 더해요.", "This is the minimum share of new money to invest. Reinvestable sale proceeds are added in full.")}</p>
-      </div>
-      <ContributionOrderOptions options={read?.orderOptions ?? []} settings={orders} excluded={excludedSales}
-        onSettings={next => {
-          setOrderDraft({key:queryKey, settings:next});
-          setOrderError("");
-          onEdit?.(true);
-        }}
-        onExclude={keys => edit(amount, keys)} />
+      </div>}
+      {mobileSheet ? <details className={mobile.disclosure} open={orderError ? true : undefined}>
+        <summary>{t("계산 기준", "Calculation settings")}</summary>
+        <p>{t("0원으로 보유자산만 재배분할 수 있어요. 최소 매수비율은 이번 신규 투자금에 적용해요.", "Enter zero to rebalance existing holdings. The minimum applies to this plan’s new funds.")}</p>{setOrderOptions}
+      </details> : setOrderOptions}
       {orderError && <CairnStatus role="alert">{orderError}</CairnStatus>}
-      <CairnFormActions className={presentation.submitRow}>
+      {mobileSheet ? mobileSheet.footer && createPortal(<button form={inputId + "-form"} className={mobile.primary} type="submit"
+        disabled={context.currency !== "KRW" || parseContributionInput(amount).state !== "ready"}>{t("계산","Calculate")}</button>, mobileSheet.footer) : <CairnFormActions className={presentation.submitRow}>
         <CairnButton variant="primary" className={presentation.calculate} type="submit" disabled={context.currency !== "KRW"}>{t("배분 계산", "Calculate allocation")}</CairnButton>
         {read?.state === "ready" && <CairnButton variant="bare" type="button" onClick={() => {
 
@@ -226,7 +247,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
           setEditorKey(null);
           focusAfterCalculate.current = queryKey;
         }}>{t("취소", "Cancel")}</CairnButton>}
-      </CairnFormActions>
+      </CairnFormActions>}
     </CairnForm>}
 
     {context.currency !== "KRW" ? <CairnStatus as="p" role="status" className={styles.muted}>{t("이 화면에서 계산하려면 표시 통화를 원화로 바꿔 주세요.", "Switch the display currency to KRW to calculate here.")}</CairnStatus>
@@ -240,19 +261,21 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
     }}>{t("금액·조건 변경", "Edit amount and settings")}</CairnButton>}
 
     {!showForm && result && trades && <>
+      {mobileSheet ? <MobileInvestmentSummary result={result} basis={read?.orderBasis} formatWon={formatWon}/> : <>
       <h3 ref={receiptRef} tabIndex={-1} data-v16-initial-focus={v16 || undefined} className={v16 ? undefined : styles.visuallyHidden}>{v16 ? t("계산 결과", "Calculation result") : t("매수 계획", "Purchase plan")}</h3>
       {v16 && <p data-v16-result-basis><span>{t("추가 투자", "New investment")} <b>{formatWon(result.cashAmountKrw)}</b></span>
         {calculatedFloor != null && <span>{t("최소 매수", "Minimum buy")} <b>{calculatedFloor}%</b></span>}</p>}
-      <ContributionFundingBar result={result} basis={read?.orderBasis} />
+      <ContributionFundingBar result={result} basis={read?.orderBasis} /></>}
       {receipt}
+      {mobileSheet && <details className={mobile.disclosure}><summary>{t("주문 시점과 자금 내역","Order timing and funding")}</summary><ContributionFundingBar result={result} basis={read?.orderBasis}/></details>}
 
-      <div className={presentation.conditions}>
+      {mobileSheet ? mobileSheet.footer && createPortal(<button type="button" className={mobile.edit} onClick={editInputs}>{t("금액·비율 수정","Edit amount and ratio")}</button>,mobileSheet.footer) : <div className={presentation.conditions}>
         <span>{t("새 투자금", "New investment")} <strong>{formatWon(result.cashAmountKrw)}</strong>{excludedSales.length > 0 && ` · ${t(`매도 제외 ${excludedSales.length}건`, `${excludedSales.length} excluded from sales`)}`}</span>
         <CairnButton type="button" variant="bare" onClick={() => {
           setEditorKey(queryKey);
           requestAnimationFrame(() => document.getElementById(inputId)?.focus());
         }}>{t("조건 변경", "Edit inputs")}</CairnButton>
-      </div>
+      </div>}
       {read?.orderBasis && <details className={presentation.evidence}>
         <summary>{result.totalTrimProceedsKrw > 0 ? t("매도 계획·수수료·남는 현금", "Sales, fees and remaining cash") : t("수수료와 남는 현금", "Fees and remaining cash")}</summary>
         <ContributionOrderPreview basis={read.orderBasis} preview={result} formatWon={formatWon} />

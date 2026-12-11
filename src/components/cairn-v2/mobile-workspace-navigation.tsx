@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/cairn-ui";
 
-import { Clock3, FlaskConical, Grid2X2, Menu, Moon, Plus, Sun, Wallet } from "lucide-react";
+import { Menu, Moon, Plus, Sun } from "lucide-react";
 import { RecoveryJourneyLink as Link } from "@/components/recovery/recovery-return";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { V16QuoteButton } from "./v16-refresh";
@@ -10,9 +10,16 @@ import css from "./mobile-workspace.module.css";
 
 export type MobileDestination = "home" | "lab" | "records" | "assets";
 const places = [
-  ["home", "홈", "Home", Grid2X2], ["lab", "투자 랩", "Investment lab", FlaskConical],
-  ["records", "기록", "Records", Clock3], ["assets", "자산", "Assets", Wallet],
+  ["home", "홈", "Home"], ["lab", "투자 랩", "Investment lab"],
+  ["records", "기록", "Records"], ["assets", "자산", "Assets"],
 ] as const;
+
+const destinationGlyph = {
+  home: <><rect x="3.5" y="3.5" width="6" height="6" rx="1.4"/><rect x="14.5" y="3.5" width="6" height="6" rx="1.4"/><rect x="3.5" y="14.5" width="6" height="6" rx="1.4"/><rect x="14.5" y="14.5" width="6" height="6" rx="1.4"/></>,
+  lab: <path d="M9 3h6M10 3v6L5 17a2.4 2.4 0 0 0 2 4h10a2.4 2.4 0 0 0 2-4l-5-8V3M8 14h8M10 17h.01M14 18h.01"/>,
+  records: <><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></>,
+  assets: <path d="M19.5 7V5.5a2 2 0 0 0-2-2h-12a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1H5.5a1.5 1.5 0 0 1 0-3M20.5 11h-5a2.5 2.5 0 0 0 0 5h5M16 13.5h.01"/>,
+};
 
 export function MobileWorkspaceHeader({ homeHref, dark, onTheme, onMenu, expanded, mobile }: { mobile: boolean;
   homeHref: string; dark: boolean; onTheme: () => void; onMenu: (trigger: HTMLButtonElement) => void; expanded: boolean;
@@ -31,9 +38,9 @@ export function MobileWorkspaceNavigation({ active, hrefs, tradeOpen, onTrade }:
   tradeOpen: boolean; onTrade: (trigger: HTMLElement) => void;
 }) {
   const {t} = useI18n();
-  const links = places.map(([key, ko, en, Icon]) =>
+  const links = places.map(([key, ko, en]) =>
     <Link key={key} prefetch={false} href={hrefs[key]} aria-current={key === active ? "page" : undefined}>
-      <Icon aria-hidden size={17}/><span>{t(ko,en)}</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{destinationGlyph[key]}</svg><span>{t(ko,en)}</span>
     </Link>
   );
   return <nav className={css.nav} aria-label={t("주요 화면", "Main screens")}>

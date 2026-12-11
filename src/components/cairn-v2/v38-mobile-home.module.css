@@ -40,7 +40,7 @@
   .home [data-mobile-daily] [data-compact] [data-tone=negative] {color:var(--fall)}
   .refresh {min-height:18px}
   .refresh button[data-cairn-button] {font:400 11px/1.4 SUIT,sans-serif;min-height:18px;max-width:100%;padding:0;color:var(--muted)}
-  .graph {padding:6px 16px 0;min-height:0;display:flex;flex-direction:column;overflow:auto}
+  .graph {padding:12px clamp(16px,5.13vw,20px) 0;min-height:0;display:flex;flex-direction:column;overflow:auto}
   .pages {height:28px;display:flex;align-items:center;justify-content:center;flex:none}
   .pages button {display:grid;place-items:center;width:34px;height:28px;padding:0;background:transparent;border:0}
   .pages i {height:4px;width:4px;border-radius:4px;background:var(--ink);opacity:.22;transition:width .38s,opacity .26s}
@@ -59,13 +59,13 @@
   .preview small {font:400 11px/1 SUIT,sans-serif;margin-left:3px}
   .empty {grid-column:1/-1;color:var(--muted);font-size:13px}
   .actions {display:grid;grid-template-columns:minmax(0,1fr) var(--action-size);height:var(--action-size);gap:5px;min-width:0}
-  .invest {display:flex;flex-direction:column;justify-content:space-between;padding:20px 22px 16px;min-height:0}
+  .invest {display:flex;flex-direction:column;justify-content:space-between;padding:18px 20px 14px;border-radius:34px 40px 35px 32px / 36px 34px 40px 33px;transform-origin:50% 65%;min-height:0}
   .setting,.calculate,.allocation {background:transparent;color:inherit;border:0}
   .setting {display:flex;flex-direction:column;gap:10px;align-items:flex-start;text-align:left;padding:0}
-  .setting>span {font:500 14px/1.3 SUIT,sans-serif;color:var(--muted)}
-  .setting strong {max-width:100%;overflow-wrap:anywhere;font:400 clamp(29px,8.2vw,36px)/1.1 Jua,SUIT,sans-serif;letter-spacing:-.025em}
+  .setting>span {font:500 13px/1.3 SUIT,sans-serif;color:var(--muted)}
+  .setting strong {max-width:100%;overflow-wrap:anywhere;font:400 clamp(31px,8.5vw,38px)/1.1 Jua,SUIT,sans-serif;letter-spacing:-.025em}
   .setting small {font:400 12px/1 SUIT,sans-serif;margin-left:5px}
-  .calculate {align-self:flex-end;min-width:44px;min-height:44px;padding:0;text-decoration:underline;text-underline-offset:6px;text-decoration-color:color-mix(in srgb,currentColor 28%,transparent);font:600 14px SUIT,sans-serif}
+  .calculate {align-self:flex-end;min-width:48px;min-height:44px;padding:10px 0;text-decoration:underline;text-underline-offset:6px;text-decoration-color:color-mix(in srgb,currentColor 28%,transparent);font:600 14px SUIT,sans-serif}
   .allocation {position:relative;display:grid;place-items:center;padding:0;width:var(--action-size);height:var(--action-size);border-radius:50%}
   .ring {display:grid;place-items:center;position:relative;width:100%;height:100%;color:var(--ink);font-family:SUIT,sans-serif}
   .ring svg {width:100%;height:100%}

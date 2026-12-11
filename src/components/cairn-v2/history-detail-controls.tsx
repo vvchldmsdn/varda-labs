@@ -23,7 +23,7 @@ export function MetricControls({ compact = false, impactActive = false, onImpact
   </ChoiceGroup>;
 }
 
-export function PeriodControls({ detail = false }: { detail?: boolean } = {}) {
+export function PeriodControls({ detail = false, abbreviated = false }: { detail?: boolean; abbreviated?: boolean } = {}) {
   const { period, setPeriod } = useBetaPreferences();
   const { t } = useI18n();
   const mobile = useV38Mobile();
@@ -31,8 +31,8 @@ export function PeriodControls({ detail = false }: { detail?: boolean } = {}) {
   const options = historyPeriods.filter(option => option === period || option !== (mobile ? "ALL" : "1Y"));
   const labels = { "1M": t("1개월", "1M"), "3M": t("3개월", "3M"), "6M": t("6개월", "6M"), "1Y": t("1년", "1Y"), "ALL": t("전체", "All") };
   return <ChoiceGroup appearance="segmented" label={detail ? t("히스토리 기간", "History period") : t("조회 기간", "Date range")}>
-    {options.map(option => <CairnButton variant={detail ? "selection" : "bare"} key={option} type="button" aria-pressed={option === period} onClick={() => setPeriod(option)}>
-      {labels[option]}
+    {options.map(option => <CairnButton variant={detail ? "selection" : "bare"} key={option} type="button" aria-label={labels[option]} aria-pressed={option === period} onClick={() => setPeriod(option)}>
+      {abbreviated && option !== "ALL" ? option : labels[option]}
     </CairnButton>)}
   </ChoiceGroup>;
 }

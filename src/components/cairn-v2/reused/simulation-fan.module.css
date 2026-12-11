@@ -56,3 +56,18 @@
 }
 :global([data-reduced=true]) .surface .fanReveal { animation:none; }
 @media(prefers-reduced-motion:reduce) { .surface .fanReveal { animation:none; } }
+
+.surface[data-mobile-reading=true] { position:relative; --accent:var(--mobile-up); --negative:var(--mobile-down); --wash:var(--mobile-control); --paper:var(--mobile-solid); --ink:var(--mobile-ink); --muted:var(--mobile-muted); --faint:var(--mobile-muted); --line:var(--mobile-line); }
+.surface[data-mobile-reading=true] [data-fan-expand] { position:absolute; top:0; right:12px; margin:0; padding:0; }
+.surface[data-mobile-reading=true] [data-fan-expand] h3 { display:none; }
+.surface[data-mobile-reading=true] .fanControls { display:flex; padding:0 19px 6px; gap:8px; min-height:44px; flex-wrap:wrap; }
+.surface[data-mobile-reading=true] .chartCaption{margin-inline-start:auto;align-self:center;color:var(--mobile-muted);font:400 11px/1.4 SUIT,sans-serif}
+.surface[data-mobile-reading=true] .fanControls svg {display:none}
+.surface[data-mobile-reading=true] [data-fan-expand] button span{display:none}
+.surface[data-mobile-reading=true] .fanControls>div { display:flex; width:auto; gap:12px; padding:0; border:0; background:none; }
+.surface[data-mobile-reading=true] .fanControls button { position:relative; border-radius:0; min-height:44px; padding:10px 0; font:500 13px/1.4 SUIT,sans-serif; background:transparent; box-shadow:none; }
+.surface[data-mobile-reading=true] .fanControls button[aria-pressed=true]::after { content:""; position:absolute; inset:auto 0 3px; height:2px; border-radius:2px; background:currentColor; }
+.surface[data-mobile-reading=true] .fanReveal { animation:fanSweep 1180ms cubic-bezier(.22,.7,.22,1); }
+@keyframes fanSweep { from { clip-path:inset(0 100% 0 0); } to { clip-path:inset(0); } }
+@media(prefers-reduced-motion:reduce){.surface[data-mobile-reading=true] .fanReveal{animation:none}}
+:global([data-reduced=true]) .surface[data-mobile-reading=true] .fanReveal{animation:none}

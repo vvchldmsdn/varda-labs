@@ -5,6 +5,7 @@ import tokens from "./ui/tokens.module.css";
 import motionStyles from "./dialog-motion.module.css";
 import drawer from "./v16-drawer.module.css";
 import { ChevronLeft, Layers2, X } from "lucide-react";
+import { useI18n } from "@/components/i18n/locale-provider";
 import { CairnMark } from "@/components/brand-logo";
 import { dialogMotion, panelTransformAtRect } from "./dialog-motion";
 import { useBetaPreferences } from "./beta-provider";
@@ -14,7 +15,7 @@ export type ExpansionOrigin = { rect: DOMRect; trigger: HTMLElement };
 let lockCount = 0;
 let savedOverflow = "";
 let savedPadding = "";
-function lockBackground() {
+export function lockBackground() {
   if (lockCount++ === 0) {
     savedOverflow = document.body.style.overflow;
     savedPadding = document.body.style.paddingRight;
@@ -41,6 +42,7 @@ export function BetaDialog({
   v16 = false,
   drawerKind,
   onBack,
+  onShowFlow,
 }: {
   children: ReactNode;
   label: string;
@@ -52,6 +54,7 @@ export function BetaDialog({
   v16?: boolean;
   drawerKind?: CardKind;
   onBack?: () => void;
+  onShowFlow?: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -62,6 +65,7 @@ export function BetaDialog({
   const closeRef = useRef(onClosed);
   const finishCloseRef = useRef<(() => void) | null>(null);
   const { reduceEffects } = useBetaPreferences();
+  const { t } = useI18n();
   const graph = v16 && (drawerKind === "history" || drawerKind === "heatmap");
   const cancelAnimations = useCallback(() => {
     for (const animation of animationsRef.current) {
@@ -263,12 +267,12 @@ export function BetaDialog({
         className={`${popover ? styles.glassPanel : styles.paperPanel} ${motionStyles.panel}`}
         data-beta-panel
       >
-        <div className={`${styles.panelClip} ${v16 ? drawer.clip : ""}`}>
+        <div data-history-sheet={onShowFlow ? "" : undefined} className={`${styles.panelClip} ${v16 ? drawer.clip : ""}`}>
           {v16 && <header className={drawer.header}>
             {onBack ? <button type="button" aria-label="이전 화면" onClick={onBack}><ChevronLeft size={16} aria-hidden /></button>
               : drawerKind === "structure" ? <CairnMark width={24} height={24} data-structure-panel-stones />
               : <Layers2 size={17} aria-hidden />}
-            <h2>{label}</h2>
+            {onShowFlow ? <div className={drawer.historyTitle}><h2>{t("자산의 흐름", "Value history")}</h2><p>{t("평가액과 수익률", "Portfolio value and return")}</p></div> : <h2>{label}</h2>}
           </header>}
           <button
             className={styles.close}
@@ -281,6 +285,7 @@ export function BetaDialog({
             {v16 ? <X size={17} aria-hidden /> : <img src="/cairn-v2/figma/75-108-83e03.svg" width="16" height="16" alt="" />}
           </button>
           <div data-beta-panel-scroll className={`${styles.panelScroll} ${v16 ? drawer.scroll : ""}`}>{children}</div>
+          {onShowFlow && <footer className={drawer.historyActions}><button type="button" onClick={onShowFlow}>{t("종목 흐름 보기", "View holding movements")}</button><button type="button" onClick={close}>{t("닫기", "Close")}</button></footer>}
         </div>
       </div>
     </dialog>

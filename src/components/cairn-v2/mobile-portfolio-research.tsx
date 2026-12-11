@@ -2,14 +2,14 @@
 import { Button as CairnButton } from "@/components/cairn-ui";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { Maximize2 } from "lucide-react";
+import { useMemo, useState, type CSSProperties } from "react";
+import { Scan } from "lucide-react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { originalCurrentComposition } from "@/lib/cairn-v2/current-value-presentation";
 import { betaHref, betaReadHref, type BetaContext } from "@/lib/cairn-v2/navigation";
 import { researchAllocation, type Listing } from "@/lib/cairn-v2/research-allocation";
 import type { DomainRead } from "@/lib/cairn-v2/read-contract";
-import { BetaDialog, type ExpansionOrigin } from "./beta-dialog";
+import { ResearchSheet } from "./research-sheet";
 import { BetaShell } from "./beta-shell";
 import { useBetaReadFreshness } from "./beta-provider";
 import { useBetaContext } from "./use-beta-context";
@@ -49,7 +49,7 @@ function AllocationCanvas({ data, state, context }: {
   const { t, locale } = useI18n();
   const epoch = useBetaReadFreshness()?.store.pendingEpoch();
   const [selected, setSelected] = useState<string | null>(null);
-  const [origin, setOrigin] = useState<ExpansionOrigin | null>(null);
+  const [origin, setOrigin] = useState<HTMLElement | null>(null);
   const current = data.top.find(item => item.key === selected);
   const percent = (value: number) => value.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const delta = (value: number) => (value > 0 ? "+" : "") + percent(value) + "%p";
@@ -66,7 +66,7 @@ function AllocationCanvas({ data, state, context }: {
           <svg viewBox="0 0 360 284" role="img" aria-label={title + " " + percent(data.topShare) + "%"}>
             {shares.map((share, index) => {
               const start = 150 + 2.4 * shares.slice(0, index).reduce((sum, item) => sum + item, 0);
-              return <path key={index} d={arc(start, start + share * 2.4)} fill={colors[index]} data-selectable={index < data.top.length || undefined}
+              return <path key={index} d={arc(start, start + share * 2.4)} style={{ "--arc-delay": index * 48 + "ms" } as CSSProperties} fill={colors[index]} data-selectable={index < data.top.length || undefined}
                 onClick={index < data.top.length ? () => setSelected(current?.key === data.top[index].key ? null : data.top[index].key) : undefined}
                 data-selected={!!current && current.key === data.top[index]?.key || undefined}
                 opacity={index === 3 ? .27 : current && current.key !== data.top[index]?.key ? .17 : 1} />;
@@ -82,20 +82,20 @@ function AllocationCanvas({ data, state, context }: {
           <span title={item.name}><i style={{ background: colors[index] }} />{item.name}</span><b>{percent(item.share)}<small>%</small></b>
         </CairnButton>)}</div>
       </div>
-      <CairnButton variant="bare" type="button" className={styles.dock} aria-haspopup="dialog" aria-expanded={!!origin} onClick={event => setOrigin({ trigger: event.currentTarget, rect: event.currentTarget.getBoundingClientRect() })}>
-        <b>{t("포트 들여다보기", "Explore portfolio")}<Maximize2 size={16}/></b>
+      <CairnButton variant="bare" type="button" className={styles.dock} aria-haspopup="dialog" aria-expanded={!!origin} onClick={event => setOrigin(event.currentTarget)}>
+        <b>{t("포트 들여다보기", "Explore portfolio")}<Scan size={16}/></b>
         <span className={styles.dockStats}><span><small>{t("상장시장", "Listing market")}</small>{largest && <><b>{listing[largest.key]}</b><em>{percent(largest.share)}%</em></>}</span>
         <span><small>{t("목표와 가장 큰 차이", "Largest target gap")}</small>{drift ? <><b>{drift.name}</b><em>{delta(drift.difference)}</em></> : t("목표 확인 전", "Target unavailable")}</span></span>
       </CairnButton>
     </> : <div className={styles.empty}>{state === "ready" ? <p>{t("비중을 계산할 평가액이 없어요.", "No valued positions to compare.")}</p> :
       <HoldingReadStatus state={state} className={styles.note} />}<Link href={assets} prefetch={false}>{t("자산 보기", "View assets")}</Link></div>}
-    {origin && <BetaDialog v16 homeMotion origin={origin} onClosed={() => setOrigin(null)} label={t("포트 들여다보기", "Explore portfolio")}>
+    {origin && <ResearchSheet trigger={origin} onClosed={() => setOrigin(null)} title={t("포트 들여다보기", "Explore portfolio")}>
       <div className={styles.detail}><h3>{t("상장시장 구성", "Listing markets")}</h3>
-        {data.markets.map(item => <div className={styles.market} key={item.key}><span>{listing[item.key]}</span><meter value={item.share} min={0} max={100} aria-label={listing[item.key]} /><b>{percent(item.share)}%</b></div>)}
-        <h3>{t("목표와의 간격", "Target differences")}</h3>
+        {data.markets.map(item => <div className={styles.market} key={item.key}><span>{listing[item.key]}</span><span className={styles.marketTrack} aria-hidden="true"><i data-market={item.key} style={{ width: item.share + "%" }}/></span><b>{percent(item.share)}%</b></div>)}
+        <p className={styles.note}>{t("상장시장 기준 · 환율 노출과는 달라요", "Listing markets and currency exposure are measured separately.")}</p><h3>{t("목표와의 간격", "Target differences")}</h3>
         {data.differences.map(item => <div key={item.key} className={styles.gap}><span>{item.name}</span><b>{delta(item.difference)}</b>
-          <span className={styles.driftTrack} aria-hidden="true"><i style={{ width: Math.abs(item.difference) / Math.max(1, Math.abs(drift?.difference ?? 0)) * 47 + "%", [item.difference < 0 ? "right" : "left"]: "50%" }} /></span>
-          <small>{t("현재", "Current")} {percent(item.share)}% · {t("목표", "Target")} {percent(item.target)}%</small></div>)}
+          <span className={styles.driftTrack} aria-hidden="true"><i data-under={item.difference < 0 || undefined} style={{ width: Math.abs(item.difference) / Math.max(1, Math.abs(drift?.difference ?? 0)) * 47 + "%", [item.difference < 0 ? "right" : "left"]: "50%" }} /></span>
+          <small>{t("현재", "Current")} {percent(item.share)}% <span>{t("목표", "Target")} {percent(item.target)}%</span></small></div>)}
         {!drift && <p>{state === "partial" ? t("전체 평가액이 확인되면 목표와 비교할 수 있어요.", "Target gaps require a complete portfolio valuation.") : t("확인된 목표 비중이 없어요.", "No confirmed target weights.")}</p>}
         <Link prefetch={false} href={assets}>{t("보유·목표 보기", "Holdings and targets")}</Link>
         <details><summary>{t("추가 분석", "More analysis")}</summary>
@@ -104,6 +104,6 @@ function AllocationCanvas({ data, state, context }: {
           <Link prefetch={false} href={betaReadHref("/beta/etfs?" + new URLSearchParams({ mode: "domain", scope: context.scope, currency: context.currency }), epoch)}>{t("ETF 구성", "ETF holdings")}</Link>
         </details>
       </div>
-    </BetaDialog>}
+    </ResearchSheet>}
   </section>;
 }

@@ -12,6 +12,7 @@ import { DailyCards, PerformanceStrip, StructureCard } from "./v16-home-summary"
 import { HomeHoldings, MobileHomeHoldings, MobileHoldingsDialog } from "./v16-home-holdings";
 import v16 from "./v16-home.module.css";
 import { MobileHome } from "./v38-mobile-home";
+import { MobileInvestmentSheet } from "./v38-investment-sheet";
 import { useV38Mobile } from "./use-v38-mobile";
 import { HomeFlow } from "./v16-home-flow";
 
@@ -85,9 +86,9 @@ export function BetaHome({
   const displayMoney = (value: number | null, currency: BetaContext["currency"], signed = false) =>
     displayReadMoney(view, value, currency, signed);
   const unit = context.currency === "KRW" ? t("원", "KRW") : "USD";
-  function open(kind: CardKind, trigger: HTMLElement, entry?: "settings", investmentAmount?: string) {
+  function open(kind: CardKind, trigger: HTMLElement, entry?: "settings", investmentAmount?: string, rect?: DOMRect) {
     const card = trigger.closest<HTMLElement>("[data-beta-card]") ?? trigger;
-    setExpanded({ kind, entry, investmentAmount, origin: { rect: card.getBoundingClientRect(), trigger } });
+    setExpanded({ kind, entry, investmentAmount, origin: { rect: rect ?? card.getBoundingClientRect(), trigger } });
   }
 
   const calculateContribution = useCallback((amount: string) => {
@@ -206,8 +207,12 @@ export function BetaHome({
         <div className={v16.mobileOnly}><MobileHomeHoldings key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition} onOpen={open} onAllHoldings={openHoldings}/></div>
       </div>}
       {holdingsOrigin && <MobileHoldingsDialog key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition} origin={holdingsOrigin} onClosed={() => setHoldingsOrigin(null)}/>}
-      {expanded && (
-        <BetaDialog homeMotion v16 drawerKind={expanded.kind}
+      {expanded && (mobile && expanded.kind === "contribution" ? <MobileInvestmentSheet origin={expanded.origin}
+        onClosed={() => setExpanded(null)} view={view} context={context} initialSettings={expanded.entry === "settings"}
+        investmentAmount={expanded.investmentAmount}
+        onCalculate={(amount, keys, minBuyPct, pnl) => setContext({...context, cashAmountKrw:amount, excludeSell:keys?.length ? keys : undefined, minBuyPct, pnl})}
+      /> : <BetaDialog homeMotion v16 drawerKind={expanded.kind}
+          onShowFlow={mobile && expanded.kind === "history" ? () => setExpanded({...expanded, kind:"heatmap"}) : undefined}
           onBack={expanded.kind === "drift" ? () => setExpanded({...expanded, kind:"structure"}) : undefined}
           label={t(cardTitles[expanded.kind], cardEnglishTitles[expanded.kind])}
           origin={expanded.origin}

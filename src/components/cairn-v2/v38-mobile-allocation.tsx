@@ -1,11 +1,18 @@
-import { Button } from "@/components/cairn-ui";
-import { useState } from "react";
-import { useI18n } from "@/components/i18n/locale-provider";
-import { percent, type HoldingSummary, HoldingReadStatus } from "./v16-holding-read";
-import type { ReadState } from "@/lib/cairn-v2/read-contract";
-import s from "./v38-mobile-home.module.css";
+"use client";
 
-const colors = ["#677fa5","#9baacc","#b4a8c7","#c8b6ae","#8c9bb8","#91a8ba","#7b8ba3","#aebed0","#d1bcb4","#9ca7b9"];
+import Link from "next/link";
+import { betaHref, betaReadHref, type BetaContext } from "@/lib/cairn-v2/navigation";
+import { Button } from "@/components/cairn-ui";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { type HoldingSummary, HoldingReadStatus } from "./v16-holding-read";
+import type { ReadState } from "@/lib/cairn-v2/read-contract";
+import { useBetaPreferences, useBetaReadFreshness } from "./beta-provider";
+import { startAllocationMotion } from "./v38-allocation-motion";
+import { mobileAllocationColor } from "./mobile-allocation-palette";
+import { useV38Press } from "./use-v38-press";
+import s from "./v38-mobile-allocation.module.css";
+
 const turn = Math.PI * 2;
 function pebble(start: number, end: number) {
   const outer = 74, inner = 52, span = end - start;
@@ -23,47 +30,94 @@ function pebble(start: number, end: number) {
   ].join(" ");
 }
 
-export function MobileAllocationRing({ rows, count, selected }: { rows: HoldingSummary[]; count: number | null; selected?: HoldingSummary }) {
-  const { t } = useI18n();
-  const parts = ringShapes(rows);
-  return <span className={s.ring}><svg viewBox="0 0 160 160" aria-hidden>
-    {!parts.length && <circle cx="80" cy="80" r="63" fill="none" stroke="currentColor" opacity=".12" strokeWidth="18"/>}
-    {parts.map(({ row, d }, i) => <path key={row.key} d={d} fill={colors[i % colors.length]} opacity={!selected || selected.key === row.key ? 1 : .32}/>)}
-  </svg><span className={s.ringLabel}><span>{selected?.name ?? t("포트 구성", "Allocation")}</span>
-    <strong>{selected ? percent(selected.weight) : count ?? "—"}{!selected && <small>{t("종목", "assets")}</small>}</strong>
-  </span></span>;
-}
-
 function ringShapes(rows: HoldingSummary[]) {
-  const parts = rows.filter(row => row.weight !== null && row.weight > 0);
-  const sum = parts.reduce((total, row) => total + row.weight!, 0);
-  const gap = Math.min(.05, Math.PI / Math.max(parts.length,1));
-  const angle = turn - parts.length * gap;
+  const parts = rows.map((row,index)=>({row,color:mobileAllocationColor(index)})).filter(({row})=>row.weight!==null && row.weight>0);
+  const sum = parts.reduce((total, {row}) => total + row.weight!, 0);
+  const gap = Math.min(.05, Math.PI / Math.max(parts.length,1)), available = turn - parts.length * gap;
   let cursor = -Math.PI / 2 + gap / 2;
-  return parts.map(row => {
-    const end = cursor + angle * row.weight! / sum;
-    const d = pebble(cursor, end);
+  return parts.map(part => {
+    const end = cursor + available * part.row.weight! / sum;
+    const d = pebble(cursor,end);
     cursor = end + gap;
-    return { row, d };
+    return { key:part.row.key,color:part.color,d };
   });
 }
 
-export function MobileAllocationDetail({ rows, state, count, balance, onDrift, onHoldings }: {
-  rows: HoldingSummary[]; count: number | null; state: ReadState; balance: string | null;
-  onDrift: () => void; onHoldings: () => void;
+type Props = {
+  context: BetaContext; rows: HoldingSummary[]; count: number | null; state: ReadState; balance: string | null; scopeLabel: string; unit: string;
+  onDrift: (trigger: HTMLElement) => void; onHoldings: (trigger: HTMLElement) => void;
+};
+const valueText = (value: number|null, fixed = false) => value == null ? "—" : value.toLocaleString("ko-KR",{minimumFractionDigits:fixed?1:0,maximumFractionDigits:1});
+
+function Ring({parts,count,selected}: {parts: ReturnType<typeof ringShapes>;count: number|null;selected?: HoldingSummary}) {
+  const {t} = useI18n();
+  return <><svg viewBox="0 0 160 160" className={s.ring} aria-hidden="true">
+    {!parts.length && <circle cx="80" cy="80" r="63" fill="none" stroke="currentColor" opacity=".12" strokeWidth="18"/>}
+    {parts.map(part=><path key={part.key} d={part.d} fill={part.color} data-highlight={selected?(part.key===selected.key?"selected":"muted"):undefined}/>)}
+  </svg><span className={s.center}><span>{selected?.name ?? t("포트 구성","Allocation")}</span>
+    <strong>{selected?valueText(selected.weight,true):count??"—"}<small>{selected ? (selected.weight!==null?"%":"") : t("종목","assets")}</small></strong>
+    {selected && <span className={s.targetReading}>{t("목표 ","Target ")}{valueText(selected.target)}{selected.target!==null && "%"}</span>}
+  </span></>;
+}
+
+export function MobileAllocationControl(props: Props) {
+  const {t} = useI18n();
+  const press = useV38Press();
+  const id = useId();
+  const [opening,setOpening] = useState<{origin:DOMRect;trigger:HTMLElement}|null>(null);
+  const parts = useMemo(()=>ringShapes(props.rows),[props.rows]);
+  return <>
+    <Button variant="bare" type="button" className={s.trigger} {...press.pressProps} data-mobile-structure=""
+      aria-haspopup="dialog" aria-controls={id} aria-label={t("종목 구성 상세 보기","View portfolio allocation")}
+      onClick={event=>setOpening({origin:press.releaseRect(event.currentTarget),trigger:event.currentTarget})}>
+      <Ring parts={parts} count={props.count}/>
+      {props.state==="partial" && <small className={s.subtotal}>{t("확인 소계","Subtotal")}</small>}
+    </Button>
+    {opening && <AllocationSheet {...props} {...opening} id={id} parts={parts} onClosed={()=>setOpening(null)}/>}
+  </>;
+}
+
+function AllocationSheet({context,rows,count,state,balance,scopeLabel,unit,onDrift,onHoldings,id,parts,trigger,origin,onClosed}: Props & {
+  id: string; parts: ReturnType<typeof ringShapes>; trigger: HTMLElement; origin: DOMRect; onClosed: () => void;
 }) {
-  const { t } = useI18n();
-  const [key, select] = useState<string | null>(null);
-  const selected = rows.find(row => row.key === key);
-  return <div className={s.detail}>
-    <div className={s.detailRing}><MobileAllocationRing rows={rows} count={count} selected={selected}/></div>
-    <div className={s.total}><span>{state === "partial" ? t("확인된 평가 소계","Confirmed subtotal") : t("전체 평가액","Total value")}</span><strong>{balance ?? "—"}</strong></div>
-    <div className={s.labels}><span>{t("종목 · 평가액","Holding · Value")}</span><span>{t("현재","Current")}</span><span>{t("목표","Target")}</span></div>
-    {!rows.length && <HoldingReadStatus state={state} className={s.empty}/>}
-    {rows.map((row,i) => <Button variant="bare" key={row.key} type="button" className={s.weightRow} aria-pressed={row.key === key} onClick={() => select(row.key === key ? null : row.key)}>
-      <span><i aria-hidden style={{background:colors[i % colors.length]}}/><span><b>{row.name}</b><small>{row.amount}</small></span></span><b>{percent(row.weight)}</b><span>{percent(row.target)}</span>
-    </Button>)}
-    {state === "partial" && <small>{t("비중은 확인된 소계 기준이에요.","Weights use the confirmed subtotal.")}</small>}
-    <div className={s.detailActions}><Button variant="bare" type="button" onClick={onDrift}>{t("목표 비중 편차","Target drift")}</Button><Button variant="bare" type="button" onClick={onHoldings}>{t("보유 종목 상세","Holding details")}</Button></div>
-  </div>;
+  const {t}=useI18n(), {reduceEffects}=useBetaPreferences();
+  const epoch=useBetaReadFreshness()?.store.pendingEpoch();
+  const sheet=useRef<HTMLDialogElement>(null), hero=useRef<HTMLDivElement>(null), flight=useRef<HTMLDivElement>(null), detail=useRef<HTMLDivElement>(null);
+  const motion=useRef<ReturnType<typeof startAllocationMotion>|null>(null);
+  const closed=useRef(onClosed);
+  useLayoutEffect(()=>{closed.current=onClosed;},[onClosed]);
+  useLayoutEffect(()=>{
+    const controller=startAllocationMotion({sheet:sheet.current!,hero:hero.current!,flight:flight.current!,detail:detail.current!,origin,trigger,reduceEffects,onClosed:()=>closed.current()});
+    motion.current=controller;
+    return ()=>{controller.dispose(); motion.current=null;};
+  },[origin,trigger,reduceEffects]);
+  const [selectedKey, select] = useState<string|null>(null);
+  const selected=rows.find(row=>row.key===selectedKey);
+  const follow=(callback: (trigger: HTMLElement)=>void)=>{motion.current?.close(true);callback(trigger);};
+  const total = balance?.endsWith(" "+unit) ? balance.slice(0,-unit.length-1) : balance;
+  return <dialog id={id} ref={sheet} className={s.sheet} aria-labelledby={id+"-title"} tabIndex={-1}
+    onCancel={e=>{e.preventDefault();motion.current?.close();}}
+    onClick={e=>{if(e.target!==e.currentTarget)return; const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)motion.current?.close();}}>
+    <div ref={detail} className={s.detail} data-beta-panel="">
+      <header className={s.heading}><div><h2 id={id+"-title"}>{t("포트 구성","Allocation")}</h2><span>{count??"—"}{t("종목"," holdings")} · {scopeLabel}</span></div>
+        <Button variant="bare" type="button" className={s.close} aria-label={t("포트 구성 닫기","Close allocation")} onClick={()=>motion.current?.close()}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></Button>
+      </header>
+      <div ref={hero} className={s.hero} data-allocation-hero=""><Ring parts={parts} count={count} selected={selected}/></div>
+      <div className={s.total}><span>{state==="partial"?t("확인된 평가 소계","Confirmed subtotal"):t("전체 평가액","Total value")}</span><strong>{total??"—"}{total && <small>{unit}</small>}</strong></div>
+      <div className={s.columns}><span>{t("종목 · 평가액","Holding · Value")}</span><span className={s.pair}><span>{t("현재","Current")}</span><span>{t("목표","Target")}</span></span></div>
+      <div className={s.list} data-beta-panel-scroll="">
+        {rows.map((row,index)=><Button key={row.key} variant="bare" type="button" className={s.row} aria-pressed={row.key===selectedKey} onClick={()=>select(row.key===selectedKey?null:row.key)}>
+          <i aria-hidden="true" style={{background:mobileAllocationColor(index)}}/>
+          <span><b>{row.name}</b><small>{row.amount}</small></span>
+          <span className={s.pair}><strong>{valueText(row.weight,true)}{row.weight!==null && <small>%</small>}</strong><span>{valueText(row.target)}{row.target!==null && <small>%</small>}</span></span>
+        </Button>)}
+        {!rows.length && <HoldingReadStatus state={state} className={s.note}/>}
+        {state==="partial" && <p className={s.note}>{t("비중은 확인된 소계 기준이에요.","Weights use the confirmed subtotal.")}</p>}
+        <div className={s.more}><Button variant="bare" type="button" onClick={()=>follow(onDrift)}>{t("목표 비중 편차","Target drift")}</Button><Button variant="bare" type="button" onClick={()=>follow(onHoldings)}>{t("보유 종목 상세","Holding details")}</Button></div>
+      </div>
+      <Link prefetch={false} className={s.assetsLink} href={betaReadHref(betaHref("/beta/portfolio/structure",context),epoch)} onNavigate={()=>motion.current?.close(true)}>{t("자산 자세히 보기","View assets")}</Link>
+    </div>
+    <div ref={flight} className={s.flight} aria-hidden="true" hidden><Ring parts={parts} count={count}/></div>
+  </dialog>;
 }

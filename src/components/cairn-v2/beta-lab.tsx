@@ -14,7 +14,7 @@ import {useLayoutEffect,useTransition} from 'react';
 import {useRouter,useSearchParams} from 'next/navigation';
 import {BetaShell} from './beta-shell';
 import {MobileResearchTabs} from './mobile-research-tabs';
-import {ResearchDisclosure} from './research-disclosure';
+import {ResearchDisclosure,ResearchDock} from './research-disclosure';
 import {useV38Mobile} from './use-v38-mobile';
 import {useBetaReadFreshness,useBetaExistingCrudAvailable} from './beta-provider';
 import {LabComparisonResult} from './lab-comparison-result';
@@ -23,6 +23,7 @@ import {blankDomainView} from '@/lib/cairn-v2/read-contract';
 import {blankLab,labContext,labHref,labKey,labNumber,labParams,labVisible,type LabParams,type LabRead,type LabModel} from '@/lib/cairn-v2/lab-contract';
 import {labPeriodReason,labBlockerLabel,labFundingLabel} from './lab-presentation';
 import styles from './lab.module.css';
+import research from './mobile-research.module.css';
 export function BetaLab({read}:{read:LabRead}){
  const crudAvailable=useBetaExistingCrudAvailable();
  const mobile=useV38Mobile();
@@ -37,12 +38,16 @@ export function BetaLab({read}:{read:LabRead}){
  const model=dirty?null:visible.model,c=model?.comparison,ready=!!model&&['full','current_writer','selected'].includes(model.period.status)&&c?.status==='ready';
  const nav=(next:LabParams)=>startTransition(()=>router.push(labHref(context,next,freshness?.store.pendingEpoch()),{scroll:false}));
  const shell=blankDomainView(visible.state==='unauthorized'?'unauthorized':visible.state==='loading'?'loading':'ready',visible.message);shell.domain!.scopes=visible.scopes;
+ const latest = ready ? c?.rows.at(-1) : undefined;
+ const first = ready ? c?.rows[0] : undefined;
+ const periodLabel = first && latest ? first.serviceDate.replaceAll("-", ".") + " — " + latest.serviceDate.slice(5).replace("-", ".") : undefined;
+ const compactMoney = (krw:number, signed = false) => (krw / 10000).toLocaleString("ko-KR", { maximumFractionDigits:1, signDisplay:signed ? "exceptZero" : "auto" }) + "만원";
  const scopeLabel=visible.scopes.find(s=>s.key===context.scope)?.label??'현재 조회 범위';
  return <BetaShell workspace="lab" context={context} setContext={next=>startTransition(()=>router.push(labHref(next,{...p,run:undefined},freshness?.store.pendingEpoch()),{scroll:false}))} readView={shell} originalPath="/investment-lab">
  <MobileResearchTabs context={context} screen="past"/>
- <section className={styles.workspace} id="lab-comparison" data-lab-state={dirty?'dirty':visible.state}>
+ <section className={styles.workspace} id="lab-comparison" data-lab-state={dirty?'dirty':visible.state}><ResearchDock>
   <header className={styles.heading}><h2>KODEX 200을 샀다면?</h2><p>같은 기간 · 같은 매매 금액 · KRW</p></header>
-  <DraftPreservationNotice visible={draftNotPreserved} /><ResearchDisclosure title="비교할 기간" caption="같은 자금 흐름" conditions><details className={styles.period} open={mobile || !ready || undefined}><summary>비교 기간 변경</summary><CairnForm className={styles.conditions} onSubmit={e=>{e.preventDefault();nav({...p,start:values.start||undefined,end:values.end||undefined,run:'1'})}}>
+  <DraftPreservationNotice visible={draftNotPreserved} /><ResearchDisclosure title="비교할 기간" buttonLabel={periodLabel} caption="같은 자금 흐름" conditions><details className={styles.period} open={mobile || !ready || undefined}><summary>비교 기간 변경</summary><CairnForm className={styles.conditions} onSubmit={e=>{e.preventDefault();nav({...p,start:values.start||undefined,end:values.end||undefined,run:'1'})}}>
    <CairnField>시작일<CairnInput aria-label="과거 비교 시작일" type="date" value={values.start} onChange={e=>setDraft({...values,start:e.target.value})}/></CairnField>
    <CairnField>종료일<CairnInput aria-label="과거 비교 종료일" type="date" value={values.end} onChange={e=>setDraft({...values,end:e.target.value})}/></CairnField>
    <CairnButton variant="primary" className={styles.primary} type="submit" disabled={pending}>{pending?'비교 확인 중…':'과거 비교 실행'}</CairnButton>
@@ -58,7 +63,16 @@ export function BetaLab({read}:{read:LabRead}){
   {model&&<>
    {ready&&c?.rows.length?<LabComparisonResult key={key} rows={c.rows} />:model.observedHistory.segments.length>0?<div className={`${styles.chart} ${styles.observedChart}`} tabIndex={0} role="region" aria-label="분절된 저장 관측 이력"><ObservedHistoryChart segments={model.observedHistory.segments}/></div>:<p className={styles.empty}>비교할 평가 기록이 아직 없어요.</p>}
 
-   <ResearchDisclosure title="차이와 매매 일정" caption="두 선택의 기록"><details className={styles.evidence}><summary>비교 기간과 포함 범위</summary><dl className={styles.context}>
+   <ResearchDisclosure title="차이와 매매 일정" sheetTitle="두 선택의 기록" caption={latest ? compactMoney(-latest.differenceKrw,true) : "두 선택의 기록"}>
+   {mobile && latest && <div className={research.pastResult}>
+     <dl className={research.resultStats}>
+       <div><dt>포트 경로</dt><dd>{compactMoney(latest.actualMarketValueKrw)}</dd></div>
+       <div><dt>KODEX 200 가상 경로</dt><dd>{compactMoney(latest.scenarioMarketValueKrw)}</dd></div>
+     </dl>
+     <p><span>포트 − KODEX 200</span><strong>{compactMoney(-latest.differenceKrw,true)}</strong></p>
+     <small>{periodLabel} · {c?.rows.length}개 관측 기록</small>
+   </div>}
+   <details className={styles.evidence}><summary>비교 기간과 포함 범위</summary><dl className={styles.context}>
     <div><dt>요청 기간</dt><dd className={styles.dateRange}><span>{model.period.requestedStartServiceDate??'기본'}</span> ~ <span>{model.period.requestedEndServiceDate??'기본'}</span></dd></div>
     <div><dt>{model.tradeEvidence?.blocked.length?'검토 기간':'허용 기간'}</dt><dd className={styles.dateRange}><span>{model.period.selectedStartServiceDate??(ready?c?.summary?.startServiceDate:null)??'—'}</span> ~ <span>{model.period.selectedEndServiceDate??(ready?c?.summary?.endServiceDate:null)??'—'}</span></dd></div>
     <div><dt>포함 범위</dt><dd>{scopeLabel} · {model.scopeEvidence.includedAccountCodes.length}계좌</dd></div>
@@ -81,7 +95,7 @@ export function BetaLab({read}:{read:LabRead}){
    </details></ResearchDisclosure>
   </>}
   <ActionGroup label="다른 관점으로 살펴보기"><Link href={betaReadHref(betaHref("/beta/simulation",context),freshness?.store.pendingEpoch())}><ActionContent title="여러 시장 경로도 살펴볼까요?" description="현재 구성의 가상 시뮬레이션" /></Link></ActionGroup>
- </section></BetaShell>;
+ </ResearchDock></section></BetaShell>;
 }
 
 function LabTradeNotice({ evidence, onRun }: {

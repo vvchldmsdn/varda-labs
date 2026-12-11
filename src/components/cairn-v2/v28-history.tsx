@@ -13,7 +13,8 @@ import { historyCurve, historyPlotRuns, type HistorySeries, type PlotReading } f
 import { buildReturnTimeline } from "@/lib/return-timeline";
 import type { BetaContext, BetaCurrency } from "@/lib/cairn-v2/navigation";
 import type { DomainRead } from "@/lib/cairn-v2/read-contract";
-import { ArrowUpRight } from "lucide-react";
+import { useV38Mobile } from "./use-v38-mobile";
+import { ArrowUpRight, Maximize } from "lucide-react";
 import { useBetaPreferences } from "./beta-provider";
 import { PeriodControls } from "./history-detail-controls";
 import { PerformanceCaption, PerformanceStatus, usePeriodPerformance } from "./home-performance";
@@ -36,6 +37,11 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
 }) {
   const { t, locale } = useI18n();
   const { period, historyDate, setHistoryDate, reduceEffects } = useBetaPreferences();
+  const mobile = useV38Mobile();
+  const mobileDetail = Boolean(mobile && detail);
+  const mobileChart = mobileHome || mobileDetail;
+  const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(hold.current), []);
   const performance = usePeriodPerformance();
   const openScope = useBetaScopePicker();
   const descriptionId = useId();
@@ -91,7 +97,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
   const rate = currency === "KRW" ? 1 : valuation.domain ? valuation.domain.moneyBasis.structure.usdKrwRate : valuation.fxRate;
   const drawableValues = rate && rate > 0 ? values : [];
   const width = size.width || 460, height = size.height || 242;
-  const margin = { left: mobileHome ? 10 : width < 420 ? 44 : 52, right: width - (mobileHome ? 10 : width < 420 ? 44 : 48), top: mobileHome ? 7 : detail ? 24 : 22, bottom: height - 4 };
+  const margin = { left: mobileHome ? 12 : width < 420 ? 44 : 52, right: width - (mobileHome ? 12 : width < 420 ? 44 : 48), top: mobileHome ? (height < 140 ? 10 : 18) : mobileDetail ? 32 : detail ? 24 : 22, bottom: height - (mobileHome ? height < 140 ? 8 : 14 : mobileDetail ? 12 : 4) };
   const x = (day: string) => margin.left + axis.fraction(day) * (margin.right - margin.left);
   const records = { value: drawableValues, return: visibleReturns };
   const selected = { value: values.find(row => row.date === date), return: visibleReturns.find(row => row.date === date) };
@@ -103,10 +109,10 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
     : <Status as="p" role="status" className={styles.seriesStatus}>{t("수익률을 표시할 기록이 없어요.", "No returns are available.")}</Status>);
   const money = (amount: number | null) => {
     if (amount === null) return "—";
-    if (currency === "KRW" && !detail) return (amount / 10000).toLocaleString(locale, { maximumFractionDigits: 1 });
+    if (currency === "KRW" && !detail && !mobileHome) return (amount / 10000).toLocaleString(locale, { maximumFractionDigits: 1 });
     return displayReadMoney(valuation, amount, currency);
   };
-  const unit = currency === "USD" ? "USD" : detail ? t("원", "KRW") : t("만원", "×10k KRW");
+  const unit = currency === "USD" ? "USD" : detail || mobileHome ? t("원", "KRW") : t("만원", "×10k KRW");
   const percent = (amount: number) => amount.toLocaleString(locale, { maximumFractionDigits: 2, signDisplay: "exceptZero" }) + "%";
   const valueText = money(selected.value?.value ?? null);
   const returnText = selected.return?.value == null ? "—" : (selected.return.estimated ? "≈ " : "") + percent(selected.return.value);
@@ -114,12 +120,13 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
     ? t("일부 평가 소계", "Partial valuation subtotal") : null;
   const chosenIndex = date ? axis.dates.indexOf(date) : -1;
   const hasPlot = axis.dates.length > 0;
-  function inspect(event: PointerEvent<SVGSVGElement>) {
-    if (!hasPlot) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const fraction = Math.max(0, Math.min(1, ((event.clientX - rect.left) / rect.width * width - margin.left) / (margin.right - margin.left)));
+  function inspectX(clientX: number) {
+    if (!hasPlot || !plot.current) return;
+    const rect = plot.current.getBoundingClientRect();
+    const fraction = Math.max(0, Math.min(1, ((clientX - rect.left) / rect.width * width - margin.left) / (margin.right - margin.left)));
     setHistoryDate(axis.nearest(axis.start + (axis.end - axis.start) * fraction));
   }
+  function inspect(event: PointerEvent<SVGSVGElement>) { inspectX(event.clientX); }
   function startInspection(event: PointerEvent<SVGSVGElement>) {
     if (event.pointerType === "mouse") {
       if (event.button === 0) inspect(event);
@@ -127,6 +134,13 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
     }
     if (!hasPlot || !event.isPrimary) return;
     touch.current = { id: event.pointerId, x: event.clientX, y: event.clientY, started: window.performance.now() };
+    clearTimeout(hold.current);
+    const gesture = touch.current;
+    hold.current = setTimeout(() => {
+      if (touch.current !== gesture || gesture.direction) return;
+      gesture.direction = "horizontal";
+      inspectX(gesture.x);
+    }, 180);
     event.currentTarget.setPointerCapture(event.pointerId);
   }
   function moveInspection(event: PointerEvent<SVGSVGElement>) {
@@ -140,6 +154,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
   function endInspection(event: PointerEvent<SVGSVGElement>) {
     const gesture = touch.current;
     if (gesture?.id !== event.pointerId) return;
+    clearTimeout(hold.current);
     touch.current = null;
     const dx = Math.abs(event.clientX - gesture.x), dy = Math.abs(event.clientY - gesture.y);
     if (gesture.direction === "page" || gesture.direction === "vertical" || !gesture.direction && dy > 8 && dy >= dx) return;
@@ -147,7 +162,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
     event.currentTarget.focus({ preventScroll: true });
   }
   function cancelInspection(event: PointerEvent<SVGSVGElement>) {
-    if (touch.current?.id === event.pointerId) touch.current = null;
+    if (touch.current?.id === event.pointerId) { clearTimeout(hold.current); touch.current = null; }
   }
   function seek(event: KeyboardEvent<SVGSVGElement>) {
     const delta = ["ArrowLeft", "ArrowDown"].includes(event.key) ? -1 : ["ArrowRight", "ArrowUp"].includes(event.key) ? 1 : 0;
@@ -165,23 +180,23 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
       <i aria-hidden="true" />{metric === "value" ? t("평가액", "Value") : t("수익률", "Return")}
     </Button>)}
   </ChoiceGroup>;
-  return <section className={styles.history} data-v28-history={detail ? "detail" : "home"} data-v38-chart={mobileHome || undefined}>
+  return <section className={styles.history} data-v28-history={detail ? "detail" : "home"} data-v38-chart={mobileHome || undefined} data-v38-history-detail={mobileDetail || undefined} data-motion={reduceEffects ? "reduced" : undefined}>
     <div className={styles.heading}>
-      {!detail && <h2>{t("자산의 흐름", "Value history")}</h2>}
-      {controls}
-      {onExpand && <Button className={styles.expand} variant="bare" type="button" aria-label={t("추이 상세", "View history details")} data-expand onClick={event => onExpand(event.currentTarget)}><ArrowUpRight size={15} aria-hidden /></Button>}
+      {!detail && <h2>{t("자산의 흐름", "Value history")}{mobileHome && date && <time dateTime={date}>{date.replaceAll("-", ".")}</time>}</h2>}
+      {!mobileDetail && controls}
+      {onExpand && <Button className={styles.expand} variant="bare" type="button" aria-label={t("추이 상세", "View history details")} data-expand onClick={event => onExpand(event.currentTarget)}>{mobileHome ? <Maximize size={15} strokeWidth={1.4} aria-hidden /> : <ArrowUpRight size={15} aria-hidden />}</Button>}
     </div>
     <div className={styles.surface}>
       <div className={styles.toolbar}>
         <div className={styles.reading}>
-          <span>{date?.replaceAll("-", ".") ?? t("조회 가능한 날짜 없음", "No recorded date")}
+          <span hidden={mobileHome && !!date && !partialLabel}>{!mobileHome || !date ? date?.replaceAll("-", ".") ?? t("조회 가능한 날짜 없음", "No recorded date") : null}
             {partialLabel && <b className={styles.partialReading}> · {partialLabel}</b>}</span>
           <div className={styles.amounts}>
             {series.value && <strong>{valueText}{valueText !== "—" && <small>{unit}</small>}</strong>}
             {series.return && <strong data-return-reading>{returnText}</strong>}
           </div>
         </div>
-        <PeriodControls />
+        {mobileDetail ? controls : <PeriodControls abbreviated={mobileHome} />}
         {detail && hasPlot && <Field className={styles.dateInput}>{t("날짜 선택", "Select date")}<Input type="date" min={axis.dates[0]} max={axis.dates.at(-1)} value={date ?? ""} onChange={event => selectDate(event.currentTarget.value)} /></Field>}
       </div>
       <span id={descriptionId} className={styles.help}>{t("평가액은 실선, 수익률은 점선입니다. 방향키로 날짜를 선택할 수 있어요.", "Solid line for value, dashed line for return. Use the arrow keys to choose a date.")}</span>
@@ -191,8 +206,12 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
           aria-valuenow={hasPlot ? chosenIndex : undefined} aria-valuetext={date ? [date, series.value && valueText + (valueText === "—" ? "" : unit), partialLabel, series.return && returnText].filter(Boolean).join(" · ") : undefined}
           tabIndex={hasPlot ? 0 : undefined} onKeyDown={seek} onPointerDown={startInspection} onPointerMove={moveInspection}
           onPointerUp={endInspection} onPointerCancel={cancelInspection} onLostPointerCapture={cancelInspection}>
-          <defs><linearGradient id={gradientId} x2="0%" y2="100%"><stop stopColor="var(--value-line)" stopOpacity=".25" /><stop offset="1" stopColor="var(--value-line)" stopOpacity=".015" /></linearGradient></defs>
-          {hasVisibleSeries && [0, .5, 1].map(fraction => {
+          <defs>{metrics.map(metric => <linearGradient key={metric} id={gradientId + metric} x1="0%" y1="0%" x2={mobileChart ? "12%" : "0%"} y2="100%">
+            <stop stopColor={`var(--${metric}-line)`} stopOpacity={mobileChart ? metric === "value" ? .18 : .12 : .25} />
+            {mobileChart && <stop offset=".7" stopColor={`var(--${metric}-line)`} stopOpacity=".035" />}
+            <stop offset="1" stopColor={`var(--${metric}-line)`} stopOpacity={mobileChart ? 0 : .015} />
+          </linearGradient>)}</defs>
+          {!mobileChart && hasVisibleSeries && [0, .5, 1].map(fraction => {
             const y = margin.top + fraction * (margin.bottom - margin.top);
             return <line className={styles.grid} key={fraction} x1={margin.left} x2={margin.right} y1={y} y2={y} />;
           })}
@@ -202,21 +221,31 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
             const amounts = (comparable.length ? comparable : rows).flatMap(row => row.value === null ? [] : [row.value]);
             const min = Math.min(...amounts), max = Math.max(...amounts);
             const pad = (max - min || Math.max(Math.abs(min), 1) * .1) * .1;
-            const low = min - pad, high = max + pad;
+            const spread = Math.max(max - min, Math.abs(max) * .025, metric === "value" ? 120000 : .12);
+            const low = min - (mobileChart ? spread * .12 : pad), high = max + (mobileChart ? spread * .18 : pad);
+            const rawStep = (high - low) / 3, magnitude = 10 ** Math.floor(Math.log10(rawStep));
+            const step = ([1, 2, 2.5, 5, 10].find(n => n * magnitude >= rawStep) ?? 10) * magnitude;
+            const ticks = mobileChart ? Array.from({ length: 4 }, (_, i) => (Math.ceil(low / step) + i) * step).filter(n => n <= high) : [high, (high + low) / 2, low];
             const y = (amount: number) => margin.bottom - (amount - low) / (high - low) * (margin.bottom - margin.top);
             const last = rows.at(-1), before = rows.at(-2);
-            return <g key={metric} data-history-series={metric} className={metric === "return" ? styles.returnLine : styles.valueLine}>
-              {[high, (high + low) / 2, low].map(amount => <text className={styles.axis} key={amount} x={metric === "value" ? margin.left - 7 : margin.right + 7} textAnchor={metric === "value" ? "end" : "start"} y={y(amount)} dy=".3em">
+            return <g key={metric} data-history-series={metric} data-plot-top={margin.top} data-plot-bottom={margin.bottom} className={metric === "return" ? styles.returnLine : styles.valueLine}>
+              {mobileDetail && <>
+                <text className={styles.axisUnit} x={metric === "value" ? 0 : width} y={margin.top - 13} textAnchor={metric === "value" ? "start" : "end"}>
+                  {metric === "return" ? t("수익률 · %", "Return · %") : currency === "USD" ? t("평가액 · USD", "Value · USD") : t("평가액 · 만원", "Value · ×10k KRW")}
+                </text>
+                {metric === (series.value && available.value ? "value" : "return") && ticks.map(amount => <line key={amount} className={styles.grid} x1={margin.left} x2={margin.right} y1={y(amount)} y2={y(amount)} />)}
+              </>}
+              {!mobileHome && ticks.map(amount => <text className={styles.axis} key={amount} x={metric === "value" ? margin.left - 7 : margin.right + 7} textAnchor={metric === "value" ? "end" : "start"} y={y(amount)} dy=".3em">
                 {metric === "return" ? amount.toLocaleString(locale, { maximumFractionDigits: 1 }) + "%" : currency === "USD"
                   ? (rate && amount / rate >= 1000 ? (amount / rate / 1000).toLocaleString(locale, { maximumFractionDigits: 1 }) + "k" : displayReadMoney(valuation, amount, currency))
-                  : (amount / 10000).toLocaleString(locale, { maximumFractionDigits: 0 }) + t("만", "×10k")}
+                  : (amount / 10000).toLocaleString(locale, { maximumFractionDigits: 0 }) + (mobileDetail ? "" : t("만", "×10k"))}
               </text>)}
               {historyPlotRuns(rows).map(run => {
                 const points = run.map(row => ({x: x(row.date), y: y(row.value!)}));
                 const path = historyCurve(points);
                 return points.length === 1 ? <circle key={run[0].date} cx={points[0].x} cy={points[0].y} r="2.5" />
                   : <g key={run[0].date}>
-                    {metric === "value" && <path fill={`url(#${gradientId})`} d={`${path} L${points.at(-1)!.x},${margin.bottom} H${points[0].x} Z`} />}
+                    {(metric === "value" || mobileChart) && <path fill={`url(#${gradientId}${metric})`} d={`${path} L${points.at(-1)!.x},${margin.bottom} H${points[0].x} Z`} />}
                     <path data-history-trace d={path} className={styles.trace} />
                   </g>;
               })}
@@ -239,7 +268,10 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
                     offScale && t("축 범위 밖", "Outside the axis range")].filter(Boolean).join(" · ")}</title>
                 </g>;
               })}
-              {date && selected[metric]?.value != null && !selected[metric].partial && <circle className={styles.dot} cx={x(date)} cy={y(selected[metric].value)} r="4" />}
+              {date && selected[metric]?.value != null && !selected[metric].partial && <g transform={`translate(${x(date)} ${y(selected[metric].value)})`}>
+                {mobileChart && <><circle className={styles.aura} r="17" /><circle className={styles.ring} r="8" /></>}
+                <circle className={styles.dot} r={mobileChart ? 3.8 : 4} />
+              </g>}
             </g>;
           })}
           {hasVisibleSeries && date && <line className={styles.guide} x1={x(date)} x2={x(date)} y1={margin.top} y2={margin.bottom} />}
@@ -250,6 +282,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
       <div className={styles.dates} aria-hidden="true">
         {(mobileHome && axis.dates.length ? [...new Set([axis.dates[0], axis.dates.at(-1)!])] : axis.labels).map(day => <span key={day} style={{ left: 100 * x(day) / width + "%" }}>{day.slice(5).replace("-", ".")}</span>)}
       </div>
+      {mobileDetail && <div className={styles.detailPeriods}><PeriodControls detail abbreviated /></div>}
       {detail && series.return && available.return && (data ? <PerformanceCaption data={data} /> : <p className={styles.note}>{t("저장·복구 수익률은 기준이 다른 구간을 이어 그리지 않아요.", "Saved and reconstructed returns with different bases are shown separately.")}</p>)}
     </div>
     {detail && evidence && <HistoryDateEvidence date={date} row={valueRows.find(row => row.date === date)}
