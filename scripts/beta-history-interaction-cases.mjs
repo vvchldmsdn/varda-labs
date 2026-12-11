@@ -2,19 +2,19 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { expect } from "@playwright/test";
 
-// Use the composited pixel under the text, including gradients and translucent panels.
-async function contrastOf(label) {
-  await label.evaluate(el => el.setAttribute("data-contrast-sample", ""));
-  let pixel;
-  try {
-    const image = await label.screenshot({scale:"css", caret:"initial", style:"[data-contrast-sample], [data-contrast-sample] * {color:transparent!important;text-shadow:none!important}"});
-    pixel = image.toString("base64");
-  } finally {
-    await label.evaluate(el => el.removeAttribute("data-contrast-sample"));
+async function contrastOf(label, { gradient = false } = {}) {
+  let pixel = null;
+  if (gradient) {
+    // The mobile allocation labels sit directly on a translucent gradient.
+    await label.evaluate(el => el.setAttribute("data-contrast-sample", ""));
+    try {
+      const image = await label.screenshot({animations:"disabled", scale:"css", caret:"initial", style:"[data-contrast-sample], [data-contrast-sample] * {color:transparent!important;text-shadow:none!important}"});
+      pixel = image.toString("base64");
+    } finally {
+      await label.evaluate(el => el.removeAttribute("data-contrast-sample"));
+    }
   }
   return label.evaluate(async (element, png) => {
-    const bytes = Uint8Array.from(atob(png), char => char.charCodeAt(0));
-    const bitmap = await createImageBitmap(new Blob([bytes], {type:"image/png"}));
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 1;
     const ctx = canvas.getContext("2d");
@@ -26,8 +26,19 @@ async function contrastOf(label) {
       });
       return rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
     };
-    ctx.drawImage(bitmap, Math.floor(bitmap.width / 2), Math.floor(bitmap.height / 2), 1, 1, 0, 0, 1, 1);
-    bitmap.close();
+    if (png) {
+      const bytes = Uint8Array.from(atob(png), char => char.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], {type:"image/png"}));
+      ctx.drawImage(bitmap, Math.floor(bitmap.width / 2), Math.floor(bitmap.height / 2), 1, 1, 0, 0, 1, 1);
+      bitmap.close();
+    } else {
+      // For solid controls, use their own painted surface, independent of an
+      // overlapping sticky element or the drawer's animated screen coordinates.
+      const layers = [];
+      for (let node = element; node; node = node.parentElement) layers.push(getComputedStyle(node).backgroundColor);
+      paint("white");
+      for (const color of layers.reverse()) paint(color);
+    }
     const background = luminance();
     paint(getComputedStyle(element).color);
     const ink = luminance();
@@ -123,7 +134,7 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       if (mobile) await expect(facts).toHaveCount(3);
       await expect(facts.first()).toBeVisible();
       for (const label of await facts.all()) {
-        const contrast = await contrastOf(label);
+        const contrast = await contrastOf(label, { gradient: mobile });
         assert.ok(contrast >= 4.5, `${await label.textContent()} contrast ${contrast.toFixed(2)}`);
       }
       if (width === 1440) {
@@ -142,9 +153,13 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
         const loss = page.getByRole("dialog").locator("[data-tone=negative]").first();
         assert.ok((await contrastOf(loss)) >= 4.5);
         await page.keyboard.press("Escape");
+        await expect(dialog).toBeHidden();
         await page.locator("[data-beta-card=contribution] [data-expand]").click();
-        const submit = page.getByRole("dialog").locator("button[type=submit]").first();
-        assert.ok((await contrastOf(submit)) >= 4.5);
+        await expect(dialog).toHaveAttribute("data-drawer-kind", "contribution");
+        const submit = dialog.getByRole("button", { name:"배분 계산", exact:true });
+        await expect(submit).toBeEnabled();
+        const contrast = await contrastOf(submit);
+        assert.ok(contrast >= 4.5, `contribution submit contrast ${contrast.toFixed(2)}`);
         await page.keyboard.press("Escape");
       }
       await page.getByRole("button", { name: "라이트 모드로 전환" }).click();
