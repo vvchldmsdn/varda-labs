@@ -56,7 +56,7 @@ export function MobileAssetWorkspace({ view, context }: Props) {
       {context.mode !== "domain" && <span>{t("예시", "Example")}</span>}</header>
     <section className={css.overview} aria-label={t("보유 자산 요약", "Asset summary")}>
       <span>{partial ? t("확인 가능한 소계", "Confirmed subtotal") : t("전체 평가액", "Total value")}</span>
-      <strong>{total}<small>{context.currency === "KRW" ? t("원", "KRW") : "USD"}</small></strong>
+      <strong>{total}{total !== "—" && <small>{context.currency === "KRW" ? t("원", "KRW") : "USD"}</small>}</strong>
       {rows.some(row => row.weight !== null && row.weight > 0) && <div className={css.strip} aria-hidden="true">
         {rows.filter(row=>row.weight!==null && row.weight>0).map(row=><i key={row.key} style={{ flexGrow:row.weight!, background:colors.get(row.key) }}/>)}
       </div>}
@@ -101,7 +101,7 @@ export function MobileAssetWorkspace({ view, context }: Props) {
                 <Link className={css.history} prefetch={false} href={scopeTrade(identity.accountId!,identity.assetId!)}>{t("이 종목 기록","Records for this holding")}</Link></>}
             </div>
           </details>;
-        })}{!visible.length && <div className={css.empty}><i aria-hidden="true"/><p>{t("찾는 종목이 없어요","No matching holdings")}</p><Button variant="bare" type="button" onClick={()=>{setQuery("");searchInput.current?.focus();}}>{t("검색 지우기","Clear search")}</Button></div>}</div>
+        })}{!visible.length && <div className={css.empty}><i aria-hidden="true"/><p>{term ? t("찾는 종목이 없어요", "No matching holdings") : t("표시할 보유 종목이 없어요.", "No holdings to display.")}</p>{term && <Button variant="bare" type="button" onClick={()=>{setQuery("");searchInput.current?.focus();}}>{t("검색 지우기","Clear search")}</Button>}</div>}</div>
         {targetTab && <p className={css.key}><i/>{weightLabel}<span/>{t("목표 비중","Target weight")}</p>}
       </section>
     </>}

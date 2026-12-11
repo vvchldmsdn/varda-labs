@@ -1,43 +1,55 @@
 "use client";
 
-import { ManagementText } from "@/components/i18n/management-text";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { RotateCcw } from "lucide-react";
 import { useEffect } from "react";
-import { Button as CairnButton, PageTitle as CairnPageTitle } from "@/components/cairn-ui";
-
+import { CairnMark } from "@/components/brand-logo";
+import { useHomeTheme } from "@/components/cairn-v2/use-home-theme";
+import { T } from "@/components/i18n/localized-text";
+import { Button, PageTitle } from "@/components/cairn-ui";
+import styles from "./route-feedback.module.css";
 
 export default function AppError({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
+  retry: () => void;
 }) {
+  const path = usePathname();
+  const { dark } = useHomeTheme();
+  const beta = path === "/beta" || path?.startsWith("/beta/");
   useEffect(() => {
     console.error(error);
   }, [error]);
 
   return (
-    <main className="min-h-screen bg-[var(--paper)] px-5 py-8 text-[var(--ink)] sm:px-8">
-      <div className="mx-auto flex min-h-[70vh] w-full max-w-[1180px] flex-col justify-between border-y border-[var(--line)] py-8 sm:py-12">
-        <p className="text-xs font-semibold text-[var(--muted)]">CAIRN LABS / RECOVERY</p>
-        <section className="max-w-2xl py-20" aria-labelledby="app-error-title">
-          <p className="text-xs text-[var(--brand)]"><ManagementText>{"요청을 끝까지 처리하지 못했습니다"}</ManagementText></p>
-          <CairnPageTitle id="app-error-title" className="mt-4 text-3xl font-semibold sm:text-5xl"><ManagementText>{"이 화면만 다시 불러옵니다."}</ManagementText></CairnPageTitle>
-          <p className="mt-5 max-w-xl text-sm leading-7 text-[var(--muted)]"><ManagementText>{"저장된 포트폴리오 데이터는 변경하지 않았습니다. 같은 문제가 반복되면 아래 확인 코드를 함께 알려 주세요."}</ManagementText></p>
-          {error.digest ? (
-            <p className="mt-4 font-mono text-xs text-[var(--faint)]"><ManagementText>{"확인 코드"}</ManagementText><ManagementText>{error.digest}</ManagementText>
-            </p>
-          ) : null}
-          <div className="mt-8 flex flex-wrap gap-3">
-            <CairnButton variant="primary" className="varda-action" onClick={reset} type="button">
-              <RotateCcw size={16} aria-hidden="true" /><ManagementText>{"다시 시도"}</ManagementText></CairnButton>
-            <Link className="varda-action" href="/"><ManagementText>{"홈으로"}</ManagementText></Link>
-          </div>
-        </section>
-        <p className="text-xs text-[var(--faint)]"><ManagementText>{"현재 요청 범위 밖의 화면은 계속 사용할 수 있습니다."}</ManagementText></p>
-      </div>
+    <main className={styles.recovery} data-recovery-theme={beta && dark ? "dark" : undefined}>
+      <section className={styles.recoveryContent} aria-labelledby="app-error-title">
+        <CairnMark className={styles.mark} />
+        <PageTitle id="app-error-title">
+          <T ko="화면을 불러오지 못했어요" en="This view could not be loaded" />
+        </PageTitle>
+        <p>
+          {error.digest
+            ? <T ko="문제가 반복되면 아래 확인 코드를 알려 주세요." en="If the problem persists, share the reference code below." />
+            : <T ko="잠시 후 다시 시도해 주세요." en="Please try again shortly." />}
+        </p>
+        {error.digest && (
+          <p className={styles.reference}>
+            <T ko="확인 코드" en="Reference code" /> <code>{error.digest}</code>
+          </p>
+        )}
+        <div className={styles.actions}>
+          <Button variant="primary" type="button" onClick={() => retry()}>
+            <RotateCcw size={16} aria-hidden="true" /> <T ko="다시 시도" en="Try again" />
+          </Button>
+          <Link className={styles.homeLink} href="/">
+            <T ko="홈으로" en="Go home" />
+          </Link>
+        </div>
+      </section>
     </main>
   );
 }

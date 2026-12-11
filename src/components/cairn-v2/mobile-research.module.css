@@ -5,6 +5,9 @@
 .tabs{display:flex;gap:0;padding:4px;width:min(calc(100% - 24px),500px);margin:0 auto}
 .tabs a{flex:1;min-width:0;display:grid;place-items:center;text-align:center;min-height:44px;border-radius:24px;font:600 14px/1.4 SUIT,sans-serif;color:inherit;text-decoration:none}
 .tabs a[aria-current=page]{background:var(--mobile-selected,var(--v16-control));box-shadow:inset 0 1px 0 #ffffff40,0 3px 14px #52647e0b}
+.researchPending{margin:14px 0 18px;color:var(--mobile-muted,var(--cairn-v2-muted))}
+.researchPending p{margin:0 0 12px;font-size:13px}
+.pendingPlot{min-height:215px;height:clamp(215px,32dvh,350px);border-radius:24px;background:var(--mobile-control,var(--v16-control))}
 .canvas{max-width:680px;margin:auto;width:100%;color:var(--cairn-v2-ink);display:flex;flex-direction:column;min-height:min(585px,70dvh);font-family:SUIT,sans-serif}
 .stage{flex:1;display:flex;flex-direction:column;justify-content:center;min-height:320px;padding:15px 17px 24px}
 .figure{width:min(100%,370px);margin:0 auto;position:relative}
@@ -90,7 +93,7 @@
 .marketTrack [data-market=overseas] { background:#7189ac; }.marketTrack [data-market=domestic] { background:#aea2bd; }.marketTrack [data-market=gold] { background:#c4afa4; }
 .detail h3 { font:600 16px/1.5 SUIT,sans-serif; margin:3px 0 20px; }
 .detail h3:not(:first-child) { border-top:1px solid var(--mobile-line); padding-top:24px; margin-top:23px; }
-.gap { margin:24px 0; gap:8px 12px; }.gap>b { font:500 19px/1.4 SUIT,sans-serif; }
+.gap { margin:24px 0; gap:8px 12px; grid-template-columns:minmax(0,1fr) auto; }.gap>span:first-child{overflow-wrap:anywhere}.gap>b { font:500 19px/1.4 SUIT,sans-serif; }
 .gap small { display:flex; justify-content:space-between; }
 .driftTrack { height:14px; }.driftTrack::before { height:auto; bottom:-3px; z-index:1; background:var(--mobile-line); }
 .driftTrack i { border-radius:8px; background:#ba9b8b; }.driftTrack i[data-under] { background:#8199b3; }

@@ -52,7 +52,8 @@ export async function runAutoRefreshUiCases({admin,browser,owner,identityToken,u
         await page.goto(`${url}${pathname}?scope=account%3A${account}${surface==='beta'?'&mode=domain':''}`);
         const mobileBeta=surface==='beta' && viewport.width===390;
         const visible=()=>surface==='beta'?page.locator('[data-beta-card="value"]:visible'):page.locator('body');
-        const movement=surface!=='beta'?page.locator('body'):page.locator(mobileBeta?'[data-mobile-daily]':'[data-beta-card="today"]');
+        // App Router can retain a hidden copy while it swaps the streamed view.
+        const movement=surface!=='beta'?page.locator('body'):page.locator(mobileBeta?'[data-mobile-daily]:visible':'[data-beta-card="today"]:visible');
         const expectPrice=async price=>{
           await expect(visible()).toContainText((surface==='today'?(price-100)*10:price*10).toLocaleString('en-US'),{timeout:30000});
           if(surface==='beta')await expect(movement).toContainText(((price-100)*10).toLocaleString('en-US'));

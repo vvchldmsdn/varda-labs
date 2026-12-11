@@ -113,18 +113,6 @@
 .varda-scene-number i { color: var(--faint); font-style: normal; }
 @media (max-width:760px) { .varda-stage-page .varda-scene-pager { display: none; } }
 
-.varda-stage-page .varda-loading { display: grid; grid-template-columns: minmax(180px, 24%) minmax(0,1fr); grid-template-rows: auto minmax(0,1fr) 1px; gap: 26px 45px; height: 100%; min-height: 0; max-width: none; margin: 0; }
-.varda-stage-page .varda-loading > p { grid-column: 1/-1; }
-.varda-stage-page .varda-loading-title { width: 100%; margin: 0; align-self: center; }
-.varda-stage-page .varda-loading-visual { height: 100%; min-height: 0; margin: 0; align-items: center; padding: 0; border: 0; gap: 8px; }
-.varda-stage-page .varda-loading-footer { grid-column: 1/-1; margin: 0; }
-@media (max-width:760px) {
-  .varda-stage-page .varda-loading { grid-template-columns: 1fr; grid-template-rows: auto 60px minmax(0,1fr) 1px; gap: 22px; }
-  .varda-stage-page .varda-loading-title { width: 80%; }
-  .varda-stage-page .varda-loading-visual { gap: 5px; }
-}
-@media (max-height:640px) { .varda-stage-page .varda-loading { min-height: 390px; } }
-
 /* A phone is a reading and interaction surface, with one document scroll. */
 @media (max-width: 760px), (max-width: 1000px) and (max-height: 500px) {
   .varda-page.varda-stage-page:has(.varda-app-navigation) {
@@ -170,7 +158,6 @@
   .varda-stage-page .varda-dialog-header { padding: 20px 16px 16px; }
   .varda-stage-page .varda-dialog-content { padding: 0 16px 22px; }
   .varda-stage-page .varda-dialog-header h2 { font-size: 19px; line-height: 1.45; }
-  .varda-stage-page .varda-loading { height: auto; min-height: 400px; grid-template-columns: 1fr; grid-template-rows: auto 68px 240px 1px; }
   .varda-management-stage { height: auto; min-height: 0; grid-template-columns: 1fr; grid-template-rows: auto auto auto; }
   .varda-management-cover { padding-top: 8px; gap: 12px; }
   .varda-management-cover h1 { font-size: 30px; }

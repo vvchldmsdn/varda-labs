@@ -104,23 +104,43 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
     const formatted = money(amount, signed);
     return formatted === "—" ? formatted : formatted + " " + unit;
   };
+  const amountWithUnit = (value: number | null) => {
+    const formatted = money(value);
+    return <>{formatted}{formatted !== "—" && <small>{unit}</small>}</>;
+  };
+  const dates = view.domain?.heatmap?.history?.dates.slice(-days) ?? [];
+  const dateLabel = (date: string) => date.slice(5).replace("-", ".");
+  const trendPeriod = dates.length > 1 ? dateLabel(dates[0]) + "–" + dateLabel(dates[dates.length - 1]) + " · KRW"
+    : dates.length === 1 ? dateLabel(dates[0]) + " · KRW" : t("등락률 · KRW", "Returns · KRW");
   const caption=context.mode==="domain"?view.scopeLabel:t("예시","Demo");
   const header=(p:Page)=><header className={css.header}><div><h2 tabIndex={-1}>{labels[p]}</h2><span>{p==="overview"?ranked.length+t("종목"," holdings"):p==="heat"?t("종목별 등락률","Holding returns"):t("오늘의 평가액 변화","Today's change")} · {caption}</span></div><Button variant="bare" type="button" aria-label={labels[p]+" "+t("닫기","Close")} data-dialog-close onClick={close}><X size={15}/></Button></header>;
   const overview=<>{header("overview")}<div className={css.summary}>
-    <span>{t("오늘의 변동","Today's change")}</span><strong data-tone={tone(net)}>{money(net)}<small>{unit}</small></strong><b data-tone={tone(net)}>{formatPercent(rate,2,true)}</b>
-    {!!rows.length && <svg className={css.landscape} viewBox="0 0 320 88" role="img" aria-label={t("종목별 오늘의 평가액 기여","Daily valuation change by holding")}>
-      <path d="M3 61.5H317"/>{rows.map(({row},i)=>{const h=Math.max(3,Math.abs(row.changeKrw)/peak*50),spacing=310/rows.length;return <rect key={row.key} data-tone={tone(row.changeKrw)} x={9+i*spacing} y={row.changeKrw<0?65:58-h} width={spacing*23/31} height={h} rx={Math.min(h/2,8)}><title>{instrumentLabel(row)} {money(row.changeKrw)} {unit}</title></rect>;})}
-    </svg>}
-    <div className={css.key}><span data-tone="up">{t("상승","Up")} {rising.length}</span><span data-tone="down">{t("하락","Down")} {falling.length}</span></div></div>
+    <span>{t("오늘의 변동","Today's change")}</span><strong data-tone={tone(net)}>{amountWithUnit(net)}</strong>{rate != null && <b data-tone={tone(rate)}>{formatPercent(rate,2,true)}</b>}
+    {rows.length > 0 && <>
+      <svg className={css.landscape} viewBox="0 0 320 72" preserveAspectRatio="none" role="img" aria-label={t("종목별 오늘의 평가액 기여","Daily valuation change by holding")}>
+        <path d="M3 36H317" />
+        {rows.map(({row}, index) => {
+          const height = Math.max(2, Math.abs(row.changeKrw) / peak * 30);
+          const spacing = 310 / rows.length;
+          const width = spacing * 0.74;
+          const y = row.changeKrw > 0 ? 34 - height : row.changeKrw < 0 ? 38 : 35;
+          return <rect key={row.key} data-tone={tone(row.changeKrw)} x={5 + index * spacing + (spacing - width) / 2}
+            y={y} width={width} height={height} rx={Math.min(width / 2, height / 2, 5)}>
+            <title>{instrumentLabel(row)} {withUnit(row.changeKrw)}</title>
+          </rect>;
+        })}
+      </svg>
+      <div className={css.key}><span data-tone="up">{t("상승","Up")} {rising.length}</span><span data-tone="down">{t("하락","Down")} {falling.length}</span></div>
+    </>}</div>
     <div className={css.listLabels}><span>{t("종목 · 평가액","Holding · value")}</span><span>{t("오늘의 변동","Today's change")}</span></div>
-    <div className={css.list}>{rows.map(({row,value})=><div className={css.holding} key={row.key}><div><b>{instrumentLabel(row)}</b><small>{withUnit(value, false)}</small></div><div data-tone={tone(row.changeKrw)}><strong>{money(row.changeKrw)}{unit}</strong><small>{formatPercent(row.returnPct,2,true)}</small></div></div>)}
+    <div className={css.list}>{rows.map(({row,value})=><div className={css.holding} key={row.key}><div><b>{instrumentLabel(row)}</b><small>{withUnit(value, false)}</small></div><div data-tone={tone(row.changeKrw)}><strong>{withUnit(row.changeKrw)}</strong><small>{formatPercent(row.returnPct,2,true)}</small></div></div>)}
     {!rows.length&&<p role="status">{t("비교할 종목 정보가 없어요.","No comparable holdings.")}</p>}</div></>;
-  const drivers=<>{header("drivers")}<div className={css.net}><span>{t("오늘의 변동","Today's change")}</span><strong data-tone={tone(net)}>{money(net)}<small>{unit}</small></strong></div><div className={css.totals}>
-    {[[t("상승","Up"),rising.length,positive],[t("하락","Down"),falling.length,negative]].map(([label,count,value])=><div key={label}><span>{label} {count}{t("종목"," holdings")}</span><strong data-tone={tone(Number(value))}>{ranked.length?money(Number(value)):"—"}<small>{unit}</small></strong></div>)}</div>
+  const drivers=<>{header("drivers")}<div className={css.net}><span>{t("오늘의 변동","Today's change")}</span><strong data-tone={tone(net)}>{amountWithUnit(net)}</strong></div><div className={css.totals}>
+    {[[t("상승","Up"),rising.length,positive],[t("하락","Down"),falling.length,negative]].map(([label,count,value])=><div key={label}><span>{label} {count}{t("종목"," holdings")}</span><strong data-tone={tone(Number(value))}>{amountWithUnit(ranked.length ? Number(value) : null)}</strong></div>)}</div>
     <div className={css.split} aria-hidden="true"><i data-tone="up" style={{flex:positive}}/><i data-tone="down" style={{flex:-negative}}/></div>
     <div className={css.listLabels}><span>{t("기여가 큰 종목부터","Largest contributions first")}</span><span>{t("변동 금액","Change")}</span></div>
-    <div className={css.list} role="list" aria-label={t("종목별 변동 기여 목록","Contributions by holding")}>{[...ranked].sort((a,b)=>Math.abs(b.changeKrw)-Math.abs(a.changeKrw)).map(row=><div key={row.key} role="listitem" className={css.driver}><span>{instrumentLabel(row)}</span><strong data-tone={tone(row.changeKrw)}>{money(row.changeKrw)}<small>{unit}</small></strong><i data-tone={tone(row.changeKrw)} style={{"--strength":100*Math.abs(row.changeKrw)/peak+"%"} as CSSProperties}/></div>)}{!ranked.length&&<p>{t("비교할 종목 정보가 없어요.","No comparable holdings.")}</p>}</div></>;
-  const heat=<>{header("heat")}<div className={css.period}><span>{view.domain?.heatmap?.history?.dates.slice(-days)[0]?.slice(5).replace("-",".")}{view.domain?.heatmap?.history?.dates.length?"–"+view.domain.heatmap.history.dates.at(-1)?.slice(5).replace("-","."):""} · KRW</span><div role="group" aria-label={t("종목 흐름 기간","Trend period")}>{([7,14] as const).map(n=><Button variant="bare" key={n} aria-pressed={days===n} onClick={()=>setDays(n)}>{n}{t("일","d")}</Button>)}</div></div><div className={css.heat}><HomeFlow view={view} maxDates={days} journey/></div><div className={css.legend}><span>−2%</span><i/><span>+2%</span><small>{t("비교 없음","Unavailable")}</small></div></>;
+    <div className={css.list} role="list" aria-label={t("종목별 변동 기여 목록","Contributions by holding")}>{[...ranked].sort((a,b)=>Math.abs(b.changeKrw)-Math.abs(a.changeKrw)).map(row=><div key={row.key} role="listitem" className={css.driver}><span>{instrumentLabel(row)}</span><strong data-tone={tone(row.changeKrw)}>{amountWithUnit(row.changeKrw)}</strong><i data-tone={tone(row.changeKrw)} style={{"--strength":100*Math.abs(row.changeKrw)/peak+"%"} as CSSProperties}/></div>)}{!ranked.length&&<p>{t("비교할 종목 정보가 없어요.","No comparable holdings.")}</p>}</div></>;
+  const heat=<>{header("heat")}<div className={css.period}><span>{trendPeriod}</span><div role="group" aria-label={t("종목 흐름 기간","Trend period")}>{([7,14] as const).map(n=><Button variant="bare" key={n} aria-pressed={days===n} onClick={()=>setDays(n)}>{n}{t("일","d")}</Button>)}</div></div><div className={css.heat}><HomeFlow view={view} maxDates={days} journey/></div><div className={css.legend}><span>−2%</span><i/><span>+2%</span><small>{t("비교 없음","Unavailable")}</small></div></>;
   function action(page:"heat"|"drivers"){return <Button variant="bare" type="button" onClick={()=>visit(page)}>{page==="heat"?<Grid2X2/>:<ChartNoAxesColumn/>}{labels[page]}</Button>;}
   return <dialog ref={sheet} className={css.dialog} data-v38-movement aria-label={labels[current]} tabIndex={-1} onCancel={e=>{e.preventDefault();close();}} onClick={e=>{if(e.target===e.currentTarget)close();}}>
     <div ref={viewport} className={css.viewport} data-flight-scene onScroll={paint} onClick={e=>{if((e.target as Element).matches('[data-step],[data-flight-scene]'))close();}} onWheel={()=>setDestination(null)} onTouchStart={()=>setDestination(null)}>

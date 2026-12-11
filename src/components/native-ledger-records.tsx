@@ -56,7 +56,10 @@ export function NativeLedgerRecords({ accountId, sessionKey, refreshKey = "", lo
         }}>{t("거래 기록하기", "Record a transaction")}</a>
         {refreshButton}
       </div> : refreshButton}</header>
-    {!visible ? <p role="status">{t("기록을 불러오고 있어요…", "Loading records…")}</p> : visible.error ? <Status as="p" tone="warning">{t("기록을 불러오지 못했어요. 새로고침해 주세요.", "Records could not be loaded. Try refreshing.")}</Status> : visible.result && <>
+    {!visible ? <div className={styles.recordLoading} role="status">
+      <p>{t("기록을 불러오고 있어요…", "Loading records…")}</p>
+      {journal && <div className={styles.loadingRows} aria-hidden="true"><span /><span /><span /></div>}
+    </div> : visible.error ? <Status as="p" tone="warning" role="status">{t("기록을 불러오지 못했어요. 다시 시도해 주세요.", "Records could not be loaded. Try again.")}</Status> : visible.result && <>
       {journal ? <RecordJournal key={JSON.stringify([accountId,initialAssetId])} records={visible.result.records} locale={locale} limited={visible.result.hasMore}
         initialAssetId={initialAssetId} createAction={createAction(false)} onEdit={onEdit} editingDisabled={editingDisabled}/> : visible.result.records.length===0 ? <p>{t("이 계좌에 직접 기록한 거래가 없어요.", "No transactions have been recorded for this account.")}</p> : <ol className={styles.list}>{visible.result.records.map(record => <NativeRecordItem key={record.id} record={record} locale={locale} />)}</ol>}
       {visible.result.hasMore && <p role="status" className={styles.note}>{t("이전 기록은 보관되어 있어요. 이 목록에는 최근 100건만 표시합니다.", "Earlier records are retained. This list shows the latest 100 records.")}</p>}
@@ -120,7 +123,7 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
     const rounded = new Intl.NumberFormat(locale, { maximumFractionDigits:digits }).format(amount as `${number}`);
     const approximate = /[1-9]/.test(amount.split(".")[1]?.slice(digits) ?? "");
     return `${approximate ? "≈" : ""}${rounded} ${currency}`;
-  }).join(" → ");
+  });
   return <li className={styles.journalRow} data-editable={!!onEdit && (record.type === "buy" || record.type === "sell") || undefined}><details>
     <summary>
       {(record.type === "buy" || record.type === "sell") && <span aria-hidden="true" className={styles.side} data-side={record.type}>{typeLabel}</span>}
@@ -128,7 +131,7 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
         <small>{[record.reportedDate ?? koreaDate.format(new Date(record.at)), time, record.direction ? t(record.direction === "in" ? "받음" : "보냄",record.direction === "in" ? "Incoming" : "Outgoing") : null].filter(Boolean).join(" · ")}</small>
       </span>
       <span className={styles.journalAmount}>
-        {amountLabel && <strong>{amountLabel}</strong>}
+        {amountLabel.length > 0 && <strong>{amountLabel.map((label,index)=><span key={index}>{index > 0 && <span>→ </span>}{label}</span>)}</strong>}
         {record.quantity && <small>{nativeRecordNumber(record.quantity)} {t("주","shares")}</small>}
         {record.settlementUnconfirmed && <small>{t("현금 정산 미확인","Settlement pending")}</small>}
       </span>
@@ -159,7 +162,7 @@ function RecordJournal({records,locale,limited,initialAssetId,createAction,onEdi
   return <div className={styles.journal}>
     <aside>{months.length > 0 && <div className={styles.monthFilter}><Field htmlFor="record-month">{locale==="ko"?"기록한 달":"Record month"}</Field>
       <Select id="record-month" value={month} onChange={e=>setMonth(e.target.value)}><option value="">{locale==="ko"?"모든 달":"All months"}</option>{months.map(value=><option key={value}>{value}</option>)}</Select>
-      </div>}<div role="group" className={styles.filters} aria-label={locale==="ko"?"거래 종류":"Transaction type"}>{(["all","buy","sell"] as const).map(type=><Button variant="bare" key={type} type="button" aria-pressed={filter===type} onClick={()=>setFilter(type)}>{locale==="en"?type:{all:"전체",buy:"매수",sell:"매도"}[type]}</Button>)}</div>
+      </div>}<div role="group" className={styles.filters} aria-label={locale==="ko"?"거래 종류":"Transaction type"}>{(["all","buy","sell"] as const).map(type=><Button variant="bare" key={type} type="button" aria-pressed={filter===type} onClick={()=>setFilter(type)}>{{all:t("전체", "All"),buy:t("매수", "Buy"),sell:t("매도", "Sell")}[type]}</Button>)}</div>
     </aside>
     {assetFilter && <Button variant="bare" className={styles.removeFilter} type="button" onClick={()=>setAssetFilter(undefined)}>{assetName ?? t("선택한 종목","Selected holding")} · {t("필터 해제","Clear filter")} ×</Button>}
     <div className={styles.days}>{[...groups.keys()].sort().reverse().map(group=><section key={group}><h3><time dateTime={group}>{locale==="ko" ? group.slice(0,4)+"년 "+Number(group.slice(5))+"월" : group}</time> <small>{groups.get(group)!.length}{t("건"," records")}</small></h3>
@@ -170,7 +173,9 @@ function RecordJournal({records,locale,limited,initialAssetId,createAction,onEdi
         <path d="M26 23C29 11 39 6 49 9C60 10 68 18 64 27C60 35 43 37 31 32C26 30 24 27 26 23Z" opacity=".65"/>
       </svg>
       <h3 role="status">{!hasFilter ? t("첫 거래를 남겨보세요","Record your first trade") : t("이 조건의 기록이 없어요","No matching records")}</h3>
-      <p>{limited ? t("최근 100건에서 해당 기록을 찾지 못했어요.","No match within the latest 100 records.") : !hasFilter ? t("매수와 매도를 날짜별로 모아볼 수 있어요.","See your trades by date.") : t("조건을 바꾸거나 새 거래를 기록하세요.","Change the filters or record a trade.")}</p>{createAction}
+      <p>{limited ? t("최근 100건에서 해당 기록을 찾지 못했어요.","No match within the latest 100 records.") : !hasFilter ? t("매수와 매도를 날짜별로 모아볼 수 있어요.","See your trades by date.") : t("선택한 기간이나 거래 종류를 바꾸면 다시 볼 수 있어요.", "Change the date range or transaction type to see more records.")}</p>
+      {hasFilter ? <Button variant="bare" type="button" className={styles.emptyAction}
+        onClick={()=>{setMonth("");setFilter("all");setAssetFilter(undefined);}}>{t("필터 초기화", "Reset filters")}</Button> : createAction}
     </div>}</div>
   </div>;
 }

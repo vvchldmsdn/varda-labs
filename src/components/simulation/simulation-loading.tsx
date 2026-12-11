@@ -19,15 +19,7 @@ export function SimulationLoading({ phase = "paths", compact = false }: { phase?
     <p className={styles.description}><SimulationText ko={description} en={descriptionEn} /></p>
     <div className={styles.preview} aria-hidden="true">
       <div className={styles.metrics}><i /><i /><i /></div>
-      <svg viewBox="0 0 600 170" preserveAspectRatio="none">
-        <path d="M0 100H600" className={styles.axis} />
-        <g className={styles.traces}>
-          <path d="M0 100L50 97L100 85L150 91L200 69L250 73L300 51L350 58L400 39L450 49L500 29L550 34L600 16" />
-          <path d="M0 100L50 105L100 98L150 109L200 95L250 111L300 93L350 103L400 88L450 104L500 93L550 101L600 84" />
-          <path d="M0 100L50 107L100 110L150 103L200 124L250 117L300 132L350 123L400 144L450 136L500 153L550 141L600 162" />
-        </g>
-      </svg>
+      <div className={styles.chart} />
     </div>
-    <span className={styles.footnote}><SimulationText ko="완료된 결과만 표시합니다." en="Only completed results are shown." /></span>
   </section>;
 }

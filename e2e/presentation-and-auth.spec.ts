@@ -17,9 +17,7 @@ for (const route of previewRoutes) {
     const response = await page.goto(route);
     expect(response?.ok()).toBeTruthy();
     await expect(page.locator("main.varda-page")).toBeVisible();
-    await expect(
-      page.getByRole("main", { name: "화면을 불러오는 중" }),
-    ).toHaveCount(0);
+    await expect(page.locator(".varda-loading")).toHaveCount(0);
     await page.waitForFunction(() => document.fonts.status === "loaded");
     const overflow = await page.evaluate(() => ({
       documentWidth: document.documentElement.scrollWidth,
