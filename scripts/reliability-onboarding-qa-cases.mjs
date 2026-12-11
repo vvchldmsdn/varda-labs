@@ -106,18 +106,27 @@ export async function runOnboardingQaCases({page,check,admin,setIdentity,token,o
   });
 
   await check('fullapp-completed-batch-does-not-lock-a-different-account',async()=>{
+    await page.setViewportSize({width:360,height:800});
+    async function switchAccount(current, next) {
+      await page.getByRole('button',{name:'조회 범위와 메뉴',exact:true}).click();
+      const menu=page.getByRole('dialog',{name:'조회 범위와 메뉴',exact:true});
+      await menu.getByRole('button',{name:/^조회 범위/}).filter({hasText:current}).click();
+      const picker=page.getByRole('dialog',{name:'조회 범위',exact:true});
+      const accounts=picker.getByRole('group',{name:'소유 조회 범위',exact:true});
+      await expect(accounts.getByRole('button',{name:current})).toHaveAttribute('aria-pressed','true');
+      await accounts.getByRole('button',{name:next}).click();
+      await expect(picker).toBeHidden();
+    }
     await page.goto(url+'/beta/portfolio/holdings/new?'+new URLSearchParams({mode:'domain',scope:'account:'+alternate}));
     const form=page.locator('form.varda-holding-onboarding');
     await expect(form.locator('input[name="accountId"]')).toHaveValue(alternate);
     await expect(form.getByRole('button',{name:'자료 입력하기',exact:true})).toBeEnabled();
     await expect(form.getByRole('combobox',{name:'보유 계좌',exact:true})).toHaveCount(0);
     await expect(form.locator('ol > li')).toHaveCount(0);assert.equal(await count(),6);
-    await page.getByRole('button',{name:'QA 다른계좌',exact:true}).click();
-    await page.getByRole('dialog').getByRole('button',{name:/QA 일괄등록/}).click();
+    await switchAccount('QA 다른계좌','QA 일괄등록');
     await expect(form.locator('input[name="accountId"]')).toHaveValue(account);
     await expect(form.locator('li[data-saved="true"]')).toHaveCount(6);
-    await page.getByRole('button',{name:'QA 일괄등록',exact:true}).click();
-    await page.getByRole('dialog').getByRole('button',{name:/QA 다른계좌/}).click();
+    await switchAccount('QA 일괄등록','QA 다른계좌');
     await expect(form.locator('input[name="accountId"]')).toHaveValue(alternate);
     await expect(form.locator('ol > li')).toHaveCount(0);assert.equal(await count(),6);
   });
