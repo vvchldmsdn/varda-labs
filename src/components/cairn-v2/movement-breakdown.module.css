@@ -12,5 +12,7 @@
 .effect > [data-tone] { white-space: nowrap; }
 .breakdown[data-compact] { gap:4px 8px; font-size:12px; font-weight:500; }
 .breakdown[data-compact] .effect + .effect::before { content:"·"; margin-right:3px; color:var(--cairn-v2-muted); }
-.breakdown[data-compact] [data-impact=price] > [data-tone] { color:#86c09d; font-weight:600; }
-.breakdown[data-compact] [data-impact=fx] > [data-tone] { color:#c2a5dc; font-weight:600; }
+.breakdown[data-compact] [data-impact=price] > [data-tone] { color:#2d6848; font-weight:600; }
+.breakdown[data-compact] [data-impact=fx] > [data-tone] { color:#6d478d; font-weight:600; }
+:global([data-home-theme=dark]) .breakdown[data-compact] [data-impact=price] > [data-tone] { color:#86c09d; }
+:global([data-home-theme=dark]) .breakdown[data-compact] [data-impact=fx] > [data-tone] { color:#c2a5dc; }

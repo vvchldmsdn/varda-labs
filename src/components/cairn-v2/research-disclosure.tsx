@@ -37,6 +37,13 @@ export function ResearchDock({ children }: { children: ReactNode }) {
   </DockContext.Provider>;
 }
 
+export function ResearchPending({ message }: { message: string }) {
+  return <div className={styles.researchPending} role="status">
+    <p>{message}</p>
+    <div aria-hidden="true" className={styles.pendingPlot} />
+  </div>;
+}
+
 export function ResearchDisclosure({ title, caption, buttonLabel = title, sheetTitle = title, children, conditions = false, enabled = true }: {
   title: string; caption?: string; buttonLabel?: string; sheetTitle?: string; children: ReactNode; conditions?: boolean; enabled?: boolean;
 }) {

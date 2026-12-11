@@ -28,9 +28,9 @@ export function ObservedHistoryChart({
 
   return (
     <div>
-      <div className="mb-3 flex flex-wrap gap-4 text-sm text-[#5f665d]">
-        <Legend color="#8a6b3d" label="이전 서비스 관측" />
-        <Legend color="#1e3a34" label="현재 저장기 관측" />
+      <div className="mb-3 flex flex-wrap gap-4 text-sm text-[color:var(--observed-muted)]">
+        <Legend color="var(--observed-legacy)" label="이전 서비스 관측" />
+        <Legend color="var(--observed-current)" label="현재 저장기 관측" />
         <span>점 하나가 실제 저장 관측일입니다.</span>
       </div>
       <svg
@@ -48,7 +48,7 @@ export function ObservedHistoryChart({
           return (
             <line
               key={ratio}
-              stroke="#dfe3d8"
+              stroke="var(--observed-line)"
               strokeDasharray="4 6"
               strokeWidth="1"
               x1={PADDING_X}
@@ -75,7 +75,8 @@ export function ObservedHistoryChart({
                   stroke={color}
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  strokeWidth="4"
+                  strokeWidth="2"
+                  vectorEffect="non-scaling-stroke"
                 />
               ) : null}
               {segment.rows.map((row) => (
@@ -83,7 +84,7 @@ export function ObservedHistoryChart({
                   key={row.serviceDate}
                   cx={x(row.serviceDate)}
                   cy={y(row.totalMarketValueKrw)}
-                  fill="#fbfcf7"
+                  fill="var(--observed-point)"
                   r="4"
                   stroke={color}
                   strokeWidth="3"
@@ -93,7 +94,7 @@ export function ObservedHistoryChart({
           );
         })}
       </svg>
-      <div className="mt-1 flex justify-between text-xs text-[#72786e]">
+      <div className="mt-1 flex justify-between text-xs text-[color:var(--observed-muted)]">
         <span>{formatDate(rows[0]?.serviceDate)}</span>
         <span>{formatDate(rows.at(-1)?.serviceDate)}</span>
       </div>
@@ -115,7 +116,7 @@ function Legend({ color, label }: { color: string; label: string }) {
 }
 
 function segmentColor(role: InvestmentLabObservedHistorySegment["role"]) {
-  return role === "legacy_display" ? "#8a6b3d" : "#1e3a34";
+  return role === "legacy_display" ? "var(--observed-legacy)" : "var(--observed-current)";
 }
 
 function formatDate(value?: string) {

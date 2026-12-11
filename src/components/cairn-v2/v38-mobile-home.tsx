@@ -90,8 +90,8 @@ export function MobileHome({ view, currency, composition, context, amount, unit,
               <div className={s.balanceLabel}><h1>{t("평가액","Value")}</h1>
                 {context.mode!=="domain" && <span>{t("예시","Demo")}</span>}</div>
               <Button variant="bare" type="button" className={s.valuation} data-long={amount.length>13 || undefined} data-beta-card="value" aria-haspopup="dialog" onClick={e=>open("value",e.currentTarget)}>
-                <strong>{amount}</strong><small>{unit}</small><V16RefreshStones/></Button>
-              {(partial || !balance) && <small className={s.warning}>{partial ? t("확인된 평가 소계","Confirmed subtotal") : t("평가액 확인 전","Valuation unavailable")}</small>}
+                <strong>{amount}</strong>{balance && <small>{unit}</small>}<V16RefreshStones/></Button>
+              {(partial || !balance) && <small className={s.warning}>{partial ? t("확인된 평가 소계","Confirmed subtotal") : state === "empty" ? t("보유 종목 없음","No holdings") : t("평가액 확인 전","Valuation unavailable")}</small>}
               <HomeToday view={view} currency={currency} onMobileDetail={button=>open("today",button)}/>
               <div className={s.refresh}><V16WealthRefresh/></div>
             </div>
@@ -107,14 +107,20 @@ export function MobileHome({ view, currency, composition, context, amount, unit,
     <section className={s.dock} aria-label={t("내 포트폴리오","My portfolio")}>
       <Button variant="bare" type="button" className={s.movement} data-mobile-movement aria-haspopup="dialog" {...movementPress.pressProps} onClick={e=>setSheet({trigger:e.currentTarget,rect:movementPress.releaseRect(e.currentTarget)})}>
         <span className={s.heading}>{t("종목별 변동","Holding changes")}<small>{ranked.length || (count===0 ? "0" : "—")} <Maximize size={14}/></small></span>
-        <span className={s.previews}>{preview.map(row=><span key={row.key} className={s.preview} data-tone={tone(row.changeKrw)}>
-          <span>{instrumentLabel(row)}</span><b>{formatPercent(row.returnPct,2,true)}</b><strong>{money(row.changeKrw)}<small>{unit}</small></strong></span>)}
+        <span className={s.previews}>{preview.map(row => {
+          const name = instrumentLabel(row);
+          const change = money(row.changeKrw);
+          return <span key={row.key} className={s.preview} data-tone={tone(row.changeKrw)}>
+            <span title={name}>{name}</span><b>{formatPercent(row.returnPct,2,true)}</b>
+            <strong>{change}{change !== "—" && <small>{unit}</small>}</strong>
+          </span>;
+        })}
           {!preview.length && <span className={s.empty}>{t("비교 근거 확인 전","No comparable holdings")}</span>}</span>
       </Button>
       <div className={s.actions}>
         <article className={s.invest} data-beta-card="contribution" id="beta-mobile-contribution">
           <Button variant="bare" className={s.setting} {...investPress.pressProps} aria-haspopup="dialog" type="button" onClick={e=>open("contribution",e.currentTarget,"settings",undefined,investPress.releaseRect(e.currentTarget))}>
-            <span>{t("추가 투자","Additional investment")}</span><strong>{draft?.won != null ? draft.text : "—"}<small>{t("만원","× ₩10k")}</small></strong>
+            <span>{t("추가 투자","Additional investment")}</span><strong data-long={Boolean(draft?.won != null && draft.text.length > 6) || undefined}>{draft?.won != null ? <>{draft.text}<small>{t("만원","× ₩10k")}</small></> : "—"}</strong>
           </Button>
           <Button variant="bare" className={s.calculate} {...investPress.pressProps} type="button" data-mobile-calculate onClick={e=>calculate(e.currentTarget)}>{t("계산","Calculate")}</Button>
         </article>

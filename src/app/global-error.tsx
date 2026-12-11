@@ -1,26 +1,34 @@
 "use client";
-import { Button as CairnButton, PageTitle as CairnPageTitle } from "@/components/cairn-ui";
 
+import { CairnMark } from "@/components/brand-logo";
+import { Button, PageTitle } from "@/components/cairn-ui";
+import styles from "./route-feedback.module.css";
 
-export default function GlobalError({ reset }: { reset: () => void }) {
+export default function GlobalError({
+  error,
+  retry,
+}: {
+  error: Error & { digest?: string };
+  retry: () => void;
+}) {
   return (
-    <html lang="ko">
+    <html lang="ko" className={styles.systemDocument}>
       <body>
-        <main className="min-h-screen bg-[#0b0d10] px-5 py-8 text-[#f4f6f8]">
-          <section className="mx-auto flex min-h-[80vh] w-full max-w-[900px] flex-col justify-center border-y border-[#2a3039] py-16">
-            <p className="text-xs font-semibold text-[#9aa3ae]">CAIRN LABS / SYSTEM</p>
-            <CairnPageTitle className="mt-5 text-3xl font-semibold sm:text-5xl">화면을 다시 준비하겠습니다.</CairnPageTitle>
-            <p className="mt-5 max-w-xl text-sm leading-7 text-[#9aa3ae]">
-              공통 화면을 불러오는 중 문제가 발생했습니다. 저장 데이터는 변경하지
-              않았습니다.
-            </p>
-            <CairnButton variant="secondary"
-              className="mt-8 min-h-10 w-fit border border-[#5d8fff] bg-[#5d8fff] px-4 text-sm font-semibold text-white"
-              onClick={reset}
-              type="button"
-            >
-              다시 시도
-            </CairnButton>
+        <main className={`${styles.recovery} ${styles.systemRecovery}`}>
+          <section className={styles.recoveryContent} aria-labelledby="global-error-title">
+            <CairnMark className={styles.mark} />
+            <PageTitle id="global-error-title">서비스 화면을 불러오지 못했어요</PageTitle>
+            <p>잠시 후 다시 시도해 주세요.</p>
+            {error.digest && (
+              <p className={styles.reference}>
+                확인 코드 <code>{error.digest}</code>
+              </p>
+            )}
+            <div className={styles.actions}>
+              <Button variant="primary" type="button" onClick={() => retry()}>
+                다시 시도
+              </Button>
+            </div>
           </section>
         </main>
       </body>

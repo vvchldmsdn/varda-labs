@@ -88,8 +88,6 @@ export function TodayDetail({view,context,read,contributorsOnly=false}:{
     <MovementBreakdown view={view} currency={context.currency} priceChangeKrw={factors.priceChangeKrw} fxChangeKrw={factors.fxChangeKrw}
       previousValueKrw={reviewChange?.previousValueKrw ?? factors.previousValueKrw} quantityChangeKrw={reviewMovement?.quantityChangeKrw}/>
   </div>}
-  {reviewMovement && <p className={styles.notice}>가격과 환율의 영향은 마감과 현재에 공통으로 보유한 수량을 기준으로 계산합니다.</p>}
-  {manualNames && <p className={styles.notice}>수동 평가액 유지 · {manualNames}. 시세 비교 {market?.includedCount}종목의 변동률은 {formatPercent(market?.returnPct ?? null,2,true)}입니다.</p>}
   {market && <div className={styles.coverage}><StatusPill tone={market.partial ? "muted" : "positive"}>비교 {market.includedCount}종목 · 제외 {market.excludedCount}종목</StatusPill></div>}
   {!reviewChange&&!rows.length&&!localOnly.length&&movement.message&&<p className={styles.notice} role="status">{movement.message}</p>}
   {context.currency==="USD"&&<p className={styles.notice}>총변동액은 현재 환율로 환산하고, 총변동률은 원화로 계산합니다.</p>}
@@ -140,6 +138,8 @@ export function TodayDetail({view,context,read,contributorsOnly=false}:{
     <p>{adjusted?"오늘의 변동은 비교한 종목의 평가액 변화에서 매수 원금을 빼고 매도 대금을 더한 값입니다. 수수료와 세금은 별도입니다.":"보유 수량이 바뀌면 평가액도 달라집니다."}</p>
   </details>}
   <details className={styles.evidence}><summary>숫자·시세·비교 근거</summary>
+   {reviewMovement && <p>가격·환율 영향은 마감과 현재 공통 보유 수량을 기준으로 계산합니다.</p>}
+   {manualNames && <p>수동 평가액 유지 · {manualNames}{market && <> · 시세 비교 {market.includedCount}종목 {formatPercent(market.returnPct,2,true)}</>}</p>}
    {rows.length>0&&<>
    <div className={styles.tableScroll} tabIndex={0} aria-label="종목별 변동 원본 숫자 표">
     <table><caption>종목별 변동 근거 · KRW 원본</caption>

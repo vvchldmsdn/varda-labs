@@ -8,6 +8,64 @@ import {runHistoryInteractionCases} from './beta-history-interaction-cases.mjs';
 export async function runBetaVisualCases({page,check,url,output}) {
   await runPeriodAttributionCases({page,check,url,output});
   await runHistoryInteractionCases({page,check,url,output});
+  await check('beta-session-check-uses-neutral-loading-screen',async()=>{
+    await page.setViewportSize({width:390,height:844});
+    const api='**/api/portfolio/read-session';
+    let finishSession;
+    const sessionGate=new Promise(resolve=>{finishSession=resolve;});
+    const delaySession=async route=>{
+      await sessionGate;
+      await route.fulfill({json:{binding:'b'.repeat(64)}});
+    };
+    await page.route(api,delaySession);
+    try {
+      await page.goto(url+'/qa-beta-visual?mode=domain&scope=all&currency=KRW');
+      const home=page.locator('[data-beta-root]');
+      const loading=page.locator('[data-beta-loading][data-checking-access]');
+      await expect(home).toHaveAttribute('data-beta-ready','true');
+      await expect(loading).toBeHidden();
+      const sessionRequest=page.waitForRequest(request=>new URL(request.url()).pathname==='/api/portfolio/read-session');
+      await page.evaluate(()=>{
+        window.dispatchEvent(new Event('blur'));
+        window.dispatchEvent(new Event('focus'));
+      });
+      await sessionRequest;
+      await expect(home).toBeHidden();
+      await expect(loading.getByRole('status')).toHaveText('접속을 확인하고 있어요');
+      await expect(loading.getByRole('navigation')).toHaveCount(0);
+      finishSession();
+      await expect(loading).toBeHidden();
+      await expect(home).toBeVisible();
+    } finally {
+      finishSession();
+      await page.unroute(api,delaySession);
+    }
+  });
+  await check('beta-movement-chart-stays-visible-on-short-mobile', async () => {
+    await page.setViewportSize({width:360,height:640});
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.goto(url+'/qa-beta-visual?mode=domain&scope=all&currency=KRW');
+    const home=page.locator('[data-home-dashboard]');
+    await expect(home).toHaveAttribute('data-beta-ready','true');
+    const movement=home.locator('[data-v38-mobile-home] [data-mobile-movement]');
+    await movement.click();
+    const detail=page.getByRole('dialog',{name:'종목별 변동',exact:true});
+    const chart=detail.getByRole('img',{name:'종목별 오늘의 평가액 기여'});
+    await expect(chart).toBeInViewport();
+    await expect(chart.locator('rect[data-tone=up]').first()).toBeVisible();
+    await expect(chart.locator('rect[data-tone=down]').first()).toBeVisible();
+    const barsFit=await chart.evaluate(svg=>{
+      const view=svg.viewBox.baseVal;
+      return [...svg.querySelectorAll('rect')].every(bar=>{
+        const bounds=bar.getBBox();
+        return bounds.x>=view.x&&bounds.y>=view.y&&bounds.x+bounds.width<=view.x+view.width&&bounds.y+bounds.height<=view.y+view.height;
+      });
+    });
+    assert.ok(barsFit,'rising and falling bars fit within the visible chart');
+    await page.screenshot({path:path.join(output,'beta-movement-chart-short-360.png')});
+    await page.keyboard.press('Escape');
+    await expect(movement).toBeFocused();
+  });
   const profitApi = '**/beta/api/realized-profit?*';
   const profitFixture = async route => {
     const scope = new URL(route.request().url()).searchParams.get('scope');

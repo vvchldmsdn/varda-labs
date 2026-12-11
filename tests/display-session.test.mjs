@@ -42,6 +42,7 @@ async function browserHarness(t){
     react:{createContext:()=>({Provider:()=>null}),useContext:()=>null,useState:init=>[typeof init==='function'?init():init,()=>{}],useRef:value=>({current:value}),useCallback:fn=>fn,useEffect:fn=>effects.push(fn),
       useSyncExternalStore(subscribe,read){effects.push(()=>subscribe(()=>{}));return read();}},
     'next/navigation':{useRouter:()=>({replace:href=>{replacedHrefs.push(href);}})},
+    './beta-loading-screen':{BetaLoadingScreen:()=>null},
   });
   const tree=provider.BetaProvider({children:null}),{observed,store}=tree.props.children.props.value;
   for (const effect of effects) cleanup.push(effect());
@@ -128,8 +129,10 @@ test('a failed session request after navigation rechecks the destination instead
 
 test('beta loading and pending layout admission expose only a neutral shell',async()=>{
   let finishSession;
+  let pathname='/beta';
   const [loading,layout]=await importUiWithPorts(['src/app/beta/loading.tsx','src/app/beta/layout.tsx'],{
-    '@/components/i18n/management-text':{ManagementText:({children})=>children},
+    '@/components/i18n/localized-text':{T:({ko})=>ko},
+    'next/navigation':{usePathname:()=>pathname},
     '@/lib/cairn-v2/server-access':{requireBetaFixtureAccess:async()=>{},betaUsesSharedService:async()=>true},
     '@/lib/cairn-v2/server-management-access':{betaAccountManagementAvailable:async()=>true},
     '@/lib/auth/current-tenant-context':{resolveCurrentTenantContext:()=>new Promise(resolve=>{finishSession=resolve;})},
@@ -138,7 +141,12 @@ test('beta loading and pending layout admission expose only a neutral shell',asy
   });
   const markup=renderToStaticMarkup(createElement(loading.default));
   assert.match(markup,/role="status"/);assert.match(markup,/aria-busy="true"/);assert.match(markup,/Cairn Labs/);
+  assert.match(markup,/data-loading-layout="home"/);
   assert.doesNotMatch(markup,/<nav|<a\s|data-beta-root|private-account|123456/);
+  pathname='/beta/history';
+  assert.match(renderToStaticMarkup(createElement(loading.default)),/data-loading-layout="list"/);
+  pathname='/beta/investment-lab/portfolio';
+  assert.match(renderToStaticMarkup(createElement(loading.default)),/data-loading-layout="chart"/);
   const shell=layout.default({children:createElement('p',null,'private-account 123456')});
   assert.equal(shell.type,Fragment);
   const outside=Children.toArray(shell.props.children);

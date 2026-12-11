@@ -23,7 +23,9 @@
    display:block;min-width:0;min-height:100dvh;padding:0;color:var(--mobile-ink);
    background:var(--mobile-canvas);background-attachment:fixed;
  }
- .root[data-mobile-v38][data-home-theme=dark]{
+ .root[data-mobile-v38][data-home-theme=dark],
+ :global(body:has(#cairn-theme-init[data-dark=true]):not(:has([data-beta-ready]))) .root[data-beta-loading],
+ :global(body:has([data-beta-ready][data-home-theme=dark])) .root[data-beta-loading]{
    --mobile-up:#e5a58c;--mobile-down:#9dbfd5;--mobile-detail:linear-gradient(160deg,#283347f2,#242c3ef5);
    --mobile-ink:#e8edf5;--mobile-muted:#b0bacb;--mobile-line:#c0cce222;--mobile-border:#d6e1f31a;--mobile-control:#d1def312;--mobile-selected:#e1eaff14;--mobile-solid:#283347;
    --mobile-glass:linear-gradient(155deg,#c7d5ef14,#a0b3d30b);--mobile-shadow:inset 0 1px 0 #e5efff0c,0 6px 24px #07101d12;
@@ -54,9 +56,10 @@
    height:52px;padding:3px 7px;border-radius:28px/25px;background:var(--mobile-glass);border:1px solid var(--mobile-border);box-shadow:var(--mobile-shadow);
    backdrop-filter:blur(26px) saturate(.96);-webkit-backdrop-filter:blur(26px) saturate(.96)
  }
- .nav>a,.nav>button{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;min-width:0;min-height:44px;gap:2px;padding:3px;border-radius:22px/20px;border:0;background:transparent;color:var(--mobile-muted);font:500 12px/1.2 SUIT,sans-serif;white-space:nowrap;text-decoration:none}
+ .nav>a,.nav>button{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;min-width:0;min-height:44px;gap:2px;padding:3px;border-radius:22px/20px;border:0;background:transparent;color:var(--mobile-muted);font:500 12px/1.2 SUIT,sans-serif;text-align:center;text-decoration:none}
  .nav a[aria-current=page]{color:var(--mobile-ink);background:var(--mobile-selected);box-shadow:inset 0 1px 0 #ffffff29}
- .nav>a svg{width:17px;height:17px;stroke-width:1.35}
+ .nav>a span{text-wrap:balance}
+ .nav>a svg{flex:none;width:17px;height:17px;stroke-width:1.35}
  .nav .trade{min-height:62px;align-self:center;transform:translateY(-7px);gap:4px;padding:0 2px;color:var(--mobile-ink);font-weight:650;font-size:11px}
  .pebble{width:53px;height:42px;display:grid;place-items:center;border-radius:49% 51% 46% 54% / 57% 48% 52% 43%;background:linear-gradient(155deg,#45556d,#293547);color:#f7f9fc;box-shadow:inset 0 1px 0 #ffffff26,0 6px 12px #293c5526;transform:rotate(-4deg)}
  .pebble svg{stroke-width:1.65;transform:rotate(4deg)}

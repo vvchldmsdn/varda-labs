@@ -14,7 +14,7 @@ import {useLayoutEffect,useTransition} from 'react';
 import {useRouter,useSearchParams} from 'next/navigation';
 import {BetaShell} from './beta-shell';
 import {MobileResearchTabs} from './mobile-research-tabs';
-import {ResearchDisclosure,ResearchDock} from './research-disclosure';
+import {ResearchDisclosure,ResearchDock,ResearchPending} from './research-disclosure';
 import {useV38Mobile} from './use-v38-mobile';
 import {useBetaReadFreshness,useBetaExistingCrudAvailable} from './beta-provider';
 import {LabComparisonResult} from './lab-comparison-result';
@@ -55,7 +55,8 @@ export function BetaLab({read}:{read:LabRead}){
   </CairnForm>
   <p className={styles.note}>날짜를 비우면 비교 가능한 기본 기간을 사용해요.</p></details></ResearchDisclosure>
   {model?.defaultContext && <LabDefaultNote context={model.defaultContext} period={model.period} />}
-  {(dirty||visible.state!=="ready")&&<CairnStatus as="p" role="status" className={styles.status}>{dirty?'새 기간으로 비교해 주세요.':visible.message}</CairnStatus>}
+  {(dirty||visible.state!=="ready")&&(visible.state==="loading" ? <ResearchPending message="과거 비교를 불러오고 있어요…" /> :
+    <CairnStatus as="p" role="status" className={styles.status}>{dirty?'새 기간으로 비교해 주세요.':visible.message}</CairnStatus>)}
 
   {!!model?.tradeEvidence?.blocked.length && <LabTradeNotice evidence={model.tradeEvidence} onRun={({start,end})=>nav({...p,start,end,run:'1'})} />}
   {crudAvailable&&!dirty&&visible.state!=='loading'&&visible.state!=='idle'&&!ready&&!model?.tradeEvidence?.blocked.length&&<RecoveryNotice source="current" beta scope={context.scope} reasons={c?.blockers} kind={!model?'retry':undefined} draft={{start:values.start,end:values.end}} />}

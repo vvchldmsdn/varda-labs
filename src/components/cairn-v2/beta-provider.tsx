@@ -6,6 +6,7 @@ import { createBetaReadFreshness } from "@/lib/cairn-v2/read-freshness";
 
 import { useV38Mobile } from "./use-v38-mobile";
 import type { HistoryPeriod } from "@/lib/cairn-v2/read-presentation";
+import { BetaLoadingScreen } from "./beta-loading-screen";
 
 type Preferences = {
   metric: "value" | "return"; setMetric: (value: "value" | "return") => void;
@@ -130,7 +131,7 @@ export function BetaProvider({ children, existingCrudAvailable = false }: { chil
   const [structureView, setStructureView] = useState<"ring" | "map">("ring");
   const [reduceEffects, setReduceEffects] = useReducedEffects();
   const [historyDate, setHistoryDate] = useState<string | null>(null);
-  return <BetaExistingCrud.Provider value={existingCrudAvailable}><BetaReadFreshness.Provider value={{epoch,store,observed}}><BetaPreferences.Provider value={{ metric, setMetric, period, setPeriod, selected, setSelected, structureView, setStructureView, reduceEffects, setReduceEffects, historyDate, setHistoryDate }}>{children}</BetaPreferences.Provider></BetaReadFreshness.Provider></BetaExistingCrud.Provider>;
+  return <BetaExistingCrud.Provider value={existingCrudAvailable}><BetaReadFreshness.Provider value={{epoch,store,observed}}><BetaPreferences.Provider value={{ metric, setMetric, period, setPeriod, selected, setSelected, structureView, setStructureView, reduceEffects, setReduceEffects, historyDate, setHistoryDate }}>{children}<BetaLoadingScreen checkingAccess /></BetaPreferences.Provider></BetaReadFreshness.Provider></BetaExistingCrud.Provider>;
 }
 export function useBetaPreferences() {
   const value = useContext(BetaPreferences);

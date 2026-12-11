@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 import { betaHref } from '@/lib/cairn-v2/navigation';
 import { BetaShell } from "./beta-shell";
 import { MobileResearchTabs } from "./mobile-research-tabs";
-import { ResearchDisclosure, ResearchDock } from "./research-disclosure";
+import { ResearchDisclosure, ResearchDock, ResearchPending } from "./research-disclosure";
 import { useV38Mobile } from "./use-v38-mobile";
 import { useBetaContext } from "./use-beta-context";
 import { useBetaReadFreshness, useBetaExistingCrudAvailable } from "./beta-provider";
@@ -81,7 +81,8 @@ export function BetaSimulation({ read }: { read: SimulationRead }) {
       </details></ResearchDisclosure>
       {ready ? <div className={styles.result}><SimulationResultDetail read={visible} context={context} heading={false} /></div> :
         visible.state === "idle" ? (edited?.key === key && <p role="status">조건을 변경했어요. 연구를 실행하면 새 결과를 볼 수 있어요.</p>) :
-        <EmptyState title={visible.state === "loading" ? "연구 결과를 준비하고 있습니다" : "연구를 완료할 수 없습니다"}
+        visible.state === "loading" ? <ResearchPending message="시뮬레이션 결과를 불러오고 있어요…" /> :
+        <EmptyState title="연구를 완료할 수 없어요"
           description={visible.model?.historyRecovery?'최근 조정 종가에 확인이 필요한 날짜가 있습니다. 요청한 기준일은 바꾸지 않았습니다.':visible.message}
           action={visible.model?.historyRecovery?<a href={betaHref('/beta/simulation',{...context,end:visible.model.historyRecovery.verifiedEndServiceDate,run:'1'})}>검증된 {visible.model.historyRecovery.verifiedEndServiceDate} 기준으로 보기 ↗</a>:undefined} />}
       {!ready && crudAvailable && visible === read && !['loading','unauthorized','invalid'].includes(visible.state) && <HoldingAnalysisRecovery key={`${context.scope}:${read.readReceipt}:${read.readEpoch}`} scope={context.scope} />}
