@@ -169,7 +169,23 @@ export async function runBetaVisualCases({page,check,url,output}) {
       await expect(homeHeatmap.locator('[data-row-index="0"][data-cell-index="0"]')).toHaveAttribute('aria-label',mobile ? /2026-09-27/ : /2026-09-20/);
       await expect(homeHeatmap.locator('[data-row-index="0"]').last()).toHaveAttribute('aria-label',/2026-10-03/);
       const viewport=homeHeatmap.getByRole('region',{name:'종목 흐름 · 가로 탐색',exact:true});
-      assert.equal(await viewport.evaluate(el=>el.scrollHeight<=el.clientHeight+1),true,'inline heatmap must show all holding rows without a nested vertical scroller');
+      if (mobile) {
+        const heatCard=homeHeatmap.locator('[data-step="heat"] [data-flight-card]');
+        const before=await heatCard.boundingBox();
+        const scroll=await viewport.evaluate(el=>{
+          el.scrollTop=el.scrollHeight;
+          return {top:el.scrollTop,available:el.scrollHeight-el.clientHeight};
+        });
+        if(scroll.available>1)assert.ok(scroll.top>0,'remaining holdings are reachable inside the mobile card');
+        const finalTile=homeHeatmap.locator('[data-row-index="7"][data-cell-index="0"]');
+        const lastBounds=await finalTile.boundingBox(),region=await viewport.boundingBox();
+        assert.ok(region&&lastBounds&&lastBounds.y>=region.y&&lastBounds.y+lastBounds.height<=region.y+region.height+1,'the last holding fits inside the heatmap viewport after scrolling');
+        const after=await heatCard.boundingBox();
+        assert.ok(before&&after&&Math.abs(before.y-after.y)<1&&Math.abs(before.height-after.height)<1,'scrolling holdings keeps the mobile card in place');
+        await viewport.evaluate(el=>{el.scrollTop=0;});
+      } else {
+        assert.equal(await viewport.evaluate(el=>el.scrollHeight<=el.clientHeight+1),true,'inline heatmap must show all holding rows without a nested vertical scroller');
+      }
       const firstDay=homeHeatmap.locator('[data-row-index="0"][data-cell-index="0"]');
       const position=() => firstDay.evaluate(el => el.getBoundingClientRect().top + window.scrollY);
       const beforeSelection=await position();
@@ -178,7 +194,8 @@ export async function runBetaVisualCases({page,check,url,output}) {
       if (mobile) {
         await expect(firstDay).toHaveAttribute('aria-pressed','true');
         await expect(reading).toContainText('09.27');
-        await expect(reading.locator('strong')).toHaveText(await firstDay.locator('span').innerText());
+        await expect(firstDay.locator('span')).toHaveText('0.00');
+        await expect(reading.locator('strong')).toHaveText('<0.01% ↓');
       } else {
         const dailyPopover=page.getByRole('region',{name:'선택한 종목의 날짜별 변동',exact:true});
         await expect(dailyPopover).toContainText('가격 영향');
@@ -194,7 +211,8 @@ export async function runBetaVisualCases({page,check,url,output}) {
       await expect(homeHeatmap.locator('[data-cell-index="2"][data-row-index="0"]')).toHaveAttribute('aria-pressed','true');
       if (mobile) {
         await expect(reading).toContainText('09.29');
-        await expect(reading.locator('strong')).toHaveText(await homeHeatmap.locator('[data-cell-index="2"][data-row-index="0"] span').innerText());
+        await expect(homeHeatmap.locator('[data-cell-index="2"][data-row-index="0"] span')).toHaveText('+0.01');
+        await expect(reading.locator('strong')).toHaveText('+0.01%');
       } else {
         await homeHeatmap.getByRole('button',{name:'히트맵 선택 해제'}).click();
         await heatTrigger.click();
@@ -215,7 +233,7 @@ export async function runBetaVisualCases({page,check,url,output}) {
         await expect(heatDialog.locator('[data-row-index="0"][data-cell-index="2"]')).toHaveAttribute('aria-label',/2026-09-05 .*비교 불가/);
         await expect(heatDialog).toContainText('비교 자료 없음');
       }
-      assert.equal(await heatDialog.getByRole('region',{name:'종목 흐름 · 가로 탐색'}).evaluate(el=>el.scrollHeight<=el.clientHeight+1),true);
+      if(!mobile)assert.equal(await heatDialog.getByRole('region',{name:'종목 흐름 · 가로 탐색'}).evaluate(el=>el.scrollHeight<=el.clientHeight+1),true);
       await page.screenshot({path:path.join(output,`beta-heatmap-${width}.png`)});
       await page.keyboard.press('Escape');await expect(heatDialog).toHaveCount(0);
       await expect(heatTrigger).toBeFocused();

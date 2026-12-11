@@ -62,7 +62,7 @@ export function BetaHome({
   const { selected, setSelected, period, metric } = useBetaPreferences();
   const [series, setSeries] = useState<HistorySeries>(() => metric === "return" ? { value:false, return:true } : initialHistorySeries);
   const toggleSeries = (name: keyof HistorySeries) => setSeries(current => toggleHistorySeries(current, name));
-  const [expanded, setExpanded] = useState<{ kind: CardKind; entry?: "settings"; investmentAmount?: string; origin: ExpansionOrigin } | null>(null);
+  const [expanded, setExpanded] = useState<{ kind: CardKind; entry?: "settings"; investmentAmount?: string; mobileInvestment: boolean; origin: ExpansionOrigin } | null>(null);
   const [holdingsOrigin, setHoldingsOrigin] = useState<ExpansionOrigin | null>(null);
   function openHoldings(trigger: HTMLElement) {
     setHoldingsOrigin({ trigger, rect: trigger.getBoundingClientRect() });
@@ -88,7 +88,8 @@ export function BetaHome({
   const unit = context.currency === "KRW" ? t("원", "KRW") : "USD";
   function open(kind: CardKind, trigger: HTMLElement, entry?: "settings", investmentAmount?: string, rect?: DOMRect) {
     const card = trigger.closest<HTMLElement>("[data-beta-card]") ?? trigger;
-    setExpanded({ kind, entry, investmentAmount, origin: { rect: rect ?? card.getBoundingClientRect(), trigger } });
+    // Keep the open form mounted when the viewport changes so its draft and focus survive.
+    setExpanded({ kind, entry, investmentAmount, mobileInvestment: kind === "contribution" && mobile === true, origin: { rect: rect ?? card.getBoundingClientRect(), trigger } });
   }
 
   const calculateContribution = useCallback((amount: string) => {
@@ -209,7 +210,7 @@ export function BetaHome({
         <div className={v16.mobileOnly}><MobileHomeHoldings key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition} onOpen={open} onAllHoldings={openHoldings}/></div>
       </div>}
       {holdingsOrigin && <MobileHoldingsDialog key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition} origin={holdingsOrigin} onClosed={() => setHoldingsOrigin(null)}/>}
-      {expanded && (mobile && expanded.kind === "contribution" ? <MobileInvestmentSheet origin={expanded.origin}
+      {expanded && (expanded.mobileInvestment ? <MobileInvestmentSheet origin={expanded.origin}
         onClosed={() => setExpanded(null)} view={view} context={context} initialSettings={expanded.entry === "settings"}
         investmentAmount={expanded.investmentAmount}
         onCalculate={(amount, keys, minBuyPct, pnl) => setContext({...context, cashAmountKrw:amount, excludeSell:keys?.length ? keys : undefined, minBuyPct, pnl})}

@@ -270,7 +270,10 @@ export async function runRecoveryUiCases({ page, check, account, asset, url, out
     await expect(amountInput).toHaveValue('24.68');
     await openExclusions(dialog);
     await expect(picker.locator(`input[name="excludeSell"][value="${account}:${asset}"]`)).toBeChecked();
+    await amountInput.fill('24.69');
     await captureWidths(page, output, 'recovery-beta-targets-missing', targetNotice(dialog).getByRole('button', { name: '목표비중 설정하기', exact: true }));
+    await expect(amountInput).toHaveValue('24.69');
+    await expect(picker.locator(`input[name="excludeSell"][value="${account}:${asset}"]`)).toBeChecked();
   });
 
   return {
