@@ -1,3 +1,4 @@
+import {confirmOrder} from './lib/confirm-trade-order.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { expect } from '@playwright/test';
@@ -63,6 +64,8 @@ export async function runContributionJourneyUiCases({page,check,admin,owner,acco
       await page.getByRole('combobox',{name:'종목',exact:true}).selectOption(asset);
       await page.getByRole('textbox',{name:'체결 수량',exact:true}).fill('0.1');
       await page.getByRole('textbox',{name:'체결 단가 · KRW',exact:true}).fill('10000');
+      await confirmOrder(page,page,page.getByRole('button',{name:'매수 기록 저장',exact:true}),
+        async ()=>(await admin.query('select native_state from accounts where id=$1',[account])).rows[0].native_state.positions[0].quantity);
       const tradeResponse=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/portfolio/ledger'&&r.request().method()==='POST');
       await page.getByRole('button',{name:'매수 기록 저장',exact:true}).click();
       assert.ok((await tradeResponse).ok());

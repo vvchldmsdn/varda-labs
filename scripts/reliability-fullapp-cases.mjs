@@ -1,3 +1,4 @@
+import {confirmOrder} from './lib/confirm-trade-order.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -157,21 +158,8 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       (report.ledgerHttpFailures ??= []).push({ status: response.status(), method: response.request().method(), error: body.error ?? 'non_json_error' });
     });
     await setIdentity(sessionTokens[0]);
-    // This synthetic statement is ordered buy → sell → buy on one date.
-    // Confirm that the server asks for the predecessor without mutating holdings.
-    async function confirmOrder(container, submit, expectedQuantity) {
-      const first = page.waitForResponse(response => new URL(response.url()).pathname === '/api/portfolio/ledger'
-        && response.request().method() === 'POST' && !!response.request().postDataJSON()?.mutation);
-      await submit.click();
-      const response = await first;
-      assert.equal(response.status(), 400);
-      const result = await response.json();
-      assert.equal(result.error, 'historical_order_required');
-      assert.equal((await readState()).positions[0].quantity, expectedQuantity);
-      const predecessor = result.issue.preceding.at(-1).id;
-      const order = container.locator('select').filter({has: page.locator('option', {hasText:'순서를 선택하세요'})});
-      await order.selectOption(predecessor);
-    }
+    const usdQuantity = async () => (await readState()).positions[0].quantity;
+    const krwQuantity = async () => (await ledger.readNativeLedger({ ownerUserId: other, role:'user' },otherAccount)).accounts[0].state.positions[0].quantity;
     await check('fullapp-native-home-quick-buy-sell-clock-skew-real-router-refresh', async () => {
       await page.clock.install({ time: new Date(Date.now() + 60_000) });
       await visitValuation('/?currency=USD');
@@ -188,7 +176,7 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       await page.clock.setSystemTime(new Date(Date.now() - 60_000));
       await page.getByRole('button', { name: 'TESTUSD 매도', exact: true }).click();
       await fillSettledTrade(dialog, '1', '110');
-      await confirmOrder(dialog, dialog.getByRole('button', {name:'매도 기록 저장',exact:true}), '12');
+      await confirmOrder(page, dialog, dialog.getByRole('button', {name:'매도 기록 저장',exact:true}), usdQuantity);
       const sellResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/portfolio/ledger' && response.request().method() === 'POST' && !!response.request().postDataJSON()?.mutation);
       await dialog.getByRole('button', { name: '매도 기록 저장', exact: true }).click();
       assert.equal((await sellResponse).status(), 201, 'Slow device clock must not reject the default trade time');
@@ -214,7 +202,7 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       });
       await page.goto(url + `/portfolio/ledger?accountId=${account}&assetId=${asset}&action=buy`);
       await fillSettledTrade(page, '1', '100');
-      await confirmOrder(page, page.getByRole('button', {name:'매수 기록 저장',exact:true}), '11');
+      await confirmOrder(page, page, page.getByRole('button', {name:'매수 기록 저장',exact:true}), usdQuantity);
       await page.getByRole('button', { name: '매수 기록 저장', exact: true }).click();
       await expect(page.getByText('저장 결과를 확인하지 못했어요.', { exact: false })).toBeVisible();
       assert.equal((await readState()).positions[0].quantity, '12');
@@ -289,6 +277,7 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       await expect(page.getByRole('region', { name: '보유자산' })).toContainText('110,000');
       await page.getByRole('button', { name: 'Synthetic KRW holding 매도', exact: true }).click();
       await fillSettledTrade(dialog, '1', '11000');
+      await confirmOrder(page, dialog, dialog.getByRole('button',{name:'매도 기록 저장',exact:true}), krwQuantity);
       await dialog.getByRole('button', { name: '매도 기록 저장', exact: true }).click(); await expect(dialog).not.toBeVisible();
       const otherState = (await ledger.readNativeLedger({ ownerUserId: other, role: 'user' }, otherAccount)).accounts[0].state;
       assert.equal(otherState.positions[0].quantity, '10'); assert.equal(otherState.cash.KRW, '101000');
@@ -598,7 +587,9 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
         await page.goto(url + `/portfolio/ledger?accountId=${otherAccount}&assetId=${otherAsset}&action=${action}`);
         await page.getByLabel('체결 수량', { exact: true }).fill('0.010709');
         await page.getByLabel('체결 단가 · KRW', { exact: true }).fill('10000.123456');
-        await page.getByRole('button', { name: action === 'buy' ? '매수 기록 저장' : '매도 기록 저장', exact: true }).click();
+        const submit = page.getByRole('button', { name: action === 'buy' ? '매수 기록 저장' : '매도 기록 저장', exact: true });
+        await confirmOrder(page, page, submit, krwQuantity);
+        await submit.click();
         await expect(page.getByText('기록했어요. 홈에서 변경된 보유 정보를 확인할 수 있어요.', { exact: true })).toBeVisible();
         const after = (await ledger.readNativeLedger(ctx, otherAccount)).accounts[0].state;
         assert.deepEqual(after.cash, before.cash, 'Execution-only records must not invent cash settlement');
