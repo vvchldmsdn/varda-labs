@@ -173,7 +173,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
         item.label === "분석" ? context.mode === "domain" ? readHref(betaHref("/beta/analysis", context)) : originalHref(item.original,context) :
         readHref(purposeHref(item))}))}
         dark={dark} toggleTheme={toggle} onDetail={onHomeDetail} onHoldings={onHomeHoldings} scope={openScope} settings={openSettings}
-        scopeLabel={selectedScope.label} currency={context.currency} scopeOpen={!!scopeOrigin} settingsOpen={!!settingsOrigin} tradeHref={tradeHref}
+        scopeLabel={selectedScope.label} currency={context.currency} scopeOpen={!!scopeOrigin} settingsOpen={!!settingsOrigin} tradeHref={tradeHref} onTrade={tradeHref ? openTrade : undefined}
         labHref={context.mode === "domain" ? readHref(labHref(context, {})) : originalHref("/investment-lab", context)}
         researchTitle={research ? workspace === "lab" ? "투자 랩" : "현재 보유 연구" : undefined} />}
       {!workspace && readView?.domain && (readView.domain.valueState !== "ready" || readUnavailable) && <CairnStatus as="p" role="status" data-read-state={readView.domain.state} className={styles.readStatus}>{readUnavailable ? "일부 자료를 불러오지 못했어요. 다시 조회해 주세요." : readView.domain.message}</CairnStatus>}
@@ -190,7 +190,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
         <summary>{presentation?.menuLabel ?? '작업 메뉴'}<span aria-hidden>⌄</span></summary>
         <nav aria-label={presentation?.menuLabel ?? '작업 메뉴'}>{subnav.map(sub => sub.beta && sub.href ? <Link key={sub.label} prefetch={false} href={readHref(sub.href)} aria-current={currentLink(sub.href)} onClick={e=>{const menu=e.currentTarget.closest('details');menu?.removeAttribute('open');menu?.querySelector('summary')?.focus({preventScroll:true});}}>{sub.label}</Link> : 'note' in sub ? <span key={sub.label}>{sub.label}</span> : <a key={sub.label} href={sub.href}>{sub.label} ↗</a>)}</nav>
       </details>}
-      <MobileTradeEntryContext.Provider value={isMobile ? openTrade : null}><ScopePickerContext.Provider value={scopes.length > 0 ? openScope : null}>{children}</ScopePickerContext.Provider></MobileTradeEntryContext.Provider>
+      <MobileTradeEntryContext.Provider value={existingCrudAvailable ? openTrade : null}><ScopePickerContext.Provider value={scopes.length > 0 ? openScope : null}>{children}</ScopePickerContext.Provider></MobileTradeEntryContext.Provider>
       <div data-mobile-replaced="utilities" className={v28 ? v16.utilities : `${styles.homeUtilities} ${existingCrudAvailable ? styles.crudUtilities : ""}`}>
       {v28 && <CairnButton variant="bare" type="button" className={v16.mobileSettings} aria-haspopup="dialog" aria-expanded={!!settingsOrigin} onClick={e=>openSettings(e.currentTarget)}><T ko="화면 설정" en="Display settings"/></CairnButton>}
       <footer className={styles.homeFooter}>{tradeHref && <Link href={tradeHref} prefetch={false}><T ko="매수·매도 기록" en="Record a trade" /></Link>}<span>{context.mode === "domain" ? existingCrudAvailable ? "" : "읽기 전용 · 관리·저장 화면 미연결" : fixtureNotice}</span>{context.mode !== "domain" && <a href={originalHref(originalPath, context)}>기존 화면으로 ↗</a>}</footer>

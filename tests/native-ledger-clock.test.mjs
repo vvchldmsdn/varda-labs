@@ -80,6 +80,13 @@ it('mobile trade entry reviews the exact amount before invoking the existing wri
   let open=true;
   const entrySheet={current:{acceptsSubmission:()=>open}};
   const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',entrySheet});
+  const trade=()=>h.render().find(e=>typeof e.props?.edit==='function');
+  assert.equal(trade().props.fields.timePrecision,'date_only');
+  assert.equal(trade().props.fields.tradeDate,'2026-09-27');
+  await h.submit();
+  assert.equal(h.sent.length,0,'a future service-day midpoint must never be posted');
+  assert.ok(!h.render().some(e=>e.props?.['data-entry-review']!==undefined));
+  trade().props.edit('tradeDate','2026-09-26');
   await h.submit();
   assert.equal(h.sent.length,0);
   assert.ok(h.render().some(e=>e.props?.['data-entry-review']!==undefined));
@@ -91,6 +98,7 @@ it('mobile trade entry reviews the exact amount before invoking the existing wri
   assert.equal(h.sent.length,1);
   assert.equal(h.sent[0].mutation.event.quantity,'1');
   assert.equal(h.sent[0].mutation.event.price,'100');
+  assert.equal(h.sent[0].mutation.event.dateEvidence.reportedDate,'2026-09-26');
 });
 
 for(const offset of [60_000,-60_000]) it(`uses server-backed defaults and validation when the device is ${offset>0?'ahead':'behind'} by one minute`,async t=>{
@@ -125,6 +133,7 @@ it('mobile trade review reopens the original fields when the ledger requires his
   const entrySheet = { current: { acceptsSubmission: () => true } };
   const h = await harness(t, 0, { entry: 'src/components/cairn-v2/reused/native-ledger-view.tsx', entrySheet,
     postFailure: { error: 'event_precedes_recorded_snapshot', status: 409 } });
+  h.render().find(element => typeof element.props?.edit === 'function').props.edit('tradeDate','2026-09-26');
   const review = () => h.render().some(element => element.props?.['data-entry-review'] !== undefined);
   await h.submit();
   assert.equal(review(), true);

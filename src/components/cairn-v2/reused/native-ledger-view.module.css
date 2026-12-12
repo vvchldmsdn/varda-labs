@@ -78,9 +78,9 @@
   --sheet-inset:clamp(16px,5vh,44px);
   --cairn-ui-ink:var(--ink);--cairn-ui-muted:var(--muted);--cairn-ui-surface:var(--control);--cairn-ui-paper:var(--paper);--cairn-ui-line:var(--line);--cairn-ui-primary-hover:var(--ink);
   position:fixed;inset:calc(var(--visible-top,0px) + var(--sheet-inset)) auto auto 50%;margin:0 0 0 max(-260px,calc(-50vw + 12px));
-  width:min(520px,calc(100vw - 24px));max-width:none;height:min(680px,calc(var(--visible-height,100dvh) - 2 * var(--sheet-inset)));max-height:none;
+  width:min(520px,calc(100vw - 24px));max-width:none;height:min(760px,calc(var(--visible-height,100dvh) - 2 * var(--sheet-inset)));max-height:none;
   padding:0;border:1px solid var(--cairn-v2-line,var(--line));border-radius:36px;background:var(--cairn-v2-surface,var(--paper));
-  color:var(--cairn-v2-ink,var(--ink));box-shadow:0 26px 80px #1a2b4226;overflow:auto;overscroll-behavior:contain;
+  color:var(--cairn-v2-ink,var(--ink));box-shadow:0 26px 80px #1a2b4226;overflow:hidden;box-sizing:border-box;
   backdrop-filter:blur(26px);scrollbar-width:thin;
 }
 .editSheet::backdrop{background:#26364d16;backdrop-filter:blur(10px);transition:background 170ms,backdrop-filter 170ms}
@@ -91,11 +91,34 @@
 .editSheet[inert]::backdrop{background:transparent;backdrop-filter:blur(0)}
 @media(prefers-reduced-motion:reduce){.editSheet::backdrop{transition:none}}
 .editSheet .form{display:flex;flex-direction:column;height:100%;box-sizing:border-box;margin:0;padding:22px 24px 16px;gap:12px}
-.editSheet .entryBody{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;gap:16px;scrollbar-width:thin;padding:1px}
+.editSheet [data-v40-sheet-entry],.editSheet [data-v40-sheet-entry]>.body{display:flex;flex:1;flex-direction:column;min-height:0;min-width:0;padding:0}
+.editSheet [data-v40-sheet-entry] .form{flex:1;min-height:0;height:auto;margin:0;padding:0;gap:0}
+.editSheet .entryBody{display:flex;flex-direction:column;flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;gap:17px;scrollbar-width:thin;scrollbar-color:var(--line) transparent;scroll-padding-block:12px;padding:0 1px 8px}
+.editSheet .entryBody>*{flex-shrink:0}
+.editSheet .tradeFields{display:flex;flex-direction:column;gap:17px}
+.tradeFields .tradeHelp{margin-top:-7px}
 .editSheet .form .entryFields{display:contents}
-.editSheet .entryBody label{color:var(--muted);font-size:13px}
-.editSheet .entryBody input[data-cairn-control]:not([type=checkbox]),.editSheet .entryBody select[data-cairn-control]{color:var(--ink);border:0;border-radius:0;border-bottom:1px solid var(--line);background:transparent;box-shadow:none;width:100%;min-height:44px;padding:7px 1px}
-.editSheet .entryBody .executionFields input[data-cairn-control]{border-radius:0;min-height:48px;text-align:start;font-size:22px;padding-inline:0}
+.editSheet .entryBody label{color:var(--muted);font-size:14px;gap:7px}
+.editSheet .entryBody input[data-cairn-control]:not([type=checkbox]),.editSheet .entryBody select[data-cairn-control]{color:var(--ink);border:0;border-radius:0;border-bottom:1px solid var(--line);background:transparent;box-shadow:none;width:100%;min-height:46px;padding:8px 0;font-size:18px}
+.tradeMainGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:22px}
+.tradeMainGrid>:only-child{grid-column:1/-1}
+.tradeHelp{margin:-7px 0 0;color:var(--muted);font-size:14px;line-height:1.6;word-break:keep-all;overflow-wrap:anywhere}
+.tradeEntryModes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:-7px;padding:3px;border-bottom:1px solid var(--line)}
+.tradeEntryModes [data-cairn-button]{position:relative;min-height:46px;padding:10px 12px 12px;border:0;border-radius:12px 12px 0 0;background:transparent;color:var(--muted);font:550 16px/1.4 SUIT,sans-serif}
+.tradeEntryModes [data-cairn-button]::after{content:"";position:absolute;inset:auto 15px -4px;height:3px;border-radius:3px;background:transparent}
+.tradeEntryModes [data-cairn-button][aria-pressed=true]{color:var(--ink)}
+.tradeEntryModes [data-cairn-button][aria-pressed=true]::after{background:var(--mobile-down,var(--accent,#50778c))}
+.tradeEntryModes [data-cairn-button]:focus-visible{outline-offset:-2px}
+.tradeNumber{position:relative;display:block;min-width:0}
+.tradeNumber>small{position:absolute;inset-inline-end:0;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--muted);font-size:13px}
+.editSheet .entryBody .tradeNumber input[data-cairn-control]{padding-inline:0 38px}
+.editSheet .entryBody input[name=orderAmountKrw][data-cairn-control]{min-height:52px;font-size:27px}
+.editSheet .entryBody input[type=date][data-cairn-control]{font-size:16px}
+.editSheet .entryBody input[type=date]::-webkit-date-and-time-value{text-align:start}
+.executionTotal[data-fractional-total]{grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center}
+.executionTotal[data-fractional-total]>strong{grid-column:2;grid-row:1/span 2;text-align:end;font-family:Jua,SUIT,sans-serif;font-weight:400;font-size:clamp(24px,6.9vw,32px)}
+.executionTotal[data-fractional-total]>span:last-child{grid-column:1;font-size:12px}
+.executionTotal[data-fractional-total] small{font:400 12px/1.4 SUIT,sans-serif}
 .editSheet .holdingQuantity{display:none}
 .editSheet :global(.cairn-timestamp)>div{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .editSheet :global(.cairn-timestamp)>span,.editSheet :global(.cairn-timestamp)>details{font-size:12px;color:var(--muted)}
@@ -105,28 +128,46 @@
 .editSheet .editHeading button{font-size:27px;line-height:1}
 .editSheet .editHeading{flex:none}
 .editSheet .editHeading h2{font-family:Jua,"Cairn Sans",sans-serif;font-weight:400}
-.reviewSummary>p{margin:0 0 8px;font-size:15px}.reviewSummary>strong{font-size:clamp(28px,7vw,40px);line-height:1.25;overflow-wrap:anywhere;font-weight:500}.reviewSummary small{font-size:15px;color:var(--muted)}.reviewSummary dl{border-top:1px solid var(--line);margin:20px 0 0;padding-top:14px;display:grid;gap:10px}.reviewSummary dl>div{display:flex;justify-content:space-between;gap:12px;font-size:13px}.reviewSummary dt{color:var(--muted)}.reviewSummary dd{margin:0;overflow-wrap:anywhere;text-align:end}
+.reviewSummary h3{font:500 15px/1.5 SUIT,sans-serif;color:var(--muted);margin:6px 0 20px}
+.reviewIdentity{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.reviewIdentity>span{border:1px solid currentColor;border-radius:12px / 10px;padding:3px 9px;color:var(--mobile-up,#996650);font-size:12px;font-weight:600}
+.reviewIdentity>span[data-side=sell]{color:var(--mobile-down,#50778c)}
+.reviewIdentity>strong{font-size:19px;font-weight:500;overflow-wrap:anywhere}
+.reviewIdentity .fractionalBadge{border-radius:8px;padding:3px 7px;font-size:13px;color:var(--mobile-down,#50778c);background:color-mix(in srgb,var(--mobile-down,#50778c) 12%,transparent)}
+.reviewSummary>.note{font-size:13px;margin:8px 0 0}
+.reviewSummary>p{margin:0 0 8px;font-size:15px}.reviewSummary>strong{font:400 clamp(30px,8vw,40px)/1.2 Jua,SUIT,sans-serif;display:block;letter-spacing:-.025em;overflow-wrap:anywhere}.reviewSummary small{font-size:15px;color:var(--muted)}.reviewSummary dl{border-top:1px solid var(--line);margin:20px 0 0;padding-top:14px;display:grid;gap:10px}.reviewSummary dl>div{display:flex;justify-content:space-between;gap:12px;font-size:13px}.reviewSummary dt{color:var(--muted)}.reviewSummary dd{margin:0;overflow-wrap:anywhere;text-align:end}
 
 .editHeading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .editHeading p{margin:0 0 4px;font-size:12px;color:var(--muted)}.editHeading h2{margin:0;font-size:26px;line-height:1.2;letter-spacing:-.025em}
 .editHeading button{min-height:44px;min-width:44px;border-radius:50%}
-.editSheet .executionFields{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.editSheet .executionFields input[data-cairn-control]{min-height:50px;font-size:23px;padding:8px 12px}
-.page .editSheet .actions,.compact .editSheet .actions{position:static;display:flex;gap:9px;flex:none;flex-wrap:nowrap;margin:0;padding:10px 0 0;border:0;background:none}
-.editSheet .actions>button{min-height:46px;flex:0 0 32%;border-radius:24px;color:var(--ink);background:var(--control);border:0}
+.editSheet .executionFields{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+.editSheet .entryBody .executionFields input[data-cairn-control]{border-radius:0;min-height:46px;text-align:start;font-size:18px;padding:8px 0}
+.editSheet .entryBody .executionFields .tradeNumber input[data-cairn-control]{padding-inline-end:38px}
+.page .editSheet .actions,.editSheet .compact .actions{position:static;display:flex;gap:9px;flex:none;flex-wrap:nowrap;margin:0;padding:13px 0 0;border:0;background:none}
+.editSheet .actions>button{min-height:49px;flex:0 0 32%;border-radius:26px / 22px;color:var(--ink);background:var(--control);border:0}
 .editSheet .actions>.primary{flex:1 1 auto}
-:global([data-home-theme]) .editSheet .actions [data-cairn-button][data-variant=primary]{background:var(--cairn-ui-ink);color:var(--cairn-ui-paper);border-color:transparent}
+.editSheet .actions>button:not(.primary){min-width:94px;padding-inline:10px;white-space:nowrap}
+.editSheet .entryBody :is(input,select)[data-cairn-control]:focus-visible{outline:none;border-bottom-color:var(--mobile-down,#50778c);box-shadow:0 1px 0 var(--mobile-down,#50778c)}
+.editSheet .entryBody input[data-cairn-control][aria-invalid=true]{border-bottom-color:var(--mobile-up,#996650)}
+.editSheet .options>summary{justify-content:flex-start;min-height:44px;padding:8px 0}
+.editSheet .options>summary::before{content:"";flex:0 0 5px;width:5px;height:5px;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(-45deg)}
+.editSheet .options[open]>summary::before{transform:rotate(45deg)}
+.editSheet .options>summary::after{content:none}
+:global([data-home-theme]) .editSheet .actions [data-cairn-button][data-variant=primary]{background:var(--trade-primary,#2c394d);color:var(--trade-primary-text,#f4f7fb);border-color:transparent;box-shadow:inset 0 1px 0 #ffffff14}
 :global([data-home-theme]) .editSheet .actions [data-cairn-button][data-variant=primary]:disabled{opacity:1;background:var(--control);color:var(--muted)}
-.editSheet .tradeKinds{position:relative;isolation:isolate;display:grid;grid-template-columns:1fr 1fr;gap:0;padding:4px;border-radius:24px;background:var(--mobile-control,var(--control))}
-.editSheet .tradeKinds::before{content:"";position:absolute;inset:4px auto 4px 4px;width:calc(50% - 4px);border-radius:22px;background:var(--mobile-selected,var(--paper));box-shadow:0 1px 4px #41546a0b}
-.editSheet .tradeKinds:has(button:last-child[aria-pressed=true])::before{transform:translateX(100%)}
-:global([data-home-theme]) .editSheet .tradeKinds [data-cairn-button][aria-pressed]{position:relative;min-height:44px;border:0;background:transparent;box-shadow:none;color:var(--muted);font:600 15px/1.4 SUIT,sans-serif}
-:global([data-home-theme]) .editSheet .tradeKinds button:first-child[aria-pressed=true]{color:var(--mobile-up,var(--ink))}
-:global([data-home-theme]) .editSheet .tradeKinds button:last-child[aria-pressed=true]{color:var(--mobile-down,var(--ink))}
+.editSheet .tradeSide{margin:0;position:relative;isolation:isolate;display:grid;grid-template-columns:1fr 1fr;gap:0;padding:4px;border-radius:24px;background:var(--mobile-control,var(--control))}
+.editSheet .tradeSide::before{content:"";position:absolute;inset:4px auto 4px 4px;width:calc(50% - 4px);border-radius:22px;background:var(--mobile-selected,var(--paper));box-shadow:0 1px 4px #41546a0b}
+.editSheet .tradeSide:has(button:last-child[aria-pressed=true])::before{transform:translateX(100%)}
+:global([data-home-theme]) .editSheet .tradeSide [data-cairn-button][aria-pressed]{position:relative;min-height:44px;border:0;background:transparent;box-shadow:none;color:var(--muted);font:600 15px/1.4 SUIT,sans-serif}
+:global([data-home-theme]) .editSheet .tradeSide button:first-child[aria-pressed=true]{color:var(--mobile-up,var(--ink))}
+:global([data-home-theme]) .editSheet .tradeSide button:last-child[aria-pressed=true]{color:var(--mobile-down,var(--ink))}
 @media(prefers-reduced-motion:no-preference){
-  :global([data-reduced=false]) .editSheet .tradeKinds::before{transition:transform 340ms cubic-bezier(.2,.85,.25,1),background 230ms}
+  :global([data-reduced=false]) .editSheet .tradeSide::before{transition:transform 340ms cubic-bezier(.2,.85,.25,1),background 230ms}
 }
-:global([data-home-theme=dark]) .editSheet{color-scheme:dark;--paper:#263641;--ink:#e3eaee;--muted:#a6b5c0;--line:#a9c4d12e;--control:#364955;--cairn-v2-ink:var(--ink);--cairn-v2-muted:var(--muted);--cairn-v2-surface:var(--paper);--cairn-v2-line:var(--line)}
+.editSheet .tradeKinds:not(.tradeSide,.tradeModeOptions){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0;padding:3px;border:1px solid var(--line);border-radius:21px;background:color-mix(in srgb,var(--paper) 70%,transparent)}
+.editSheet .tradeKinds:not(.tradeSide,.tradeModeOptions) [data-cairn-button]{min-height:44px;padding:10px 8px;border:0;border-radius:17px;background:transparent;color:var(--muted);font:550 14px/1.4 SUIT,sans-serif}
+.editSheet .tradeKinds:not(.tradeSide,.tradeModeOptions) [data-cairn-button][aria-pressed=true]{color:var(--ink);background:var(--mobile-selected,var(--paper));box-shadow:0 1px 6px #25364a09}
+:global([data-home-theme=dark]) .editSheet{color-scheme:dark;--trade-primary:#d6e0ef;--trade-primary-text:#233145;--paper:#263641;--ink:#e3eaee;--muted:#a6b5c0;--line:#a9c4d12e;--control:#364955;--cairn-v2-ink:var(--ink);--cairn-v2-muted:var(--muted);--cairn-v2-surface:var(--paper);--cairn-v2-line:var(--line)}
 :global([data-home-theme=light]) .editSheet{color-scheme:light;--paper:#edf2f7;--ink:#263c49;--muted:#526774;--line:#53677b26;--control:#dbe3ea;--cairn-v2-ink:var(--ink);--cairn-v2-muted:var(--muted);--cairn-v2-surface:var(--paper);--cairn-v2-line:var(--line)}
 
 .editSheet .primary{width:auto;border-radius:26px;min-height:48px}
@@ -137,4 +178,12 @@
 .changes{padding:16px;border-radius:20px;background:color-mix(in srgb,var(--muted) 8%,transparent);overflow-wrap:anywhere}
 .changes h3{margin:0;font-size:16px}.changes dl{display:grid;gap:12px}.changes dl>div{display:flex;gap:10px;justify-content:space-between;font-size:13px}.changes dd{margin:0;text-align:end}.changes del,.changes p{color:var(--muted)}.changes p{font-size:13px}
 @media(max-height:640px){.editSheet{--sheet-inset:12px;border-radius:30px}.editSheet .form{gap:13px}}
-@media(max-width:360px){.editSheet .form{padding-inline:18px}}
+@media(max-width:390px){
+  .editSheet .executionFields{gap:15px}
+  .tradeMainGrid{grid-template-columns:minmax(0,1fr);gap:16px}
+  .editSheet .tradeFields{gap:14px}
+  .editSheet .tradeMainGrid+.tradeHelp{margin-top:-13px}
+  .editSheet .tradeHelp+.tradeFields{margin-top:-5px}
+}
+@media(max-width:360px){.editSheet .form{padding-inline:18px}.editSheet .entryBody{gap:16px}}
+@media(max-height:640px){.editSheet .entryBody{gap:13px}}

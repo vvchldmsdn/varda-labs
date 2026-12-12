@@ -9,6 +9,20 @@ export function editLedgerDraft(fields: Fields, kind: string, name: string, valu
     return { ...fields, currency: value, amount: fields.credit ?? "", credit: fields.amount ?? "", fee: "", exchangeDirectionChanged: "yes" };
   }
   if (kind !== "buy" && kind !== "sell") return { ...fields, [name]: value };
+  if (name === "tradeKind") {
+    const current = fields.tradeKind === "fractional" ? "fractional" : "general";
+    if (current === value) return fields;
+    const next: Fields = { ...fields, tradeKind: value };
+    for (const field of ["inputMode", "executionInputMode", "settlementMode", "settlementCurrency", "quantity", "price", "executionTotal", "total", "netTotal", "fee", "tax", "feeCurrency", "taxCurrency", "costsReset"]) {
+      next[`${current}.${field}`] = fields[field] ?? "";
+      next[field] = fields[`${value}.${field}`] || (field === "inputMode" ? "execution" : "");
+    }
+    if (fields[`${value}.inputMode`] === undefined) {
+      next.quantity = fields.quantity ?? "";
+      next.price = fields.inputMode === "execution_total" ? "" : fields.price ?? "";
+    }
+    return next;
+  }
   const beforeCash = fields.inputMode === "net" || fields.inputMode === "total";
   let next = { ...fields, [name]: value };
   if (name === "inputMode") {

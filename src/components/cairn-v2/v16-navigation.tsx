@@ -24,11 +24,11 @@ type Props = {
   onHoldings?: (trigger: HTMLElement) => void;
   scopeLabel: string; currency: string; dark: boolean; toggleTheme: () => void;
   settingsOpen: boolean; scopeOpen: boolean; settings: (button: HTMLButtonElement) => void; labHref: string;
-  scope: (button: HTMLButtonElement) => void; tradeHref?: string;
+  scope: (button: HTMLButtonElement) => void; tradeHref?: string; onTrade?: (trigger: HTMLElement) => void;
   researchTitle?: string;
 };
 
-export function V16Navigation({ items, onDetail, onHoldings, scopeLabel, currency, dark, toggleTheme, settingsOpen, scopeOpen, settings, scope, tradeHref, labHref, researchTitle }: Props) {
+export function V16Navigation({ items, onDetail, onHoldings, scopeLabel, currency, dark, toggleTheme, settingsOpen, scopeOpen, settings, scope, tradeHref, onTrade, labHref, researchTitle }: Props) {
   const { t } = useI18n();
   const links = (pills: boolean) => items.map(item => {
     const {icon: Icon, en, detail: kind} = menu[item.label];
@@ -59,7 +59,11 @@ export function V16Navigation({ items, onDetail, onHoldings, scopeLabel, currenc
     <aside data-mobile-replaced="" className={css.rail} aria-label="목적별 내비게이션">
       <Link className={css.railLogo} href={items[0].href} prefetch={false} aria-label="Cairn Labs 홈"><CairnMark /></Link>
       <nav id="beta-home-navigation" aria-label="주요 메뉴">{links(false)}</nav>
-      {tradeHref && <Link className={css.railTrade} href={tradeHref} prefetch={false} aria-label={t("매수·매도 기록","Record a trade")} title={t("매수·매도 기록","Record a trade")}><Banknote size={17} /></Link>}
+      {tradeHref && <Link className={css.railTrade} href={tradeHref} prefetch={false} aria-label={t("매수·매도 기록","Record a trade")} title={t("매수·매도 기록","Record a trade")} aria-haspopup={onTrade ? "dialog" : undefined} onClick={event => {
+        if (!onTrade || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        onTrade(event.currentTarget);
+      }}><Banknote size={17} /></Link>}
     </aside>
     <header data-mobile-replaced="" className={css.topbar}>
       <Link href={items[0].href} prefetch={false} className={css.wordmark} data-home-focus-anchor>cairn <span>labs</span></Link>

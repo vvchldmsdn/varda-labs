@@ -183,6 +183,22 @@ describe("date-only replay ordering uses the KST service interval", () => {
     expectReject(fixture, mutation({ event: trade("buy", "2", "200", "2026-05-02T23:00:00.000Z") }), /historical_order_required/);
   });
 
+  it("retains the confirmed sequence for a correction without changing the reported date", () => {
+    const at = "2026-05-03T10:00:00.000Z";
+    const evidence = dated("2026-05-03");
+    const fixture = basic(at);
+    fixture.entries[1].data.event.dateEvidence = evidence;
+    const previous = id(21);
+    const current = state(A, "8", "1230", 2, at);
+    fixture.entries[1] = entry(previous,state(A,"11","900",1,at),trade("buy","1","100",at,{dateEvidence:evidence}));
+    fixture.entries.push(entry(SALE,current,trade("sell","3","330",at,{id:SALE,source:"synthetic_test",dateEvidence:evidence})));
+    fixture.accounts=[account(current)];
+    const [change]=run(fixture,mutation({expectedSequence:2,event:trade("buy","1","105",at,{dateEvidence:evidence}),
+      history:{notInOpening:true,reason:"Correct recorded price",replaces:previous}}));
+    assert.deepEqual(change.effective.map(row=>row.id),[OPEN_A,OP,SALE]);
+    assert.equal(change.next.cash.USD,"1225");
+  });
+
   it("rejects an unknown predecessor instead of selecting a financially convenient order", () => {
     const value = input(); value.history.afterEventId = id(98);
     expectReject(basic("2026-05-02T23:00:00.000Z"), value, /historical_order_invalid/);

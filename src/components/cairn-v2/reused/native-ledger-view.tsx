@@ -39,6 +39,7 @@ type CostField = { amount: string; currency: Currency; at: string };
 type Fields = Record<string, string>;
 type PendingOperation = {sessionKey:string;mutation:NativeMutation};
 const EVENTS: [EventKind, string, string][] = [["deposit", "입금", "Deposit"], ["withdraw", "출금", "Withdraw"], ["buy", "매수", "Buy"], ["sell", "매도", "Sell"], ["dividend", "배당금", "Dividend"], ["fee", "수수료·세금", "Fee / tax"], ["exchange", "환전", "Exchange"], ["transfer", "내 계좌 간 이동", "Between my accounts"], ["split", "주식 분할·병합", "Stock split"], ["cost_basis", "매입원가 보완", "Add acquisition cost"]];
+function koreaTradeDate(at: number) { return new Date(at + 9 * 3600000).toISOString().slice(0, 10); }
 function timestamp(value: string, nowMs: number) { const at = new Date(value); if (!value || !Number.isFinite(at.getTime()) || !Number.isFinite(nowMs) || at.getTime() > nowMs) throw new Error("invalid_time"); return at.toISOString(); }
 function exact(value: string, currency?: Currency, positive = true) { if (!/^\d+(?:\.\d+)?$/.test(value)) throw new Error("invalid_amount"); const amount = Decimal.from(value); if (amount.compare(0) < 0 || (positive && amount.compare(0) === 0)) throw new Error("invalid_amount"); if (currency) moneyMinor(value, currency); return amount.toExactString(); }
 function currency(value: string): Currency { if (!isCurrency(value)) throw new Error("invalid_currency"); return value; }
@@ -126,6 +127,8 @@ export function NativeLedgerView({ initialSelection = {}, reportingCurrency = "K
   const [original, setOriginal] = useState<{ sessionKey: string; accountId: string; id: string; event: RecordedTrade } | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [entryReview, setEntryReview] = useState<{ side:"buy"|"sell"; name:string; quantity:string; at:string; total:{amount:string; currency:Currency}|null } | null>(null);
+  const fieldFocus = useRef<HTMLElement | null>(null);
+  const inputScroll = useRef(0);
   const originalLookup = useRef<AbortController | null>(null);
   const [editTrigger, setEditTrigger] = useState<HTMLElement | null>(null);
   const nonTradeDraft = useRef<{kind: EventKind; fields: Fields; accountId: string; edited: boolean; lots: CostField[]; confirmed: boolean} | null>(null);
@@ -138,6 +141,10 @@ export function NativeLedgerView({ initialSelection = {}, reportingCurrency = "K
   const localNow = () => nativeLedgerLocalTime(nativeLedgerNow(clock.current));
   const activeAccounts = data?.accounts.filter(row => row.active !== false) ?? [];
   const account = activeAccounts.find(row => row.id === accountId) ?? activeAccounts[0];
+  const chartDate = () => koreaTradeDate(nativeLedgerNow(clock.current));
+  const v40Entry = !!entrySheet || embedded;
+  const tradeKind = kind === "buy" || kind === "sell";
+  const fractional = tradeKind && fields.tradeKind === "fractional";
   const dateOnlyTrade = !!account?.state && (kind === "buy" || kind === "sell") && fields.timePrecision === "date_only";
   const asset = account?.assets.find(row => row.id === fields.assetId);
   const cashUnconfirmed = hasUnsettledTrades(account?.state);
@@ -177,6 +184,9 @@ export function NativeLedgerView({ initialSelection = {}, reportingCurrency = "K
     if (code === "conflict" || code === "inactive") return t("보유 정보가 바뀌었어요. 최신 내용을 확인한 후 다시 저장해 주세요.", "The account changed. Review the latest holdings before saving again.");
     if (code === "event_precedes_recorded_snapshot") return (fields.historyMode ? t("뒤에 기록된 잔액이 있어 입력을 유지했어요. 아래에서 시작 잔액 포함 여부와 거래 순서를 확인해 주세요.", "There is a later balance record. Your input is retained. Check the opening balance and transaction order below.") : t("입력한 시각 이후의 잔액 기록이 있어요. 과거 거래 순서를 확인해 주세요.", "A later balance record exists. Check the trade order."));
     if (code === "correction_reason_required") return t("수정 이유를 입력해 주세요.", "Enter a reason for the correction.");
+    if (code === "invalid_time" && dateOnlyTrade) return t("체결일을 확인해 주세요. 오늘 기록을 날짜만으로 저장할 수 없는 경우 실제 체결 시각을 입력해 주세요.", "Check the execution date. If today cannot be saved with just a date, enter the actual execution time.");
+    if (code === "invalid_quantity") return t("수량은 0보다 커야 하고 소수점 아래 6자리까지 입력할 수 있어요.", "Enter a positive quantity with up to six decimal places.");
+    if (code === "invalid_fractional_order") return t("원화 주문금액과 적용환율을 확인해 주세요.", "Check the KRW order amount and the reported exchange rate.");
     if (code === "invalid_time") return t("거래 날짜와 시각을 확인해 주세요.", "Check the trade date and time.");
     if (code === "operation_cancelled") return t("종료한 요청이에요. 새 거래는 다시 입력해 주세요.","This request was closed. Enter a new record to continue.");
     if (code === "holding_changed") return t("보유 정보가 바뀌었어요. 창을 닫고 홈을 새로고침해 주세요.", "The holding changed. Close this window and refresh Home.");
@@ -242,7 +252,8 @@ export function NativeLedgerView({ initialSelection = {}, reportingCurrency = "K
       }
       if (!session.current) {
         setAccountId(selection.accountId); setKind(selection.action);
-        setFields(previous => ({ ...previous, inputMode: "execution", assetId: newInstrument ? "new" : selection.assetId }));
+        setFields(previous => ({ ...previous, inputMode: "execution", assetId: newInstrument ? "new" : selection.assetId,
+          ...(v40Entry && (selection.action === "buy" || selection.action === "sell") ? { timePrecision: "date_only", tradeDate: chartDate() } : {}) }));
         const draft = readTradeEntry(tradeEntryStorage(), tradeEntryKey(body.sessionKey, initialSelection));
         const draftAccount = draft && body.accounts.find((row: Account) => row.id === draft.accountId && row.active !== false);
         if (draft && draftAccount && (!initialSelection.accountId || draft.accountId === initialSelection.accountId) && (!initialSelection.assetId || draft.fields.assetId === initialSelection.assetId || draft.suspended?.fields.assetId === initialSelection.assetId) && (draft.fields.assetId === "new" || draftAccount.assets.some((row: Account["assets"][number]) => row.id === draft.fields.assetId))) {
@@ -296,12 +307,52 @@ export function NativeLedgerView({ initialSelection = {}, reportingCurrency = "K
     } catch(cause) {setError(cause instanceof Error?cause.message:"unavailable");}
     finally {setBusy(false);}
   }
-  function edit(name: string, value: string) { if (busy || uncertain || recordLookupBusy) return; setRequiredErrors(previous => previous.filter(field => field !== name)); setEntryEdited(true); setFields(previous => editLedgerDraft(previous, kind, name, value, unit)); setPendingOperation(null); setSuccess(false); setError(""); }
+  function edit(name: string, value: string) {
+    if (busy || uncertain || recordLookupBusy) return;
+    setRequiredErrors(previous => name === "tradeKind" ? [] : previous.filter(field => field !== name));
+    setEntryEdited(true);
+    setFields(previous => {
+      if (v40Entry && tradeKind && name === "assetId" && previous.assetId && previous.assetId !== value) {
+        return { ...freshLedgerKindDraft(previous, kind), assetId: value, tradeKind: previous.tradeKind ?? "" };
+      }
+      if (v40Entry && tradeKind && name === "timePrecision") {
+        return { ...previous, timePrecision: value, tradeDate: previous.tradeDate || chartDate(),
+          at: value === "exact" && previous.timePrecision === "date_only" && !previous.replaces ? "" : previous.at };
+      }
+      return editLedgerDraft(previous, kind, name, value, unit);
+    });
+    setPendingOperation(null); setSuccess(false); setError("");
+  }
+  function focusReview(selector: string) {
+    const content = entryForm.current?.querySelector<HTMLElement>("[data-trade-scroll]");
+    inputScroll.current = content?.scrollTop ?? 0;
+    requestAnimationFrame(() => {
+      content?.scrollTo({ top: 0, behavior: "instant" });
+      entryForm.current?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+      if (content?.animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        && !content.closest('[data-reduced="true"], [data-motion="reduced"]')) {
+        content.animate([{ opacity: .3, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }],
+          { duration: 230, easing: "ease-out" });
+      }
+    });
+  }
+  function returnToEntry() {
+    setEntryReview(null); setReviewOpen(false);
+    requestAnimationFrame(() => {
+      entryForm.current?.querySelector<HTMLElement>("[data-trade-scroll]")?.scrollTo({ top: inputScroll.current, behavior: "instant" });
+      const field = fieldFocus.current;
+      if (field?.isConnected) field.focus({ preventScroll: true });
+      else entryForm.current?.querySelector<HTMLElement>('[data-trade-scroll] [aria-pressed="true"]')?.focus({ preventScroll: true });
+    });
+  }
   function changeKind(next: EventKind) {
     if (!account || busy || uncertain || recordLookupBusy || fields.replaces || next === kind) return;
     kindDrafts.current[kind] = { accountId: account.id, fields: { ...fields } };
     const retained = kindDrafts.current[next];
-    setFields(retained?.accountId === account.id ? { ...retained.fields } : freshLedgerKindDraft(fields, next));
+    setFields(retained?.accountId === account.id ? { ...retained.fields } : {
+      ...freshLedgerKindDraft(fields, next),
+      ...(v40Entry && (next === "buy" || next === "sell") && !fields.timePrecision ? { timePrecision: "date_only", tradeDate: chartDate() } : {}),
+    });
     setKind(next); setEntryEdited(true); setConfirmed(false); setPendingOperation(null); setError(""); setSuccess(false);
   }
   async function submit(event: FormEvent, readNow: () => number) {
@@ -325,7 +376,7 @@ export function NativeLedgerView({ initialSelection = {}, reportingCurrency = "K
         buildNativeLedgerMutation({account, kind, fields, lots, operationId:"", newAssetId:"", confirmed, nowMs:nativeLedgerNow(clock.current)});
         if (!fields.reason?.trim()) throw new Error("correction_reason_required");
         setReviewOpen(true); setError("");
-        if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => entryForm.current?.querySelector<HTMLElement>("[data-review-heading]")?.focus());
+        focusReview("[data-review-heading]");
       } catch (cause) { setError(cause instanceof Error ? cause.message : "invalid_input"); }
       return;
     }
@@ -346,7 +397,7 @@ export function NativeLedgerView({ initialSelection = {}, reportingCurrency = "K
         const evidence = resolveNativeTrade(proposed);
         setEntryReview({side:proposed.type,name:fields.assetId === "new" ? fields.name || fields.ticker : instrumentLabel(asset ?? {}),quantity:proposed.quantity,
           at:dateOnlyTrade ? fields.tradeDate + " · KST" : fields.at?.replace("T"," "), total:evidence.calculatedConsideration ?? evidence.settlement});
-        if (typeof requestAnimationFrame === "function") requestAnimationFrame(()=>entryForm.current?.querySelector<HTMLElement>("[data-entry-review]")?.focus());
+        focusReview("[data-entry-review]");
         return;
       }
       if(!pending.current)setPendingOperation(operation);
@@ -417,6 +468,25 @@ export function NativeLedgerView({ initialSelection = {}, reportingCurrency = "K
   }
   const label = (ko: string, en: string, name: string, type = "text") => type === "datetime-local" ? <NativeLedgerTimestamp label={t(ko,en)} name={name} value={fields[name] ?? ""} onChange={value=>edit(name,value)} /> : <CairnField error={requiredErrors.includes(name) && !fields[name]?.trim() ? t("이 항목을 입력해 주세요.", "Complete this field.") : undefined}>{t(ko, en)}<CairnInput aria-invalid={requiredErrors.includes(name) && !fields[name]?.trim() || undefined} name={name} type={type} step={type === "datetime-local" ? "0.001" : undefined} value={fields[name] ?? ""} onChange={event => edit(name, event.target.value)} required /></CairnField>;
   const money = (ko: string, en: string, name: string, inCurrency: Currency, required = true) => <CairnField error={requiredErrors.includes(name) && !fields[name]?.trim() ? t("금액을 입력해 주세요.", "Enter the amount.") : undefined}>{t(ko, en)} · {inCurrency}<MoneyInput name={name} aria-invalid={requiredErrors.includes(name) && !fields[name]?.trim() || undefined} aria-label={`${t(ko, en)} ${inCurrency}`} value={fields[name] ?? ""} onValueChange={value => edit(name, value)} allowDecimals={inCurrency === "USD"} required={required} placeholder="0" /></CairnField>;
+  function chooseTradeKind(value: string) {
+    edit("tradeKind", value);
+    entryForm.current?.querySelector<HTMLElement>("[data-trade-scroll]")?.scrollTo({ top: 0, behavior: "instant" });
+  }
+  const modeSwitch = <div className={styles.tradeEntryModes} role="group" aria-label={t("일반 또는 소수점 거래", "General or fractional trade")}>
+    <CairnButton variant="bare" type="button" aria-pressed={!fractional} onClick={() => chooseTradeKind("general")}>{t("일반", "General")}</CairnButton>
+    <CairnButton variant="bare" type="button" aria-pressed={fractional} onClick={() => chooseTradeKind("fractional")}>{t("소수점", "Fractional")}</CairnButton>
+  </div>;
+  const executionDateField = label("체결일", "Execution date", "tradeDate", "date");
+  const executionDateHelp = <p className={styles.tradeHelp}>{t("체결이 완료된 뒤, 증권사 내역에 표시된 체결일을 입력해 주세요.", "Use the date of the completed execution shown by your broker.")}</p>;
+  const observedAt = Date.parse(data?.serverNow ?? "");
+  const needsTimeToday = dateOnlyTrade && Number.isFinite(observedAt) && fields.tradeDate === koreaTradeDate(observedAt)
+    && observedAt < Date.parse(nativeDateOnlyAt(fields.tradeDate));
+  const fractionalReview = fractional && fields.orderAmountKrw && <><div><dt>{t("원화 주문금액", "KRW order amount")}</dt><dd>{nativeRecordNumber(fields.orderAmountKrw)} KRW</dd></div>
+    {unit === "USD" && fields.reportedFxRate && <div><dt>{t("실제 적용환율", "Reported exchange rate")}</dt><dd>{nativeRecordNumber(fields.reportedFxRate)} KRW/USD</dd></div>}
+  </>;
+  const accountCash = account?.state ? <details hidden={photoOpen || editing || !!entrySheet && !cashUnconfirmed} open={compact || kind === "buy" || kind === "sell" ? undefined : true} className={styles.cashDetails}><summary>{t("계좌 현금", "Account cash")}{cashUnconfirmed ? <span>{t("정산 미확인", "Settlement pending")}</span> : null}</summary>{cashUnconfirmed ? <CairnStatus as="p" role="status" className={styles.note}>{t("체결금액은 반영됐어요. 정산 통화와 금액을 확인하기 전까지 KRW·USD 현금은 모두 미확인이에요.", "Execution consideration is recorded. Both KRW and USD cash remain unconfirmed until settlement currency and amount are known.")} {data?.trades?.some(row => row.accountId === account.id && (row.event.type === "buy" || row.event.type === "sell") && row.event.settlementStatus === "unconfirmed" && (!compact || row.event.assetId === fields.assetId)) ? <CairnButton variant="secondary" type="button" className={styles.secondary} onClick={completeSettlement}>{t("정산 보완", "Complete settlement")}</CairnButton> : <span>{t("과거 거래에서 정산을 보완할 수 있어요.", "Complete settlement in the earlier trade record.")}</span>}</CairnStatus> : null}<div className={styles.cash}>{(["KRW", "USD"] as const).map(value => <span key={value}>{t("현금", "Cash")} · {value}<strong>{cashUnconfirmed ? t("정산 미확인", "Settlement unconfirmed") : formatMoney(Number(account.state!.cash[value]), value, locale === "en" ? "en-US" : "ko-KR")}</strong></span>)}</div></details> : null;
+  const holdingChoice = account?.state && (!photoOpen && (!compact || (!initialSelection.assetId && !newInstrument)) && ["buy", "sell", "split", "cost_basis"].includes(kind) ? <CairnField error={requiredErrors.includes("assetId") ? t("종목을 선택해 주세요.", "Choose a holding.") : undefined}>{t("종목", "Holding")}<CairnSelect name="assetId" required aria-invalid={requiredErrors.includes("assetId") || undefined} disabled={editing} className="cairn-form-select" value={fields.assetId ?? ""} onChange={event => edit("assetId", event.target.value)}><option value="">{t("선택하세요", "Choose a holding")}</option>{account.assets.filter(row => kind === "buy" || !!fields.historyMode && kind === "sell" || account.state!.positions.some(p => p.assetId === row.id && Decimal.from(p.quantity).compare(0) > 0 && (kind !== "cost_basis" || p.costLots === null))).map(row => <option key={row.id} value={row.id}>{instrumentLabel(row)} · {row.currency}</option>)}{kind === "buy" ? <option value="new">{t("새 종목 추가", "Add a new instrument")}</option> : null}</CairnSelect></CairnField> : null);
+  const holdingIdentity = entrySheet && tradeKind && initialSelection.assetId && asset && !photoOpen && <div className={styles.editIdentity}><span>{t("종목", "Holding")}</span><strong>{instrumentLabel(asset)}</strong><small>{asset.currency}</small></div>;
   const currencySelect = <CairnField>{t("통화", "Currency")}<CairnSelect className="cairn-form-select" value={fields.currency ?? "USD"} onChange={event => edit("currency", event.target.value)}><option>USD</option><option>KRW</option></CairnSelect></CairnField>;
   const historyEvidence = account && data && <>{label("변경 이유", "Reason for change", "reason")}
         <CairnField className={styles.confirm}><CairnCheckbox ref={historyConfirmation} checked={fields.notInOpening === "yes"} onChange={e => edit("notInOpening",e.target.checked ? "yes" : "")} />{t("시작 잔액에 이미 포함된 거래가 아닙니다.", "This trade was not already included in the opening balance.")}</CairnField>
@@ -432,11 +502,11 @@ export function NativeLedgerView({ initialSelection = {}, reportingCurrency = "K
       {onSwitchAccount && <CairnButton type="button" variant="secondary" onClick={()=>onSwitchAccount(account.id)}>{account.name} {t("기록 보기", "records")}</CairnButton>}
     </CairnStatus>;
   }
-  return <div data-journal-first={journalFirst || undefined} className={(compact ? styles.compact : styles.page) + (embedded ? " " + styles.embedded : "")}><section id={compact ? undefined : "varda-main-content"} className={styles.body}>
+  return <div data-journal-first={journalFirst || undefined} data-v40-sheet-entry={!!entrySheet || undefined} className={(compact ? styles.compact : styles.page) + (embedded ? " " + styles.embedded : "")}><section id={compact ? undefined : "varda-main-content"} className={styles.body}>
     {!compact && !embedded ? <div className={styles.heading}><CairnPageTitle>{t("매매·현금 기록", "Trades & cash")}</CairnPageTitle><Link href={accountContextHref(homeHref ?? "/beta?currency=KRW", account?.id ?? initialSelection.accountId)}>{t("홈으로 →", "Home →")}</Link></div> : null}
     {journalFirst && records}
     {recordLookupBusy && <p role="status">{t("거래 원본 확인 중…","Loading the original trade…")}</p>}
-    <p hidden={photoOpen} className={styles.note}>{t("증권사에서 체결한 내역을 기록해요.", "Record an executed brokerage trade.")}</p>
+    {!entrySheet && <p hidden={photoOpen} className={styles.note}>{t("증권사에서 체결한 내역을 기록해요.", "Record an executed brokerage trade.")}</p>}
     {!compact && <p><Link prefetch={false} href={tradePhotoImportHref(account ? { accountId: account.id, assetId: fields.assetId, action: kind } : initialSelection, reportingCurrency, embedded)}>{t("사진으로 거래 가져오기 ↗", "Import trades from photos ↗")}</Link></p>}
     {draftWarning && <CairnStatus as="p" role="status">{t("이 브라우저에서는 입력 중인 내용을 보관할 수 없어요. 창을 닫기 전에 기록을 마쳐 주세요.", "This browser cannot retain your draft. Finish the record before closing.")}</CairnStatus>}
     {loading ? <CairnStatus as="p" role="status" className={styles.note}>{checking ? t("저장 여부 확인 중…", "Checking whether the record was saved…") : t("보유 정보를 확인하고 있어요…", "Loading your holdings…")}</CairnStatus> : null}
@@ -446,25 +516,31 @@ export function NativeLedgerView({ initialSelection = {}, reportingCurrency = "K
     {data?.canWrite && !account ? <><p className={styles.note}>{t("기록할 계좌를 먼저 선택해 주세요.", "Add an account to keep these records.")}</p><Link prefetch={false} href={accountsHref ?? "/portfolio/accounts"}>{t("계좌 추가 →", "Add an account →")}</Link></> : null}
     {data && !data.canWrite && !error ? <CairnStatus as="p" role="status" className={styles.note}>{errorMessage("temporarily_unavailable")}</CairnStatus> : null}
     {!signedOut && data && uncertain && pendingPreview ? <CairnStatus as="p" role="status" className={styles.note}>{t("확인 중인 기록", "Pending record")}: {pendingPreview.at.slice(0,10)} · {pendingPreview.type} · {"quantity" in pendingPreview ? pendingPreview.quantity : ""}</CairnStatus> : null}
-    {account && data?.canWrite ? <TradeEditSheet key={inSheet ? data.sessionKey + ":" + account.id + ":" + fields.replaces : "entry"} ref={inSheet ? editSheet : undefined} origin={editTrigger} active={editing && embedded && !compact} title={t("기록 수정","Edit record")} locked={busy || uncertain} onCancel={restoreNewEntry}><CairnForm id={embedded ? "beta-record-entry" : undefined} tabIndex={embedded ? -1 : undefined} ref={entryForm} onSubmit={event=>{void submit(event,Date.now)}} className={styles.form} noValidate>
+    {account && data?.canWrite ? <TradeEditSheet key={inSheet ? data.sessionKey + ":" + account.id + ":" + fields.replaces : "entry"} ref={inSheet ? editSheet : undefined} origin={editTrigger} active={editing && embedded && !compact} title={t("기록 수정","Edit record")} locked={busy || uncertain} onCancel={restoreNewEntry}><CairnForm id={embedded ? "beta-record-entry" : undefined} tabIndex={embedded ? -1 : undefined} ref={entryForm} onSubmit={event=>{void submit(event,Date.now)}} className={styles.form} onFocusCapture={event => {
+      const node = event.target as HTMLElement;
+      if (node.matches("input, select, textarea") && node.closest("[data-trade-scroll]")) fieldFocus.current = node;
+    }} noValidate>
       {editing && <header className={styles.editHeading}><div><p>{account.name} · {instrumentLabel(asset ?? {})} · {kind === "buy" ? t("매수","Buy") : t("매도","Sell")}</p><h2 data-edit-title tabIndex={-1}>{reviewOpen ? t("수정 내용 확인","Review changes") : t("기록 수정","Edit record")}</h2></div><CairnButton variant="bare" type="button" aria-label={t("닫기","Close")} disabled={busy || uncertain} onClick={cancelCorrection}><span aria-hidden="true">×</span></CairnButton></header>}
-      <div className={styles.entryBody}>
+      <div className={styles.entryBody} data-trade-scroll={inSheet || !!entrySheet || undefined}>
       {editing && embedded && error && <CairnStatus as="p" role="alert" tone="danger">{errorMessage(error)} {conflict && <CairnButton type="button" variant="secondary" onClick={() => void load(true)}>{t("최신 정보 확인","Review latest holdings")}</CairnButton>}</CairnStatus>}
       {editing && !originalTrade && <CairnStatus as="p" role="status">{errorMessage("record_unavailable")} <CairnButton type="button" variant="secondary" disabled={recordLookupBusy} onClick={() => void editRecord(fields.replaces,account.id,true)}>{t("원거래 다시 확인","Check original trade")}</CairnButton></CairnStatus>}
       <CairnFieldset hidden={editing && reviewOpen || !!entryReview} className={styles.entryFields} disabled={recordLookupBusy || busy || uncertain}>
       {inSheet && (kind === "buy" || kind === "sell") ? <>
         <p className={styles.recordNote}>{t("선택한 기록을 수정해요. 저장하면 이후 거래의 잔액도 다시 계산해요.","Saving this correction recalculates the balances of later trades.")}</p>
-        <div className={styles.editIdentity}><span>{t("종목","Holding")}</span><strong>{instrumentLabel(asset ?? {})}</strong><small>{kind === "buy" ? t("매수","Buy") : t("매도","Sell")}</small></div>
-        {dateOnlyTrade ? label("체결일 · 한국시간","Execution date · Korea time","tradeDate","date") : label("체결일·시각 · 기기 시간","Execution date and time · Device time","at","datetime-local")}
+        {modeSwitch}
+        <div className={styles.tradeMainGrid}><div className={styles.editIdentity}><span>{t("종목","Holding")}</span><strong>{instrumentLabel(asset ?? {})}</strong><small>{kind === "buy" ? t("매수","Buy") : t("매도","Sell")}</small></div>
+        {dateOnlyTrade ? executionDateField : label("체결일·시각 · 기기 시간","Execution date and time · Device time","at","datetime-local")}</div>
+        {dateOnlyTrade && executionDateHelp}
         <NativeTradeFields kind={kind} fields={fields} unit={unit} quantity={positionFor(account,fields.assetId)?.quantity ?? "0"} edit={edit} requiredErrors={requiredErrors}/>
         <details className={styles.options}><summary>{t("시간 입력 방식","Time precision")}</summary><CairnSelect className="cairn-form-select" aria-label={t("거래 시간","Trade timing")} value={fields.timePrecision ?? "exact"} onChange={event => edit("timePrecision",event.target.value)}><option value="exact">{t("날짜와 시각","Exact time")}</option><option value="date_only">{t("날짜만 확인 · 한국시간","Date only · Korea time")}</option></CairnSelect></details>
         {historyEvidence}
       </> : <>
-      {(scopedAccountId === account.id || compact && (initialSelection.accountId === account.id || !!initialSelection.assetId && initialSelection.assetId === fields.assetId)) ? <p className={styles.selectedAccount}>{embedded && t("기록할 계좌 · ", "Record account · ")}{accountName(account)}{initialSelection.assetId ? ` · ${instrumentLabel(account.assets.find(row => row.id === fields.assetId) ?? {})}` : ""}</p> : <CairnField>{t("계좌", "Account")}<CairnSelect disabled={editing} className="cairn-form-select" value={account.id} onChange={event => { suspendedEntry.current = null; kindDrafts.current = {}; setLots([{ amount: "", currency: "USD", at: "" }]); setAccountId(event.target.value); setPendingOperation(null); setConfirmed(false); setConflict(false); setError(""); setSuccess(false); setFields({ currency: "USD", at: localNow(), assetType: "etf", inputMode: "execution", ...(newInstrument ? { assetId: "new" } : {}) }); }}>{activeAccounts.map(row => <option key={row.id} value={row.id}>{accountName(row)}</option>)}</CairnSelect></CairnField>}
+      {!entrySheet && ((scopedAccountId === account.id || compact && (initialSelection.accountId === account.id || !!initialSelection.assetId && initialSelection.assetId === fields.assetId)) ? <p className={styles.selectedAccount}>{embedded && t("기록할 계좌 · ", "Record account · ")}{accountName(account)}{initialSelection.assetId ? ` · ${instrumentLabel(account.assets.find(row => row.id === fields.assetId) ?? {})}` : ""}</p> : <CairnField>{t("계좌", "Account")}<CairnSelect disabled={editing} className="cairn-form-select" value={account.id} onChange={event => { suspendedEntry.current = null; kindDrafts.current = {}; setLots([{ amount: "", currency: "USD", at: "" }]); setAccountId(event.target.value); setPendingOperation(null); setConfirmed(false); setConflict(false); setError(""); setSuccess(false); setFields({ currency: "USD", at: localNow(), assetType: "etf", inputMode: "execution", ...(newInstrument ? { assetId: "new" } : {}) }); }}>{activeAccounts.map(row => <option key={row.id} value={row.id}>{accountName(row)}</option>)}</CairnSelect></CairnField>)}
       {fields.replaces && !embedded && <CairnStatus as="div" role="status">{t("기존 거래 정정 중", "Correcting an existing trade")} <CairnButton type="button" variant="secondary" onClick={restoreNewEntry}>{t("새 거래 초안으로 돌아가기", "Return to new trade draft")}</CairnButton></CairnStatus>}
-      {account.state ? <details hidden={photoOpen || editing} open={compact || kind === "buy" || kind === "sell" ? undefined : true} className={styles.cashDetails}><summary>{t("계좌 현금", "Account cash")}{cashUnconfirmed ? <span>{t("정산 미확인", "Settlement pending")}</span> : null}</summary>{cashUnconfirmed ? <CairnStatus as="p" role="status" className={styles.note}>{t("체결금액은 반영됐어요. 정산 통화와 금액을 확인하기 전까지 KRW·USD 현금은 모두 미확인이에요.", "Execution consideration is recorded. Both KRW and USD cash remain unconfirmed until settlement currency and amount are known.")} {data.trades?.some(row => row.accountId === account.id && (row.event.type === "buy" || row.event.type === "sell") && row.event.settlementStatus === "unconfirmed" && (!compact || row.event.assetId === fields.assetId)) ? <CairnButton variant="secondary" type="button" className={styles.secondary} onClick={completeSettlement}>{t("정산 보완", "Complete settlement")}</CairnButton> : <span>{t("과거 거래에서 정산을 보완할 수 있어요.", "Complete settlement in the earlier trade record.")}</span>}</CairnStatus> : null}<div className={styles.cash}>{(["KRW", "USD"] as const).map(value => <span key={value}>{t("현금", "Cash")} · {value}<strong>{cashUnconfirmed ? t("정산 미확인", "Settlement unconfirmed") : formatMoney(Number(account.state!.cash[value]), value, locale === "en" ? "en-US" : "ko-KR")}</strong></span>)}</div></details> : <><p className={styles.note}>{t("처음 한 번, 현재 수량과 현금 잔액을 확인해 주세요.", "First, confirm your current shares and cash balances.")}</p><div className={styles.grid}>{money("원화 현금 잔액", "KRW cash balance", "cashKrw", "KRW")}{money("달러 현금 잔액", "USD cash balance", "cashUsd", "USD")}</div><details><summary>{t("현재 보유종목 확인", "Review current holdings")}</summary><div className={styles.holdings}>{account.assets.filter(row => !row.archived).map(row => <div key={row.id}><span>{instrumentLabel(row)}</span><span>{row.quantity} · {row.currency}</span></div>)}</div><p className={styles.note}>{t("매입원가는 나중에 보완할 수 있어요.", "Acquisition costs can be added later.")}</p></details><CairnField className={styles.confirm}><CairnCheckbox checked={confirmed} onChange={event => { setConfirmed(event.target.checked); setPendingOperation(null); }} />{t("현재 보유 수량과 현금 잔액을 확인했어요.", "I have checked the current quantities and cash balances.")}</CairnField></>}
-      {account.state ? <>{compact && !photoOpen && !newInstrument && !fields.historyMode ? <div className={styles.tradeKinds} role="group" aria-label={t("매매 종류", "Trade side")}>{(["buy", "sell"] as const).map(side => <CairnButton key={side} variant="selection" type="button" aria-pressed={kind === side} onClick={() => changeKind(side)}>{side === "buy" ? t("매수", "Buy") : t("매도", "Sell")}</CairnButton>)}</div> : null}{!compact && !photoOpen && !editing ? <CairnField>{t("기록 종류", "Record type")}<CairnSelect disabled={!!fields.replaces} aria-label={t("기록 종류", "Record type")} className="cairn-form-select" value={kind} onChange={event => changeKind(event.target.value as EventKind)}>{EVENTS.map(([value, ko, en]) => <option key={value} value={value}>{t(ko, en)}</option>)}</CairnSelect></CairnField> : null}
-        {!photoOpen && (!compact || (!initialSelection.assetId && !newInstrument)) && ["buy", "sell", "split", "cost_basis"].includes(kind) ? <CairnField>{t("종목", "Holding")}<CairnSelect disabled={editing} className="cairn-form-select" value={fields.assetId ?? ""} onChange={event => edit("assetId", event.target.value)}><option value="">{t("선택하세요", "Choose a holding")}</option>{account.assets.filter(row => kind === "buy" || !!fields.historyMode && kind === "sell" || account.state!.positions.some(p => p.assetId === row.id && Decimal.from(p.quantity).compare(0) > 0 && (kind !== "cost_basis" || p.costLots === null))).map(row => <option key={row.id} value={row.id}>{instrumentLabel(row)} · {row.currency}</option>)}{kind === "buy" ? <option value="new">{t("새 종목 추가", "Add a new instrument")}</option> : null}</CairnSelect></CairnField> : null}
+      {account.state ? !entrySheet && accountCash : <><p className={styles.note}>{t("처음 한 번, 현재 수량과 현금 잔액을 확인해 주세요.", "First, confirm your current shares and cash balances.")}</p><div className={styles.grid}>{money("원화 현금 잔액", "KRW cash balance", "cashKrw", "KRW")}{money("달러 현금 잔액", "USD cash balance", "cashUsd", "USD")}</div><details><summary>{t("현재 보유종목 확인", "Review current holdings")}</summary><div className={styles.holdings}>{account.assets.filter(row => !row.archived).map(row => <div key={row.id}><span>{instrumentLabel(row)}</span><span>{row.quantity} · {row.currency}</span></div>)}</div><p className={styles.note}>{t("매입원가는 나중에 보완할 수 있어요.", "Acquisition costs can be added later.")}</p></details><CairnField className={styles.confirm}><CairnCheckbox checked={confirmed} onChange={event => { setConfirmed(event.target.checked); setPendingOperation(null); }} />{t("현재 보유 수량과 현금 잔액을 확인했어요.", "I have checked the current quantities and cash balances.")}</CairnField></>}
+      {account.state ? <>{compact && !photoOpen && !newInstrument && !fields.historyMode ? <div className={`${styles.tradeKinds} ${styles.tradeSide}`} role="group" aria-label={t("매매 종류", "Trade side")}>{(["buy", "sell"] as const).map(side => <CairnButton key={side} variant="selection" type="button" aria-pressed={kind === side} onClick={() => changeKind(side)}>{side === "buy" ? t("매수", "Buy") : t("매도", "Sell")}</CairnButton>)}</div> : null}{!compact && !photoOpen && !editing ? <CairnField>{t("기록 종류", "Record type")}<CairnSelect disabled={!!fields.replaces} aria-label={t("기록 종류", "Record type")} className="cairn-form-select" value={kind} onChange={event => changeKind(event.target.value as EventKind)}>{EVENTS.map(([value, ko, en]) => <option key={value} value={value}>{t(ko, en)}</option>)}</CairnSelect></CairnField> : null}
+        {v40Entry && tradeKind && !photoOpen && modeSwitch}
+        {v40Entry && tradeKind && !photoOpen ? <div className={styles.tradeMainGrid}>{holdingChoice || holdingIdentity}{dateOnlyTrade && executionDateField}</div> : holdingChoice}
         {kind === "buy" && fields.assetId === "new" ? <CairnFormSection><legend>{t("새 종목", "New instrument")}</legend>
           <InstrumentSearch privateQuery disabled={busy} onSelect={choice => { setEntryEdited(true); setPendingOperation(null); setFields(previous => ({ ...previous, name: choice.name, ticker: choice.ticker, currency: choice.currency, assetType: choice.assetType })); }} />
           {fields.ticker ? <p>{fields.name} · {fields.ticker}</p> : null}
@@ -472,7 +548,8 @@ export function NativeLedgerView({ initialSelection = {}, reportingCurrency = "K
         </CairnFormSection> : null}
         {["deposit", "withdraw", "dividend", "fee", "transfer", "exchange"].includes(kind) ? <div className={styles.row}>{money(kind === "exchange" ? "환전할 금액" : "금액", kind === "exchange" ? "Amount to exchange" : "Amount", "amount", currency(fields.currency ?? "USD"))}{currencySelect}</div> : null}
         {kind === "dividend" || kind === "fee" ? <CairnField>{t("해당 종목 · 선택", "Related holding · optional")}<CairnSelect className="cairn-form-select" value={fields.assetId ?? ""} onChange={event => edit("assetId", event.target.value)}><option value="">{t("계좌 공통 / 아직 모름", "Account-wide / unknown")}</option>{account.assets.filter(row => account.state!.positions.some(p => p.assetId === row.id)).map(row => <option key={row.id} value={row.id}>{instrumentLabel(row)}</option>)}</CairnSelect></CairnField> : null}
-        {(kind === "buy" || kind === "sell") && !fields.replaces && fields.assetId !== "new" ? <TradePhotoFill
+        {v40Entry && dateOnlyTrade && !photoOpen && <>{executionDateHelp}{needsTimeToday && <p className={styles.note}>{t("오늘 오후 7시 이전에 기록하려면 ‘시간·과거 거래’에서 실제 체결 시각을 입력해 주세요.", "To record today’s execution before 7 p.m. KST, enter its actual time under Time & past trades.")}</p>}</>}
+        {tradeKind && !fractional && !fields.replaces && fields.assetId !== "new" ? <TradePhotoFill
           key={`${data.sessionKey}:${account.id}:${kind}:${fields.assetId ?? ""}`} accountId={account.id}
           holdings={(compact && initialSelection.assetId ? account.assets.filter(row => row.id === initialSelection.assetId) : account.assets).map(row => ({ ...row, name: row.name ?? row.ticker ?? t("종목 확인 필요", "Check holding") }))}
           selectedAssetId={fields.assetId} side={kind} serverNow={data.serverNow} readServerNow={() => new Date(nativeLedgerNow(clock.current)).toISOString()} t={t}
@@ -485,14 +562,15 @@ export function NativeLedgerView({ initialSelection = {}, reportingCurrency = "K
             setPendingOperation(null); setRequiredErrors([]); setError(""); setSuccess(false); setPhotoOpen(false);
             requestAnimationFrame(() => entryForm.current?.querySelector<HTMLInputElement>('input[name="quantity"]')?.focus());
           }} /> : null}
-        {kind === "buy" || kind === "sell" ? <div hidden={photoOpen}><NativeTradeFields kind={kind} fields={fields} unit={unit} quantity={positionFor(account, fields.assetId)?.quantity ?? "0"} edit={edit} requiredErrors={requiredErrors} /></div> : null}
+        {kind === "buy" || kind === "sell" ? <div className={styles.tradeFields} hidden={photoOpen}><NativeTradeFields kind={kind} fields={fields} unit={unit} quantity={positionFor(account, fields.assetId)?.quantity ?? "0"} edit={edit} requiredErrors={requiredErrors} /></div> : null}
+        {entrySheet && accountCash}
         {kind === "exchange" ? <>{fields.exchangeDirectionChanged && <p className={styles.note} role="status">{t("보내는 금액과 받는 금액을 맞바꿨어요. 통화와 수수료를 확인해 주세요.", "Debit and credit amounts were swapped. Check the currencies and fee.")}</p>}{money("실제로 받은 금액", "Amount actually received", "credit", fields.currency === "USD" ? "KRW" : "USD")}<details><summary>{t("환전 수수료", "Exchange fee")}</summary>{money("별도 차감 수수료", "Separately debited fee", "fee", currency(fields.currency ?? "USD"), false)}</details></> : null}
         {kind === "transfer" ? <CairnField>{t("받는 내 계좌", "My receiving account")}<CairnSelect className="cairn-form-select" value={fields.peerAccountId ?? ""} onChange={event => edit("peerAccountId", event.target.value)}><option value="">{t("계좌 선택", "Choose an account")}</option>{activeAccounts.filter(row => row.id !== account.id && row.state).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</CairnSelect></CairnField> : null}
         {kind === "split" ? <><div className={styles.grid}>{label("변경 후 주식 수", "Shares after split", "ratioN")}{label("변경 전 주식 수", "Shares before split", "ratioD")}</div><p className={styles.note}>{t("예: 1주가 4주가 되었다면 4와 1을 입력하세요.", "For a four-for-one split, enter 4 and 1.")}</p></> : null}
         {kind === "cost_basis" ? <CairnFormSection><legend>{t("현재 보유분의 매입원가", "Cost of the current holding")}</legend><p className={styles.note}>{t("현재 남아 있는 보유분에 해당하는 금액과 실제 매입 날짜를 입력하세요. 여러 날짜라면 나누어 추가하세요.", "Enter the cost attributable to your remaining holding and its actual acquisition date. Add separate dates when needed.")}</p><div className={styles.lots} ref={costLotsRef}>{lots.map((lot, index) => <div className={styles.lot} key={index} data-cost-lot role="group" aria-label={t(`매입 근거 ${index + 1}`, `Acquisition entry ${index + 1}`)}><p>{t(`매입 근거 ${index + 1}`, `Acquisition entry ${index + 1}`)}</p><div className={styles.row}><CairnField>{t("매입원가", "Acquisition cost")}<MoneyInput aria-label={t(`매입 근거 ${index + 1} · 매입원가`, `Acquisition entry ${index + 1} · Cost`)} value={lot.amount} allowDecimals={lot.currency === "USD"} onValueChange={value => { setLots(previous => previous.map((row, i) => i === index ? { ...row, amount: value } : row)); setPendingOperation(null); }} /></CairnField><CairnField>{t("통화", "Currency")}<CairnSelect aria-label={t(`매입 근거 ${index + 1} · 통화`, `Acquisition entry ${index + 1} · Currency`)} className="cairn-form-select" value={lot.currency} onChange={event => { setLots(previous => previous.map((row, i) => i === index ? { ...row, currency: event.target.value as Currency } : row)); setPendingOperation(null); }}><option>USD</option><option>KRW</option></CairnSelect></CairnField></div><CairnField>{t("실제 매입 시각", "Acquired at")}<CairnInput aria-label={t(`매입 근거 ${index + 1} · 실제 매입 시각`, `Acquisition entry ${index + 1} · Acquired at`)} type="datetime-local" step="0.001" value={lot.at} onChange={event => { setLots(previous => previous.map((row, i) => i === index ? { ...row, at: event.target.value } : row)); setPendingOperation(null); }} /></CairnField>{lots.length > 1 ? <CairnButton variant="secondary" type="button" className={`cairn-secondary ${styles.secondary}`} aria-label={t(`매입 근거 ${index + 1} 입력 지우기`, `Remove acquisition entry ${index + 1}`)} onClick={() => { const nextIndex = Math.min(index, lots.length - 2); setLots(previous => previous.filter((_, i) => i !== index)); setPendingOperation(null); requestAnimationFrame(() => costLotsRef.current?.querySelectorAll("[data-cost-lot]")[nextIndex]?.querySelector<HTMLInputElement>("input")?.focus()); }}>{t("이 입력 지우기", "Remove this entry")}</CairnButton> : null}</div>)}</div><CairnButton variant="secondary" type="button" className={`cairn-secondary ${styles.secondary}`} onClick={() => { setLots(previous => [...previous, { amount: "", currency: unit, at: "" }]); setPendingOperation(null); }}>{t("다른 매입 날짜 추가", "Add another acquisition date")}</CairnButton></CairnFormSection> : null}
       </> : null}
-      {account.state && (kind === "buy" || kind === "sell") && !fields.historyMode && !dateOnlyTrade && !photoOpen ? label("거래 날짜·시각", "Trade date and time", "at", "datetime-local") : null}
-      <details hidden={photoOpen} className={styles.options} open={fields.historyMode ? true : undefined}><summary>{t("거래일·정정", "Date & corrections")}<span>{dateOnlyTrade ? fields.tradeDate || "—" : fields.at?.replace("T", " ").slice(0, 16) || "—"} · {dateOnlyTrade ? t("한국시간", "Korea time") : t("기기 시간", "Device time")}</span></summary>
+      {account.state && tradeKind && !v40Entry && !fields.historyMode && !dateOnlyTrade && !photoOpen ? label("거래 날짜·시각", "Trade date and time", "at", "datetime-local") : null}
+      <details hidden={photoOpen} className={styles.options} open={fields.historyMode ? true : undefined}><summary>{v40Entry ? t("시간·과거 거래", "Time & past trades") : t("거래일·정정", "Date & corrections")}<span>{dateOnlyTrade ? fields.tradeDate || "—" : fields.at?.replace("T", " ").slice(0, 16) || "—"} · {dateOnlyTrade ? t("한국시간", "Korea time") : t("기기 시간", "Device time")}</span></summary>
       {account.state && (kind === "buy" || kind === "sell") ? <CairnField>{t("거래 시간", "Trade timing")}<CairnSelect className="cairn-form-select" value={fields.timePrecision ?? "exact"} onChange={event => edit("timePrecision", event.target.value)}><option value="exact">{t("날짜와 시각", "Date and time")}</option><option value="date_only">{t("과거 거래일만 알아요 · 한국시간", "Past date only · Korea time")}</option></CairnSelect></CairnField> : null}
       {account.state && (kind === "buy" || kind === "sell") ? <details open={fields.historyMode ? true : undefined}><summary>{t("과거 거래 추가·정정", "Historical trade entry / correction")}</summary>
         <CairnField><CairnCheckbox checked={!!fields.historyMode} onChange={e => { if (!e.target.checked && fields.replaces) restoreNewEntry(); else edit("historyMode",e.target.checked ? "yes" : ""); }} />{t("시작 잔액 이후 거래를 다시 계산", "Recalculate trades after the opening balance")}</CairnField>
@@ -502,27 +580,35 @@ export function NativeLedgerView({ initialSelection = {}, reportingCurrency = "K
         }}><option value="">{t("누락된 새 거래", "A missing trade")}</option>{editing && originalTrade && !cachedOriginal && <option value={fields.replaces}>{instrumentLabel(asset ?? {})} · {originalTrade.quantity}</option>}{data.trades?.filter(row => row.accountId===account.id).map(row => <option key={row.id} value={row.id}>{row.event.at.slice(0,10)} · {"settlementStatus" in row.event && row.event.settlementStatus === "unconfirmed" ? t("정산 미확인 · ","Settlement pending · ") : ""}{row.event.type === "buy" ? t("매수","Buy") : t("매도","Sell")} · {"quantity" in row.event ? row.event.quantity : ""}</option>)}</CairnSelect></CairnField>
         {historyEvidence}
         </> : null}</details> : null}
-      {account.state && (kind === "buy" || kind === "sell") && fields.timePrecision === "date_only" ? <>{label("거래일 · 한국시간", "Trade date · Korea time", "tradeDate", "date")}<p className={styles.note}>{t("시각 미상으로 기록하며, 일별 수익률에는 하루 중간 시점으로 반영합니다.", "Saved as date-only. Daily returns use the middle of the service day.")}</p></> : (!account.state || !["buy", "sell"].includes(kind) || fields.historyMode) ? label("기록 시각 · 기기 시간대", "Recorded at · Device time zone", "at", "datetime-local") : null}
+      {dateOnlyTrade ? (!v40Entry && label("거래일 · 한국시간", "Trade date · Korea time", "tradeDate", "date"))
+        : (!account.state || !tradeKind || fields.historyMode || v40Entry) ? label("기록 시각 · 기기 시간대", "Recorded at · Device time zone", "at", "datetime-local") : null}
       </details></>}</CairnFieldset>
       {entryReview && <section className={styles.reviewSummary} aria-live="polite">
         <h3 tabIndex={-1} data-entry-review>{t("기록 내용 확인","Review trade")}</h3>
-        <p>{entryReview.side === "buy" ? t("매수","Buy") : t("매도","Sell")} · {entryReview.name}</p>
-        {entryReview.total && <strong>{nativeRecordNumber(entryReview.total.amount)} <small>{entryReview.total.currency}</small></strong>}
+        <div className={styles.reviewIdentity}>
+          <span data-side={entryReview.side}>{entryReview.side === "buy" ? t("매수","Buy") : t("매도","Sell")}</span>
+          <strong>{entryReview.name}</strong>
+          {fractional && <small className={styles.fractionalBadge}>{t("소수점", "Fractional")}</small>}
+        </div>
+        {fractional && <p className={styles.note}>{t("계산한 체결금액", "Calculated consideration")}</p>}
+        {entryReview.total && <strong>{nativeRecordNumber(entryReview.total.amount, entryReview.total.currency === "USD" ? 2 : 0)} <small>{entryReview.total.currency}</small></strong>}
         <dl><div><dt>{t("수량","Quantity")}</dt><dd>{nativeRecordNumber(entryReview.quantity)} {t("주","shares")}</dd></div>
           <div><dt>{t("체결일","Execution date")}</dt><dd>{entryReview.at}</dd></div>
-          {fields.price && <div><dt>{t("체결 단가","Execution price")}</dt><dd>{fields.price} {unit}</dd></div>}</dl>
-        <CairnButton type="button" variant="secondary" disabled={busy || uncertain} onClick={()=>setEntryReview(null)}>{t("다시 입력","Back to edit")}</CairnButton>
+          {fractionalReview}
+          {fields.price && <div><dt>{t("체결 단가","Execution price")}</dt><dd>{nativeRecordNumber(fields.price)} {unit}</dd></div>}</dl>
+        {fractional && <p className={styles.note}>{t("원화 주문금액과 수량 × 단가로 계산한 체결금액을 따로 기록해요.", "The KRW order amount is recorded separately from quantity × price.")}</p>}
+
       </section>}
       {editing && reviewOpen && <><div className={styles.reviewSummary}><p>{kind === "buy" ? t("매수","Buy") : t("매도","Sell")} · {instrumentLabel(asset ?? {})}</p>
         {reviewAmount && <strong>{nativeRecordNumber(reviewAmount.amount)} <small>{reviewAmount.currency}</small></strong>}
         <dl><div><dt>{t("수량","Quantity")}</dt><dd>{fields.quantity} {t("주","shares")}</dd></div>
         {fields.price && <div><dt>{t("체결 단가","Execution price")}</dt><dd>{fields.price} {unit}</dd></div>}
-        <div><dt>{t("체결일","Execution date")}</dt><dd>{dateOnlyTrade ? fields.tradeDate + " · KST" : fields.at?.replace("T"," ")}</dd></div></dl></div>
+        <div><dt>{t("체결일","Execution date")}</dt><dd>{dateOnlyTrade ? fields.tradeDate + " · KST" : fields.at?.replace("T"," ")}</dd></div>{fractionalReview}</dl></div>
         <section className={styles.changes} aria-live="polite"><h3 data-review-heading tabIndex={-1}>{t("수정 전 → 수정 후","Before → After")}</h3>
         <dl>{changes?.map(row => <div key={row.en}><dt>{t(row.ko,row.en)}</dt><dd><del>{row.before}</del> → <strong>{row.after}</strong></dd></div>)}</dl>
         <p>{t("이 거래 이후의 보유 수량·현금·원가와 평가를 다시 계산해요.","Subsequent holdings, cash, costs and valuations will be recalculated.")}</p>
       </section></>}
-      {uncertain ? <p className={styles.note}>{t("저장 결과를 확인하지 못했어요. 같은 내용으로 다시 확인해 주세요.", "The save result is uncertain. Retry this same record to confirm it.")}</p> : null}</div><CairnFormActions hidden={photoOpen} className={styles.actions}>{editing && <CairnButton type="button" variant="secondary" disabled={busy || uncertain} onClick={reviewOpen ? () => setReviewOpen(false) : cancelCorrection}>{reviewOpen ? t("다시 입력","Back to edit") : t("취소","Cancel")}</CairnButton>}<CairnButton variant="primary" className={`cairn-primary ${styles.primary}`} type="submit" disabled={photoOpen || recordLookupBusy || busy || loading || conflict || signedOut || editing && !uncertain && (!originalTrade || changes?.length === 0) || !!fields.historyMode && fields.assetId === "new"}>{busy ? (uncertain ? t("저장 여부 확인 중…","Checking save status…") : t("기록 중…", "Saving…")) : uncertain ? t("저장 여부 확인·재시도","Check save / retry") : editing ? reviewOpen ? t("수정 저장","Save correction") : t("변경 내용 확인","Review changes") : entrySheet && account.state && !entryReview ? t("입력 내용 확인","Review trade") : account.state ? kind === "buy" ? t("매수 기록 저장", "Save buy record") : kind === "sell" ? t("매도 기록 저장", "Save sell record") : t("기록하기", "Save record") : t("잔액 확인 후 계속", "Confirm balances and continue")}</CairnButton>{!compact && !editing ? <Link href={accountContextHref(homeHref ?? "/beta?currency=KRW", account?.id ?? initialSelection.accountId)}>{t("나중에 하기", "Later")}</Link> : null}</CairnFormActions>
+      {uncertain ? <p className={styles.note}>{t("저장 결과를 확인하지 못했어요. 같은 내용으로 다시 확인해 주세요.", "The save result is uncertain. Retry this same record to confirm it.")}</p> : null}</div><CairnFormActions hidden={photoOpen} className={styles.actions}>{(editing || entryReview) && <CairnButton type="button" variant="secondary" disabled={busy || uncertain} onClick={reviewOpen || entryReview ? returnToEntry : cancelCorrection}>{reviewOpen || entryReview ? t("다시 입력","Back to edit") : t("취소","Cancel")}</CairnButton>}<CairnButton variant="primary" className={`cairn-primary ${styles.primary}`} type="submit" disabled={photoOpen || recordLookupBusy || busy || loading || conflict || signedOut || editing && !uncertain && (!originalTrade || changes?.length === 0) || !!fields.historyMode && fields.assetId === "new"}>{busy ? (uncertain ? t("저장 여부 확인 중…","Checking save status…") : t("기록 중…", "Saving…")) : uncertain ? t("저장 여부 확인·재시도","Check save / retry") : editing ? reviewOpen ? t("수정 저장","Save correction") : t("변경 내용 확인","Review changes") : entrySheet && account.state && !entryReview ? t("기록 확인","Review trade") : account.state ? kind === "buy" ? t("매수 기록 저장", "Save buy record") : kind === "sell" ? t("매도 기록 저장", "Save sell record") : t("기록하기", "Save record") : t("잔액 확인 후 계속", "Confirm balances and continue")}</CairnButton>{!compact && !editing ? <Link href={accountContextHref(homeHref ?? "/beta?currency=KRW", account?.id ?? initialSelection.accountId)}>{t("나중에 하기", "Later")}</Link> : null}</CairnFormActions>
     </CairnForm></TradeEditSheet> : null}
     {!journalFirst && records}
   </section></div>;

@@ -15,6 +15,12 @@ function amount(value: string | undefined, unit?: Currency, positive = true) {
 export function tradeInputFromFields(kind: "buy" | "sell", fields: Record<string, string>, unit: Currency, assetId: string): NativeTradeInput {
   // Older correction forms use "price" for the same per-share mode.
   const mode = fields.inputMode === "price" ? "unit" : fields.inputMode ?? "execution";
+  const fractional = fields.tradeKind === "fractional";
+  if (fractional && !["execution", "total", "net"].includes(mode)) throw new Error("invalid_input");
+  const fractionalOrder = fractional ? {
+    amountKrw: amount(fields.orderAmountKrw, "KRW").toExactString(),
+    ...(unit === "USD" && fields.reportedFxRate ? { reportedFxRate: amount(fields.reportedFxRate).toExactString() } : {}),
+  } : undefined;
   if (!["execution", "execution_total", "unit", "total", "net"].includes(mode)) throw new Error("invalid_input");
   const cashUnit = mode === "unit" || mode === "execution" || mode === "execution_total" ? unit : fields.settlementCurrency ?? unit;
   if (!isCurrency(cashUnit)) throw new Error("invalid_currency");
@@ -33,13 +39,14 @@ export function tradeInputFromFields(kind: "buy" | "sell", fields: Record<string
   } else if (mode === "total") gross = amount(fields.total, cashUnit);
   const event: NativeTradeInput = {
     type: kind, assetId, currency: unit, quantity: amount(fields.quantity).toExactString(),
+    ...(fractionalOrder ? { fractionalOrder } : {}),
     ...(mode === "execution" || mode === "execution_total" ? { settlementStatus: "unconfirmed" as const } : {}),
     ...(fields.memo?.trim() ? { memo: fields.memo.trim() } : {}),
     ...(mode === "execution_total" ? { executionTotal: { amount: amount(fields.executionTotal).toExactString(), currency: unit } } : gross ? { settlement: { amount: gross.toExactString(), currency: cashUnit } } : { price: amount(fields.price).toExactString() }),
     // For cross-currency settlement the engine can preserve a reported price
     // without inventing an FX rate or demanding equality across currencies.
-    ...(((mode === "total" || mode === "net") && (cashUnit !== unit || fields.replaces) || mode === "execution_total" && fields.replaces) && fields.price ? { executionUnitPrice: { amount: amount(fields.price).toExactString(), currency: unit } } : {}),
-    ...(fields.orderPrice ? { orderUnitPrice: { amount: amount(fields.orderPrice).toExactString(), currency: unit } } : {}),
+    ...(((mode === "total" || mode === "net") && (cashUnit !== unit || fields.replaces || fractional) || mode === "execution_total" && fields.replaces) && fields.price ? { executionUnitPrice: { amount: amount(fields.price).toExactString(), currency: unit } } : {}),
+    ...(!fractional && fields.orderPrice ? { orderUnitPrice: { amount: amount(fields.orderPrice).toExactString(), currency: unit } } : {}),
     ...(fee ? { fee: { amount: fee.toExactString(), currency: feeUnit } } : {}),
     ...(tax ? { tax: { amount: tax.toExactString(), currency: taxUnit } } : {}),
   };
@@ -59,7 +66,7 @@ export function tradeCashAmount(event: NativeTradeInput) {
 
 export function tradeConsideration(event: NativeTradeInput) {
   const resolved = resolveNativeTrade(event);
-  return resolved.settlement ?? resolved.calculatedConsideration ?? null;
+  return (event.fractionalOrder ? resolved.calculatedConsideration : resolved.settlement ?? resolved.calculatedConsideration) ?? null;
 }
 
 export function exactTradeAmount(value: string) {

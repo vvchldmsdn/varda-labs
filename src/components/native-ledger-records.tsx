@@ -45,15 +45,7 @@ export function NativeLedgerRecords({ accountId, sessionKey, refreshKey = "", lo
     <header className={styles.header}><div><SectionTitle>{t("직접 기록한 거래", "Recorded transactions")}</SectionTitle>
       {visible?.result && <p>{visible.result.account.name} · {visible.result.hasMore ? t(`최근 ${visible.result.limit}건`, `Latest ${visible.result.limit} records`) : t(`${visible.result.records.length}건`, `${visible.result.records.length} records`)}</p>}</div>
       {entryHref ? <div className={styles.headerActions}>
-        <a href={entryHref} onClick={event => {
-          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-          const form = document.getElementById(entryHref.slice(1));
-          if (form) {
-            event.preventDefault();
-            form.focus({preventScroll:true});
-            form.scrollIntoView({block:"start"});
-          }
-        }}>{t("거래 기록하기", "Record a transaction")}</a>
+        <JournalEntryLink href={entryHref} accountId={accountId} assetId={initialAssetId} label={t("거래 기록하기", "Record a transaction")} />
         {refreshButton}
       </div> : refreshButton}</header>
     {!visible ? <div className={styles.recordLoading} role="status">
@@ -83,6 +75,23 @@ export function FixtureRecordJournal() {
   </section>;
 }
 
+function JournalEntryLink({ href, accountId, assetId, label }: {href:string;accountId:string;assetId?:string;label:string}) {
+  const open = useMobileTradeEntry();
+  return <a href={href} aria-haspopup={open ? "dialog" : undefined} onClick={event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (open) {
+      event.preventDefault();
+      open(event.currentTarget, {accountId,assetId,action:"buy"});
+    } else {
+      const form = document.getElementById(href.slice(1));
+      if (!form) return;
+      event.preventDefault();
+      form.focus({preventScroll:true});
+      form.scrollIntoView({block:"start"});
+    }
+  }}>{label}</a>;
+}
+
 function JournalCreateAction({ icon, label, accountId, assetId, entryHref, canWrite }: {
   icon:boolean;label:string;accountId:string;assetId?:string;entryHref?:string;canWrite:boolean;
 }) {
@@ -105,7 +114,9 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
     <div className={styles.values}>
       {record.quantity && <strong>{nativeRecordNumber(record.quantity)} {t("주", "shares")}</strong>}
       {record.unitPrice && <span>{t("체결 단가", "Execution price")} {nativeRecordNumber(record.unitPrice.amount)} {record.unitPrice.currency}</span>}
-      {record.amounts.map((amount, index) => <span key={`${amount.kind}:${index}`}>{nativeRecordAmountLabel(amount.kind, locale)} <strong>{nativeRecordNumber(amount.amount)} {amount.currency}</strong></span>)}
+      {record.amounts.map((amount, index) => <span key={`${amount.kind}:${index}`}>{record.fractionalOrder && amount.kind === "execution" ? t("계산한 체결금액", "Calculated consideration") : nativeRecordAmountLabel(amount.kind, locale)} <strong>{nativeRecordNumber(amount.amount, record.fractionalOrder && amount.currency === "USD" ? 2 : 0)} {amount.currency}</strong></span>)}
+      {record.fractionalOrder && <span>{t("원화 주문금액", "KRW order amount")} <strong>{nativeRecordNumber(record.fractionalOrder.amountKrw)} KRW</strong></span>}
+      {record.fractionalOrder?.reportedFxRate && <span>{t("실제 적용환율", "Reported exchange rate")} <strong>{nativeRecordNumber(record.fractionalOrder.reportedFxRate)} KRW/USD</strong></span>}
       {record.ratio && <span>{t("수량 비율", "Quantity ratio")} {record.ratio.n}:{record.ratio.d}</span>}
       {record.costLotCount !== null && <span>{t(`매입 근거 ${record.costLotCount}건`, `${record.costLotCount} acquisition cost entries`)}</span>}
       {record.settlementUnconfirmed && <span className={styles.note}>{t("현금 정산 미확인", "Cash settlement unconfirmed")}</span>}
@@ -120,7 +131,7 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
   const amounts = record.amounts.filter(({kind}) => ["execution", "amount", "debit", "credit"].includes(kind));
   const amountLabel = amounts.map(({amount, currency}) => {
     const digits = currency === "USD" ? 2 : 0;
-    const rounded = new Intl.NumberFormat(locale, { maximumFractionDigits:digits }).format(amount as `${number}`);
+    const rounded = new Intl.NumberFormat(locale, { minimumFractionDigits:record.fractionalOrder ? digits : 0, maximumFractionDigits:digits }).format(amount as `${number}`);
     const approximate = /[1-9]/.test(amount.split(".")[1]?.slice(digits) ?? "");
     return `${approximate ? "≈" : ""}${rounded} ${currency}`;
   });
@@ -128,7 +139,7 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
     <summary>
       {(record.type === "buy" || record.type === "sell") && <span aria-hidden="true" className={styles.side} data-side={record.type}>{typeLabel}</span>}
       <span><strong>{record.assetName || record.ticker || typeLabel}</strong>
-        <small>{[record.reportedDate ?? koreaDate.format(new Date(record.at)), time, record.direction ? t(record.direction === "in" ? "받음" : "보냄",record.direction === "in" ? "Incoming" : "Outgoing") : null].filter(Boolean).join(" · ")}</small>
+        <small>{[record.reportedDate ?? koreaDate.format(new Date(record.at)), time, record.direction ? t(record.direction === "in" ? "받음" : "보냄",record.direction === "in" ? "Incoming" : "Outgoing") : null].filter(Boolean).join(" · ")}{record.fractionalOrder && <span className={styles.fractionalBadge}>{t("소수점", "Fractional")}</span>}</small>
       </span>
       <span className={styles.journalAmount}>
         {amountLabel.length > 0 && <strong>{amountLabel.map((label,index)=><span key={index}>{index > 0 && <span>→ </span>}{label}</span>)}</strong>}

@@ -319,6 +319,20 @@ it("runs native mutation through actual dashboard DAL and preserves intraday cap
     assert.equal(report.performanceReturn,null,"an intraday capture is not a daily return baseline");
   }
   assert.deepEqual((await f.pg.query("select native_evidence from daily_portfolio_snapshots where account_id=$1", [account])).rows[0].native_evidence, saved, "subsequent reads never rewrite original snapshots");
+
+  const order = { amountKrw: "20000", reportedFxRate: "1400" };
+  const fractional = { operationId: randomUUID(), accountId: account, expectedSequence: 2,
+    event: { type: "buy", assetId: asset, quantity: "0.75", price: "10", currency: "USD",
+      settlementStatus: "unconfirmed", fractionalOrder: order, at: new Date().toISOString() } };
+  assert.deepEqual(await f.writer.writeNativeMutation(tenant, { ...fractional,
+    event: { ...fractional.event, fractionalOrder: { ...order, settlement: "20000" } } }), { status: "invalid", reason: "invalid_input" });
+  assert.equal((await f.writer.writeNativeMutation(tenant, fractional)).status, "created");
+  assert.equal((await f.writer.writeNativeMutation(tenant, fractional)).status, "existing");
+  const [{ native_data: stored }] = (await f.pg.query("select native_data from event_ledger_entries where native_operation_id=$1", [fractional.operationId])).rows;
+  assert.deepEqual(stored.event.fractionalOrder, order);
+  assert.deepEqual(stored.effect.execution.calculatedConsideration, { amount: "7.5", currency: "USD" });
+  assert.deepEqual(stored.effect.cashLegs, []);
+  assert.equal(stored.state.positions.find(position => position.assetId === asset).quantity, "2.75");
 });
 
 it("limits missing dated FX, stale FX and conflicting quote effects to the actual dependent metrics", async t => {

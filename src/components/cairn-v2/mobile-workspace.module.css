@@ -11,7 +11,9 @@
 .entry>label[data-cairn-field]{display:grid;gap:8px;margin:16px 0}
 .entry>label select[data-cairn-control]{font:inherit;min-height:44px;color:inherit;background:var(--mobile-control);border:1px solid var(--mobile-line);border-radius:12px;padding:6px 10px}
 .entry>p{margin-top:16px}
-.entry>div{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.entry>div{flex:1;min-height:0}
+@media(max-width:360px){.entry{padding:19px 18px 17px}.entry h2{font-size:24px}}
+@media(max-height:640px){.entry{padding-block:16px 15px}.entry>header{margin-bottom:10px}}
 
 @media(max-width:760px),(max-width:1024px) and (max-height:500px) and (pointer:coarse){
  .root[data-mobile-v38]{
