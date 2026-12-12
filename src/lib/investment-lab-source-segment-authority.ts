@@ -8,6 +8,8 @@ import {
 import { SNAPSHOT_GAP_BACKFILL_POLICY } from "./snapshots/gap-backfill.ts";
 
 export const INVESTMENT_LAB_LEGACY_SNAPSHOT_SOURCE = "base44_import";
+export const LAB_CUTOFF_SOURCE = "cairn_scoped_daily_cutoff";
+export const LAB_CUTOFF_RULE = "scoped_daily_cutoff_krw_v1";
 export const INVESTMENT_LAB_CURRENT_SNAPSHOT_SOURCE =
   "varda_manual_daily_snapshot";
 export const INVESTMENT_LAB_CURRENT_SNAPSHOT_RULE_VERSION =
@@ -94,7 +96,7 @@ export function listInvestmentLabLatestCurrentWriterDates(
     const isCurrentWriterDate = dateRows.every(
       (row) =>
         sourceRole(row.source) === "current_writer" &&
-        isInvestmentLabCurrentSnapshotRuleVersion(row.ruleVersion),
+        isLabWriterRule(row),
     );
     if (!isCurrentWriterDate) break;
     dates.unshift(axis.completeDates[index]);
@@ -139,7 +141,7 @@ export function resolveInvestmentLabSourceSegmentAuthority(
       currentWriterDateCount += 1;
       if (
         dateRows.some(
-          (row) => !isInvestmentLabCurrentSnapshotRuleVersion(row.ruleVersion),
+          (row) => !isLabWriterRule(row),
         )
       ) {
         blockers.add("current_writer_provenance_invalid");
@@ -267,12 +269,18 @@ export function isInvestmentLabCurrentSnapshotRuleVersion(value: unknown) {
   );
 }
 
+export function isLabWriterRule(row: Pick<InvestmentLabSourceSegmentEvidenceRow, "source" | "ruleVersion">) {
+  return row.source === LAB_CUTOFF_SOURCE
+    ? row.ruleVersion === LAB_CUTOFF_RULE
+    : isInvestmentLabCurrentSnapshotRuleVersion(row.ruleVersion);
+}
+
 function sourceRole(value: string | null): SourceRole {
   const source = stableText(value);
   if (source === INVESTMENT_LAB_LEGACY_SNAPSHOT_SOURCE) {
     return "legacy_display";
   }
-  if (source === INVESTMENT_LAB_CURRENT_SNAPSHOT_SOURCE) {
+  if (source === INVESTMENT_LAB_CURRENT_SNAPSHOT_SOURCE || source === LAB_CUTOFF_SOURCE) {
     return "current_writer";
   }
   return "unknown";

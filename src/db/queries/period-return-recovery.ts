@@ -27,7 +27,7 @@ export function ownedRecoveredReturnSql(withRange = false) {
         -- A date-only fill is stored at the midpoint of its service day.
         -- Use the earliest possible impact, including a replaced fill, when retaining a prior close.
         SELECT min(case when marker.native_data#>>'{request,event,dateEvidence,precision}'='date_only'
-                   then later.affected_at - interval '12 hours' else later.affected_at end) as first_affected_at,
+                   and (later.affected_at at time zone 'Asia/Seoul')::time<>'07:00' then later.affected_at - interval '12 hours' else later.affected_at end) as first_affected_at,
           count(*) filter (where later.affected_at is null or marker.native_operation_id is null) as unclassified
         FROM public.native_ledger_revisions later
         LEFT JOIN public.event_ledger_entries marker on not marker.is_sample
@@ -37,7 +37,10 @@ export function ownedRecoveredReturnSql(withRange = false) {
               and marker.native_data#>>'{event,type}'='revision'
               and marker.native_data#>>'{request,accountId}'=later.account_id::text
               and marker.native_data#>'{request,history,notInOpening}'='true'::jsonb
-              and marker.native_data#>>'{request,event,type}' in ('buy','sell')
+              and ((marker.native_data#>'{request,history,void}'='true'::jsonb
+                and marker.native_data#>>'{request,history,replaces}' ~ '^[a-f0-9-]{36}$'
+                and marker.native_data#>'{request,event}' is null)
+              or (marker.native_data#>>'{request,event,type}' in ('buy','sell')
               and marker.native_data#>>'{request,event,at}' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$'
               and (marker.native_data#>>'{request,event,dateEvidence}' is null or (
                 marker.native_data#>>'{request,event,dateEvidence,precision}'='date_only'
@@ -45,7 +48,7 @@ export function ownedRecoveredReturnSql(withRange = false) {
                 and marker.native_data#>>'{request,event,dateEvidence,policy}'='service_day_midpoint'
                 and marker.native_data#>>'{request,event,at}'=(marker.native_data#>>'{request,event,dateEvidence,reportedDate}') || 'T10:00:00.000Z'
                 and to_char(later.affected_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') <= marker.native_data#>>'{request,event,at}'
-              ))
+              ))))
         WHERE later.account_id=r.account_id
           AND later.canonical_owner_user_id=r.canonical_owner_user_id AND later.marker_sequence>r.marker_sequence
       ) subsequent` : ""}

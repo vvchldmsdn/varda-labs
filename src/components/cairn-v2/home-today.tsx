@@ -50,7 +50,7 @@ export function HomeToday({ view, currency, onMobileDetail }: { view: BetaView; 
       quantityChangeKrw={reviewedMovement?.quantityChangeKrw}/>}
     {(unavailable || market?.partial || market?.excludedCount || currency === "USD" && rate != null) ? <small>{unavailable
       ? t("비교 근거 확인 전","Comparison unavailable")
-      : currency === "USD" && rate != null ? t("변동률은 원화 기준","Return in KRW") : t("시세 비교 종목 기준","Comparable holdings only")}</small> : null}
+      : currency === "USD" && rate != null ? t("변동률은 원화 기준","Return in KRW") : t("비교 " + market?.includedCount + "종목 소계 · 제외 " + market?.excludedCount + "종목","Subtotal · " + market?.includedCount + " included, " + market?.excludedCount + " excluded")}</small> : null}
   </div>;
   return <div className={styles.body} data-available={!unavailable}>
     <div className={styles.headline}>

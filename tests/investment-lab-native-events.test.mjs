@@ -101,6 +101,14 @@ it("reads the effective scoped ledger through owner RLS and prices the corrected
     assert.deepEqual(events.map(e=>e.eventType),["opening","buy"]);
     assert.equal(events[1].amountKrw,"19352.205");
     await assert.rejects(()=>query.loadLabNativeEvents({ownerUserId:other},accountId),/opening_missing/);
+    const expected = [{id:accountId,revision:3}];
+    await assert.rejects(()=>query.loadLabNativeEvents({ownerUserId:owner},[accountId],
+      [{id:accountId,revision:0}]),/revision_changed/);
+    await pg.query("update accounts set is_active=false where id=$1",[accountId]);
+    await assert.rejects(()=>query.loadLabNativeEvents({ownerUserId:owner},[accountId],expected),/opening_missing/);
+    const historical=await query.loadLabNativeEvents({ownerUserId:owner},[accountId],expected,true);
+    assert.deepEqual(historical.map(e=>e.eventType),["opening","buy"]);
+    await assert.rejects(()=>query.loadLabNativeEvents({ownerUserId:other},[accountId],undefined,true),/opening_missing/);
   } finally {await pg.close();}
 });
 
@@ -109,7 +117,7 @@ it("opts in only at the beta server entrance and leaves the original page and pe
   const db = queryTransport(async (query, params) => {
     queries.push({query,params});
     if (query.includes('from "accounts"')) {
-      return {rows:[query.includes('"native_state"') ? [accountId,"brokerage",true,true] : [accountId,"brokerage",true]]};
+      return {rows:[query.includes('"native_state"') ? [accountId,"brokerage",true,null,1,true,0] : [accountId,"brokerage",true]]};
     }
     return {rows:[]};
   });
@@ -118,8 +126,8 @@ it("opts in only at the beta server entrance and leaves the original page and pe
   const [original,beta]=await importWithPorts(["src/db/queries/investment-lab-scope-evidence.ts","src/lib/cairn-v2/server-lab.ts"],{
     "@/db/client":{db},
     "@/db/queries/tenant-group-reads":{loadTenantPortfolioGroupMemberships:()=>({accountMemberships:[],assetMemberships:[]})},
-    "@/db/queries/investment-lab-native-events":{loadLabNativeEvents(_tenant,id){
-      nativeCalls++; assert.equal(id,accountId);return projectLabNativeEvents([row(trade)],[]);
+    "@/db/queries/investment-lab-native-events":{loadLabNativeCutoffs(){throw new Error("no cutoffs expected")},loadLabNativeEvents(_tenant,id){
+      nativeCalls++; assert.deepEqual(id,[accountId]);return projectLabNativeEvents([row(trade)],[]);
     }},
     "@/lib/auth/current-tenant-context":{resolveCurrentTenantContext:()=>{}},
     "@/db/queries/portfolio-analysis-scopes":{getReadOnlyTenantPortfolioAnalysisScopeContext:()=>{}},
@@ -135,12 +143,12 @@ it("opts in only at the beta server entrance and leaves the original page and pe
   for (const scoped of [{kind:"all"},{kind:"portfolio_group",portfolioGroupId:randomUUID()}]) {
     queries.length=0;
     await original.getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({...args,scope:scoped,includeEffectiveNativeTrades:true});
-    assert.equal(nativeCalls,0);
-    assert.doesNotMatch(rawEvents().query,/"native_data" is null/);
+    assert.equal(nativeCalls,1, "all reads the effective account once, an empty group reads none");
+    assert.match(rawEvents().query,/"native_data" is null/);
   }
   queries.length=0;
   const next=await beta.getBetaLabRead({});
-  assert.equal(nativeCalls,1);
+  assert.equal(nativeCalls,2);
   assert.match(rawEvents().query,/"native_data" is null/);
   assert.deepEqual(next.nativeTradeEvidence.blocked,[{date:"2026-01-05",reason:"fx_missing",label:"Synthetic Alpha"}]);
 });

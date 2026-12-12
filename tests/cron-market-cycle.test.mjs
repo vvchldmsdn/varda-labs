@@ -167,6 +167,7 @@ describe("Cron market-cycle controller", () => {
     assert.match(kis, /getKisAccessToken\(config, session\)/);
     assert.doesNotMatch(kis, /@\/db\/|access_token.*insert|access_token.*update/is);
     assert.deepEqual(vercel.crons, [
+      { path: "/api/cron/snapshots/retry", schedule: "30 23 * * *" },
       {
         path: "/api/cron/market-cycle/run",
         schedule: "0 22 * * *",

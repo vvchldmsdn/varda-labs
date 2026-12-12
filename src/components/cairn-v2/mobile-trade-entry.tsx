@@ -33,7 +33,7 @@ export function MobileTradeEntry({origin, context, hint, writable, scopes, onClo
   return <TradeEditSheet ref={sheet} active locked={busy} title={t("매수/매도 기록","Trade entry")} origin={origin} onCancel={onClosed}>
     <div className={css.entry}>
       <header>
-        <div><p>{selected?.label ?? t("거래 기록","Trade records")}</p><h2 data-edit-title tabIndex={-1}>{t("매수·매도 기록","Trade entry")}</h2></div>
+        <div>{selected && <p>{selected.label}</p>}<h2 data-edit-title tabIndex={-1}>{t("매수·매도 기록","Trade entry")}</h2></div>
         <Button variant="bare" type="button" aria-label={t("닫기","Close")} disabled={busy} onClick={()=>sheet.current?.cancel()}><X size={16} strokeWidth={1.5} aria-hidden/></Button>
       </header>
       {!writable ? <p role="status">{t("거래 기록은 기록 권한이 있는 실제 계좌에서 사용할 수 있어요.","Trade records are available in an authorized live account.")}</p>
@@ -42,7 +42,7 @@ export function MobileTradeEntry({origin, context, hint, writable, scopes, onClo
             {...betaLedgerNavigation(context, undefined, selection)} onBusyChange={setBusy} onSaved={onSaved} entrySheet={sheet}/></LocaleProvider>
         </Suspense>
         : requested || !accounts.length ? <p role="status">{t("거래를 기록할 수 있는 계좌를 확인하지 못했어요.","No eligible account is available for this trade.")}</p>
-        : <Field>{t("어느 계좌의 거래인가요?","Choose the account for this trade")}
+        : <Field>{t("계좌","Account")}
           <Select value="" onChange={e => setPicked(e.target.value)}><option value="">{t("계좌 선택","Select account")}</option>{accounts.map(account => <option key={account.key} value={account.key.slice(8)}>{account.label}</option>)}</Select>
         </Field>}
     </div>

@@ -32,10 +32,12 @@ async function workerPorts() {
   });
   return importWithPorts([
     'src/db/queries/native-portfolio-ledger.ts', 'src/lib/snapshots/holdings-revision-repair.ts',
-    'src/lib/snapshots/durable-work.ts', 'src/lib/cairn-v2/period-attribution-sql.ts'
+    'src/lib/snapshots/durable-work.ts', 'src/lib/cairn-v2/period-attribution-sql.ts',
+    'src/lib/snapshots/retry-runner.ts','src/db/queries/snapshot-progress.ts'
   ], {
+    'next/server': {after:()=>{throw new Error('unexpected scheduling')}},
     '@/db/tenant-client': {getTenantSqlClient: () => transport(true)},
-    '@/db/client': {db: drizzle(pg), sqlClient: transport()},
+    '@/db/client': {db: drizzle(pg), sqlClient: {...transport(),query:async (q,params)=> (await pg.query(q,params)).rows}},
     '@/db/tenant-transaction-context': {runTenantReadTransaction: async (owner,build) => {
       const rows = await transport(true).transaction(tx => [tx.query("select set_config('app.current_user_id',$1,true)",[owner]), ...build(tx)]);
       return rows.slice(1);
@@ -66,10 +68,9 @@ it('replays late buys and sells against saved holdings marks, including dates ou
     const request = {accountId:account,operationId:randomUUID(),expectedSequence:sequence,
       event:{type,at:day+'T02:00:00Z',quantity,currency:'KRW',assetId:asset,price:'100',
         fee:{amount:'0',currency:'KRW'},tax:{amount:'0',currency:'KRW'}}};
-    assert.deepEqual(await write(request), {status:'invalid',reason:'event_precedes_recorded_snapshot'});
-    const confirmed = {...request, history:{notInOpening:true,reason:'Omitted fill'}};
-    assert.equal((await write(confirmed)).status,'created');
-    assert.equal((await write(confirmed)).status,'existing');
+    assert.equal((await write(request)).status,'created');
+    assert.equal((await write(request)).status,'existing');
+    assert.equal((await write({...request, history:{notInOpening:true,reason:'Changed payload'}})).status,'conflict');
   }
   const visibleHoldings = () => pg.transaction(async tx => {
     await tx.exec('set local role varda_tenant_app');
@@ -321,4 +322,98 @@ it('enqueues old saved dates at the actual delayed execution cutoff but excludes
   rows=(await pg.query('select revision from daily_snapshot_work where account_id=$1 order by revision',[f.account])).rows;
   assert.deepEqual(rows.map(row=>row.revision),[1,2,3]);
   assert.equal((await pg.query('select count(*)::int n from daily_snapshot_work where canonical_owner_user_id=$1',[f.other])).rows[0].n,0);
+});
+
+it('repairs the saved VXUS close through the scoped provider-free runner and read-only progress after a lost response',async()=>{
+  const owner=randomUUID(),account=randomUUID(),asset=randomUUID(),code='fraction';
+  const tenant={ownerUserId:owner,role:'user'};
+  const [ledger,,queue,,retry,progress]=await workerPorts();
+  await pg.query("insert into app_users(id,status,role) values($1,'active','user')",[owner]);
+  await pg.query("insert into accounts(id,canonical_owner_user_id,code,name,account_type,currency) values($1,$2,$3,'Fraction','brokerage','KRW')",[account,owner,code]);
+  await pg.query("insert into assets(id,canonical_owner_user_id,account_id,account,name,ticker,market,currency,asset_type,quantity,current_price) values($1,$2,$3,$4,'Synthetic','VXUS','us','USD','etf',10,90)",[asset,owner,account,code]);
+  for (const day of ['2026-12-09','2026-12-10','2026-12-11','2026-12-12']) {
+    const args=[owner,account,code,day,day+'T07:00:00+09:00'];
+    await pg.query(`insert into daily_portfolio_snapshots(canonical_owner_user_id,account_id,account,snapshot_date,source,num_assets,total_market_value,cycle_end_at,captured_at,description,usdkrw,fx_rate,rule_version)
+      values($1,$2,$3,$4,'varda_manual_daily_snapshot',1,1040000,$5,$5,'snapshot_status=complete; expected_positions=1',1300,1300,'varda-manual-daily-snapshot-v1')`,args);
+    await pg.query(`insert into daily_position_snapshots(canonical_owner_user_id,account_id,account,snapshot_date,source,cycle_end_at,captured_at,asset_id,asset_name,ticker,market,currency,source_type,price_source,price_basis,quantity,total_quantity,unit_price,market_value_krw,fx_rate)
+      values($1,$2,$3,$4,'varda_manual_daily_snapshot',$5,$5,$6,'Synthetic','VXUS','us','USD','listed','synthetic_close','official_close',10,10,80,1040000,1300)`,[...args,asset]);
+  }
+  const write=input=>ledger.writeNativeMutation(tenant,input);
+  const opened=await write({accountId:account,operationId:randomUUID(),expectedSequence:null,
+    opening:{at:'2026-12-09T02:00:00Z',cash:{KRW:'1000000',USD:'1000'},positions:[{assetId:asset,currency:'USD',quantity:'10',costLots:null}]}});
+  assert.equal(opened.status,'created');
+  const request={accountId:account,operationId:randomUUID(),expectedSequence:0,event:{
+    type:'buy',at:'2026-12-11T10:00:00.000Z',quantity:'5.031004',assetId:asset,currency:'USD',
+    fractionalOrder:{amountKrw:'521000'},executionUnitPrice:{amount:'77.8453',currency:'USD'},settlementStatus:'unconfirmed',
+    dateEvidence:{precision:'date_only',reportedDate:'2026-12-11',timeZone:'Asia/Seoul',policy:'service_day_midpoint'}}};
+  const saved=await write(request);
+  assert.equal(saved.status,'created',saved.reason);
+  assert.equal((await write(request)).status,'existing');
+  const selection={tenantContext:tenant,scope:{kind:'account',accountId:account},serviceDate:'2026-12-12'};
+  const status=()=>progress.getOwnedLegacySnapshotProgress(selection,true);
+  assert.equal(await progress.getOwnedLegacySnapshotProgress(selection),'pending');
+  assert.equal((await status()).today,'pending');
+  const target={ownerUserId:owner,accountId:account};
+  assert.equal(await queue.claimSnapshotWork('legacy','2026-12-12',{...target,ownerUserId:randomUUID()}),null);
+  const expired=await queue.claimSnapshotWork('legacy','2026-12-12',target);
+  await pg.query("update daily_snapshot_work set lease_until=clock_timestamp()-interval '1 second' where id=$1",[expired.id]);
+  const run=await retry.runSnapshotRetry(new Date('2026-12-12T01:00:00Z'),target);
+  const evidence=()=>pg.query(`select w.status,w.reason,w.generation,w.revision,w.attempts,p.quantity::float8 as qty,
+    s.total_market_value::float8 as value,s.closing_performance->>'revision' as published
+    from daily_snapshot_work w join daily_portfolio_snapshots s using(account_id,snapshot_date)
+    join daily_position_snapshots p using(account_id,snapshot_date) where w.account_id=$1 and w.stage='legacy'
+    order by w.revision desc limit 1`,[account]).then(r=>r.rows[0]);
+  const updated=await evidence();
+  assert.equal(run.status,'completed',JSON.stringify(updated));
+  assert.equal(updated.qty,15.031004);
+  assert.equal(updated.value,15.031004*80*1300);
+  assert.equal(updated.published,String(updated.revision));
+  assert.equal((await status()).today,'completed');
+  assert.equal(await queue.finishSnapshotWork(expired,'failed','expired'),false);
+  assert.equal((await evidence()).status,'completed');
+
+  // A confirmed bank debit replaces the fill's settlement evidence. A second
+  // edit wins before that worker can publish. Neither path creates a new lot.
+  const correction=(replaces,expectedSequence,event)=>({
+    operationId:randomUUID(),accountId:account,expectedSequence,event,
+    history:{replaces,notInOpening:true,reason:'Synthetic statement correction'},
+  });
+  const current=async()=> (await ledger.readNativeLedger(tenant,account)).accounts[0].state;
+  const filled={...request.event,settlement:{currency:'KRW',amount:'520900'}};
+  delete filled.settlementStatus;
+  const settle=correction(request.operationId,1,filled);
+  const confirmation=await write(settle);
+  assert.equal(confirmation.status,'created',JSON.stringify(confirmation));
+  assert.equal((await write(settle)).status,'existing');
+  assert.equal((await current()).positions[0].quantity,'15.031004');
+  assert.equal((await current()).cash.KRW,'479100');
+  const outdated=await queue.claimSnapshotWork('legacy','2026-12-12',target);
+  assert.ok(outdated);
+  const edited=correction(settle.operationId,2,{...filled,quantity:'5.01',
+    executionUnitPrice:{currency:'USD',amount:'77.8'},at:'2026-12-10T10:00:00.000Z',
+    dateEvidence:{...filled.dateEvidence,reportedDate:'2026-12-10'}});
+  const changed=await write(edited);
+  assert.equal(changed.status,'created',JSON.stringify(changed));
+  assert.equal((await write({...edited,operationId:randomUUID()})).status,'conflict');
+  assert.equal((await current()).positions[0].quantity,'15.01');
+  assert.equal((await current()).cash.KRW,'479100');
+  const repaired=await retry.runSnapshotRetry(new Date('2026-12-12T01:05:00Z'),target);
+  assert.equal(repaired.status,'completed',JSON.stringify(await status()));
+  const positions=async()=> (await pg.query(`select snapshot_date::text as day,quantity::float8 as qty
+    from daily_position_snapshots where account_id=$1 order by snapshot_date`,[account])).rows;
+  assert.deepEqual((await positions()).map(p=>p.qty),[10,10,15.01,15.01]);
+  const latest=await evidence();
+  assert.equal(latest.published,String(latest.revision));
+  assert.ok(latest.revision > outdated.revision);
+  await queue.finishValuedSnapshot(outdated);
+  assert.deepEqual(await evidence(),latest);
+  const remove=correction(edited.operationId,3);
+  delete remove.event;
+  remove.history.void=true;
+  assert.equal((await write(remove)).status,'created');
+  assert.equal((await current()).positions[0].quantity,'10');
+  assert.equal((await current()).cash.KRW,'1000000');
+  const final=await retry.runSnapshotRetry(new Date('2026-12-12T01:10:00Z'),target);
+  assert.equal(final.status,'completed',JSON.stringify(await status()));
+  assert.deepEqual((await positions()).map(p=>p.qty),[10,10,10,10]);
 });

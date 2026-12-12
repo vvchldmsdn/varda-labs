@@ -469,6 +469,8 @@ function createTenantInvestmentLabScopeRepository(
 
   return {
     ...targetPolicyRepository,
+    defaultWindow: closes => nativeLabDefaultWindow(evidence, undefined, closes),
+    saleFunding: evidence.saleFunding,
     async loadEvents() {
       return evidence.eventRows;
     },
@@ -730,10 +732,9 @@ export async function getReadOnlyTenantInvestmentLabCounterfactualForScope({
   tenantContext: TenantContext;
 }) {
   const evidence = await evidencePromise;
-  const defaultWindow = nativeLabDefaultWindow(evidence, request);
   const result = await loadInvestmentLabCounterfactualReadModel(
     createTenantInvestmentLabScopeRepository(tenantContext, evidence),
-    defaultWindow?.request ?? request,
+    request,
     fixedMixSelection,
     requestedAnchorDate,
     evidence.engineAccount,
@@ -750,13 +751,13 @@ export async function getReadOnlyTenantInvestmentLabCounterfactualForScope({
 
   return Object.freeze({
     ...result,
-    period: defaultWindow ? {
+    period: result.defaultContext ? {
       ...result.period,
       status: result.period.status === "selected" ? "current_writer" as const : result.period.status,
       requestedStartServiceDate: null,
       requestedEndServiceDate: null,
     } : result.period,
-    defaultContext: defaultWindow?.context ?? null,
+    defaultContext: result.defaultContext ?? null,
     analysisScope: scope,
     fountScopeAdjustment,
   });
@@ -782,4 +783,42 @@ function normalizeText(value: unknown) {
 
 function normalizeUpper(value: unknown) {
   return typeof value === "string" ? value.trim().toUpperCase() : "";
+}
+
+export async function getReadOnlyPersonalHistory({scope,tenantContext,serviceDate,from,to}:{
+  scope:PortfolioAnalysisScope; tenantContext:TenantContext; serviceDate:string; from?:string; to?:string;
+}) {
+  const end=to && to<serviceDate ? to : serviceDate;
+  const {getReadOnlyTenantInvestmentLabAnalysisScopeEvidence}=await import("./investment-lab-scope-evidence");
+  const evidence=await getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
+    scope,tenantContext,includeEffectiveNativeTrades:true,personalOnly:true,
+    period:{startServiceDate:from ?? "1900-01-01",endServiceDate:end},
+  });
+  if (!evidence.personalHistory) throw new Error("personal_history_unavailable");
+  const history=evidence.personalHistory;
+  const points=history.points.filter(p=>(!from || p.date>=from) && p.date<=end);
+  return {...history,points,excludedDays:points.filter(p=>p.missing).length};
+}
+
+/** Read a compact fence around the personal-history and current-weight reads.
+ * Scope membership is owner bound. Never expose an account or publication id. */
+export async function readResearchRevision({scope,tenantContext}:{
+  scope:PortfolioAnalysisScope; tenantContext:TenantContext;
+}) {
+  const {runTenantReadTransaction}=await import("@/db/tenant-transaction-context");
+  const [rows]=await runTenantReadTransaction(tenantContext.ownerUserId, tx=>[tx.query(`
+    select a.id,a.native_state->>'sequence' as sequence,a.is_active,
+      (select max(r.marker_sequence) from native_ledger_revisions r
+        where r.account_id=a.id and r.canonical_owner_user_id=a.canonical_owner_user_id) as revision,
+      (select h.evidence_hash from account_history_reviews h where h.account_id=a.id and
+        h.canonical_owner_user_id=a.canonical_owner_user_id order by h.created_at desc,h.evidence_hash desc limit 1) as publication
+    from accounts a where a.canonical_owner_user_id=$1::uuid and ($2::boolean and a.is_active or a.id=$3::uuid or
+      exists (select from portfolio_group_account_memberships m where m.portfolio_group_id=$4::uuid
+        and m.account_id=a.id and m.canonical_owner_user_id=a.canonical_owner_user_id) or
+      exists (select from portfolio_group_asset_memberships m join assets h on h.id=m.asset_id
+        and h.canonical_owner_user_id=m.canonical_owner_user_id where m.portfolio_group_id=$4::uuid and
+        h.account_id=a.id and m.canonical_owner_user_id=a.canonical_owner_user_id))
+    order by a.id`,[tenantContext.ownerUserId,scope.kind==="all",scope.kind==="account"?scope.accountId:null,
+        scope.kind==="portfolio_group"?scope.portfolioGroupId:null])]);
+  return JSON.stringify(rows);
 }

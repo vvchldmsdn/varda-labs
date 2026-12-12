@@ -1,3 +1,4 @@
+import { SIMULATION_MARKET_CALENDAR } from "./simulation-market-calendar.ts";
 import {
   alignSimulationValue,
   normalizeSimulationFxRows,
@@ -69,7 +70,7 @@ export const PRIVATE_OWNER_RAW_CLOSE_SIMULATION_RETURN_MATRIX_POLICY =
 export const CALENDAR_ALIGNED_RAW_CLOSE_MATRIX_POLICY = Object.freeze({
   ...PRIVATE_OWNER_RAW_CLOSE_SIMULATION_RETURN_MATRIX_POLICY,
   version: "simulation_private_owner_raw_close_return_matrix_v2",
-  calendarPolicy: "kr_us_exchange_sessions_2026_v1",
+  calendarPolicy: SIMULATION_MARKET_CALENDAR.version,
 } as const);
 
 /** New owner runs use session admission; stored v1 runs retain their original meaning. */
@@ -82,10 +83,13 @@ export function buildCalendarAlignedPrivateOwnerRawCloseMatrix(input: {
   return buildReturnMatrix({ ...input, instrumentInputs: input.instruments, policy: CALENDAR_ALIGNED_RAW_CLOSE_MATRIX_POLICY });
 }
 export function buildCalendarAlignedAdjustedMatrix(input: {
+ requireExactFx?: boolean;
  requestedServiceDates: readonly string[]; instruments: readonly SimulationReturnMatrixInstrumentInput[];
  priceRows: readonly SimulationReturnMatrixPriceInput[]; fxRows: readonly SimulationReturnMatrixFxInput[];
 }): SimulationReturnMatrixResult {
- return buildReturnMatrix({...input,instrumentInputs:input.instruments,policy:{...SIMULATION_RETURN_MATRIX_POLICY,version:"simulation_return_matrix_calendar_adjusted_v2"}});
+ return buildReturnMatrix({...input,instrumentInputs:input.instruments,policy: input.requireExactFx
+   ? {...SIMULATION_RETURN_MATRIX_POLICY,version:"simulation_return_matrix_calendar_adjusted_v3",maxFxCarryDays:0}
+   : {...SIMULATION_RETURN_MATRIX_POLICY,version:"simulation_return_matrix_calendar_adjusted_v2"}});
 }
 export function buildSimulationReturnMatrix({
   requestedServiceDates,
@@ -226,7 +230,9 @@ function buildReturnMatrix({
         fxSeries: fxInput.series,
         maxPriceCarryDays: policy.maxPriceCarryDays,
         maxFxCarryDays: policy.maxFxCarryDays,
-        requireExchangeSession: policy.version === "simulation_private_owner_raw_close_return_matrix_v2" || policy.version === "simulation_return_matrix_calendar_adjusted_v2",
+        requireExchangeSession: policy.version === "simulation_private_owner_raw_close_return_matrix_v2" ||
+          policy.version === "simulation_return_matrix_calendar_adjusted_v2" ||
+          policy.version === "simulation_return_matrix_calendar_adjusted_v3",
       });
       if (aligned.evidence.status === "ready" && aligned.unitValueKrw === null) {
         calculationBlockers.push({

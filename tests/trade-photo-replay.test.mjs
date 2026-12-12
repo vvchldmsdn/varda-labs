@@ -27,7 +27,7 @@ test('photo history import replays later trades while preserving original rows a
 test('overselling at the historical date rejects even if a later purchase exists',()=>{
  const f=fixture();f.row.side='sell';f.row.quantity='2';
  const m=preparePhotoTrade(f.row,f.context,[f.row]);
- assert.throws(()=>replayNativeTrade([f.account],f.entries,m),/historical_replay_invalid/);
+ assert.throws(()=>replayNativeTrade([f.account],f.entries,m),err=>err.message==="insufficient_quantity" && err.issue.id===f.row.operationId);
  assert.equal(f.account.state.positions[0].quantity,'2');
 });
 test('same-day date-only photo can follow the explicitly selected existing trade',()=>{

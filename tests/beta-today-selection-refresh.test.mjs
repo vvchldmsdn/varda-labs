@@ -221,7 +221,7 @@ it('unavailable home movement has a concise status while preserving reasons with
     exclusions: [{ subject: 'holding', assetName: 'VOO', reason: 'missing_previous_close_fallback' }] }));
   assert.match(markup, /role="status">비교 근거 확인 전/);
   assert.match(markup, /<summary>1종목 제외<\/summary>/);
-  assert.match(markup, /VOO · 이전 종가 없음/);
+  assert.match(markup, /VOO · 비교 기준 확인 필요/);
   assert.doesNotMatch(markup, /오늘 변동액|—|0원|0\.00%/);
   const zero = homeMarkup(movementView({ changeKrw: 0, returnPct: 0, includedCount: 1, excludedCount: 0,
     priceChangeKrw: 0, fxChangeKrw: 0, exclusions: [] }));

@@ -138,13 +138,13 @@ export type SimulationReturnMatrixResult = Readonly<{
   status: SimulationReturnMatrixStatus;
   policy:
     | Readonly<{
-        version: "simulation_return_matrix_v1" | "simulation_return_matrix_calendar_adjusted_v2";
+        version: "simulation_return_matrix_v1" | "simulation_return_matrix_calendar_adjusted_v2" | "simulation_return_matrix_calendar_adjusted_v3";
         returnKind: "krw_investor_simple_return";
         priceField: "adjusted_close_price_only";
         fxPolicy: "date_specific_usdkrw";
         serviceDatePolicy: "stored_close_evidence_d_plus_1";
         maxPriceCarryDays: 7;
-        maxFxCarryDays: 3;
+        maxFxCarryDays: 0 | 3;
         missingCellPolicy: "preserve_null_without_row_drop_or_zero_fill";
         instrumentMinimum: "none";
         stochasticConsumer: "blocked_when_incomplete";

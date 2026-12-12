@@ -155,7 +155,7 @@ async function nativeFixture({ entriesComplete = true } = {}) {
       if (text.startsWith('select set_config')) return [];
       if (text.startsWith('select a.id')) return accounts;
       if (text.includes('from effective_native_ledger_entries')) return [{ complete: entriesComplete, rows: entries }];
-      if (text.includes('from daily_portfolio_snapshots')) return [{ complete: true, rows: snapshots }];
+      if (text.includes('from daily_portfolio_snapshots')) return [{ valid: true, fingerprint:'fixture', total:snapshots.length, taken:snapshots.length, bytes:64, rows:snapshots }];
       throw Error('unexpected SQL');
     } }));
   } };

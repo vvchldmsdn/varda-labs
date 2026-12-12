@@ -15,6 +15,7 @@ describe("today exclusion account labels", () => {
     const [view, locale] = await importUiWithPorts([
       "src/components/today-movement.tsx", "src/components/i18n/locale-provider.tsx",
     ], {
+      "next/navigation":{useRouter:()=>({refresh:()=>{}})},
       "next/link": { default: ({ children, href }) => createElement("a", { href }, children) },
       "@/components/portfolio-primary-navigation": { PortfolioPrimaryNavigation: () => null },
       "@/components/portfolio-analysis-scope-tabs": { PortfolioAnalysisScopeTabs: () => null },
@@ -52,6 +53,7 @@ describe("today selected holding trade evidence",()=>{
     const [view,locale,fixture]=await importUiWithPorts([
       "src/components/today-movement.tsx","src/components/i18n/locale-provider.tsx","src/lib/home-design-preview.ts",
     ],{
+      "next/navigation":{useRouter:()=>({refresh:()=>{}})},
       "next/link":{default:({children,href})=>createElement("a",{href},children)},
       "@/components/portfolio-primary-navigation":{PortfolioPrimaryNavigation:()=>null},
       "@/components/portfolio-analysis-scope-tabs":{PortfolioAnalysisScopeTabs:()=>null},

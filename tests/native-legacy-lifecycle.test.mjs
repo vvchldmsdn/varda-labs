@@ -81,6 +81,7 @@ it('guards direct quantity, cost, archive, identity and deletion writes while al
 });
 it('uses only active owned account and asset hints for the ledger form',async()=>{
   const [ui]=await importUiWithPorts(['src/components/native-ledger-view.tsx'],{
+    '@/components/trade-snapshot-status':{TradeSnapshotStatus:()=>null},
     'next/link':{default:()=>null},
     '@/components/app-navigation':{AppNavigation:()=>null}, '@/components/first-visit/money-input':{MoneyInput:()=>null},
     '@/components/i18n/locale-provider':{useI18n:()=>({t:(ko)=>ko,locale:'ko'})},

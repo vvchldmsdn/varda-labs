@@ -9,6 +9,7 @@ const account = { id:accountId, name:'Synthetic', active:true,
   state:{sequence:0,positions:[{assetId,quantity:'10',currency:'USD',costLots:null}],cash:{KRW:'0',USD:'1000'}},
   assets:[{id:assetId,name:'Synthetic',currency:'USD',quantity:'10',ticker:'SYN'}] };
 const ports = {'next/link':{default:()=>null},'@/components/app-navigation':{AppNavigation:()=>null},
+  '@/components/trade-snapshot-status':{TradeSnapshotStatus:()=>null},
   '@/components/onboarding/instrument-search':{InstrumentSearch:()=>null},'@/components/native-trade-fields':{NativeTradeFields:()=>null},
   '@/components/first-visit/money-input':{MoneyInput:()=>null},
   '@/components/i18n/locale-provider':{useI18n:()=>({t:(ko,en)=>en,locale:'en'})},
@@ -49,11 +50,17 @@ function hooks() {
 }
 // Real view event handlers with only browser/network ports substituted. Remote
 // authenticated browser QA separately covers the actual provider/session/writer.
-async function harness(t,offset,{entry='src/components/native-ledger-view.tsx',compact=true,embedded=false,entrySheet,recordLookup=null,trades=[],loseResponse=false,pendingOther=false,otherAccount=false,snapshotAt,postFailure={error:'conflict',status:409}}={}) {
+async function harness(t,offset,{entry='src/components/native-ledger-view.tsx',compact=true,embedded=false,entrySheet,recordLookup=null,trades=[],loseResponse=false,pendingOther=false,pendingResult,otherAccount=false,snapshotAt,postFailure={error:'conflict',status:409}}={}) {
   deviceClock(t,offset);let monotonic=1000,serverNow=SERVER;const sent=[];
   const loadedAccount=snapshotAt?{...account,state:{...account.state,at:snapshotAt}}:account;
   t.mock.method(performance,'now',()=>monotonic);
   const values=new Map();globalValue(t,'localStorage',{getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)});
+  if (pendingResult) {
+    const sessionKey='a'.repeat(64);
+    values.set('cairn:pending-trade:v1:'+sessionKey,JSON.stringify({sessionKey,savedAt:Date.now(),mutation:{
+      accountId,operationId:'77777777-7777-4777-8777-777777777777',expectedSequence:0,event:{type:'buy',assetId,at:'2026-09-26T07:00:00Z',currency:'USD',quantity:'2',price:'100'},
+    }}));
+  }
   if(pendingOther){
     const otherId='33333333-3333-4333-8333-333333333333',sid='a'.repeat(64);
     const draft={at:Date.now(),accountId,kind:'buy',fields:{currency:'USD',assetId,quantity:'2',price:'1',inputMode:'execution',historyMode:'yes',replaces:'old',at:'2026-09-26T07:00:00Z'},suspended:{kind:'buy',fields:{currency:'USD',assetId:'new',name:'New A instrument',ticker:'NEWA',quantity:'0.896567',price:'100',inputMode:'execution',at:'2026-09-26T07:00:00Z'}}};
@@ -63,8 +70,18 @@ async function harness(t,offset,{entry='src/components/native-ledger-view.tsx',c
   }
   globalValue(t,'navigator',{locks:{request:async(_name,callback)=>callback()}});
   t.mock.method(globalThis,'fetch',async(_url,options)=>{
-    if(String(_url).startsWith('/api/portfolio/ledger/records?') && recordLookup) return recordLookup(new URL(_url,'https://local.example'));
-    if(options.method==='POST') {const request=JSON.parse(options.body);sent.push(request);if(pendingOther)return Response.json({status:request.mutation?'created':'committed'});if(loseResponse){if(request.mutation)throw new Error('lost_response');return Response.json({status:'committed'});}return Response.json({error:postFailure.error},{status:postFailure.status});}
+    if (options.method==='POST' && pendingResult) {
+      sent.push(JSON.parse(options.body));return Response.json({status:pendingResult});
+    }
+    if(options.method==='POST'&&JSON.parse(options.body).action==='readRecord'){
+      assert.equal(_url,'/api/portfolio/ledger');
+      const body=JSON.parse(options.body);
+      assert.equal(body.sessionKey,'a'.repeat(64));
+      if (recordLookup) return recordLookup(body);
+      const id=body.recordId;
+      return Response.json({...trades.find(row=>row.id===id),sessionKey:'a'.repeat(64)});
+    }
+    if(options.method==='POST') {const request=JSON.parse(options.body);sent.push(request);if(pendingOther)return Response.json({status:request.mutation?'created':'committed'});if(loseResponse){if(request.mutation)throw new Error('lost_response');return Response.json({status:'committed'});}return Response.json({error:postFailure.error,issue:postFailure.issue},{status:postFailure.status});}
     return Response.json({serverNow,sessionKey:'a'.repeat(64),accounts:pendingOther||otherAccount?[loadedAccount,{...account,id:"33333333-3333-4333-8333-333333333333",assets:[],state:{...account.state,positions:[]}}]:[loadedAccount],canWrite:true,ordering:[],trades});
   });
   const h=hooks();const [view]=await importUiWithPorts([entry],{...ports,react:h.react});
@@ -76,6 +93,13 @@ async function harness(t,offset,{entry='src/components/native-ledger-view.tsx',c
     submit:async(controls=[])=>{render().find(e=>e.type==='form').props.onSubmit({preventDefault(){},currentTarget:{elements:controls}});await new Promise(resolve=>setImmediate(resolve));}};
 }
 
+for (const pendingResult of ['committed','cancelled']) it('compact reload after '+pendingResult+' recovery starts a date-only draft',async t=>{
+  const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',pendingResult,entrySheet:{current:{acceptsSubmission:()=>true}}});
+  assert.equal(h.sent.length,1);assert.equal(h.sent[0].mutation,undefined);
+  assert.equal(h.render().find(row=>row.props?.name==='tradeDate').props.value,'2026-09-27');
+  assert.equal(h.findTime(),undefined);
+});
+
 it('mobile trade entry reviews the exact amount before invoking the existing writer, and never sends while closing',async t=>{
   let open=true;
   const entrySheet={current:{acceptsSubmission:()=>open}};
@@ -83,10 +107,7 @@ it('mobile trade entry reviews the exact amount before invoking the existing wri
   const trade=()=>h.render().find(e=>typeof e.props?.edit==='function');
   assert.equal(trade().props.fields.timePrecision,'date_only');
   assert.equal(trade().props.fields.tradeDate,'2026-09-27');
-  await h.submit();
-  assert.equal(h.sent.length,0,'a future service-day midpoint must never be posted');
-  assert.ok(!h.render().some(e=>e.props?.['data-entry-review']!==undefined));
-  trade().props.edit('tradeDate','2026-09-26');
+  assert.ok(!h.render().some(e=>e.type==='p' && /7 pm KST/.test(e.props.children)), '07:00 KST already started this service day');
   await h.submit();
   assert.equal(h.sent.length,0);
   assert.ok(h.render().some(e=>e.props?.['data-entry-review']!==undefined));
@@ -98,28 +119,28 @@ it('mobile trade entry reviews the exact amount before invoking the existing wri
   assert.equal(h.sent.length,1);
   assert.equal(h.sent[0].mutation.event.quantity,'1');
   assert.equal(h.sent[0].mutation.event.price,'100');
-  assert.equal(h.sent[0].mutation.event.dateEvidence.reportedDate,'2026-09-26');
+  assert.equal(h.sent[0].mutation.event.dateEvidence.reportedDate,'2026-09-27');
 });
 
-it('embedded ledger links retain the exact-time default for same-day transactions', async t => {
+it('embedded ledger links use date-only evidence by default for same-day transactions', async t => {
   const h = await harness(t, 0, {entry:'src/components/cairn-v2/reused/native-ledger-view.tsx', compact:false, embedded:true});
-  assert.equal(new Date(h.findTime().props.value).toISOString(), SERVER);
+  assert.equal(h.findTime(),undefined);
   await h.submit();
   assert.equal(h.sent.length, 1);
-  assert.equal(h.sent[0].mutation.event.at, SERVER);
-  assert.equal(h.sent[0].mutation.event.dateEvidence, undefined);
+  assert.equal(h.sent[0].mutation.event.dateEvidence.reportedDate,'2026-09-27');
 });
 
 for(const offset of [60_000,-60_000]) it(`uses server-backed defaults and validation when the device is ${offset>0?'ahead':'behind'} by one minute`,async t=>{
   const h=await harness(t,offset);
-  assert.equal(new Date(h.findTime().props.value).toISOString(),SERVER);
+  assert.equal(h.render().find(e=>typeof e.props?.edit==='function').props.fields.tradeDate,'2026-09-27');
   await h.submit();
   assert.equal(h.sent.length,1,'the client must dispatch despite its wall-clock difference');
-  assert.equal(h.sent[0].mutation.event.at,SERVER);
+  assert.equal(h.sent[0].mutation.event.dateEvidence.reportedDate,'2026-09-27');
 });
 
 it('retains a manually entered time through server resync and conflict retry',async t=>{
   const h=await harness(t,-60_000),manual='2026-09-27T07:16:40.123Z';
+  h.render().find(e=>typeof e.props?.edit==='function').props.edit('timePrecision','exact');
   const local=nativeLedgerLocalTime(Date.parse(manual));
   h.findTime().props.onChange(local);
   await h.submit();h.advance();
@@ -138,10 +159,10 @@ it('minute/date edits preserve retained event seconds and milliseconds',()=>{
   assert.equal(updateNativeLedgerLocalMinute('2026-09-28T11:19:18.123',''),'2026-09-28T11:19:18.123');
 });
 
-it('mobile trade review reopens the original fields when the ledger requires historical confirmation', async t => {
+it('mobile trade review reopens the original fields when the ledger requires explicit same-day order', async t => {
   const entrySheet = { current: { acceptsSubmission: () => true } };
   const h = await harness(t, 0, { entry: 'src/components/cairn-v2/reused/native-ledger-view.tsx', entrySheet,
-    postFailure: { error: 'event_precedes_recorded_snapshot', status: 409 } });
+    postFailure: { error: 'historical_order_required', status: 400,issue:{preceding:[{id:accountId,label:'Previous transaction'}]} } });
   h.render().find(element => typeof element.props?.edit === 'function').props.edit('tradeDate','2026-09-26');
   const review = () => h.render().some(element => element.props?.['data-entry-review'] !== undefined);
   await h.submit();
@@ -150,11 +171,14 @@ it('mobile trade review reopens the original fields when the ledger requires his
   await h.submit();
   assert.equal(h.sent.length, 1);
   const fields = h.render().find(element => typeof element.props?.edit === 'function').props.fields;
-  assert.equal(fields.historyMode, 'yes');
+  assert.equal(fields.historyMode, undefined);
   assert.equal(fields.quantity, '1');
-  assert.equal(review(), false, 'show the required opening-balance confirmation with the retained draft');
+  assert.equal(review(), false, 'show the required order with the retained draft');
+  h.render().find(element => typeof element.props?.edit === 'function').props.edit('afterEventId',accountId);
   await h.submit();
-  assert.equal(h.sent.length, 1, 'never retry without the required confirmation');
+  assert.equal(h.sent.length, 1, 'review the selected predecessor before sending');
+  await h.submit();
+  assert.equal(h.sent[1].mutation.history.afterEventId,accountId);
 });
 
 function text(node) {if(node==null||typeof node==='boolean')return '';if(typeof node!=='object')return String(node);return Array.isArray(node)?node.map(text).join(''):text(node.props?.children);}
@@ -211,15 +235,13 @@ for (const entry of ['src/components/native-ledger-view.tsx','src/components/cai
   const input=()=>h.render().find(e=>typeof e.props?.edit==='function');
   input().props.edit('quantity','0.896567');input().props.edit('price','701.263896');input().props.edit('memo','new draft');
   const before={...input().props.fields};
-  input().props.edit('historyMode','yes');
-  const selector=()=>h.render().find(e=>e.type==='select'&&elements(e).some(child=>child.type==='option'&&child.props.value===id));
-  selector().props.onChange({target:{value:id}});
+  await h.render().find(e=>typeof e.props?.onEdit==='function').props.onEdit(id,accountId);
   assert.equal(input().props.fields.quantity,'2');assert.equal(input().props.fields.memo,'old trade');
   assert.equal(input().props.fields.notInOpening,'');
-  selector().props.onChange({target:{value:''}});
+  h.render().find(e=>e.props?.children==='Cancel').props.onClick();
   assert.equal(input().props.fields.quantity,before.quantity);assert.equal(input().props.fields.price,before.price);assert.equal(input().props.fields.memo,before.memo);
   assert.equal(input().props.fields.replaces,undefined);assert.equal(input().props.fields.notInOpening,undefined);
-  input().props.edit('historyMode','');await h.submit();
+  await h.submit();
   assert.equal(h.sent.length,1);assert.equal(h.sent[0].mutation.history,undefined);assert.equal(h.sent[0].mutation.event.quantity,'0.896567');assert.equal(h.sent[0].mutation.event.memo,'new draft');
 });
 
@@ -227,13 +249,11 @@ for(const entry of ['src/components/native-ledger-view.tsx','src/components/cair
  const id='22222222-2222-4222-8222-222222222222',event={type:'buy',assetId,quantity:'2',currency:'USD',executionUnitPrice:{amount:'1',currency:'USD'},settlementStatus:'unconfirmed',memo:'old trade',at:'2026-09-26T07:00:00Z'};
  const h=await harness(t,0,{entry,compact:false,trades:[{id,accountId,event}],loseResponse:true});
  const input=()=>h.render().find(e=>typeof e.props?.edit==='function');
- for(const [key,value] of Object.entries({quantity:'0.896567',price:'701.263896',memo:'new draft',historyMode:'yes'}))input().props.edit(key,value);
- h.render().find(e=>e.type==='select'&&elements(e).some(child=>child.type==='option'&&child.props.value===id)).props.onChange({target:{value:id}});
+ for(const [key,value] of Object.entries({quantity:'0.896567',price:'701.263896',memo:'new draft'}))input().props.edit(key,value);
+ await h.render().find(e=>typeof e.props?.onEdit==='function').props.onEdit(id,accountId);
  input().props.edit('notInOpening','yes');input().props.edit('reason','correction');
- if (entry.includes('reused/')) {
-   input().props.edit('memo','Corrected memo'); await h.submit();
-   assert.equal(h.sent.length,0); assert.match(text(h.render()),/Before → After/);
- }
+ input().props.edit('memo','Corrected memo'); await h.submit();
+ assert.equal(h.sent.length,0); assert.match(text(h.render()),/Before → After/);
  await h.submit();await h.submit();assert.equal(h.sent.length,2);assert.equal(h.sent[1].mutation,undefined);
  assert.equal(input().props.fields.quantity,'0.896567');assert.equal(input().props.fields.memo,'new draft');assert.equal(input().props.fields.replaces,undefined);
 });
@@ -264,14 +284,14 @@ for(const entry of ['src/components/native-ledger-view.tsx','src/components/cair
  assert.ok(h.sent.every(row=>!row.mutation),'recovery may look up a pending request, never create a new transaction');
 });
 
-for(const [surface,view] of [['original',ui],['beta',betaUi]]) it(surface+' rejects new trades before the recorded snapshot and requires historical confirmation without changing execution evidence',()=>{
+for(const [surface,view] of [['original',ui],['beta',betaUi]]) it(surface+' dispatches past trades to automatic replay without changing execution evidence',()=>{
  const snapshotAt='2026-09-27T07:16:40.000Z',previous='2026-09-27T07:16:39.999Z';
  const scopedAccount={...account,state:{...account.state,at:snapshotAt}};
  const fields={at:previous,assetId,quantity:'0.896567',price:'701.263896',inputMode:'execution',currency:'USD',memo:'Verified execution'};
  const make=(kind,patch={})=>view.buildNativeLedgerMutation({account:scopedAccount,kind,fields:{...fields,...patch},lots:[],operationId:accountId,newAssetId:assetId,confirmed:false,nowMs:serverMs});
  for(const kind of ['buy','sell']){
-  assert.throws(()=>make(kind),/event_precedes_recorded_snapshot/);
-  assert.throws(()=>make(kind,{timePrecision:'date_only',tradeDate:'2026-09-26'}),/event_precedes_recorded_snapshot/);
+  assert.equal(make(kind).event.at,previous);
+  assert.equal(make(kind,{timePrecision:'date_only',tradeDate:'2026-09-26'}).event.dateEvidence.reportedDate,'2026-09-26');
   assert.equal(make(kind,{at:snapshotAt}).event.at,snapshotAt,'the snapshot boundary itself remains allowed');
   assert.equal(make(kind,{at:SERVER}).event.at,SERVER);
   assert.throws(()=>make(kind,{historyMode:'yes',notInOpening:''}),/opening_confirmation_required/);
@@ -282,26 +302,16 @@ for(const [surface,view] of [['original',ui],['beta',betaUi]]) it(surface+' reje
  }
 });
 
-for(const entry of ['src/components/native-ledger-view.tsx','src/components/cairn-v2/reused/native-ledger-view.tsx'])it(entry+' preserves the full trade draft and opens historical confirmation before dispatching a past execution',async t=>{
+for(const entry of ['src/components/native-ledger-view.tsx','src/components/cairn-v2/reused/native-ledger-view.tsx'])it(entry+' preserves the full trade draft and asks the server to replay a past execution',async t=>{
  const h=await harness(t,0,{entry,snapshotAt:SERVER});
  const input=()=>h.render().find(e=>typeof e.props?.edit==='function');
  const manual=nativeLedgerLocalTime(Date.parse('2026-09-26T07:15:00.123Z'));
- for(const [key,value] of Object.entries({at:manual,timePrecision:'exact',quantity:'0.896567',price:'701.263896',memo:'Keep this draft',notInOpening:'yes',reason:'Old confirmation'}))input().props.edit(key,value);
+ for(const [key,value] of Object.entries({timePrecision:'exact',at:manual,quantity:'0.896567',price:'701.263896',memo:'Keep this draft'}))input().props.edit(key,value);
  const before={...input().props.fields};
  await h.submit();
- assert.equal(h.sent.length,0,'a past execution must not be sent as a new current-state mutation');
- const after=input().props.fields;
- for(const [key,value] of Object.entries(before))if(!['historyMode','notInOpening','reason'].includes(key))assert.equal(after[key],value,key+' must remain unchanged');
- assert.equal(after.historyMode,'yes');assert.equal(after.notInOpening,'');
- assert.equal(after.reason,'Add a missing trade from a photo or manual input');
- const disclosure=h.render().find(e=>e.type==='details'&&elements(e).some(child=>child.type==='summary'&&text(child)==='Historical trade entry / correction'));
- assert.equal(disclosure.props.open,true);
- assert.match(text(h.render()),entry.includes("reused/") ? /Your input is retained/ : /Choose historical trade entry to recalculate/);
- await h.submit();assert.equal(h.sent.length,0,'the fresh opening-balance confirmation cannot be skipped');
- assert.equal(input().props.fields.quantity,'0.896567');assert.equal(input().props.fields.memo,'Keep this draft');
- input().props.edit('notInOpening','yes');await h.submit();
+ assert.deepEqual(input().props.fields,before,'a sequence conflict must retain the past execution draft');
  assert.equal(h.sent.length,1);assert.equal(h.sent[0].mutation.event.at,new Date(manual).toISOString());
- assert.equal(h.sent[0].mutation.event.quantity,'0.896567');assert.equal(h.sent[0].mutation.history.notInOpening,true);
+ assert.equal(h.sent[0].mutation.event.quantity,'0.896567');assert.equal(h.sent[0].mutation.history,undefined);
 });
 
 for(const entry of ['src/components/native-ledger-view.tsx','src/components/cairn-v2/reused/native-ledger-view.tsx'])it(entry+' does not rewrite an unresolved dispatched operation into a historical trade',async t=>{
@@ -309,7 +319,7 @@ for(const entry of ['src/components/native-ledger-view.tsx','src/components/cair
  const input=()=>h.render().find(e=>typeof e.props?.edit==='function');
  input().props.edit('memo','Uncertain original request');
  const before={...input().props.fields};await h.submit();
- assert.equal(h.sent.length,1);assert.equal(h.sent[0].mutation.event.at,SERVER);
+ assert.equal(h.sent.length,1);assert.equal(h.sent[0].mutation.event.dateEvidence.reportedDate,'2026-09-27');
  assert.deepEqual(input().props.fields,before,'pending evidence must stay exactly as dispatched');
  assert.equal(input().props.fields.historyMode,undefined);
  assert.match(text(h.render()),/The save result is uncertain/);
@@ -371,7 +381,7 @@ it('beta journal edits a scoped original outside the latest trades, compares exa
   const id='22222222-2222-4222-8222-222222222222',sessionKey='a'.repeat(64);
   const event={type:'buy',assetId,quantity:'0.896567',currency:'USD',executionUnitPrice:{amount:'701.263896',currency:'USD'},orderUnitPrice:{amount:'702.12345',currency:'USD'},fee:{amount:'0',currency:'KRW'},settlementStatus:'unconfirmed',memo:'original',at:'2026-09-26T07:00:00.321Z'};
   const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',compact:false,embedded:true,loseResponse:true,recordLookup:url=>{
-    assert.equal(url.searchParams.get('recordId'),id);assert.equal(url.searchParams.get('accountId'),accountId);
+    assert.equal(url.recordId,id);assert.equal(url.accountId,accountId);
     return Response.json({id,accountId,sessionKey,event});
   }});
   const input=()=>h.render().find(el=>typeof el.props?.edit==='function');

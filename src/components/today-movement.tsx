@@ -1,5 +1,6 @@
 
 import { instrumentLabel } from "@/lib/instrument-display";
+import { TradeSnapshotStatus } from "@/components/trade-snapshot-status";
 import { snapshotProgressMessage, type SnapshotProgress } from "@/lib/snapshots/progress";
 
 import { T } from "@/components/i18n/localized-text";
@@ -56,12 +57,13 @@ import { InfoDisclosure, PageTitle as CairnPageTitle, SectionTitle as CairnSecti
 export function TodayMovement({
   data,
   designPreview = false,
-  snapshotProgress = "unknown",
+  snapshotProgress = "unknown", initialProgress,
   detailQuery = { holdingAccount: null, ticker: null, market: null },
 }: {
   data: DashboardData;
   designPreview?: boolean;
   snapshotProgress?: SnapshotProgress;
+  initialProgress?: Awaited<ReturnType<typeof import("@/db/queries/snapshot-progress").readOwnedSnapshotProgress>>;
   detailQuery?: TodayHoldingDetailQuery;
 }) {
   const movement = data.todayMovement;
@@ -116,6 +118,7 @@ export function TodayMovement({
       />
 
       <div className="varda-content varda-presentation-content varda-stage-content">
+        <TradeSnapshotStatus scope={data.selectedScope.key} initial={initialProgress}/>
         <div className={`${styles.stage} ${guided.page}`}>
           <header className={styles.stageHeader}>
             <CairnPageTitle id="today-movement-title" className={styles.stageTitle}><T ko="오늘의 움직임" en="What moved today"/></CairnPageTitle>
@@ -150,7 +153,7 @@ export function TodayMovement({
           <div className={styles.stageNote}>
           {!movement.ready ? (
             <div className={`${styles.stageWarning} text-[var(--warning)]`}>
-              <p className="text-sm font-medium">{baselineIsDelayed ? <T {...baselineMessage} /> : <T ko={reasonLabel(movement.reason)} en={translateHomeHistory(reasonLabel(movement.reason))}/>}</p>
+              <p className="text-sm font-medium">{baselineIsDelayed && snapshotProgress!=="completed" ? <T {...baselineMessage} /> : <T ko={reasonLabel(movement.reason)} en={translateHomeHistory(reasonLabel(movement.reason))}/>}</p>
               <p className="mt-2 text-xs leading-5"><T ko={baselineIsDelayed ? "현재 평가액은 최신 시세로 표시합니다." : "현재가와 기준 스냅샷이 연결되기 전에는 값을 추정하지 않습니다."} en={baselineIsDelayed ? "Current value still uses the latest prices." : "Values are not estimated until current prices can be matched to the baseline snapshot."}/></p>
               {baselineIsDelayed ? <p><T ko="마지막 기준일" en="Last baseline"/> {formatDate(data.movementBaselineDate)}</p> : null}
             </div>

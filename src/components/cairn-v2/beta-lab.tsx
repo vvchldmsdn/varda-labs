@@ -53,8 +53,14 @@ export function BetaLab({read}:{read:LabRead}){
    <CairnButton variant="primary" className={styles.primary} type="submit" disabled={pending}>{pending?'비교 확인 중…':'과거 비교 실행'}</CairnButton>
    <CairnButton variant="secondary" type="button" disabled={pending} onClick={()=>{nav({...p,start:undefined,end:undefined,run:undefined})}}>기본 기간 선택</CairnButton>
   </CairnForm>
-  <p className={styles.note}>날짜를 비우면 비교 가능한 기본 기간을 사용해요.</p></details></ResearchDisclosure>
+  <p className={styles.note}>날짜를 비우면 저장 기록 전체와 비교 가능한 최근 구간을 각각 표시해요.</p></details></ResearchDisclosure>
+  {!dirty && !model && visible.personalHistory && <PersonalHistoryPanel history={visible.personalHistory}/>}
+  {model?.personalHistory && <PersonalHistoryPanel history={model.personalHistory} comparison={ready ? periodLabel : undefined}
+    returns={ready && c?.returns?.status==="ready" ? periodLabel : undefined}/>}
   {model?.defaultContext && <LabDefaultNote context={model.defaultContext} period={model.period} />}
+  {!dirty && !ready && !model?.defaultContext && c?.blockers.some(reason =>
+    reason === 'flow_schedule_blocked' || reason === 'pending_flows_at_window_end') &&
+    <LabScheduleNote explicit={!!p.start} />}
   {(dirty||visible.state!=="ready")&&(visible.state==="loading" ? <ResearchPending message="과거 비교를 불러오고 있어요…" /> :
     <CairnStatus as="p" role="status" className={styles.status}>{dirty?'새 기간으로 비교해 주세요.':visible.message}</CairnStatus>)}
 
@@ -62,7 +68,7 @@ export function BetaLab({read}:{read:LabRead}){
   {crudAvailable&&!dirty&&visible.state!=='loading'&&visible.state!=='idle'&&!ready&&!model?.tradeEvidence?.blocked.length&&<RecoveryNotice source="current" beta scope={context.scope} reasons={c?.blockers} kind={!model?'retry':undefined} draft={{start:values.start,end:values.end}} />}
   {crudAvailable && !ready && visible === read && !['loading','unauthorized','invalid'].includes(visible.state) && <HoldingAnalysisRecovery key={`${context.scope}:${read.readReceipt}:${read.readEpoch}`} scope={context.scope} />}
   {model&&<>
-   {ready&&c?.rows.length?<LabComparisonResult key={key} rows={c.rows} />:model.observedHistory.segments.length>0?<div className={`${styles.chart} ${styles.observedChart}`} tabIndex={0} role="region" aria-label="분절된 저장 관측 이력"><ObservedHistoryChart segments={model.observedHistory.segments}/></div>:<p className={styles.empty}>비교할 평가 기록이 아직 없어요.</p>}
+   {ready&&c?.rows.length?<LabComparisonResult key={key} rows={c.rows} />:model.observedHistory.segments.length>0?<div className={`${styles.chart} ${styles.observedChart}`} tabIndex={0} role="region" aria-label="분절된 저장 관측 이력"><ObservedHistoryChart segments={model.observedHistory.segments}/></div>:<p className={styles.empty}>전략 비교에 사용할 평가 기록이 부족해요.</p>}
 
    <ResearchDisclosure title="차이와 매매 일정" sheetTitle="두 선택의 기록" caption={latest ? compactMoney(-latest.differenceKrw,true) : "두 선택의 기록"}>
    {mobile && latest && <div className={research.pastResult}>
@@ -77,7 +83,7 @@ export function BetaLab({read}:{read:LabRead}){
     <div><dt>요청 기간</dt><dd className={styles.dateRange}><span>{model.period.requestedStartServiceDate??'기본'}</span> ~ <span>{model.period.requestedEndServiceDate??'기본'}</span></dd></div>
     <div><dt>{model.tradeEvidence?.blocked.length?'검토 기간':'허용 기간'}</dt><dd className={styles.dateRange}><span>{model.period.selectedStartServiceDate??(ready?c?.summary?.startServiceDate:null)??'—'}</span> ~ <span>{model.period.selectedEndServiceDate??(ready?c?.summary?.endServiceDate:null)??'—'}</span></dd></div>
     <div><dt>포함 범위</dt><dd>{scopeLabel} · {model.scopeEvidence.includedAccountCodes.length}계좌</dd></div>
-    <div><dt>관측 기록</dt><dd>{model.observedHistory.coverage.admittedDateCount}일 · 제외 {model.observedHistory.coverage.skippedDateCount}일</dd></div>
+    <div><dt>전략 비교 관측</dt><dd>{model.observedHistory.coverage.admittedDateCount}일 · 제외 {model.observedHistory.coverage.skippedDateCount}일</dd></div>
    </dl></details>
    {(model.observedHistory.status!=='ready'||!ready)&&<div className={styles.caution} role="note"><strong>일부 기록은 비교할 수 없어요</strong><p>확인된 구간만 표시합니다.</p>{model.period.reason&&<p>{labPeriodReason(model.period.reason)}</p>}{!!c?.blockers.length&&<ul>{c.blockers.map(b=><li key={b}>{labBlockerLabel(b)}</li>)}</ul>}</div>}
 
@@ -87,6 +93,8 @@ export function BetaLab({read}:{read:LabRead}){
    <p className={styles.note}>가격 기준 {c?.scenario.priceBasis==='kis_raw_close'?'KIS 원종가 · 총수익 아님':c?.scenario.priceBasis==='provider_adjusted_close'?'제공자 조정종가 · 배당·비용 별도 미관측':'근거 없음'} · 현금 제외 투자경로 · 수수료·세금·주문 실행 가능성 미평가.</p>
    {!!c&&(c.coverage.pendingAtEndRows>0||c.coverage.delayedExecutionRows>0)&&<p className={styles.caution}>지연 실행 {c.coverage.delayedExecutionRows}건 · 기간 말 보류 {c.coverage.pendingAtEndRows}건 · 비교일과 가격 관측일은 근거 표에서 구분합니다.</p>}
    <details className={styles.evidence}><summary>관측·가격·자금 근거</summary>
+    {ready && c?.returns?.blockers.some(reason => reason === 'cash_evidence_unavailable') &&
+      <LabCashNote />}
     {!!model.tradeEvidence?.valued.recorded_krw && <p>원화 거래금액이 기록된 매매 {model.tradeEvidence.valued.recorded_krw}건</p>}
     <p>포함 계좌 코드 {model.scopeEvidence.includedAccountCodes.join(', ')||'없음'} · 원본 계산 축 {model.scopeEvidence.engineAccount}</p>
     <p>관측 상태 {model.observedHistory.status} · {model.tradeEvidence?.blocked.length?'비교 상태':'원본 비교 상태'} {c?.status} · 기간 상태 {model.period.status} · 제외 조정 {model.fount.status}</p>
@@ -125,11 +133,36 @@ function LabTradeNotice({ evidence, onRun }: {
  </section>;
 }
 
-function LabDefaultNote({ context, period }: { context: NonNullable<LabModel['defaultContext']>; period: LabModel['period'] }) {
+function LabCashNote() {
+ const {t}=useI18n();
+ return <p>{t('현금 잔액을 확인하지 못한 계좌가 있어 수익률은 표시하지 않습니다. 차트는 현금을 제외한 보유 종목 평가액입니다.',
+    'Some cash balances are unconfirmed. The chart shows invested holdings excluding cash. Returns are unavailable.')}</p>;
+}
+
+function LabScheduleNote({explicit}: {explicit: boolean}) {
  const {t}=useI18n();
  return <p className={styles.note}>
+   {t('비교 종가와 매매 일정을 맞출 수 없어요.', 'Trade dates could not be matched to comparison closes.')}
+   {' '}{explicit ? t('기본 기간을 선택한 뒤 다시 실행해 보세요.', 'Try running again with the default period.')
+     : t('다른 기간을 지정하거나 종가 갱신 후 다시 실행해 보세요.', 'Try different dates or run again after closing prices update.')}
+ </p>;
+}
+
+function LabDefaultNote({ context, period }: { context: NonNullable<LabModel['defaultContext']>; period: LabModel['period'] }) {
+ const {t}=useI18n();
+ if (context.reasons.some(reason => reason === 'snapshot_gap' || reason === 'close_pending')) {
+   return <p className={styles.note}>
+     {context.reasons.map(reason => reason === 'snapshot_gap'
+       ? t('계좌별 평가 기록이 빠진 날이 있어요.', 'Some account valuations are missing.')
+       : reason === 'close_pending'
+         ? t('최근 매매를 반영할 비교 종가를 기다리고 있어요.', 'A comparison close for recent trades is pending.')
+         : tradeReasonLabel(reason,t)).join(' ')}
+     {' '}{t('기본 비교 기간', 'Default comparison period')} {period.selectedStartServiceDate} ~ {period.selectedEndServiceDate}
+   </p>;
+ }
+ return <p className={styles.note}>
    {t('기본 구간', 'Default window')} {context.originalStart} ~ {context.originalEnd}
-   {' · '}{context.lastBlockedDate} {context.reasons.map(reason=>tradeReasonLabel(reason,t)).join(' / ')}.
+   {' · '}{context.lastBlockedDate} {context.reasons.map(reason=>reason === 'snapshot_gap'||reason === 'close_pending' ? '' : tradeReasonLabel(reason,t)).join(' / ')}.
    {' '}{t('비교에 사용한 관측 구간', 'Observed window used for comparison')} {period.selectedStartServiceDate} ~ {period.selectedEndServiceDate}.
  </p>;
 }
@@ -141,4 +174,36 @@ function tradeReasonLabel(reason: NonNullable<LabModel['tradeEvidence']>['blocke
    unsupported: t('거래 내용을 비교에 반영할 근거 부족', 'Insufficient evidence to include this entry in the comparison'),
  };
  return labels[reason];
+}
+
+function PersonalHistoryPanel({history,comparison,returns}:{
+ history:import("@/lib/investment-lab-personal-history").PersonalHistory;comparison?:string;returns?:string;
+}) {
+ const points=history.points.filter(p=>p.components.length);
+ const performance=points.filter(p=>p.components.some(c=>c.returnPct!==null));
+ const daily=points.filter(p=>p.components.some(c=>c.dailyReturnPct!==null));
+ const span=(items:typeof points)=>items.length ? [items[0].date,items.at(-1)!.date].join(" ~ ")+" · "+items.length+"일" : "근거 없음";
+ return <details className={styles.period}>
+   <summary>저장된 평가 기록 · {points.length}일</summary>
+   <p>현금 제외 · 원화 · 오전 7시 마감일 기준</p>
+   <p>계좌별 평가액 {span(points)}</p>
+   <p>저장 누적 수익률 {span(performance)}</p>
+   <p>저장 일간 수익률 {span(daily)}</p>
+   <p>수익률 재계산 {returns ?? "거래·현금 근거 확인 필요"}</p>
+   <p>전략 비교 {comparison ?? "비교 근거 부족"}</p>
+   {history.excludedDays>0 && <p>전체 합계 보류 {history.excludedDays}일 · {history.reasons.join(" / ")}</p>}
+   <p>저장 수익률은 계좌별 검토 구간 기준입니다. 구간 사이의 공백은 연결하지 않습니다.</p>
+   <div className={styles.tableScroll} tabIndex={0} role="region" aria-label="저장된 계좌별 평가와 수익률" style={{maxHeight:"22rem",overflow:"auto"}}>
+     <table><thead><tr><th>마감일</th><th>범위 합계</th><th>계좌별 평가액 · 저장 수익률</th></tr></thead>
+       <tbody>{[...history.points].reverse().map(point=><tr key={point.date}>
+        <td>{point.date}</td><td>{point.valueKrw?.toLocaleString("ko-KR",{maximumFractionDigits:0}) ?? "미확인"}</td>
+        <td>{point.components.map(c=><details key={c.account}>
+         <summary>{c.account} · {c.valueKrw.toLocaleString("ko-KR",{maximumFractionDigits:0})}원 · {c.returnPct!==null ? "누적 "+c.returnPct.toFixed(2)+"%" : c.dailyReturnPct!==null ? "일간 "+c.dailyReturnPct.toFixed(2)+"%" : "수익률 미확인"}{c.estimated ? " · 추정" : ""}</summary>
+         <p>{c.source} · {c.ruleVersion}</p>
+         {c.dailyReturnPct!==null && <p>{c.segment && "성과 시작일 "+c.segment+" · "}{c.basis==="portfolio_including_cash" ? "현금 포함" : "현금 제외"} 일간 {c.dailyReturnPct===null ? "미확인" : c.dailyReturnPct.toFixed(2)+"%"}</p>}
+         {c.exclusions.length>0 && <p>제외 {c.exclusions.join(", ")}</p>}
+        </details>)}</td>
+       </tr>)}</tbody></table>
+   </div>
+ </details>;
 }

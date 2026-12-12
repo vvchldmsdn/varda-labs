@@ -505,6 +505,20 @@
       "when": 1795910400000,
       "tag": "0071_contribution_buy_holds",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1795996800000,
+      "tag": "0072_native_trade_commands",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1796083200000,
+      "tag": "0073_holdings_cutoff_boundary",
+      "breakpoints": true
     }
   ]
 }

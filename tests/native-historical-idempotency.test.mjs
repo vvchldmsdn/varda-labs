@@ -26,7 +26,7 @@ it('historical retry resolves an operation committed between preflight and repla
         const rows=[];for(const q of commands)rows.push((await tx.query(q.text,q.params)).rows);return rows;
       });
     }};
-    const [ledger]=await importWithPorts(['src/db/queries/native-portfolio-ledger.ts'],{'@/db/tenant-client':{getTenantSqlClient:()=>transport}});
+    const [ledger,records]=await importWithPorts(['src/db/queries/native-portfolio-ledger.ts','src/db/queries/native-ledger-records.ts'],{'@/db/tenant-client':{getTenantSqlClient:()=>transport}});
     const tenant={ownerUserId:owner,role:'user'},write=input=>ledger.writeNativeMutation(tenant,input);
     assert.equal((await write({operationId:randomUUID(),accountId:account,expectedSequence:null,opening:{at:'2026-08-01T00:00:00Z',cash:{KRW:'0',USD:'1000'},positions:[{assetId:asset,currency:'USD',quantity:'10',costLots:null}]}})).status,'created');
     assert.equal((await write({operationId:randomUUID(),accountId:account,expectedSequence:0,event:{type:'sell',at:'2026-08-03T00:00:00Z',assetId:asset,currency:'USD',quantity:'3',settlement:{currency:'USD',amount:'330'},fee:{currency:'USD',amount:'0'},tax:{currency:'USD',amount:'0'}}})).status,'created');
@@ -43,5 +43,43 @@ it('historical retry resolves an operation committed between preflight and repla
     assert.equal(value.accounts[0].state.cash.USD,'1130');
     assert.equal((await pg.query('select count(*)::int n from native_ledger_revisions where account_id=$1',[account])).rows[0].n,1);
     assert.equal((await pg.query('select count(*)::int n from event_ledger_entries where native_operation_id=$1',[request.operationId])).rows[0].n,1);
+    // The initial ten shares fall short of the second sale if this purchase
+    // is deleted or reduced. The first sale remains possible in either case.
+    const sale={operationId:randomUUID(),accountId:account,expectedSequence:2,
+      event:{type:'sell',at:'2026-08-04T00:00:00Z',assetId:asset,currency:'USD',quantity:'9',settlement:{currency:'USD',amount:'990'}}};
+    assert.equal((await write(sale)).status,'created');
+    const snapshot=()=>ledger.readNativeLedger(tenant,account);
+    const before=await snapshot(),saleRow=before.entries.find(row=>row.operationId===sale.operationId);
+    const erase=(replaces,expectedSequence)=>({operationId:randomUUID(),accountId:account,expectedSequence,
+      history:{replaces,notInOpening:true,reason:'Invalid entry',void:true}});
+    for(const input of [erase(request.operationId,3),{...request,expectedSequence:3,operationId:randomUUID(),
+      event:{...request.event,quantity:'1'},history:{...request.history,replaces:request.operationId}}]){
+      const result=await write(input);
+      assert.equal(result.reason,'insufficient_quantity');
+      assert.deepEqual(result.issue,{id:saleRow.id,date:'2026-08-04',type:'sell',assetId:asset,quantity:'9'});
+      assert.deepEqual(await snapshot(),before);
+    }
+    const voidSale=erase(saleRow.id,3);
+    assert.equal((await write(voidSale)).status,'created');
+    assert.equal((await write(voidSale)).status,'existing');
+    assert.equal((await write(erase(saleRow.id,4))).status,'conflict');
+    assert.deepEqual(await records.readNativeTradeSuccessor(tenant,account,saleRow.id),{voided:true});
+    assert.equal(await records.readNativeTradeForCorrection(tenant,account,saleRow.id),null);
+    assert.equal((await pg.query('select count(*)::int n from event_ledger_entries where id=$1',[saleRow.id])).rows[0].n,1);
+    assert.equal((await snapshot()).accounts[0].state.cash.USD,'1130');
+    const revised={...request,expectedSequence:4,operationId:randomUUID(),event:{...request.event,memo:'corrected'},
+      history:{...request.history,replaces:request.operationId}};
+    assert.equal((await write(revised)).status,'created');
+    assert.equal((await write(erase(request.operationId,5))).status,'conflict');
+    assert.equal((await records.readNativeTradeSuccessor(tenant,account,request.operationId)).id,revised.operationId);
+    assert.equal((await write(erase(revised.operationId,5))).status,'created');
+    assert.deepEqual(await records.readNativeTradeSuccessor(tenant,account,request.operationId),{voided:true});
+    const lastSale=(await snapshot()).entries.find(row=>row.data.event.type==='sell');
+    assert.equal((await write(erase(lastSale.id,6))).status,'created');
+    const opening=await snapshot();
+    assert.equal(opening.entries.length,1);assert.equal(opening.entries[0].data.state.sequence,0);
+    assert.equal(opening.accounts[0].state.sequence,7);assert.equal(opening.accounts[0].state.cash.USD,'1000');
+    assert.equal(opening.accounts[0].state.positions[0].quantity,'10');
+    assert.equal((await write({...sale,operationId:randomUUID(),expectedSequence:7})).status,'created');
   } finally {await pg.close();}
 });

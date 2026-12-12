@@ -1,4 +1,5 @@
 "use client";
+import { TradeSnapshotStatus } from "@/components/trade-snapshot-status";
 import { Check, Moon, Sun } from "lucide-react";
 import { T } from "@/components/i18n/localized-text";
 import { useHomeTheme } from "./use-home-theme";
@@ -190,6 +191,8 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
         <summary>{presentation?.menuLabel ?? '작업 메뉴'}<span aria-hidden>⌄</span></summary>
         <nav aria-label={presentation?.menuLabel ?? '작업 메뉴'}>{subnav.map(sub => sub.beta && sub.href ? <Link key={sub.label} prefetch={false} href={readHref(sub.href)} aria-current={currentLink(sub.href)} onClick={e=>{const menu=e.currentTarget.closest('details');menu?.removeAttribute('open');menu?.querySelector('summary')?.focus({preventScroll:true});}}>{sub.label}</Link> : 'note' in sub ? <span key={sub.label}>{sub.label}</span> : <a key={sub.label} href={sub.href}>{sub.label} ↗</a>)}</nav>
       </details>}
+      {context.mode==="domain" && scopes.some(s=>s.key===context.scope) && (!workspace || workspace==="history" || workspace==="holdings") &&
+        <TradeSnapshotStatus scope={context.scope} epoch={pathname}/>}
       <MobileTradeEntryContext.Provider value={existingCrudAvailable ? openTrade : null}><ScopePickerContext.Provider value={scopes.length > 0 ? openScope : null}>{children}</ScopePickerContext.Provider></MobileTradeEntryContext.Provider>
       <div data-mobile-replaced="utilities" className={v28 ? v16.utilities : `${styles.homeUtilities} ${existingCrudAvailable ? styles.crudUtilities : ""}`}>
       {v28 && <CairnButton variant="bare" type="button" className={v16.mobileSettings} aria-haspopup="dialog" aria-expanded={!!settingsOrigin} onClick={e=>openSettings(e.currentTarget)}><T ko="화면 설정" en="Display settings"/></CairnButton>}

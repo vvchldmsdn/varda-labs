@@ -1,8 +1,11 @@
 import "server-only";
+import { hash } from "node:crypto";
+import { personalObservations } from "@/lib/investment-lab-personal-history";
+import { CANONICAL_REVIEW_RULE } from "@/lib/cairn-v2/canonical-close";
 import { brokerRecoverySnapshotPredicate } from "@/db/queries/broker-recovery-snapshot-scope";
 
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
-import { loadLabNativeEvents } from "./investment-lab-native-events";
+import { loadLabNativeCutoffs, loadLabNativeEvents } from "./investment-lab-native-events";
 
 import { db } from "@/db/client";
 import { loadTenantPortfolioGroupMemberships } from "@/db/queries/tenant-group-reads";
@@ -22,37 +25,66 @@ import {
   resolveInvestmentLabEventAccount,
 } from "@/lib/investment-lab-event-account";
 import { attachBase44ImportedTickerEvidence } from "@/lib/investment-lab-special-holding-authority";
+import { holdingsPortfolioSql } from "@/lib/portfolio-presentation-policy";
 import type { PortfolioAnalysisScope } from "@/lib/portfolio-analysis-scope";
+import type { InvestmentLabPeriodRequest } from "@/lib/investment-lab-period-selection";
+import { isRiskDate } from "@/lib/portfolio-risk-calendar";
 import type { TenantContext } from "@/lib/session-resolver-contract";
 
 export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
   scope,
   tenantContext,
   includeEffectiveNativeTrades = false,
+  period, personalOnly=false,
 }: {
+  personalOnly?: boolean;
   scope: PortfolioAnalysisScope;
   tenantContext: TenantContext;
   includeEffectiveNativeTrades?: boolean;
+  period?: InvestmentLabPeriodRequest;
 }): Promise<InvestmentLabAnalysisScopeEvidence> {
-  // A group can contain assets or formerly active accounts at different
-  // dates. The native adapter is admitted for a single resolved account only.
-  const readNative = includeEffectiveNativeTrades && scope.kind === "account";
-  const [
-    ownedAccounts,
-    memberships,
-    positionRows,
-    eventRows,
-    provenanceRows,
-  ] = await Promise.all([
-    db
+  const readNative = includeEffectiveNativeTrades;
+  // Read revision markers before the valuation queries. Recheck them with
+  // the effective ledger so a concurrent correction cannot mix generations.
+  const ownedAccounts = await db
       .select({
         id: accounts.id,
         code: accounts.code,
         isActive: accounts.isActive,
-        ...(readNative ? {hasNative: sql<boolean>`${accounts.nativeState} is not null`} : {}),
+        ...(readNative ? {
+          // A stale or excluded close still proves this account already existed.
+          firstRecord: sql<string|null>`least(
+            (select min(s.snapshot_date) from daily_portfolio_snapshots s where s.account_id="accounts".id and s.canonical_owner_user_id=${tenantContext.ownerUserId} and not s.is_sample),
+            (select min(e.event_date) from event_ledger_entries e where e.account_id="accounts".id and e.canonical_owner_user_id=${tenantContext.ownerUserId}
+              and not e.is_sample and e.native_data is null and e.event_type in ('buy','sell')))::text`,
+          sequence: sql<number>`coalesce((${accounts.nativeState}->>'sequence')::int,-1)`,
+          hasNative: sql<boolean>`${accounts.nativeState} is not null`,
+          revision: sql<number>`coalesce((select max(r.marker_sequence) from public.native_ledger_revisions r
+            where r.canonical_owner_user_id=${tenantContext.ownerUserId} and r.account_id="accounts"."id"),0)::int`,
+          cutoffStart: sql<string | null>`case when not ${sql.raw(holdingsPortfolioSql("accounts"))} then
+            (((${accounts.nativeState}->>'startedAt')::timestamptz at time zone 'Asia/Seoul' - interval '7 hours')::date+1)::text end`,
+          emptySince: sql<string | null>`case when ${accounts.nativeState}->>'accountId'="accounts"."id"::text
+            and jsonb_typeof(${accounts.nativeState}->'positions')='array' and not exists (
+              select 1 from jsonb_array_elements(${accounts.nativeState}->'positions') p
+              where (p->>'quantity')::numeric is distinct from 0)
+            then (((${accounts.nativeState}->>'at')::timestamptz at time zone 'Asia/Seoul' - interval '7 hours')::date+1)::text end`,
+          invested: sql<boolean>`exists (select 1 from public.assets h where h.canonical_owner_user_id=${tenantContext.ownerUserId}
+            and h.account_id="accounts"."id" and h.archived_at is null and (h.quantity>0 or h.fractional_krw_value>0))`,
+        } : {}),
+        ...(readNative && scope.kind === "portfolio_group" ? {groupAssets: sql<string[]>`array(
+          select m.asset_id::text from public.portfolio_group_asset_memberships m
+          join public.assets h on h.id=m.asset_id and h.canonical_owner_user_id=m.canonical_owner_user_id
+          where m.canonical_owner_user_id=${tenantContext.ownerUserId} and m.portfolio_group_id=${scope.portfolioGroupId}
+            and h.account_id="accounts"."id")`} : {}),
       })
       .from(accounts)
-      .where(eq(accounts.canonicalOwnerUserId, tenantContext.ownerUserId)),
+      .where(eq(accounts.canonicalOwnerUserId, tenantContext.ownerUserId));
+  const startDate = period?.startServiceDate;
+  const endDate = period?.endServiceDate;
+  const bounded = typeof startDate === "string" && typeof endDate === "string" &&
+    isRiskDate(startDate) && isRiskDate(endDate) && startDate < endDate;
+  const previousStart = bounded ? new Date(Date.parse(startDate)-86400000).toISOString().slice(0,10) : undefined;
+  const memberships = await (
     scope.kind === "portfolio_group"
       ? loadTenantPortfolioGroupMemberships({
           mode: "all",
@@ -64,7 +96,15 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
             accountMemberships: Object.freeze([]),
             assetMemberships: Object.freeze([]),
           }),
-        ),
+        ));
+  const selectedIds = ownedAccounts.filter(a=>scope.kind==="all" ? a.isActive :
+    scope.kind==="account" ? a.id===scope.accountId :
+    a.groupAssets?.length || memberships.accountMemberships.some(m=>m.targetId===a.id)).map(a=>a.id);
+  const restrict = (table: typeof dailyPositionSnapshots | typeof dailyPortfolioSnapshots) => personalOnly
+    ? sql`${table.accountId}=any(${sql.param(selectedIds)}::uuid[])
+      and ${table.snapshotDate} between ${previousStart ?? "0001-01-01"}::date and ${bounded?endDate:"9999-12-31"}::date`
+    : undefined;
+  const [positionRows,eventRows,provenanceRows] = await Promise.all([
     db
       .select({
         snapshotDate: dailyPositionSnapshots.snapshotDate,
@@ -82,6 +122,7 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
         marketValueKrw: dailyPositionSnapshots.marketValueKrw,
         priceSource: dailyPositionSnapshots.priceSource,
         priceBasis: dailyPositionSnapshots.priceBasis,
+        ...(readNative ? {unitPrice: dailyPositionSnapshots.unitPrice, markFx: dailyPositionSnapshots.fxRate} : {}),
         currentPrice: dailyPositionSnapshots.currentPrice,
         priceDate: dailyPositionSnapshots.priceDate,
         referenceDate: dailyPositionSnapshots.referenceDate,
@@ -95,6 +136,7 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
             dailyPositionSnapshots.canonicalOwnerUserId,
             tenantContext.ownerUserId,
           ),
+          restrict(dailyPositionSnapshots),
           eq(dailyPositionSnapshots.isSample, false),
           brokerRecoverySnapshotPredicate("daily_position_snapshots"),
         ),
@@ -141,6 +183,7 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
       .where(
         and(
           eq(accounts.canonicalOwnerUserId, tenantContext.ownerUserId),
+          personalOnly ? sql`false` : undefined,
           eq(eventLedgerEntries.isSample, false),
           readNative ? isNull(eventLedgerEntries.nativeData) : undefined,
         ),
@@ -162,6 +205,15 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
         usdKrw: dailyPortfolioSnapshots.usdKrw,
         source: dailyPortfolioSnapshots.source,
         ruleVersion: dailyPortfolioSnapshots.ruleVersion,
+        ...(readNative ? {
+          numAssets: dailyPortfolioSnapshots.numAssets, totalMarketValue:dailyPortfolioSnapshots.totalMarketValue,
+          snapshotId: dailyPortfolioSnapshots.id,
+          closeRevision:sql<number>`coalesce((${dailyPortfolioSnapshots.nativeEvidence}->>'revision')::int,
+            substring(${dailyPortfolioSnapshots.description} from '(?:^|; )native_revision=([0-9]+)(?:;|$)')::int,0)`,
+          receipt:sql<unknown>`${dailyPortfolioSnapshots.closingPerformance} - 'reviewedTrades'`,
+        } : {}),
+        ...(readNative ? {cutoffId: sql<string | null>`case when ${dailyPortfolioSnapshots.nativeEvidence} is not null
+          then ${dailyPortfolioSnapshots.id} end`} : {}),
       })
       .from(dailyPortfolioSnapshots)
       .where(
@@ -170,9 +222,18 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
             dailyPortfolioSnapshots.canonicalOwnerUserId,
             tenantContext.ownerUserId,
           ),
+          restrict(dailyPortfolioSnapshots),
           eq(dailyPortfolioSnapshots.isSample, false),
           brokerRecoverySnapshotPredicate("daily_portfolio_snapshots"),
           isNotNull(dailyPortfolioSnapshots.accountId),
+          readNative ? sql`(${dailyPortfolioSnapshots.nativeEvidence} is null or (
+            ${dailyPortfolioSnapshots.nativeEvidence}#>>'{frame,boundary}'='before'
+            and not exists (select 1 from public.native_ledger_revisions r
+              where r.canonical_owner_user_id="daily_portfolio_snapshots"."canonical_owner_user_id"
+              and r.account_id="daily_portfolio_snapshots"."account_id"
+              and r.marker_sequence>coalesce(("daily_portfolio_snapshots"."native_evidence"->>'revision')::int,0)
+              and r.affected_at<("daily_portfolio_snapshots"."native_evidence"#>>'{frame,at}')::timestamptz)
+          ))` : undefined,
         ),
       ),
   ]);
@@ -187,23 +248,79 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
         : [],
     ),
   );
-  const nativeAccount = readNative && ownedAccounts.find(account =>
-    account.isActive && account.hasNative && scope.accountId === account.id,
+  const nativeAccounts = ownedAccounts.filter(account =>
+    readNative && account.hasNative && (account.isActive || scope.kind === "portfolio_group") &&
+    (scope.kind === "all" || (scope.kind === "account" ? account.id === scope.accountId :
+      account.groupAssets?.length || memberships.accountMemberships.some(m => m.targetId === account.id))),
   );
-  const nativeEvents = nativeAccount ? await loadLabNativeEvents(tenantContext, nativeAccount.id) : [];
+  const directMemberships = memberships.assetMemberships.flatMap(m => ownedAccounts
+    .filter(account => account.groupAssets?.includes(m.targetId))
+    .map(account => ({ ...m, targetId: account.id })));
+  const expectedMemberships = [...memberships.accountMemberships, ...directMemberships];
+  const cutoffStarts = new Map(nativeAccounts.map(account => [account.id, account.cutoffStart]));
+  const cutoffIds = provenanceRows.flatMap(row => {
+    if (!row.cutoffId || !row.accountId) return [];
+    if (bounded && (row.snapshotDate < previousStart! || row.snapshotDate > endDate)) return [];
+    const start = cutoffStarts.get(row.accountId);
+    if (!start || start > row.snapshotDate) return [];
+    if (scope.kind === "portfolio_group" && !expectedMemberships.some(m => m.targetId === row.accountId &&
+      m.validFrom <= row.snapshotDate && (!m.validTo || row.snapshotDate < m.validTo))) return [];
+    return [row.cutoffId];
+  });
+  const selectedAccounts = ownedAccounts.filter(a=>scope.kind==="all" ? a.isActive :
+    scope.kind==="account" ? a.id===scope.accountId : expectedMemberships.some(m=>m.targetId===a.id));
+  const reviewedIds = [...new Set(provenanceRows.flatMap(row=>row.accountId && row.ruleVersion===CANONICAL_REVIEW_RULE &&
+    selectedAccounts.some(a=>a.id===row.accountId) ? [row.accountId] : []))];
+  const [approvals, cutoffs] = await Promise.all([
+    readNative && reviewedIds.length ? import("./account-history-review").then(m=>m.readApprovedLabHistory(
+      tenantContext,reviewedIds,personalOnly && previousStart ? previousStart : "0001-01-01",bounded ? endDate : "9999-12-31")) : new Map(),
+    cutoffIds.length ? loadLabNativeCutoffs(tenantContext, cutoffIds, scope.kind === "portfolio_group") : [],
+  ]);
+  // Check the revision after all pages have been read.
+  const nativeEvents =
+    !personalOnly && nativeAccounts.length ? await loadLabNativeEvents(tenantContext, nativeAccounts.map(a => a.id),
+      nativeAccounts.map(a => ({ id: a.id, revision: a.revision ?? 0 })), scope.kind === "portfolio_group") : [];
 
+  const stored = new Map(provenanceRows.map(r=>[r.snapshotId,r]));
+  const earliest = new Map<string,string>();
+  for(const event of nativeEvents) if (event.accountId && ["buy","sell"].includes(event.eventType) &&
+    (earliest.get(event.accountId) ?? "9999-12-31")>event.eventDate) earliest.set(event.accountId,event.eventDate);
   return buildInvestmentLabAnalysisScopeEvidence({
     scope,
     accounts: ownedAccounts,
     accountMemberships: memberships.accountMemberships,
+    directMemberships,
     assetMemberships: memberships.assetMemberships,
-    positions: importedPositionRows.map((row) => {
+    requireDailyCoverage: readNative,
+    observe: readNative ? (marks,selected,rows,whole)=>{
+      const starts=new Map(selectedAccounts.map(a=>[a.id,
+        a.cutoffStart ?? [a.firstRecord,earliest.get(a.id)].filter((v):v is string=>!!v).sort()[0] ??
+          (a.invested ? "0001-01-01" : "9999-12-31")]));
+      const expectedAccount=(id:string,date:string)=>{
+        const account=selectedAccounts.find(a=>a.id===id);
+        if (!account) return true;
+        if (account.cutoffStart && date<account.cutoffStart) return false;
+        // A verified empty ledger has no invested assets. Do not infer cash,
+        // or a zero value before the liquidation, from an archived identity.
+        return !account.cutoffStart || !account.emptySince || !!account.invested || date<account.emptySince;
+      };
+      const history = personalObservations({marks,selected,rows,whole,approvals,
+        from:bounded ? startDate : undefined, to:bounded ? endDate : undefined,
+        expected:date=>scope.kind==="portfolio_group" ? expectedMemberships.filter(m=>m.validFrom<=date &&
+          (!m.validTo || m.validTo>date) && expectedAccount(m.targetId,date)).map(m=>m.targetId) :
+          selectedAccounts.filter(a=>scope.kind==="account" || (starts.get(a.id) ?? "9999-12-31")<=date)
+            .filter(a=>expectedAccount(a.id,date)).map(a=>a.id)});
+      const revision=hash("sha256",JSON.stringify([scope.key,
+        selectedAccounts.map(a=>[a.id,a.revision,a.sequence]).sort(),[...approvals.values()].map(a=>a.hash).sort(),history]));
+      return {...history,revision};
+    } : undefined,
+    positions: [...importedPositionRows.map((row) => {
       const { identityKey, ...position } = row;
       void identityKey;
       return position;
-    }),
-    provenanceRows: provenanceRows.flatMap((row) =>
-      row.accountId
+    }), ...cutoffs.flatMap(row => row.positions)],
+    provenanceRows: [...provenanceRows.flatMap((row) =>
+      row.accountId && !row.cutoffId
         ? [
             {
               snapshotDate: row.snapshotDate,
@@ -213,10 +330,15 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
               usdKrw: row.usdKrw ?? row.fxRate,
               source: row.source,
               ruleVersion: row.ruleVersion,
+              numAssets: row.numAssets,
+              snapshotId: row.snapshotId, closeRevision: row.closeRevision, totalMarketValue: row.totalMarketValue, receipt: row.receipt,
             },
           ]
         : [],
-    ),
+    ), ...cutoffs.map(row => {
+      const saved=stored.get(row.snapshotId);
+      return {...row.provenance,snapshotId:row.snapshotId,receipt:saved?.receipt,closeRevision:saved?.closeRevision};
+    })],
     events: [...eventRows.map((row, index) => ({
       accountId: row.accountId,
       assetId: row.assetId,

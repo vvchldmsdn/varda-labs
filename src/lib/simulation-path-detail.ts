@@ -1,5 +1,9 @@
 /** Public, bounded DTOs only. Never add full execution buffers to this module. */
 export type SimulationPathDetailNotice = "disabled" | "limit" | "storage";
+export type SimulationRunEvidence = Readonly<{
+  revision: string | null; recordFrom: string | null; recordTo: string;
+  marketSteps: number; horizon: number;
+}>;
 export const SIMULATION_PATH_BINDING_HEADER = "X-Cairn-Execution-Binding";
 
 export type SimulationPathHandle = Readonly<{
@@ -12,6 +16,8 @@ export type SimulationPathHandle = Readonly<{
 }>;
 
 export type SimulationPathDetail = {
+  marketPeriod?: { from: string; to: string; steps: number };
+  runEvidence?: SimulationRunEvidence;
   executionId: string;
   pathIndex: number;
   model: "economic" | "bootstrap";

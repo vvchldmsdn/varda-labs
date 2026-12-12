@@ -94,7 +94,11 @@ function SelectedPoint({ handle, notice, pathIndex, step, indexValue }: PointPro
         </section>
         <details className={styles.basis}><summary>{t("계산 기준", "Calculation basis")}</summary><p>
           {t(`보유 평가액의 ${formatPercent(detail.coveragePct, 1)}를 포함한 ${detail.currency} 기준 경로예요. 시작 지수는 100이며 각 종목의 지수 기여분을 합산해요.`, `This ${detail.currency} path covers ${formatPercent(detail.coveragePct, 1)} of holdings by value. Asset contributions add up to the portfolio index, which starts at 100.`)}
-        </p>{point.factors.map(factor => <p key={factor.key}>{factor.label} · {factor.observationDate} · {factor.source}</p>)}</details>
+        </p>
+          {detail.marketPeriod && <p>{t("과거 시장 입력", "Market input")} · {detail.marketPeriod.from} — {detail.marketPeriod.to} · {detail.marketPeriod.steps} {t("개 수익률", "returns")}</p>}
+          {detail.runEvidence && <p>{t("실행 당시 개인 기록", "Personal records at execution")} · {detail.runEvidence.recordFrom ?? t("처음", "First")} — {detail.runEvidence.recordTo} · {detail.runEvidence.revision?.slice(0,10) ?? t("미확인", "Unverified")}</p>}
+          <p>{t("미래 생성", "Generated horizon")} · {detail.horizon} {t("단계", "steps")} · {detail.modelVersion} · seed {detail.seed}</p>
+          {point.factors.map(factor => <p key={factor.key}>{factor.label} · {factor.observationDate} · {factor.source}</p>)}</details>
       </>}
   </section>;
 }

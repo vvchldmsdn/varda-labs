@@ -66,6 +66,7 @@ async function fixture(withApi=false) {
     '@/lib/auth/current-session-subject':{readCurrentSessionSubject:async()=>authenticated?{state:'authenticated',provider:'neon',providerSubject:subject}:{state:'unauthenticated'}},
     '@/lib/auth/current-tenant-context':{resolveCurrentTenantContext:async()=>({ok:true,tenantContext:{ownerUserId:owner}})},
     'next/server':{after:()=>{}},
+    '@/lib/snapshots/trade-repair':{notifyTradeSnapshotRepair:()=>{}},
   });
   async function open(accountId=account, cash={KRW:'0',USD:'0'},positions=[]) {
     const input={operationId:randomUUID(),accountId,expectedSequence:null,opening:{at,cash,positions}};
@@ -92,7 +93,8 @@ async function regularBaseline(f,t,legacySpot=false) {
   initial.fx[0].fixing = { id:'fixture', serviceDate:'2026-09-02', referenceDate:'2026-09-01', cutoffAt:boundary, policy:'test', evidenceKind:'closing_reference' };
   assert.equal((await f.snapshots.saveNativeCutoffSnapshots({ownerUserId:owner},initial,'2026-09-02',boundary)).created,1);
   if (legacySpot) {
-    const {fixing,...rate} = initial.fx[0];
+    const rate = {...initial.fx[0]};
+    delete rate.fixing;
     await f.pg.query("update daily_portfolio_snapshots set native_evidence=jsonb_set(native_evidence,'{fx}',$1::jsonb)",[JSON.stringify([{...rate,kind:'spot'}])]);
   }
 }
@@ -418,6 +420,23 @@ it('enforces real API authentication, session continuity, origin and body owners
   assert.equal((await created.json()).snapshot,'scheduled','a transaction must never create an intraday daily baseline');
   assert.equal((await f.route.POST(request('POST',{sessionKey,mutation}))).status,200);
   assert.equal((await f.queries.readNativeLedger({ownerUserId:owner},account)).entries.length,1);
+  const trade={operationId:randomUUID(),accountId:account,expectedSequence:0,
+    event:{type:'buy',at:later,assetId:asset,currency:'USD',quantity:'0.0151',price:'12.3456',settlementStatus:'unconfirmed'},
+    newAsset:{id:asset,name:'Synthetic test',market:'us',assetType:'stock',currency:'USD',ticker:'U1'}};
+  for (const ticker of [123,['U1']]) {
+    const invalid={...trade,newAsset:{...trade.newAsset,ticker}};
+    assert.equal((await f.route.POST(request('POST',{sessionKey,mutation:invalid}))).status,400);
+  }
+  assert.equal((await f.route.POST(request('POST',{sessionKey,mutation:trade}))).status,201);
+  const stored=(await f.queries.readNativeLedger({ownerUserId:owner},account)).entries.find(row=>row.operationId===trade.operationId);
+  const read={sessionKey,action:'readRecord',accountId:account,recordId:stored.id};
+  const actual=await f.route.POST(request('POST',read));assert.equal(actual.status,200);
+  const row=await actual.json();assert.equal(row.id,stored.id);assert.equal(row.event.price,'12.3456');
+  assert.equal(row.sessionKey,sessionKey);assert.equal(row.request,undefined);
+  assert.equal((await f.route.POST(request('POST',{...read,accountId:foreign}))).status,404);
+  assert.equal((await f.route.POST(request('POST',{...read,mutation}))).status,400);
+  assert.equal((await f.route.POST(request('POST',{...read,sessionKey:'stale'}))).status,409);
+  assert.equal((await f.route.POST(request('POST',read,'https://foreign.test'))).status,400);
 });
 
 it('keeps current cash, quantity, costs and new writes after the native event window is exceeded',async(t)=>{
@@ -478,9 +497,11 @@ it('does not let the snapshot window or account-list cap prevent scoped current 
       jsonb_build_object('version',1,'sequence',0,'fx','[]'::jsonb,'frame',jsonb_set($4::jsonb,'{at}',to_jsonb(($3::timestamptz+n*interval '1 day')::text)))
     from generate_series(1,1001) n`,[owner,account,old,JSON.stringify(base)]);
   let ledger=await f.queries.readNativeLedger({ownerUserId:owner},account);
-  assert.equal(ledger.historyComplete,false); assert.equal(ledger.entriesComplete,true); assert.equal(ledger.entries.length,1);
-  const query=f.batches.at(-1).commands[3];
-  assert.deepEqual((await f.pg.query(query.text,query.params)).rows,[{complete:false,rows:[]}]);
+  assert.equal(ledger.historyComplete,true); assert.equal(ledger.entriesComplete,true); assert.equal(ledger.entries.length,1);
+  assert.equal(ledger.snapshots.length,1001);
+  assert.equal(new Set(ledger.snapshots.map(row=>row.evidence.frame.at)).size,1001);
+  const range=await f.queries.readNativeLedger({ownerUserId:owner},account,{snapshotFrom:'2023-01-10',snapshotTo:'2023-01-19'});
+  assert.equal(range.historyComplete,true);assert.equal(range.snapshots.length,10);
   let evidence=await f.evidence(later),report=f.valuation.buildTrackedCurrencyPortfolio(evidence);
   assert.equal(report.current.total,'100'); assert.equal(report.performanceReturn,null); assert.deepEqual(report.history,[]);
   assert.equal((await f.mutate({type:'deposit',amount:'25',currency:'USD'})).result.status,'created');

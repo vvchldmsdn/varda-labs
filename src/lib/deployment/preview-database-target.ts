@@ -17,15 +17,12 @@ export const PREVIEW_DATABASE_TARGET_GUARD_POLICY = Object.freeze({
   productionEndpointSha256:
     NEON_DATABASE_TARGET_PINNING.productionEndpointSha256,
   latestReviewedMigration: Object.freeze({
-    tag: "0071_contribution_buy_holds",
-    createdAt: 1795910400000,
-    sha256:
-      "dd40dd7da0b016583a13dd11418f2cb18bf01c43a2d88eec2d67a644196dc868",
+    tag: "0073_holdings_cutoff_boundary", createdAt: 1796083200000,
+    sha256: "1ed314b1a80308118d84d666981d060859f886a7b74b997885588992d911ce59",
   }),
   reviewedMigrationLedger: Object.freeze({
-    entryCount: 72,
-    sha256:
-      "sha256:a1d908980b4e073ec5091849de0b2839f22310265ed50f43587eda5b94441e9a",
+    entryCount: 74,
+    sha256: "sha256:b0ae830f48d2a4c1bbe053eb26e25ea289b3215659a50230b4546584f77cdd45",
   }),
   // Older preview branches can install only the reviewed pending suffix.
   allowedPendingMigrations: Object.freeze([
@@ -33,6 +30,8 @@ export const PREVIEW_DATABASE_TARGET_GUARD_POLICY = Object.freeze({
     Object.freeze({tag:"0069_reviewed_identity_native_rebuy",createdAt:1795737600000,sha256:"e79a81616941affe60929bbb8dbfe1c1c50121abe23e4f6267f21312f8ab895b"}),
     Object.freeze({tag:"0070_account_realized_profit_reviews",createdAt:1795824000000,sha256:"e47394a3c3ce4ebc9eb9b63b05389287fc52b648c2d235e8128e39717cdcac6b"}),
     Object.freeze({tag:"0071_contribution_buy_holds",createdAt:1795910400000,sha256:"dd40dd7da0b016583a13dd11418f2cb18bf01c43a2d88eec2d67a644196dc868"}),
+    Object.freeze({tag:"0072_native_trade_commands",createdAt:1795996800000,sha256:"204a61d34135714d16962eba84b06794177c255fe28352f44b0a0db8a6d387b6"}),
+    Object.freeze({tag:"0073_holdings_cutoff_boundary",createdAt:1796083200000,sha256:"1ed314b1a80308118d84d666981d060859f886a7b74b997885588992d911ce59"}),
   ]),
 });
 

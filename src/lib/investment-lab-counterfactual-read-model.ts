@@ -173,10 +173,18 @@ export type InvestmentLabCounterfactualReadModel = Readonly<{
   blockers: readonly InvestmentLabCounterfactualReadBlocker[];
 }>;
 
+// Dynamic scopes are remapped to one engine account. Keep the original
+// per-account boundary for validating sells. These keys stay server-side.
+export type LabSaleFunding = {
+  eventAccounts: readonly (string | null)[];
+  values: ReadonlyMap<string, ReadonlyMap<string, number>>;
+};
+
 export function buildInvestmentLabCounterfactualReadModel(
   input: InvestmentLabCounterfactualReadInput,
   options: Readonly<{
     account?: PortfolioAccountScope;
+    saleFunding?: LabSaleFunding;
     fixedMixSelection?: InvestmentLabFixedMixSelection;
     fountScopeAdjustmentStatus?: "not_applicable" | "applied" | "blocked";
     preperiodEvidence?: Readonly<{
@@ -318,6 +326,26 @@ export function buildInvestmentLabCounterfactualReadModel(
   });
   if (schedule.status !== "ready") {
     kodexBlockers.add("flow_schedule_blocked");
+  } else if (options.saleFunding) {
+    const { eventAccounts, values } = options.saleFunding;
+    const accountOf = (row: {sequence: number}) => eventAccounts[row.sequence - 1];
+    const sellers = new Set(schedule.scheduledFlows.filter(row => row.direction === "outflow").map(accountOf));
+    for (const seller of sellers) {
+      const daily = seller && values.get(seller);
+      const scoped = daily && buildInvestmentLabCounterfactualPath({
+        actualPath: actual.rows.map(({serviceDate}) => ({
+          serviceDate, totalMarketValueKrw: daily.get(serviceDate) ?? Number.NaN,
+        })),
+        closes,
+        scheduledFlows: schedule.scheduledFlows.filter(row => accountOf(row) === seller),
+      });
+      if (!scoped || scoped.status !== "ready") {
+        kodexBlockers.add("account_composition_incomplete");
+        break;
+      }
+    }
+  }
+  if (kodexBlockers.size > 0) {
     return blockedReadModel(
       initialCoverage,
       kodexBlockers,

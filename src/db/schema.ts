@@ -3424,7 +3424,7 @@ export const accountHistoryReviews = pgTable("account_history_reviews", {
   index("account_history_reviews_latest").on(t.canonicalOwnerUserId, t.accountId, t.createdAt.desc()),
   check("account_history_reviews_evidence_hash_check", sql`${t.evidenceHash} ~ '^[0-9a-f]{64}$'`),
   check("account_history_reviews_captured_revision_check", sql`${t.capturedRevision} >= 0`),
-  check("account_history_reviews_dates_check", sql`${t.endDate} >= ${t.startDate} and ${t.endDate} - ${t.startDate} < 366`),
+  check("account_history_reviews_dates_check", sql`${t.endDate} >= ${t.startDate} and ${t.endDate} - ${t.startDate} < 3660`),
   check("account_history_reviews_excluded_labels_check", sql`cardinality(${t.excludedLabels}) <= 100 and array_position(${t.excludedLabels}, NULL) is null`),
   check("account_history_reviews_points_check", sql`jsonb_typeof(${t.points}) = 'array' and jsonb_array_length(${t.points}) = ${t.endDate} - ${t.startDate} + 1`),
   check("account_history_reviews_evidence_check", sql`jsonb_typeof(${t.evidence}) = 'object' and ${t.evidence} @> '{"version":1,"basis":"reviewed_holdings_excluding_cash","currency":"KRW"}'::jsonb`),

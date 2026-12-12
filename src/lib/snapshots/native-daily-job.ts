@@ -9,10 +9,10 @@ import { resolveSnapshotCycle } from "./market-calendar";
 import { buildTrackedCurrencyPortfolio } from "@/lib/currency-tracked-portfolio";
 import { mapWithConcurrency } from "@/lib/async/map-with-concurrency";
 import type { TenantContext } from "@/lib/session-resolver-contract";
-import { runSnapshotWork } from "./durable-work";
+import { runSnapshotWork, type RepairTarget } from "./durable-work";
 
 /** Reconstruct the selected 07:00 cutoff, independently of worker delay. */
-export async function runNativeDailySnapshotJob({ dryRun = true, now = new Date(), snapshotDate = resolveSnapshotCycle(now).snapshotDate, durable = false, discover = true }: { dryRun?: boolean; now?: Date; snapshotDate?: string; durable?:boolean; discover?:boolean } = {}) {
+export async function runNativeDailySnapshotJob({ dryRun = true, now = new Date(), snapshotDate = resolveSnapshotCycle(now).snapshotDate, durable = false, discover = true, target }: { dryRun?: boolean; now?: Date; snapshotDate?: string; durable?:boolean; discover?:boolean; target?: RepairTarget } = {}) {
   if (durable && !dryRun) {
     const result=await runSnapshotWork("native",snapshotDate,async work=>{
       const tenant:TenantContext={ownerUserId:work.ownerUserId,role:work.role};
@@ -28,7 +28,7 @@ export async function runNativeDailySnapshotJob({ dryRun = true, now = new Date(
         return {status:"blocked",reason:missingPrice ? "missing_cutoff_price_evidence" : "missing_fx_rate"};
       }
       return {status:"blocked",reason:saved.status};
-    },{discover});
+    },{discover,target});
     return {status:result.failedCount||result.blockedCount ? "partial" as const : "completed" as const,dryRun,...result,created:result.writtenCount};
   }
   const targets = await db.select({ accountId: accounts.id, code: accounts.code, name: accounts.name, ownerUserId: appUsers.id, role: appUsers.role })

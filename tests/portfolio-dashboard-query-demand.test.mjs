@@ -257,7 +257,7 @@ describe("dashboard query demand and independent market reads", () => {
         const summary = html.match(new RegExp(`<section\\b[^>]*\\baria-labelledby="${summaryTitleId}"[^>]*>[\\s\\S]*?<\\/section>`))?.[0];
         assert.ok(summary, `${component.name}/${initialLocale}: the movement summary is rendered`);
         const expectedLabel = component === TodayMovement
-          ? (initialLocale === "ko" ? "일일 기준 기록이 없어 오늘 변동을 계산할 수 없어요." : "Today's change needs a daily baseline.")
+          ? (initialLocale === "ko" ? "일부 계좌의 마감 기록 미확인" : "Today's change needs a daily baseline.")
           : pendingLabel;
         assert.ok(summary.replaceAll("&#x27;", "'").includes(expectedLabel), `${component.name}/${initialLocale}: cutoff evidence is missing without claiming work is running`);
         assert.ok(summary.includes(baselineLabel), `${component.name}/${initialLocale}: the older date is labeled as the last baseline`);

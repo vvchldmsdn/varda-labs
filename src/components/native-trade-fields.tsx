@@ -10,13 +10,13 @@ import defaultStyles from "./native-ledger-view.module.css";
 import { Button as CairnButton, Field as CairnField, Input as CairnInput, Select as CairnSelect, Status as CairnStatus } from "@/components/cairn-ui";
 
 
-type TradeFieldsProps = { kind: "buy" | "sell"; fields: Record<string,string>; unit: Currency; quantity: string; edit: (key:string,value:string)=>void; requiredErrors?: readonly string[]; v40?: boolean };
+type TradeFieldsProps = { kind: "buy" | "sell"; fields: Record<string,string>; unit: Currency; quantity: string; edit: (key:string,value:string)=>void; requiredErrors?: readonly string[]; v40?: boolean; entrySheet?: boolean };
 export function NativeTradeFields(props: TradeFieldsProps) {
   const i18n = useI18n();
   return <TradeExecutionFields {...props} {...i18n} />;
 }
 /** Shared controls; the two shells supply their locale and existing layout tokens. */
-export function TradeExecutionFields({ kind, fields, unit, quantity, edit, t, locale, styles = defaultStyles, requiredErrors = [], v40 = false }: TradeFieldsProps & {
+export function TradeExecutionFields({ kind, fields, unit, quantity, edit, t, locale, styles = defaultStyles, requiredErrors = [], v40 = false, entrySheet = false }: TradeFieldsProps & {
   t: (ko: string, en?: string) => string; locale: string; styles?: Record<string,string>;
 }) {
   const quantityHint = useId();
@@ -24,13 +24,21 @@ export function TradeExecutionFields({ kind, fields, unit, quantity, edit, t, lo
   const missing = (name: string) => requiredErrors.includes(name) && !fields[name]?.trim();
   const requiredMessage = (name: string, ko: string, en: string) => missing(name) ? <span id={`${errorId}-${name}`} role="alert">{t(ko, en)}</span> : undefined;
   const fractional = fields.tradeKind === "fractional";
-  const executionTotalMode = fields.inputMode === "execution_total";
+  const executionTotalMode = fields.inputMode === "execution_total" || (fields.inputMode === "net" || fields.inputMode === "total") && fields.executionInputMode === "execution_total";
   let oversold = false;
   try { oversold = kind === "sell" && !fields.historyMode && Decimal.from(fields.quantity || "0").compare(quantity) > 0; } catch { /* Validation also runs at save. */ }
   const netMode = fields.inputMode === "net";
   const cashMode = netMode || fields.inputMode === "total";
   const legacyUnit = fields.inputMode === "unit" || fields.inputMode === "price";
   const settlementCurrency = cashMode && fields.settlementCurrency ? fields.settlementCurrency as Currency : unit;
+  const detailsTitle = fractional && !entrySheet ? t("추가 정보", "Additional details")
+    : fractional && unit === "USD" ? t("환율·수수료·메모·정산", "FX, fees, memo & settlement")
+    : t("수수료·메모·정산", "Fees, memo & settlement");
+  const settlementHint = entrySheet
+    ? netMode && kind === "buy" && !fractional && t("주문금액과 실제 출금액은 다를 수 있어요.", "The actual debit may differ from the order amount.")
+    : netMode
+      ? kind === "buy" ? t("수수료·세금 포함 출금액이에요. 주문금액과 달라요.", "Actual debit including fees and tax, not the order budget.") : t("수수료·세금을 뺀 입금액이에요.", "Actual credit after fees and tax.")
+      : t("수수료·세금 제외 금액과 결제 통화를 입력하세요.", "Enter the total before costs and its settlement currency.");
   let preview: ReturnType<typeof tradeCashAmount> = null;
   let consideration: ReturnType<typeof tradeConsideration> | null = null;
   let problem = "";
@@ -48,7 +56,9 @@ export function TradeExecutionFields({ kind, fields, unit, quantity, edit, t, lo
           aria-invalid={missing("orderAmountKrw") || undefined} aria-describedby={missing("orderAmountKrw") ? `${errorId}-orderAmountKrw` : undefined} />
           <small aria-hidden="true">{t("원", "KRW")}</small></span>
       </CairnField>
-      <p className={v40 ? styles.tradeHelp : styles.note}>{t("주문금액과 실제 체결금액은 다를 수 있어요. 수량은 증권사의 체결내역 그대로 입력해 주세요.", "The order budget and executed amount can differ. Enter the quantity reported by your broker.")}</p>
+      <p className={v40 ? styles.tradeHelp : styles.note}>{entrySheet
+        ? t("주문금액은 체결금액·실제 정산액과 다를 수 있어요.", "The order amount can differ from execution and settlement.")
+        : t("주문금액과 실제 체결금액은 다를 수 있어요. 수량은 증권사의 체결내역 그대로 입력해 주세요.", "The order budget and executed amount can differ. Enter the quantity reported by your broker.")}</p>
     </>}
     <div className={styles.executionFields}>
       <CairnField error={requiredMessage("quantity", "체결 수량을 입력해 주세요.", "Enter the executed quantity.")}>{fractional ? t("체결수량", "Executed quantity") : t("체결 수량", "Executed quantity")}<span className={fractional ? styles.tradeNumber : undefined}><CairnInput inputMode="decimal" name="quantity" aria-label={t("체결 수량", "Executed quantity")} aria-invalid={oversold || missing("quantity") || undefined} aria-describedby={missing("quantity") ? `${errorId}-quantity` : oversold ? quantityHint : undefined} value={fields.quantity ?? ""} onChange={event => edit("quantity", event.target.value)} placeholder="0" required />{fractional && <small aria-hidden="true">{t("주", "shares")}</small>}</span></CairnField>
@@ -56,27 +66,28 @@ export function TradeExecutionFields({ kind, fields, unit, quantity, edit, t, lo
     </div>
     {executionTotalMode && fields.replaces && (fractional || fields.price) && <CairnField error={requiredMessage("price", "체결 단가를 입력해 주세요.", "Enter the execution price.")}>{t("원거래에 기록된 체결 단가", "Reported execution price")} · {unit}<CairnInput name="price" inputMode="decimal" value={fields.price ?? ""} required={fractional} aria-invalid={missing("price") || undefined} onChange={event => edit("price", event.target.value)} /></CairnField>}
     {problem === "execution_evidence_conflict" && <CairnStatus as="p" role="status" tone="warning">{t("체결 수량과 단가를 곱한 값이 총액과 달라요. 체결내역을 확인해 주세요.", "Quantity × price differs from the total. Check the execution details.")}</CairnStatus>}
-    {oversold && <CairnStatus as="p" id={quantityHint} tone="danger" role="alert">{t(`최대 ${quantity}주까지 매도할 수 있어요.`, `You can sell up to ${quantity} shares.`)}</CairnStatus>}
-    {!fractional && !cashMode && !legacyUnit ? <p className={styles.note}>{t("정산액을 비우면 KRW·USD 현금은 미확인으로 남아요. 주식·ETF 평가액은 계속 볼 수 있어요.", "Without settlement, both KRW and USD cash remain unconfirmed. Stock and ETF values remain available.")}</p> : null}
+    {oversold && <CairnStatus as="p" id={quantityHint} tone="neutral" role="status">{t(`현재 수량은 ${quantity}주예요. 입력한 매도일의 수량과 이후 거래를 저장할 때 확인해요.`, `You currently hold ${quantity} shares. Saving checks holdings on the sale date and all later trades.`)}</CairnStatus>}
+    {!entrySheet && !fractional && !cashMode && !legacyUnit && <p className={styles.note}>{t("정산액을 비우면 KRW·USD 현금은 미확인으로 남아요. 주식·ETF 평가액은 계속 볼 수 있어요.", "Without settlement, both KRW and USD cash remain unconfirmed. Stock and ETF values remain available.")}</p>}
     {(fractional || !cashMode && consideration) ? <div className={styles.executionTotal} data-fractional-total={fractional || undefined} aria-live="polite">
       <span>{fractional ? t("계산한 체결금액", "Calculated consideration") : t("총 체결금액", "Total consideration")}</span>
       <strong>{consideration ? <>{nativeRecordNumber(consideration.amount, fractional && consideration.currency === "USD" ? 2 : 0)} <small>{consideration.currency}</small></> : "—"}</strong>
       <span>{executionTotalMode ? t("입력한 체결금액 · 수수료·세금 제외", "Entered consideration · before fees and tax") : t("수량 × 단가 · 수수료·세금 제외", "Quantity × price · before fees and tax")}</span>
     </div> : null}
+    {entrySheet && !cashMode && !legacyUnit && <p className={styles.note}>{t("정산액을 비우면 KRW·USD 현금은 미확인으로 남아요.", "Without settlement, KRW and USD cash stay unconfirmed.")}</p>}
     <details className={styles.options} open={cashMode || legacyUnit ? true : undefined}>
-      <summary>{fractional ? t("추가 정보", "Additional details") : t("수수료·메모·정산", "Fees, memo & settlement")}<span>{t("선택", "Optional")}</span></summary>
+      <summary>{detailsTitle}{(!entrySheet || !cashMode && !legacyUnit) && <span>{t("선택", "Optional")}</span>}</summary>
       {fractional && unit === "USD" && <CairnField>{t("실제 적용환율 · 선택", "Reported exchange rate · optional")}<CairnInput name="reportedFxRate" inputMode="decimal"
         value={fields.reportedFxRate ?? ""} onChange={event => edit("reportedFxRate", event.target.value)} placeholder={t("원 / 달러", "KRW / USD")} /></CairnField>}
-      {!fractional && !cashMode && !legacyUnit ? <p className={styles.note}>{t("원가·수익률은 체결금액 기준이에요.", "Cost and returns use execution consideration.")}</p> : null}
+      {!fractional && !cashMode && !legacyUnit && <p className={styles.note}>{entrySheet
+        ? t("정산 전에도 주식·ETF 평가액은 표시돼요. 원가·수익률은 체결금액 기준이에요.", "Stock and ETF values remain available. Cost and returns use execution consideration.")
+        : t("원가·수익률은 체결금액 기준이에요.", "Cost and returns use execution consideration.")}</p>}
       {legacyUnit ? <p className={styles.note}>{t("이전 기록은 수량 × 단가로 현금을 정산한 거래입니다. 정정 시 기존 정산 방식을 유지합니다.", "This older record settled cash from quantity × price. Corrections preserve that original method.")}</p> : null}
       <div className={`${styles.tradeKinds} ${styles.tradeModeOptions}`} role="group" aria-label={t("정산 입력 방식", "Settlement input")}>
         <CairnButton variant="selection" type="button" aria-pressed={netMode} onClick={() => edit("inputMode", "net")}><span>{t("정산 금액", "Net settlement")}</span><small>{kind === "buy" ? t("실제 출금액 · 비용 포함", "Actual debit · includes costs") : t("실제 입금액 · 비용 차감 후", "Actual credit · after costs")}</small></CairnButton>
         <CairnButton variant="selection" type="button" aria-pressed={cashMode && !netMode} onClick={() => edit("inputMode", "total")}><span>{t("체결 총액", "Gross total")}</span><small>{t("수수료·세금 제외", "Before fees and tax")}</small></CairnButton>
       </div>
       {cashMode ? <>
-        <p className={styles.note}>{netMode
-          ? kind === "buy" ? t("수수료·세금 포함 출금액이에요. 주문금액과 달라요.", "Actual debit including fees and tax, not the order budget.") : t("수수료·세금을 뺀 입금액이에요.", "Actual credit after fees and tax.")
-          : t("수수료·세금 제외 금액과 결제 통화를 입력하세요.", "Enter the total before costs and its settlement currency.")}</p>
+        {settlementHint && <p className={styles.note}>{settlementHint}</p>}
         <div className={styles.row}><CairnField error={requiredMessage(netMode ? "netTotal" : "total", "정산 금액을 입력해 주세요.", "Enter the settlement amount.")}>{netMode ? kind === "buy" ? t("실제 출금액", "Actual debit") : t("실제 입금액", "Actual credit") : t("체결 총액", "Gross total")}<MoneyInput name={netMode ? "netTotal" : "total"} aria-invalid={missing(netMode ? "netTotal" : "total") || undefined} aria-describedby={missing(netMode ? "netTotal" : "total") ? `${errorId}-${netMode ? "netTotal" : "total"}` : undefined} value={(netMode ? fields.netTotal : fields.total) ?? ""} allowDecimals={settlementCurrency === "USD"} onValueChange={value => edit(netMode ? "netTotal" : "total", value)} required /></CairnField><CairnField>{t("결제 통화", "Settlement currency")}<CairnSelect className="cairn-form-select" value={settlementCurrency} onChange={event => edit("settlementCurrency", event.target.value)}><option>KRW</option><option>USD</option></CairnSelect></CairnField></div>
       </> : null}
       <div className={styles.grid}>{(["fee", "tax"] as const).map(key => <CairnField key={key} error={requiredMessage(key, "확인한 금액을 입력해 주세요. 없으면 0을 입력하세요.", "Enter the confirmed amount, or 0 if none.")}>{key === "fee" ? t("수수료", "Fee") : t("세금", "Tax")} · {(fields.replaces && fields[`${key}Currency`]) || settlementCurrency}<MoneyInput name={key} aria-invalid={missing(key) || undefined} aria-describedby={missing(key) ? `${errorId}-${key}` : undefined} value={fields[key] ?? ""} allowDecimals={((fields.replaces && fields[`${key}Currency`]) || settlementCurrency) === "USD"} onValueChange={value => edit(key, value)} required={netMode} placeholder={netMode ? t("없으면 0", "0 if none") : t("모르면 비워두세요", "Leave blank if unknown")} /></CairnField>)}</div>

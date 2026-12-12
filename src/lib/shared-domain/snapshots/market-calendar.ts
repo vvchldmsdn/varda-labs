@@ -127,13 +127,24 @@ const KOREA_LUNAR_AND_ELECTION_MARKET_HOLIDAYS_BY_YEAR: Record<
   number,
   string[]
 > = {
-  2024: ["2024-09-16", "2024-09-17", "2024-09-18"],
+  2024: [
+    "2024-02-09",
+    "2024-02-12",
+    "2024-04-10",
+    "2024-05-15",
+    "2024-09-16",
+    "2024-09-17",
+    "2024-09-18",
+    "2024-10-01",
+  ],
   2025: [
+    "2025-01-27",
     "2025-01-28",
     "2025-01-29",
     "2025-01-30",
     "2025-05-05",
     "2025-05-06",
+    "2025-06-03",
     "2025-10-06",
     "2025-10-07",
     "2025-10-08",
@@ -156,6 +167,7 @@ function koreaYearEndMarketHoliday(year: number) {
 
 function usMarketHolidays(year: number) {
   return new Set([
+    ...(year === 2025 ? ["2025-01-09"] : []), // National Day of Mourning
     observedFixedHoliday(year, 1, 1),
     nthWeekdayOfMonth(year, 1, 1, 3),
     nthWeekdayOfMonth(year, 2, 1, 3),

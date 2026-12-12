@@ -52,6 +52,7 @@ export type PrivateOwnerRawHistoryResult = ReturnType<
 
 export function buildPrivateOwnerRawHistory(input: {
   requireAdjusted?: boolean;
+  requireExactFx?: boolean;
   requestedEndServiceDate: string;
   sourceDateFrom?: string;
   returnStepCount?: number;
@@ -64,9 +65,17 @@ export function buildPrivateOwnerRawHistory(input: {
     (row) =>
       row.weightBps > 0 && row.classification === "listed_instrument",
   );
-  const scopeRows = input.priceRows.filter(row => modeledInstruments.some(instrument => matchesInstrument(row, instrument)));
+  const byInstrument = new Map<string, (typeof input.priceRows)[number][]>();
+  for (const row of input.priceRows) {
+    const key = [row.market.trim().toLowerCase(), row.currency.trim().toUpperCase(), row.ticker.trim().toUpperCase()].join("|");
+    const rows = byInstrument.get(key) ?? [];
+    rows.push(row);
+    byInstrument.set(key, rows);
+  }
+  const scopeRows = modeledInstruments.flatMap(instrument => byInstrument.get(instrument.instrumentKey) ?? []);
   const scopeAdmission = admitSharedKisRawHistoricalPriceRows(scopeRows);
-  const adjustedRows=scopeRows.filter((row):row is RawHistoricalPriceConsumerEvidenceRow & AdjustedHistoricalPriceConsumerEvidenceRow=>
+  // A projected adjusted close must have passed admission on the very same raw observation.
+  const adjustedRows=scopeAdmission.rows.filter((row):row is RawHistoricalPriceConsumerEvidenceRow & AdjustedHistoricalPriceConsumerEvidenceRow=>
     row.adjustedCloseProvider==="kis" && row.adjustedCloseSource?.endsWith(":adjusted_v1")===true &&
     isFinalizedKisPriceEvidence(row,row.adjustedCloseFetchedAt));
   const adjustedAdmission=admitAdjustedHistoricalPriceRows(adjustedRows);
@@ -83,6 +92,7 @@ export function buildPrivateOwnerRawHistory(input: {
     requiresFx: modeledInstruments.some((row) => row.currency === "USD"),
   });
   const rawMatrix =
+    !input.requireAdjusted && !useAdjusted &&
     scopeAdmission.status === "ready" &&
     requestedServiceDates.length ===
       returnStepCount + 1 &&
@@ -106,14 +116,14 @@ export function buildPrivateOwnerRawHistory(input: {
         })
       : null;
   const matrix=(useAdjusted || input.requireAdjusted) && requestedServiceDates.length===returnStepCount+1
-    ? buildCalendarAlignedAdjustedMatrix({requestedServiceDates,instruments:modeledInstruments.map(row=>({...row,historyStatus:"instrument_keyed" as const})),priceRows:adjustedAdmission.rows.map(({market,currency,ticker,priceDate,adjustedClosePrice})=>({market,currency,ticker,priceDate,adjustedClosePrice})),fxRows:input.fxRows})
+    ? buildCalendarAlignedAdjustedMatrix({requireExactFx:input.requireExactFx,requestedServiceDates,instruments:modeledInstruments.map(row=>({...row,historyStatus:"instrument_keyed" as const})),priceRows:adjustedAdmission.rows.map(({market,currency,ticker,priceDate,adjustedClosePrice})=>({market,currency,ticker,priceDate,adjustedClosePrice})),fxRows:input.fxRows})
     : rawMatrix;
   const instruments = input.instruments.map((instrument) =>
     buildInstrumentEvidence({
       instrument,
-      priceRows: input.priceRows.filter((row) =>
-        matchesInstrument(row, instrument),
-      ),
+      priceRows: byInstrument.get(instrument.instrumentKey) ?? [],
+      qualifiedRows: useAdjusted || input.requireAdjusted
+        ? adjustedAdmission.rows.filter(row => matchesInstrument(row, instrument)) : undefined,
       returnStepCount,
       requestedServiceDates,
       matrix,
@@ -122,7 +132,7 @@ export function buildPrivateOwnerRawHistory(input: {
 
   return Object.freeze({
     policy: useAdjusted || input.requireAdjusted ? Object.freeze({...PRIVATE_OWNER_RAW_HISTORY_POLICY,
-      version:"simulation_private_owner_adjusted_history_v5",providerBoundary:"stored_complete_kis_finalized_paired_adjusted_only",priceBasis:"provider_adjusted_close",corporateActionAdjustment:"provider_claimed"}) : PRIVATE_OWNER_RAW_HISTORY_POLICY,
+      returnStepCount, version:input.requireExactFx?"simulation_private_owner_adjusted_history_v6":"simulation_private_owner_adjusted_history_v5",providerBoundary:"stored_complete_kis_finalized_paired_adjusted_only",priceBasis:"provider_adjusted_close",corporateActionAdjustment:"provider_claimed"}) : PRIVATE_OWNER_RAW_HISTORY_POLICY,
     requestedEndServiceDate: input.requestedEndServiceDate,
     requestedReturnStepCount: returnStepCount,
     status:
@@ -234,6 +244,7 @@ export function resolvePrivateOwnerRawAvailableServiceDates(input: {
 
 function buildInstrumentEvidence(input: {
   instrument: PrivateOwnerRawHistoryInstrumentInput;
+  qualifiedRows?: readonly AdjustedHistoricalPriceConsumerEvidenceRow[];
   priceRows: readonly (RawHistoricalPriceConsumerEvidenceRow & Partial<AdjustedHistoricalPriceConsumerEvidenceRow>)[];
   returnStepCount: number;
   requestedServiceDates: readonly string[];
@@ -262,6 +273,7 @@ function buildInstrumentEvidence(input: {
   }
 
   const admission = admitSharedKisRawHistoricalPriceRows(input.priceRows);
+  const qualified = input.qualifiedRows ?? admission.rows;
   const cells = input.matrix?.matrix.flatMap((row) =>
     row.cells.filter(
       (cell) => cell.instrumentKey === instrument.instrumentKey,
@@ -321,9 +333,9 @@ function buildInstrumentEvidence(input: {
       adjustment: input.matrix?.policy.priceField === "adjusted_close_price_only" ? "provider_claimed" : "not_claimed",
       storedRowCount: input.priceRows.length,
       rawCloseRowCount: admission.rows.length,
-      qualifiedRowCount: admission.rows.length,
-      sourceDateFrom: admission.rows[0]?.priceDate ?? null,
-      sourceDateTo: admission.rows.at(-1)?.priceDate ?? null,
+      qualifiedRowCount: qualified.length,
+      sourceDateFrom: qualified[0]?.priceDate ?? null,
+      sourceDateTo: qualified.at(-1)?.priceDate ?? null,
       sources: Object.freeze(sources),
       providerSymbols: Object.freeze(providerSymbols),
       providerExchanges: Object.freeze(providerExchanges),

@@ -45,7 +45,7 @@ export async function repairHoldingsSnapshotRevisions(tenant: TenantContext, sna
       Math.abs(Date.parse(row.data.event.at)-cutoff) < 12*3600000)) {
       return { status: "blocked" as const, reason: "revision_intraday_order_unknown" };
     }
-    const inclusive = original.description?.includes("valuation_policy=execution_collection_v1") === true;
+    const inclusive = cutoff > Date.parse(snapshotDate+"T07:00:00+09:00") || original.description?.includes("valuation_policy=execution_collection_v1") === true;
     let state = events.filter(row => inclusive ? Date.parse(row.data.event.at) <= cutoff : Date.parse(row.data.event.at) < cutoff).at(-1)?.data.state;
     if (!state) return { status: "blocked" as const, reason: "revision_opening_missing" };
     const policyDay = valuationDateForCutoff(snapshotDate);

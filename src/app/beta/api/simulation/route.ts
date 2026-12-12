@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   const query = new URL(request.url).searchParams;
   const binding = request.headers.get(SIMULATION_BINDING_HEADER);
   const epoch = query.get('_betaRead');
-  const keys = ['mode', 'scope', 'currency', 'horizon', 'end', 'run', '_betaRead'];
+  const keys = ['mode', 'scope', 'currency', 'recordPeriod', 'marketSteps', 'horizon', 'end', 'run', '_betaRead'];
   if (!binding || !/^[a-f0-9]{64}$/.test(binding) || query.get('mode') !== 'domain' || query.get('run') !== '1' ||
     [...query.keys()].some(key => !keys.includes(key) || query.getAll(key).length !== 1) ||
     epoch !== null && !canonicalBetaReadEpoch(epoch)) return reply({ error: 'invalid_request' }, 400);
@@ -24,9 +24,10 @@ export async function GET(request: Request) {
     // Existing service resolves the session and owned scope again, and checks
     // the display binding before starting the expensive evidence read.
     const read = await getBetaSimulationRead(Object.fromEntries(query), binding);
+    if (read.state === 'invalid') return reply({ error:'invalid_request' },400);
     if (read.state === 'unauthorized') return reply({ error: 'session_unavailable' }, 403);
     if (read.displayBinding && read.displayBinding !== binding) return reply({ error: 'session_changed' }, 409);
     if (!read.displayBinding) return reply({ error: 'session_unavailable' }, 503);
-    return reply(read, read.state === 'invalid' ? 400 : 200, binding);
+    return reply(read, 200, binding);
   } catch { return reply({ error: 'simulation_unavailable' }, 503); }
 }
