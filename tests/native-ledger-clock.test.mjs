@@ -101,6 +101,15 @@ it('mobile trade entry reviews the exact amount before invoking the existing wri
   assert.equal(h.sent[0].mutation.event.dateEvidence.reportedDate,'2026-09-26');
 });
 
+it('embedded ledger links retain the exact-time default for same-day transactions', async t => {
+  const h = await harness(t, 0, {entry:'src/components/cairn-v2/reused/native-ledger-view.tsx', compact:false, embedded:true});
+  assert.equal(new Date(h.findTime().props.value).toISOString(), SERVER);
+  await h.submit();
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.sent[0].mutation.event.at, SERVER);
+  assert.equal(h.sent[0].mutation.event.dateEvidence, undefined);
+});
+
 for(const offset of [60_000,-60_000]) it(`uses server-backed defaults and validation when the device is ${offset>0?'ahead':'behind'} by one minute`,async t=>{
   const h=await harness(t,offset);
   assert.equal(new Date(h.findTime().props.value).toISOString(),SERVER);
