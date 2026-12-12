@@ -4,7 +4,7 @@ import {importWithPorts} from './helpers/import-with-ports.mjs';
 import {createNativePortfolioState,applyNativeEvent,projectNativeInvestmentEvent,resolveNativeTrade,nativeCostAmounts} from '../src/lib/native-portfolio-ledger.ts';
 import {investmentEventKey} from '../src/lib/native-investment-basis.ts';
 import {tradeEntryKey,saveTradeEntry,readTradeEntry,clearTradeEntry} from '../src/lib/trade-entry-draft.ts';
-import {editLedgerDraft,freshLedgerKindDraft,applyTradePhotoFields} from '../src/lib/ledger-form-draft.ts';
+import {editLedgerDraft,freshLedgerKindDraft,applyTradePhotoFields,selectNewInstrument} from '../src/lib/ledger-form-draft.ts';
 import {existingPhotoFillTrades} from '../src/lib/trade-photo-ledger.ts';
 import {correctionDraft,tradeCorrectionChanges} from '../src/lib/trade-correction-draft.ts';
 const [input] = await importWithPorts(['src/components/native-trade-input.ts'],{});
@@ -32,6 +32,66 @@ test('fractional drafts keep the KRW order, USD consideration and actual settlem
   assert.deepEqual(input.tradeCashAmount(settled).cash,{amount:'10620',currency:'KRW'});
   assert.throws(()=>input.tradeInputFromFields('buy',{...fields,quantity:'0.12345678'},'USD','asset'),/invalid_quantity/);
   assert.throws(()=>resolveNativeTrade({...settled,settlement:undefined,price:'10'}),/settlement_required/);
+});
+
+test('fractional gross and net default to the displayed currency and cannot reuse amounts across currencies',()=>{
+  for(const side of ['buy','sell']) for(const unit of ['USD','KRW']) {
+    const edit=(fields,key,value)=>editLedgerDraft(fields,side,key,value,unit);
+    const parse=fields=>input.tradeInputFromFields(side,fields,unit,'asset');
+    const initial=edit({inputMode:'execution',quantity:'0.1',price:'100'},'tradeKind','fractional');
+    let fields=edit({...initial,orderAmountKrw:'14000'},'inputMode','total');
+    fields=edit(fields,'total','10');
+    assert.deepEqual(parse(fields).settlement,{amount:'10',currency:unit});
+    fields={...edit(fields,'inputMode','net'),netTotal:side==='buy'?'11':'9',fee:'1',tax:'0'};
+    assert.deepEqual(parse(fields).settlement,{amount:'10',currency:unit});
+    assert.throws(()=>parse({...fields,settlementCurrency:'EUR'}),/invalid_currency/);
+    const changed=edit(fields,'settlementCurrency',unit==='USD'?'KRW':'USD');
+    for(const key of ['total','netTotal','fee','tax']) assert.equal(changed[key],'');
+    assert.throws(()=>parse({...changed,fee:'0',tax:'0'}),/invalid_amount/);
+    assert.throws(()=>parse(edit(changed,'inputMode','total')),/invalid_amount/);
+    assert.equal(changed.orderAmountKrw,'14000');
+    assert.equal(changed.price,'100');
+    assert.equal(changed.quantity,'0.1');
+  }
+});
+
+test('changing instruments or their currency discards both mode drafts and their currency-specific evidence',()=>{
+  const draft={at,assetId:'new',currency:'USD',ticker:'A',name:'A',assetType:'stock',tradeKind:'fractional',
+    quantity:'0.1',price:'60',orderAmountKrw:'10000',inputMode:'total',total:'6',reportedFxRate:'1400',fee:'1',tax:'0',
+    'general.price':'70','general.total':'7','general.inputMode':'total'};
+  for(const changed of [
+    editLedgerDraft(draft,'buy','currency','KRW','USD'),
+    editLedgerDraft({...draft,assetId:'usd'},'buy','assetId','krw','USD'),
+    selectNewInstrument(draft,{name:'B',ticker:'B',assetType:'stock',currency:'KRW'}),
+  ]) {
+    assert.equal(changed.at,at);
+    assert.equal(changed.tradeKind,'fractional');
+    for(const key of ['quantity','price','orderAmountKrw','total','fee','tax','reportedFxRate','general.price','general.total']) assert.equal(changed[key],undefined);
+    assert.throws(()=>input.tradeInputFromFields('buy',changed,'KRW','asset'),/invalid_amount/);
+  }
+});
+
+test('historical sells can select a closed position without inheriting confirmations or amounts',()=>{
+  const previous={assetId:'held',historyMode:'yes',quantity:'3',notInOpening:'yes',afterEventId:'old',reason:'old'};
+  const changed=editLedgerDraft(previous,'sell','assetId','closed','USD');
+  assert.equal(changed.historyMode,'yes');
+  assert.equal(changed.assetId,'closed');
+  for(const key of ['quantity','notInOpening','afterEventId','reason']) assert.equal(changed[key],undefined);
+});
+
+test('fractional corrections keep both exact execution inputs and reject conflicts',()=>{
+  const original={type:'buy',assetId:'asset',currency:'USD',at,quantity:'0.1',price:'60.123456',
+    fractionalOrder:{amountKrw:'10000'},executionTotal:{amount:'6.0123456',currency:'USD'},settlementStatus:'unconfirmed'};
+  const {fields}=correctionDraft('original',original);
+  const parse=extra=>input.tradeInputFromFields('buy',{...fields,...extra},'USD','asset');
+  const corrected=parse({memo:'changed'});
+  assert.deepEqual(corrected.executionTotal,original.executionTotal);
+  assert.deepEqual(corrected.executionUnitPrice,{amount:original.price,currency:'USD'});
+  assert.equal(input.tradeCashAmount(corrected),null);
+  assert.deepEqual(tradeCorrectionChanges(original,{...corrected,at}).map(x=>x.en),['Memo']);
+  assert.throws(()=>parse({price:'60'}),/execution_evidence_conflict/);
+  assert.throws(()=>parse({price:''}),/invalid_fractional_order/);
+  assert.throws(()=>parse({replaces:''}),/invalid_input/);
 });
 
 test('returning to general mode omits fractional-only evidence and restores both mode drafts',()=>{

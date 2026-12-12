@@ -20,7 +20,7 @@ export function correctionDraft(id: string, trade: RecordedTrade, settlementOnly
     ...(trade.tax ? { taxCurrency: trade.tax.currency } : {}),
     historyMode: "yes", replaces: id, reason: settlementOnly ? "체결 기록의 정산 정보 보완" : "", notInOpening: "",
     timePrecision: trade.dateEvidence?.precision ?? "exact", tradeDate: trade.dateEvidence?.reportedDate ?? "",
-    at: new Date(Date.parse(trade.at) - new Date(trade.at).getTimezoneOffset() * 60000).toISOString().slice(0, -1),
+    at: trade.dateEvidence ? "" : new Date(Date.parse(trade.at) - new Date(trade.at).getTimezoneOffset() * 60000).toISOString().slice(0, -1),
   } };
 }
 

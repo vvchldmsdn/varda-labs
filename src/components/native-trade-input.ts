@@ -16,13 +16,15 @@ export function tradeInputFromFields(kind: "buy" | "sell", fields: Record<string
   // Older correction forms use "price" for the same per-share mode.
   const mode = fields.inputMode === "price" ? "unit" : fields.inputMode ?? "execution";
   const fractional = fields.tradeKind === "fractional";
-  if (fractional && !["execution", "total", "net"].includes(mode)) throw new Error("invalid_input");
+  // Existing records can carry both price and total. The ledger checks their exact product.
+  if (fractional && mode === "execution_total" && !fields.replaces) throw new Error("invalid_input");
+  if (fractional && mode === "unit") throw new Error("invalid_input");
   const fractionalOrder = fractional ? {
     amountKrw: amount(fields.orderAmountKrw, "KRW").toExactString(),
     ...(unit === "USD" && fields.reportedFxRate ? { reportedFxRate: amount(fields.reportedFxRate).toExactString() } : {}),
   } : undefined;
   if (!["execution", "execution_total", "unit", "total", "net"].includes(mode)) throw new Error("invalid_input");
-  const cashUnit = mode === "unit" || mode === "execution" || mode === "execution_total" ? unit : fields.settlementCurrency ?? unit;
+  const cashUnit = mode === "unit" || mode === "execution" || mode === "execution_total" ? unit : fields.settlementCurrency || unit;
   if (!isCurrency(cashUnit)) throw new Error("invalid_currency");
   if (mode === "net" && (!fields.fee || !fields.tax)) throw new Error("net_costs_required");
   const feeUnit = fields.replaces && isCurrency(fields.feeCurrency) ? fields.feeCurrency : cashUnit;

@@ -26,7 +26,7 @@ import { TradeEditSheet, type TradeEditSheetHandle } from "./trade-edit-sheet";
 import { correctionDraft, newTradeDraft, tradeCorrectionChanges, type RecordedTrade, type TradeDraftInput } from "@/lib/trade-correction-draft";
 import { accountContextHref } from "@/lib/portfolio-navigation-context";
 import { NativeLedgerRecords } from "@/components/native-ledger-records";
-import { editLedgerDraft, freshLedgerKindDraft, applyTradePhotoFields } from "@/lib/ledger-form-draft";
+import { editLedgerDraft, freshLedgerKindDraft, applyTradePhotoFields, selectNewInstrument } from "@/lib/ledger-form-draft";
 import { existingPhotoFillTrades } from "@/lib/trade-photo-ledger";
 import { TradePhotoFill } from "@/components/trade-import/trade-photo-fill";
 import entryMotion from "@/components/onboarding/entry-motion.module.css";
@@ -262,7 +262,7 @@ export function NativeLedgerView({ initialSelection = {}, reportingCurrency = "K
         }
       }
       session.current = body.sessionKey; setData(body); setSignedOut(false);
-      setFields(previous => ({ ...previous, at: previous.at || localNow() }));
+      setFields(previous => ({ ...previous, at: previous.at ?? localNow() }));
       if (rebase && !uncertain) { setEntryReview(null); setOriginal(null); setReviewOpen(false); setPendingOperation(null); setConflict(false); setConfirmed(false); }
       const saved = pendingTrade(localStorage, body.sessionKey);
       if (saved) {
@@ -312,12 +312,8 @@ export function NativeLedgerView({ initialSelection = {}, reportingCurrency = "K
     setRequiredErrors(previous => name === "tradeKind" ? [] : previous.filter(field => field !== name));
     setEntryEdited(true);
     setFields(previous => {
-      if (v40Entry && tradeKind && name === "assetId" && previous.assetId && previous.assetId !== value) {
-        return { ...freshLedgerKindDraft(previous, kind), assetId: value, tradeKind: previous.tradeKind ?? "" };
-      }
-      if (v40Entry && tradeKind && name === "timePrecision") {
-        return { ...previous, timePrecision: value, tradeDate: previous.tradeDate || chartDate(),
-          at: value === "exact" && previous.timePrecision === "date_only" && !previous.replaces ? "" : previous.at };
+      if (v40Entry && tradeKind && name === "timePrecision" && value === "date_only") {
+        return { ...previous, timePrecision: value, tradeDate: previous.tradeDate || chartDate() };
       }
       return editLedgerDraft(previous, kind, name, value, unit);
     });
@@ -466,7 +462,7 @@ export function NativeLedgerView({ initialSelection = {}, reportingCurrency = "K
     const row = data?.trades?.find(row => row.accountId === account?.id && (row.event.type === "buy" || row.event.type === "sell") && row.event.settlementStatus === "unconfirmed" && (!compact || row.event.assetId === fields.assetId));
     if (row) startCorrection(row, true);
   }
-  const label = (ko: string, en: string, name: string, type = "text") => type === "datetime-local" ? <NativeLedgerTimestamp label={t(ko,en)} name={name} value={fields[name] ?? ""} onChange={value=>edit(name,value)} /> : <CairnField error={requiredErrors.includes(name) && !fields[name]?.trim() ? t("이 항목을 입력해 주세요.", "Complete this field.") : undefined}>{t(ko, en)}<CairnInput aria-invalid={requiredErrors.includes(name) && !fields[name]?.trim() || undefined} name={name} type={type} step={type === "datetime-local" ? "0.001" : undefined} value={fields[name] ?? ""} onChange={event => edit(name, event.target.value)} required /></CairnField>;
+  const label = (ko: string, en: string, name: string, type = "text") => type === "datetime-local" ? <NativeLedgerTimestamp label={t(ko,en)} name={name} value={fields[name] ?? ""} onChange={value=>edit(name,value)} onMinuteChange={value=>edit("atMinute",value)} /> : <CairnField error={requiredErrors.includes(name) && !fields[name]?.trim() ? t("이 항목을 입력해 주세요.", "Complete this field.") : undefined}>{t(ko, en)}<CairnInput aria-invalid={requiredErrors.includes(name) && !fields[name]?.trim() || undefined} name={name} type={type} step={type === "datetime-local" ? "0.001" : undefined} value={fields[name] ?? ""} onChange={event => edit(name, event.target.value)} required /></CairnField>;
   const money = (ko: string, en: string, name: string, inCurrency: Currency, required = true) => <CairnField error={requiredErrors.includes(name) && !fields[name]?.trim() ? t("금액을 입력해 주세요.", "Enter the amount.") : undefined}>{t(ko, en)} · {inCurrency}<MoneyInput name={name} aria-invalid={requiredErrors.includes(name) && !fields[name]?.trim() || undefined} aria-label={`${t(ko, en)} ${inCurrency}`} value={fields[name] ?? ""} onValueChange={value => edit(name, value)} allowDecimals={inCurrency === "USD"} required={required} placeholder="0" /></CairnField>;
   function chooseTradeKind(value: string) {
     edit("tradeKind", value);
@@ -540,10 +536,10 @@ export function NativeLedgerView({ initialSelection = {}, reportingCurrency = "K
       {fields.replaces && !embedded && <CairnStatus as="div" role="status">{t("기존 거래 정정 중", "Correcting an existing trade")} <CairnButton type="button" variant="secondary" onClick={restoreNewEntry}>{t("새 거래 초안으로 돌아가기", "Return to new trade draft")}</CairnButton></CairnStatus>}
       {account.state ? !entrySheet && accountCash : <><p className={styles.note}>{t("처음 한 번, 현재 수량과 현금 잔액을 확인해 주세요.", "First, confirm your current shares and cash balances.")}</p><div className={styles.grid}>{money("원화 현금 잔액", "KRW cash balance", "cashKrw", "KRW")}{money("달러 현금 잔액", "USD cash balance", "cashUsd", "USD")}</div><details><summary>{t("현재 보유종목 확인", "Review current holdings")}</summary><div className={styles.holdings}>{account.assets.filter(row => !row.archived).map(row => <div key={row.id}><span>{instrumentLabel(row)}</span><span>{row.quantity} · {row.currency}</span></div>)}</div><p className={styles.note}>{t("매입원가는 나중에 보완할 수 있어요.", "Acquisition costs can be added later.")}</p></details><CairnField className={styles.confirm}><CairnCheckbox checked={confirmed} onChange={event => { setConfirmed(event.target.checked); setPendingOperation(null); }} />{t("현재 보유 수량과 현금 잔액을 확인했어요.", "I have checked the current quantities and cash balances.")}</CairnField></>}
       {account.state ? <>{compact && !photoOpen && !newInstrument && !fields.historyMode ? <div className={`${styles.tradeKinds} ${styles.tradeSide}`} role="group" aria-label={t("매매 종류", "Trade side")}>{(["buy", "sell"] as const).map(side => <CairnButton key={side} variant="selection" type="button" aria-pressed={kind === side} onClick={() => changeKind(side)}>{side === "buy" ? t("매수", "Buy") : t("매도", "Sell")}</CairnButton>)}</div> : null}{!compact && !photoOpen && !editing ? <CairnField>{t("기록 종류", "Record type")}<CairnSelect disabled={!!fields.replaces} aria-label={t("기록 종류", "Record type")} className="cairn-form-select" value={kind} onChange={event => changeKind(event.target.value as EventKind)}>{EVENTS.map(([value, ko, en]) => <option key={value} value={value}>{t(ko, en)}</option>)}</CairnSelect></CairnField> : null}
-        {v40Entry && tradeKind && !photoOpen && modeSwitch}
+        {tradeKind && !photoOpen && modeSwitch}
         {v40Entry && tradeKind && !photoOpen ? <div className={styles.tradeMainGrid}>{holdingChoice || holdingIdentity}{dateOnlyTrade ? executionDateField : !fields.historyMode && executionTimestampField}</div> : holdingChoice}
         {kind === "buy" && fields.assetId === "new" ? <CairnFormSection><legend>{t("새 종목", "New instrument")}</legend>
-          <InstrumentSearch privateQuery disabled={busy} onSelect={choice => { setEntryEdited(true); setPendingOperation(null); setFields(previous => ({ ...previous, name: choice.name, ticker: choice.ticker, currency: choice.currency, assetType: choice.assetType })); }} />
+          <InstrumentSearch privateQuery disabled={busy} onSelect={choice => { setEntryEdited(true); setPendingOperation(null); setFields(previous => selectNewInstrument(previous, choice)); }} />
           {fields.ticker ? <p>{fields.name} · {fields.ticker}</p> : null}
           <details><summary>{t("직접 입력", "Enter manually")}</summary><div className={styles.grid}>{label("종목명", "Name", "name")}{label("티커", "Ticker", "ticker")}{currencySelect}<CairnField>{t("종류", "Type")}<CairnSelect className="cairn-form-select" value={fields.assetType ?? "etf"} onChange={event => edit("assetType", event.target.value)}><option value="etf">ETF</option><option value="stock">{t("개별 주식", "Stock")}</option></CairnSelect></CairnField></div></details>
         </CairnFormSection> : null}

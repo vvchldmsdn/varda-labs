@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {expect} from '@playwright/test';
 import {runGuidedHoldingsQa, runGuidedRecoveryQa} from './guided-entry-fullapp-cases.mjs';
-import {runContextReadinessCases} from './context-readiness-fullapp-cases.mjs';
+import {openSimulationReadiness,runContextReadinessCases} from './context-readiness-fullapp-cases.mjs';
 
 // Called only by the disposable PostgreSQL/full Next application rehearsal.
 export async function runOnboardingQaCases({page,check,admin,setIdentity,token,owner,url,output}) {
@@ -162,10 +162,11 @@ export async function runOnboardingQaCases({page,check,admin,setIdentity,token,o
       await capture('investments-'+currency,home);
     }
     await page.goto(url+'/beta/simulation?'+new URLSearchParams({mode:'domain',...query}));
-    await page.getByText('가격·환율 준비 상태',{exact:true}).click();
-    await expect(page.locator('[data-section="holding-analysis-data-repair"]')).toBeVisible();
-    await expect(page.locator('[data-section="holding-analysis-data-repair"]')).toContainText('과거 가격 없음');
-    await capture('beta-history-readiness',page.locator('[data-section="holding-analysis-data-repair"]'));
+    const recovery=await openSimulationReadiness(page);
+    const repair=recovery.locator('[data-section="holding-analysis-data-repair"]');
+    await expect(repair).toBeVisible();
+    await expect(repair).toContainText('과거 가격 없음');
+    await capture('beta-history-readiness',repair);
   });
 
   await check('fullapp-target-approve-revoke-reapprove-both-fronts-keeps-assets',async()=>{

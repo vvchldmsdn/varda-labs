@@ -11,6 +11,16 @@ import { shiftRiskDate } from '../src/lib/portfolio-risk-calendar.ts';
 
 // Disposable full-app PostgreSQL fixtures only. No API responses or calculation results are mocked.
 // Every synthetic ticker is unique to this invocation; existing market/financial rows are untouched.
+export async function openSimulationReadiness(page) {
+  const recovery = page.locator('[data-simulation-state] details:visible').filter({
+    has: page.locator(':scope > summary:visible').filter({ hasText: /^가격·환율 준비 상태$/ }),
+  });
+  await expect(recovery).toHaveCount(1);
+  await recovery.locator(':scope > summary').click();
+  await expect(recovery).toHaveJSProperty('open', true);
+  return recovery;
+}
+
 export async function runContextReadinessCases({ page, check, admin, setIdentity, token, owner, url, output }) {
   assert.ok(['127.0.0.1', 'localhost'].includes(new URL(url).hostname), 'Requires the isolated local full-app server');
   const emptyAccount = randomUUID(), fxAccount = randomUUID(), conflictAccount = randomUUID();
@@ -63,8 +73,7 @@ export async function runContextReadinessCases({ page, check, admin, setIdentity
 
   await check('context-readiness-empty-account-does-not-claim-prepared-history', async () => {
     await page.goto(url + '/beta/simulation?' + new URLSearchParams({ mode: 'domain', scope: `account:${emptyAccount}`, currency: 'KRW' }));
-    const recovery = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: /^가격·환율 준비 상태$/ }) });
-    await recovery.locator(':scope > summary').click();
+    const recovery = await openSimulationReadiness(page);
     await expect(recovery).toContainText('확인할 보유종목이 없습니다.');
     await expect(recovery).not.toContainText('종목별 기본 이력이 준비됐어요');
     await capture('readiness-empty-account', recovery);
