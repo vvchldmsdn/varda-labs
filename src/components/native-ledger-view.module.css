@@ -49,6 +49,9 @@
 .confirm{display:flex!important;align-items:center;gap:12px!important;line-height:1.6}
 .confirm input{width:19px;min-height:19px;flex:none;accent-color:var(--ink)}
 .tradeKinds{display:flex;gap:10px;flex-wrap:wrap;margin:4px 0}
+.tradeNumber{display:flex;align-items:center;gap:8px;min-width:0}
+.tradeNumber input{min-width:0;flex:1}
+.tradeNumber small{flex:none;color:var(--muted)}
 .tradeModeOptions{display:grid;grid-template-columns:1fr;gap:10px}
 .tradeModeOptions button{display:flex;justify-content:space-between;align-items:center;gap:12px;min-width:0;width:100%;padding:14px 16px;text-align:left;border-radius:14px}
 .tradeModeOptions button>span{flex-shrink:0}.tradeModeOptions small{font-size:12px;line-height:1.5;text-align:right}

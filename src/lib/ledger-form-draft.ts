@@ -1,3 +1,5 @@
+import { updateNativeLedgerLocalMinute } from "./native-ledger-clock.ts";
+
 /** Form transitions only. No amounts, FX rates or financial records are inferred. */
 type Fields = Record<string, string>;
 export function executionDraftMode(fields: Fields) {
@@ -5,10 +7,30 @@ export function executionDraftMode(fields: Fields) {
 }
 
 export function editLedgerDraft(fields: Fields, kind: string, name: string, value: string, assetCurrency: string): Fields {
+  if (name === "atMinute") {
+    const previous = fields.atBeforeEdit || fields.at || "";
+    const at = updateNativeLedgerLocalMinute(previous, value);
+    return { ...fields, at, atBeforeEdit: at.length < 16 ? previous : "" };
+  }
+  if (name === "at") return { ...fields, at: value, atBeforeEdit: "" };
   if (kind === "exchange" && name === "currency" && value !== fields.currency) {
     return { ...fields, currency: value, amount: fields.credit ?? "", credit: fields.amount ?? "", fee: "", exchangeDirectionChanged: "yes" };
   }
   if (kind !== "buy" && kind !== "sell") return { ...fields, [name]: value };
+  if (name === "timePrecision" && fields.timePrecision === "date_only" && value === "exact") {
+    // The service-day midpoint is never an observed execution time.
+    return { ...fields, timePrecision: value, at: "", atBeforeEdit: "" };
+  }
+  if (name === "assetId" && value !== fields.assetId) {
+    if (fields.replaces) return fields;
+    const next = freshLedgerKindDraft(fields, kind);
+    // Past sells can reference an asset that is no longer held.
+    return { ...next, assetId: value, name: "", ticker: "", tradeKind: fields.tradeKind ?? "",
+      ...(fields.historyMode && value !== "new" ? { historyMode: fields.historyMode } : {}) };
+  }
+  if (name === "currency" && fields.assetId === "new" && value !== assetCurrency) {
+    return { ...freshLedgerKindDraft(fields, kind), currency: value, tradeKind: fields.tradeKind ?? "" };
+  }
   if (name === "tradeKind") {
     const current = fields.tradeKind === "fractional" ? "fractional" : "general";
     if (current === value) return fields;
@@ -35,10 +57,20 @@ export function editLedgerDraft(fields: Fields, kind: string, name: string, valu
   const afterCash = next.inputMode === "net" || next.inputMode === "total";
   const beforeCurrency = beforeCash ? fields.settlementCurrency || assetCurrency : assetCurrency;
   const afterCurrency = afterCash ? next.settlementCurrency || assetCurrency : assetCurrency;
+  if (name === "settlementCurrency" && (fields.settlementCurrency || assetCurrency) !== value) {
+    // Both modes share the currency, including the currently hidden amount.
+    next = { ...next, total: "", netTotal: "" };
+  }
   if (beforeCurrency !== afterCurrency) {
     next = { ...next, fee: "", tax: "", feeCurrency: "", taxCurrency: "", costsReset: "yes" };
   }
   return next;
+}
+
+export function selectNewInstrument(fields: Fields, choice: { name: string; ticker: string; currency: string; assetType: string }): Fields {
+  const changed = fields.ticker !== choice.ticker || fields.currency !== choice.currency || fields.assetType !== choice.assetType;
+  const draft = changed ? freshLedgerKindDraft(fields, "buy") : fields;
+  return { ...draft, tradeKind: fields.tradeKind ?? "", name: choice.name, ticker: choice.ticker, currency: choice.currency, assetType: choice.assetType };
 }
 
 /** A fresh record type inherits context, never another type's amounts or confirmations. */

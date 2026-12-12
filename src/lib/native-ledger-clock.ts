@@ -22,6 +22,10 @@ export function nativeLedgerLocalTime(nowMs: number): string {
 }
 
 export function updateNativeLedgerLocalMinute(previous: string, minute: string): string {
+  // Keep either half editable while the other is empty. A partial value with
+  // the T separator cannot be submitted as a date at midnight.
+  if (/^(?:\d{4}-\d{2}-\d{2}T|T\d{2}:\d{2})$/.test(minute)) return minute;
+  if (minute === "T") return "";
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(minute)) return previous;
   // The full value remains the writer input, including precision from the server or user.
   return minute + (/^:\d{2}(?:\.\d{1,3})?$/.test(previous.slice(16)) ? previous.slice(16) : ":00");

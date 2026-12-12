@@ -336,6 +336,37 @@ for(const entry of ['src/components/native-ledger-view.tsx','src/components/cair
  assert.equal(h.sent.length,0,'applying the photo fills the form without recording a trade');
 });
 
+it('date-only corrections require a new observed time in both ledgers and accept either input order',async()=>{
+  const {correctionDraft}=await import('../src/lib/trade-correction-draft.ts');
+  const {editLedgerDraft}=await import('../src/lib/ledger-form-draft.ts');
+  for(const partial of ['T12:34','2026-09-25T']){
+    const previous={at:'2026-09-25T12:34:56.789'};
+    const cleared=editLedgerDraft(previous,'buy','atMinute',partial,'USD');
+    assert.equal(cleared.at,partial);
+    assert.equal(editLedgerDraft(cleared,'buy','atMinute','2026-09-24T10:15','USD').at,'2026-09-24T10:15:56.789');
+  }
+  const original={type:'buy',assetId,quantity:'0.1',currency:'USD',price:'60',fractionalOrder:{amountKrw:'10000'},
+    at:'2026-09-26T10:00:00.000Z',settlementStatus:'unconfirmed',
+    dateEvidence:{precision:'date_only',reportedDate:'2026-09-26',timeZone:'Asia/Seoul',policy:'service_day_midpoint'}};
+  const draft={...correctionDraft('original',original).fields,notInOpening:'yes',reason:'time'};
+  assert.equal(draft.at,'');
+  const exact=editLedgerDraft({...draft,at:nativeLedgerLocalTime(Date.parse(original.at))},'buy','timePrecision','exact','USD');
+  assert.equal(exact.at,'');
+  for(const view of [ui,betaUi]){
+    const save=fields=>view.buildNativeLedgerMutation({account,kind:'buy',fields,lots:[],operationId:accountId,newAssetId:assetId,confirmed:false,nowMs:serverMs}).event;
+    assert.deepEqual(save(draft).dateEvidence,original.dateEvidence);
+    assert.throws(()=>save(exact),/invalid_time/);
+    for(const half of ['2026-09-25T','T12:34']){
+      const partial=updateNativeLedgerLocalMinute('',half);
+      assert.equal(partial,half);
+      assert.throws(()=>save({...exact,at:partial}),/invalid_time/);
+      const saved=save({...exact,at:updateNativeLedgerLocalMinute(partial,'2026-09-25T12:34')});
+      assert.equal(saved.at,new Date('2026-09-25T12:34').toISOString());
+      assert.equal(saved.dateEvidence,undefined);
+    }
+  }
+});
+
 it('beta journal edits a scoped original outside the latest trades, compares exact evidence, and retries the same correction', async t=>{
   const id='22222222-2222-4222-8222-222222222222',sessionKey='a'.repeat(64);
   const event={type:'buy',assetId,quantity:'0.896567',currency:'USD',executionUnitPrice:{amount:'701.263896',currency:'USD'},orderUnitPrice:{amount:'702.12345',currency:'USD'},fee:{amount:'0',currency:'KRW'},settlementStatus:'unconfirmed',memo:'original',at:'2026-09-26T07:00:00.321Z'};
