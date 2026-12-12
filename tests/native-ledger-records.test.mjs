@@ -28,6 +28,15 @@ it('projects exact fractional execution without inventing cash settlement, costs
   assert.equal(settled.unitPrice,null);assert.deepEqual(settled.amounts,[{kind:'settlement',amount:'10012',currency:'KRW'}]);
 });
 
+it('projects fractional order metadata separately from execution and bank settlement',()=>{
+  const record=projectNativeLedgerRecord(row({...event,fractionalOrder:{amountKrw:'20000',reportedFxRate:'1400'}}),account);
+  assert.deepEqual(record.fractionalOrder,{amountKrw:'20000',reportedFxRate:'1400'});
+  assert.deepEqual(record.amounts,[{kind:'execution',amount:'7.509835062264',currency:'USD'}]);
+  assert.equal(nativeRecordNumber('7.5',2),'7.50');
+  assert.equal(nativeRecordNumber(record.amounts[0].amount,2),'7.509835062264');
+  assert.equal(projectNativeLedgerRecord(row(),account).fractionalOrder,undefined);
+});
+
 it('preserves date-only evidence and rejects unrelated or invalid rows without zero substitution',()=>{
   const record=projectNativeLedgerRecord(row({...event,at:'2026-10-30T10:00:00.000Z',dateEvidence:{precision:'date_only',reportedDate:'2026-10-30',timeZone:'Asia/Seoul',policy:'service_day_midpoint'}}),account);
   assert.equal(record.reportedDate,'2026-10-30');
@@ -54,7 +63,8 @@ it('reads effective corrections under owner RLS and filters the account before t
     await pg.query("insert into assets values($1,$2,$3,'VOO','VOO')",[asset,owner,account]);
     await pg.query('insert into event_ledger_entries(id,canonical_owner_user_id,account_id,native_operation_id,native_sequence,native_data) values($1,$2,$3,$1,1,$4)',[recordId,owner,account,JSON.stringify({event:{...event,quantity:'1'},request:{secret:'never public'},state:{sequence:1}})]);
     const openingId='66666666-6666-4666-8666-666666666666';
-    await pg.query('insert into native_ledger_revisions(canonical_owner_user_id,account_id,operation_id,marker_sequence,affected_at,reason,effective_entries) values($1,$2,$3,2,$4,$5,$6)',[owner,account,'77777777-7777-4777-8777-777777777777',at,'correct exact quantity',JSON.stringify([{id:openingId,operationId:openingId,data:{event:{type:'opening',at:'2026-10-01T07:00:00Z'},state:{sequence:0}}},{id:recordId,operationId:recordId,data:{event,state:{sequence:1},request:{secret:'never public'}}}])]);
+    const corrected={...event,fractionalOrder:{amountKrw:'20000'}};
+    await pg.query('insert into native_ledger_revisions(canonical_owner_user_id,account_id,operation_id,marker_sequence,affected_at,reason,effective_entries) values($1,$2,$3,2,$4,$5,$6)',[owner,account,'77777777-7777-4777-8777-777777777777',at,'correct exact quantity',JSON.stringify([{id:openingId,operationId:openingId,data:{event:{type:'opening',at:'2026-10-01T07:00:00Z'},state:{sequence:0}}},{id:recordId,operationId:recordId,data:{event:corrected,state:{sequence:1},request:{secret:'never public'}}}])]);
     for(let i=0;i<110;i++){const id=`99999999-9999-4999-8999-${String(i).padStart(12,'0')}`;await pg.query('insert into event_ledger_entries(id,canonical_owner_user_id,account_id,native_operation_id,native_sequence,native_data) values($1,$2,$3,$1,$4,$5)',[id,owner,peer,i+1,JSON.stringify({event:{type:'deposit',at,amount:'1',currency:'USD'}})]);}
     await pg.query('insert into event_ledger_entries(id,canonical_owner_user_id,account_id,native_operation_id,native_sequence,native_data) values($1,$2,$3,$1,1,$4)',['88888888-8888-4888-8888-888888888888',other,foreign,JSON.stringify({event:{type:'deposit',at,amount:'999',currency:'USD'}})]);
     await pg.query('insert into event_ledger_entries(id,canonical_owner_user_id,account_id,native_sequence,native_data) values($1,$2,$3,999,null)',['abababab-abab-4bab-8bab-abababababab',owner,account]);
@@ -62,13 +72,13 @@ it('reads effective corrections under owner RLS and filters the account before t
     const sql={transaction:async(build,options)=>{assert.equal(options.readOnly,true);const commands=build({query:(text,params=[])=>({text,params})});return pg.transaction(async tx=>{await tx.exec('set local role varda_tenant_app');const results=[];for(const command of commands){calls.push(command);results.push((await tx.query(command.text,command.params)).rows);}return results;});}};
     const [query]=await importWithPorts(['src/db/queries/native-ledger-records.ts'],{'@/db/tenant-client':{getTenantSqlClient:()=>sql}});
     const a=await query.readNativeLedgerRecords(tenant,account);
-    assert.equal(a.state,'ready');assert.equal(a.records.length,2);assert.equal(a.records[0].quantity,'0.010709');assert.equal(a.complete,true);
+    assert.equal(a.state,'ready');assert.equal(a.records.length,2);assert.equal(a.records[0].quantity,'0.010709');assert.deepEqual(a.records[0].fractionalOrder,corrected.fractionalOrder);assert.equal(a.complete,true);
     assert.equal(JSON.stringify(a).includes('never public'),false);
     const b=await query.readNativeLedgerRecords(tenant,peer);assert.equal(b.records.length,100);assert.equal(b.hasMore,true);assert.equal(b.complete,false);
     assert.deepEqual(await query.readNativeLedgerRecords(tenant,foreign),{state:'not_found',records:[],complete:false});
     assert.equal(calls.every(call=>call.params[0]===owner),true);
     const editable=await query.readNativeTradeForCorrection(tenant,account,recordId);
-    assert.deepEqual(JSON.parse(JSON.stringify(editable)),{id:recordId,accountId:account,event});
+    assert.deepEqual(JSON.parse(JSON.stringify(editable)),{id:recordId,accountId:account,event:corrected});
     assert.equal(await query.readNativeTradeForCorrection(tenant,peer,recordId),null);
     assert.equal(await query.readNativeTradeForCorrection({ownerUserId:other},account,recordId),null);
     assert.equal(await query.readNativeTradeForCorrection(tenant,account,openingId),null);

@@ -54,12 +54,19 @@ export function replayNativeTrade(accounts: NativeStoredAccount[], entries: Nati
       };
       const range=interval(event);
       const ties = events.filter(e => {const other=interval(e.data.event);return range[0]<=other[1] && other[0]<=range[1];});
-      if (ties.length && !history.afterEventId) throw new Error("historical_order_required");
+      const previous = original?.data.event;
+      const unchangedTime = previous && previous.type !== "opening" && previous.at === event.at
+        && previous.dateEvidence?.reportedDate === event.dateEvidence?.reportedDate;
+      if (ties.length && !history.afterEventId && !unchangedTime) throw new Error("historical_order_required");
       events.sort((a,b) => Date.parse(a.data.event.at) - Date.parse(b.data.event.at) || a.data.state.sequence - b.data.state.sequence);
       if (history.afterEventId) {
         const predecessor = history.afterEventId === opening.id ? -1 : events.findIndex(e => e.id === history.afterEventId);
         if (predecessor === -1 && history.afterEventId !== opening.id) throw new Error("historical_order_invalid");
         events.splice(predecessor + 1, 0, next);
+      } else if (unchangedTime && original) {
+        const index = events.findIndex(e => Date.parse(e.data.event.at) > Date.parse(event.at)
+          || e.data.event.at === event.at && e.data.state.sequence > original.data.state.sequence);
+        events.splice(index < 0 ? events.length : index, 0, next);
       } else {
         const index = events.findIndex(e => Date.parse(e.data.event.at) > Date.parse(event.at));
         events.splice(index < 0 ? events.length : index, 0, next);

@@ -159,14 +159,16 @@ export async function runRecoveryUiCases({ page, check, account, asset, url, out
 
   await check('fullapp-recovery-beta-live-and-empty-history-display-return', async () => {
     await page.goto(`${url}/beta/history?${new URLSearchParams({ mode: 'domain', scope, currency: 'KRW' })}`);
-    await expect(page.getByText('현재 평가 · 저장 전', { exact: true })).toBeVisible();
-    const periods = page.getByRole('group', { name: '히스토리 기간', exact: true });
-    const metrics = page.getByRole('group', { name: '히스토리 보기', exact: true });
+    // Route transitions can retain an inactive copy. Assert against the active workspace.
+    const historyMain = page.getByRole('main');
+    await expect(historyMain.getByText('현재 평가 · 저장 전', { exact: true })).toBeVisible();
+    const periods = historyMain.getByRole('group', { name: '히스토리 기간', exact: true });
+    const metrics = historyMain.getByRole('group', { name: '히스토리 보기', exact: true });
     await periods.getByRole('button', { name: '6개월', exact: true }).click();
     await expect(periods.getByRole('button', { name: '6개월', exact: true })).toHaveAttribute('aria-pressed', 'true');
     const displayDraft = { mode: 'domain', scope, currency: 'KRW', _historyViewPeriod: '6M', _historyViewMetric: 'value', _historyViewScope: scope, _historyViewCurrency: 'KRW' };
     const openRecords = async expected => {
-      await (await recoveryAction(page.locator('[data-recovery-kind="history"]'), '저장 기록 확인하기')).click();
+      await (await recoveryAction(historyMain.locator('[data-recovery-kind="history"]'), '저장 기록 확인하기')).click();
       await expect(page).toHaveURL(current => current.pathname === '/history' && current.searchParams.get('detail') === 'raw');
       assert.equal(new URL(page.url()).pathname, '/history');
       assert.equal(new URL(page.url()).searchParams.get('detail'), 'raw');
@@ -180,7 +182,7 @@ export async function runRecoveryUiCases({ page, check, account, asset, url, out
     };
     await openRecords(displayDraft);
     await page.getByRole('button', { name: returnLabel, exact: true }).click();
-    await expect(page.getByText('현재 평가 · 저장 전', { exact: true })).toBeVisible();
+    await expect(historyMain.getByText('현재 평가 · 저장 전', { exact: true })).toBeVisible();
     assertDraft(page.url(), '/beta/history', displayDraft, '#history-evidence');
     await expect(periods.getByRole('button', { name: '6개월', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(metrics.getByRole('button', { name: '평가액', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -188,21 +190,21 @@ export async function runRecoveryUiCases({ page, check, account, asset, url, out
 
     // Empty/error states keep these controls available for recovery.
     await metrics.getByRole('button', { name: '수익률', exact: true }).click();
-    await expect(page.getByText('저장된 평가가 없습니다.', { exact: true })).toBeVisible();
+    await expect(historyMain.getByText('저장된 평가가 없습니다.', { exact: true })).toBeVisible();
     await expect(periods.getByRole('button', { name: '6개월', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(metrics.getByRole('button', { name: '수익률', exact: true })).toHaveAttribute('aria-pressed', 'true');
     const emptyDraft = { ...displayDraft, _historyViewMetric: 'return' };
     await openRecords(emptyDraft);
     await page.getByRole('button', { name: returnLabel, exact: true }).click();
-    await expect(page.getByText('저장된 평가가 없습니다.', { exact: true })).toBeVisible();
+    await expect(historyMain.getByText('저장된 평가가 없습니다.', { exact: true })).toBeVisible();
     assertDraft(page.url(), '/beta/history', emptyDraft, '#history-evidence');
-    await expect(page.locator('[data-history-return]')).toHaveCount(0);
-    await captureWidths(page, output, 'recovery-beta-empty-history-return', page.locator('[data-recovery-kind="history"]').getByRole('button', { name: '저장 기록 확인하기', exact: true }));
+    await expect(historyMain.locator('[data-history-return]')).toHaveCount(0);
+    await captureWidths(page, output, 'recovery-beta-empty-history-return', historyMain.locator('[data-recovery-kind="history"]').getByRole('button', { name: '저장 기록 확인하기', exact: true }));
     // Reopening regenerates the href from the applied preferences. This catches
     // URL-only restoration that silently resets the hidden period/metric state.
     await openRecords(emptyDraft);
     await page.getByRole('button', { name: returnLabel, exact: true }).click();
-    await expect(page.getByText('저장된 평가가 없습니다.', { exact: true })).toBeVisible();
+    await expect(historyMain.getByText('저장된 평가가 없습니다.', { exact: true })).toBeVisible();
     await page.locator('[data-beta-root] > aside[aria-label="목적별 내비게이션"]').getByRole('link', { name: '홈', exact: true }).click();
     await expect(page.locator('[data-beta-card="history"]').getByRole('button', { name: '수익률', exact: true })).toHaveAttribute('aria-pressed', 'true');
   });

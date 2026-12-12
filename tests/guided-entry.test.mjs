@@ -6,8 +6,48 @@ import {investmentEventKey} from '../src/lib/native-investment-basis.ts';
 import {tradeEntryKey,saveTradeEntry,readTradeEntry,clearTradeEntry} from '../src/lib/trade-entry-draft.ts';
 import {editLedgerDraft,freshLedgerKindDraft,applyTradePhotoFields} from '../src/lib/ledger-form-draft.ts';
 import {existingPhotoFillTrades} from '../src/lib/trade-photo-ledger.ts';
+import {correctionDraft,tradeCorrectionChanges} from '../src/lib/trade-correction-draft.ts';
 const [input] = await importWithPorts(['src/components/native-trade-input.ts'],{});
 const at='2026-10-01T00:00:00Z';
+
+test('fractional drafts keep the KRW order, USD consideration and actual settlement independent',()=>{
+  const fields={tradeKind:'fractional',inputMode:'execution',orderAmountKrw:'20000',quantity:'0.75',price:'10'};
+  for(const side of ['buy','sell']){
+    const trade=input.tradeInputFromFields(side,fields,'USD','asset');
+    assert.deepEqual(trade.fractionalOrder,{amountKrw:'20000'});
+    assert.equal(trade.settlementStatus,'unconfirmed');
+    assert.equal(input.tradeCashAmount(trade),null);
+    assert.deepEqual(input.tradeConsideration(trade),{amount:'7.5',currency:'USD'});
+    assert.equal(trade.fee,undefined);
+    const changed=input.tradeInputFromFields(side,{...fields,orderAmountKrw:'30000',reportedFxRate:'1400'},'USD','asset');
+    assert.deepEqual(input.tradeConsideration(changed),input.tradeConsideration(trade));
+    const draft=correctionDraft('original',{...changed,at});
+    assert.equal(draft.fields.tradeKind,'fractional');
+    assert.equal(draft.fields.orderAmountKrw,'30000');
+    assert.equal(draft.fields.reportedFxRate,'1400');
+    assert.deepEqual(tradeCorrectionChanges({...trade,at},{...changed,at}).map(x=>x.en),['KRW order amount','Reported exchange rate']);
+  }
+  const settled=input.tradeInputFromFields('buy',{...fields,inputMode:'total',total:'10620',settlementCurrency:'KRW'},'USD','asset');
+  assert.deepEqual(input.tradeConsideration(settled),{amount:'7.5',currency:'USD'});
+  assert.deepEqual(input.tradeCashAmount(settled).cash,{amount:'10620',currency:'KRW'});
+  assert.throws(()=>input.tradeInputFromFields('buy',{...fields,quantity:'0.12345678'},'USD','asset'),/invalid_quantity/);
+  assert.throws(()=>resolveNativeTrade({...settled,settlement:undefined,price:'10'}),/settlement_required/);
+});
+
+test('returning to general mode omits fractional-only evidence and restores both mode drafts',()=>{
+  const initial={inputMode:'execution',quantity:'4',price:'11',orderPrice:'12'};
+  let fields=editLedgerDraft(initial,'buy','tradeKind','fractional','USD');
+  fields={...fields,orderAmountKrw:'20000',reportedFxRate:'1400',quantity:'0.75',price:'10'};
+  fields=editLedgerDraft(fields,'buy','tradeKind','general','USD');
+  const trade=input.tradeInputFromFields('buy',fields,'USD','asset');
+  assert.equal(trade.quantity,'4');
+  assert.equal(trade.price,'11');
+  assert.equal(trade.orderUnitPrice.amount,'12');
+  assert.equal(trade.fractionalOrder,undefined);
+  fields=editLedgerDraft(fields,'buy','tradeKind','fractional','USD');
+  assert.equal(fields.quantity,'0.75');
+  assert.equal(fields.orderAmountKrw,'20000');
+});
 const opening=()=>createNativePortfolioState({accountId:'account',at,cash:{KRW:'0',USD:'0'},positions:[]}).state;
 const fill=(type,quantity,total)=>({id:'fill',sequence:1,at:'2026-10-02T00:00:00Z',source:'synthetic',...input.tradeInputFromFields(type,{inputMode:'execution_total',quantity,executionTotal:total,memo:'실제 체결 확인'},'USD','asset')});
 

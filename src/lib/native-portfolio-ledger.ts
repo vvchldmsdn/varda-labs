@@ -8,7 +8,8 @@ export type NativeUnsettledTrade = { id: string; assetId: string; type: "buy" | 
 export type NativePortfolioState = { version: 1; accountId: string; startedAt: string; at: string; sequence: number; cash: { KRW: string; USD: string }; positions: NativePosition[]; unsettledTrades?: NativeUnsettledTrade[] };
 export type NativeMoney = { amount: string; currency: Currency };
 type EventBase = { id: string; sequence: number; at: string; source: string; dateEvidence?: NativeDateEvidence };
-export type NativeTradeInput = { type: "buy" | "sell"; assetId: string; quantity: string; currency: Currency; price?: string; executionTotal?: NativeMoney; memo?: string; settlement?: NativeMoney; settlementStatus?: "unconfirmed"; executionUnitPrice?: NativeMoney; orderUnitPrice?: NativeMoney; fee?: NativeMoney | null; tax?: NativeMoney | null };
+export type NativeFractionalOrder = { amountKrw: string; reportedFxRate?: string };
+export type NativeTradeInput = { fractionalOrder?: NativeFractionalOrder; type: "buy" | "sell"; assetId: string; quantity: string; currency: Currency; price?: string; executionTotal?: NativeMoney; memo?: string; settlement?: NativeMoney; settlementStatus?: "unconfirmed"; executionUnitPrice?: NativeMoney; orderUnitPrice?: NativeMoney; fee?: NativeMoney | null; tax?: NativeMoney | null };
 export type NativeEvent = EventBase & (
   | { type: "deposit" | "withdraw" | "dividend" | "fee"; amount: string; currency: Currency; assetId?: string }
   | NativeTradeInput
@@ -41,6 +42,16 @@ export function resolveNativeTrade(event: NativeTradeInput) {
   if (event.executionUnitPrice && event.price !== undefined && (event.executionUnitPrice.currency !== event.currency || positivePrice(event.price).compare(positivePrice(event.executionUnitPrice.amount)) !== 0)) fail("execution_evidence_conflict");
   if (unit && (!isCurrency(unit.currency) || unit.currency !== event.currency)) fail("execution_currency_mismatch");
   const price = unit ? positivePrice(unit.amount) : null;
+  if (event.fractionalOrder !== undefined) {
+    const order = event.fractionalOrder;
+    if (!order || !price || typeof order.amountKrw !== "string" || !/^\d{1,16}$/.test(order.amountKrw)) fail("invalid_fractional_order");
+    if (event.settlementStatus !== "unconfirmed" && !event.settlement) fail("settlement_required");
+    money(order.amountKrw, "KRW", true);
+    if (order.reportedFxRate !== undefined) {
+      if (event.currency !== "USD") fail("invalid_fractional_order");
+      positivePrice(order.reportedFxRate);
+    }
+  }
   if (event.orderUnitPrice) {
     if (event.orderUnitPrice.currency !== event.currency) fail("order_currency_mismatch");
     positivePrice(event.orderUnitPrice.amount);
@@ -63,7 +74,8 @@ export function resolveNativeTrade(event: NativeTradeInput) {
   const average = settlement.currency === event.currency ? total.div(q) : null;
   return { settlement: { amount: total.toExactString(), currency: settlement.currency },
     average: average ? { n: average.n.toString(), d: average.d.toString(), currency: event.currency, source: unit ? "reported_execution" as const : "derived_execution_average" as const } : null,
-    executionUnitPrice: unit ?? null, fee: event.fee ?? null, tax: event.tax ?? null };
+    executionUnitPrice: unit ?? null, fee: event.fee ?? null, tax: event.tax ?? null,
+    ...(event.fractionalOrder && price ? { calculatedConsideration: { amount: q.mul(price).toExactString(), currency: event.currency } } : {}) };
 }
 
 export function hasUnsettledTrades(state: NativePortfolioState | null | undefined) { return Boolean(state?.unsettledTrades?.length); }

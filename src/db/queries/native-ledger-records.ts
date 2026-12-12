@@ -53,8 +53,8 @@ export async function readNativeTradeForCorrection(tenant: TenantContext, accoun
   if (rows.length !== 1 || row.id !== id || row.accountId !== accountId) throw new Error("invalid_native_record");
   projectNativeLedgerRecord({ id, accountId, event: row.event, assetName: null, ticker: null }, accountId);
   const { type, at, dateEvidence, assetId, quantity, currency, price, executionUnitPrice, executionTotal,
-    orderUnitPrice, settlement, settlementStatus, fee, tax, memo } = row.event as Extract<NativeEvent, { type: "buy" | "sell" }>;
+    orderUnitPrice, settlement, settlementStatus, fee, tax, memo, fractionalOrder } = row.event as Extract<NativeEvent, { type: "buy" | "sell" }>;
   if (type !== "buy" && type !== "sell") throw new Error("invalid_native_trade");
   return { id, accountId, event: { type, at, dateEvidence, assetId, quantity, currency, price, executionUnitPrice,
-    executionTotal, orderUnitPrice, settlement, settlementStatus, fee, tax, memo } };
+    executionTotal, orderUnitPrice, settlement, settlementStatus, fee, tax, memo, ...(fractionalOrder ? { fractionalOrder } : {}) } };
 }

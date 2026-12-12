@@ -190,9 +190,14 @@ function validNativeMutationChecked(value: unknown): value is NativeMutation {
   if (v.history && (!strictKeys(v.history, ["reason", "notInOpening", "replaces", "afterEventId"]) || v.history.notInOpening !== true || typeof v.history.reason !== "string" || !v.history.reason.trim() || v.history.reason.length > 300 || (v.history.replaces && !UUID.test(v.history.replaces)) || (v.history.afterEventId && !UUID.test(v.history.afterEventId)) || !v.event || !["buy", "sell"].includes(v.event.type) || v.newAsset)) return false;
   if (v.opening && (!strictKeys(v.opening, ["at", "cash", "positions"]) || v.expectedSequence !== null || v.newAsset)) return false;
   if (v.event) {
-    const tradeFields = ["assetId", "quantity", "price", "currency", "settlement", "settlementStatus", "executionUnitPrice", "executionTotal", "memo", "orderUnitPrice", "fee", "tax"];
+    const tradeFields = ["assetId", "quantity", "price", "currency", "settlement", "settlementStatus", "executionUnitPrice", "executionTotal", "memo", "orderUnitPrice", "fractionalOrder", "fee", "tax"];
     const fields: Record<string, string[]> = { deposit: ["amount", "currency"], withdraw: ["amount", "currency"], dividend: ["amount", "currency", "assetId"], fee: ["amount", "currency", "assetId"], buy: tradeFields, sell: tradeFields, exchange: ["debit", "credit", "fee"], transfer: ["direction", "amount", "currency", "transferId", "peerAccountId"], split: ["assetId", "ratio"], cost_basis: ["assetId", "costLots"] };
     if (!fields[v.event.type] || !strictKeys(v.event, ["type", "at", "dateEvidence", ...fields[v.event.type]]) || v.expectedSequence === null) return false;
+    if ((v.event.type === "buy" || v.event.type === "sell") && v.event.fractionalOrder !== undefined) {
+      const order = v.event.fractionalOrder;
+      if (!order || typeof order !== "object" || Array.isArray(order) || !strictKeys(order, ["amountKrw", "reportedFxRate"])) return false;
+      if (typeof order.amountKrw !== "string" || (order.reportedFxRate !== undefined && typeof order.reportedFxRate !== "string")) return false;
+    }
     if ((v.event.type === "buy" || v.event.type === "sell") && v.event.memo !== undefined && (typeof v.event.memo !== "string" || v.event.memo.length > 300)) return false;
     if (v.event.dateEvidence && !strictKeys(v.event.dateEvidence, ["precision", "reportedDate", "timeZone", "policy"])) return false;
     if ((v.event.type === "buy" || v.event.type === "sell") && v.event.settlementStatus !== undefined && (v.event.settlementStatus !== "unconfirmed" || v.event.settlement !== undefined)) return false;

@@ -56,6 +56,7 @@ export function TradeEditSheet({ active, title, children, onCancel, locked, orig
     viewport?.addEventListener("scroll", syncViewport);
     dialog.showModal();
     dialog.querySelector<HTMLElement>("[data-edit-title]")?.focus({preventScroll:true});
+    dialog.querySelector<HTMLElement>("[data-trade-scroll]")?.scrollTo({ top: 0, behavior: "instant" });
     if (canAnimate(dialog)) motion.current = dialog.animate([
       {transform:originFrame(dialog,source,true), opacity:.25},
       {transform:"translateY(-5px) scale(1.012)",opacity:1,offset:.76},
@@ -70,5 +71,9 @@ export function TradeEditSheet({ active, title, children, onCancel, locked, orig
     };
   }, [active,origin]);
   if (!active) return <>{children}</>;
-  return <dialog aria-label={title} className={styles.editSheet} ref={panel} onCancel={event => { event.preventDefault(); cancel(); }}>{children}</dialog>;
+  return <dialog aria-label={title} className={styles.editSheet} ref={panel} onCancel={event => { event.preventDefault(); event.stopPropagation(); cancel(); }} onClick={event => {
+    if (event.target !== event.currentTarget) return;
+    const box = event.currentTarget.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) cancel();
+  }}>{children}</dialog>;
 }

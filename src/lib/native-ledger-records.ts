@@ -1,5 +1,5 @@
 import { Decimal, isCurrency, moneyMinor, type Currency } from "./money.ts";
-import { resolveNativeTrade, validateNativeDateEvidence, type NativeEvent, type NativeMoney } from "./native-portfolio-ledger.ts";
+import { resolveNativeTrade, validateNativeDateEvidence, type NativeEvent, type NativeMoney, type NativeFractionalOrder } from "./native-portfolio-ledger.ts";
 
 export const NATIVE_RECORD_LIMIT = 100;
 export const NATIVE_RECORD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -9,6 +9,7 @@ export type NativeLedgerRecord = {
   id: string; accountId: string; assetId?: string; type: NativeRecordType; at: string; reportedDate: string | null;
   assetName: string | null; ticker: string | null; quantity: string | null; unitPrice: NativeMoney | null;
   amounts: NativeRecordAmount[]; settlementUnconfirmed: boolean; memo: string | null;
+  fractionalOrder?: NativeFractionalOrder;
   direction: "in" | "out" | null; ratio: { n: string; d: string } | null; costLotCount: number | null;
 };
 export type NativeRecordRow = { id: string; accountId: string; event: unknown; assetName: string | null; ticker: string | null };
@@ -52,6 +53,7 @@ export function projectNativeLedgerRecord(row: NativeRecordRow, accountId: strin
       validateNativeDateEvidence(at, trade.dateEvidence);
       const resolved = resolveNativeTrade(trade);
       result.quantity = decimal(trade.quantity);
+      if (trade.fractionalOrder) result.fractionalOrder = trade.fractionalOrder;
       result.reportedDate = trade.dateEvidence?.reportedDate ?? null;
       result.memo = trade.memo ?? null;
       result.settlementUnconfirmed = trade.settlementStatus === "unconfirmed";
@@ -98,7 +100,11 @@ export function nativeRecordAmountLabel(kind: NativeRecordAmount["kind"], locale
   return names[kind][locale === "en" ? 1 : 0];
 }
 /** Group digits without converting exact quantity/price strings to binary numbers. */
-export function nativeRecordNumber(value: string) { const [integer, fraction] = value.split("."); return integer.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (fraction === undefined ? "" : `.${fraction}`); }
+export function nativeRecordNumber(value: string, minimumDecimals = 0) {
+  const [integer, fraction = ""] = value.split(".");
+  const decimals = fraction.padEnd(minimumDecimals, "0");
+  return integer.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (decimals ? `.${decimals}` : "");
+}
 export function nativeLedgerRecordsHref(accountId?: string, currency: Currency = "KRW", beta = false) {
   const selected = accountId && NATIVE_RECORD_ID.test(accountId) ? accountId : undefined;
   const query = new URLSearchParams(beta ? { mode: "domain", scope: selected ? `account:${selected}` : "all", currency } : { currency });

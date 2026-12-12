@@ -8,6 +8,7 @@ export type TradeDraftInput = { kind: "buy" | "sell"; fields: Record<string, str
 export function correctionDraft(id: string, trade: RecordedTrade, settlementOnly = false): TradeDraftInput {
   return { kind: trade.type, fields: {
     currency: trade.currency, assetId: trade.assetId, quantity: trade.quantity,
+    ...(trade.fractionalOrder ? { tradeKind: "fractional", orderAmountKrw: trade.fractionalOrder.amountKrw, reportedFxRate: trade.fractionalOrder.reportedFxRate ?? "" } : {}),
     inputMode: settlementOnly ? "total" : trade.settlementStatus === "unconfirmed" ? trade.executionTotal ? "execution_total" : "execution" : trade.settlement ? "total" : "price",
     executionInputMode: trade.executionTotal ? "execution_total" : "execution",
     settlementMode: settlementOnly || trade.settlement ? "total" : "none",
@@ -45,6 +46,9 @@ export function tradeCorrectionChanges(before: RecordedTrade, after: RecordedTra
   compare("총 체결금액", "Execution total", money(before.executionTotal), money(after.executionTotal));
   compare("정산 기준금액", "Settlement basis", money(before.settlement), money(after.settlement));
   if (before.settlementStatus !== after.settlementStatus) compare("정산 상태", "Settlement status", before.settlementStatus ?? "confirmed", after.settlementStatus ?? "confirmed");
+  compare("입력 방식", "Trade entry mode", before.fractionalOrder ? "소수점" : "일반", after.fractionalOrder ? "소수점" : "일반");
+  compare("원화 주문금액", "KRW order amount", before.fractionalOrder ? before.fractionalOrder.amountKrw + " KRW" : "—", after.fractionalOrder ? after.fractionalOrder.amountKrw + " KRW" : "—");
+  compare("실제 적용환율", "Reported exchange rate", before.fractionalOrder?.reportedFxRate ?? "—", after.fractionalOrder?.reportedFxRate ?? "—");
   compare("주문 참고 단가", "Order price", money(before.orderUnitPrice), money(after.orderUnitPrice));
   compare("수수료", "Fee", money(before.fee), money(after.fee));
   compare("세금", "Tax", money(before.tax), money(after.tax));

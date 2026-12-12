@@ -84,4 +84,5 @@
  .journalEmpty{padding:46px 16px 52px}
  .days ol{background:var(--mobile-glass,var(--cairn-v2-surface));border-color:var(--mobile-border,var(--cairn-v2-line));box-shadow:var(--mobile-shadow,none)}
 }
+.fractionalBadge{display:inline-block;padding:1px 5px;margin-inline-start:5px;vertical-align:1px;border-radius:8px;font:500 12px/1.4 SUIT,sans-serif;white-space:nowrap;color:var(--mobile-down,var(--cairn-down,#50778c));background:color-mix(in srgb,currentColor 12%,transparent)}
 :global([data-home-theme=dark]) .journal{--cairn-v2-ink:#e3eaee;--cairn-v2-surface:#263641;--cairn-v2-line:#a9c4d12e;--cairn-v2-muted:#a6b5c0;--cairn-up:#e0ac97;--cairn-down:#a8c6d8}

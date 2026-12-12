@@ -162,11 +162,12 @@ export async function runGuidedTradeQa({page,check,setIdentity,token,account,ass
       const route=url+(beta?'/beta':'')+'/portfolio/ledger?'+new URLSearchParams({accountId:account,assetId:asset,action:'sell',...(beta?{mode:'domain'}:{})});
       await page.goto(route);await page.setViewportSize({width,height});
       const qty=page.getByLabel('체결 수량',{exact:true});
+      const totalMode=page.getByRole('button',{name:beta?'금액 기준':'총 체결금액',exact:true});
       await qty.fill(String(Number(beforeQuantity)+1));
       await expect(qty).toHaveAttribute('aria-invalid','true');
       await expect(page.getByRole('alert').filter({hasText:`최대 ${beforeQuantity}주까지`})).toBeVisible();
       await qty.fill('0.896567');
-      await page.getByRole('button',{name:'총 체결금액',exact:true}).click();
+      await totalMode.click();
       await page.getByLabel('총 체결금액 · KRW',{exact:true}).fill('123');
       const optional=page.locator('summary').filter({hasText:'수수료·메모·정산'});
       await optional.click();await page.getByLabel('메모 · 선택',{exact:true}).fill('합성 검증 메모');
@@ -220,7 +221,7 @@ export async function runGuidedTradeQa({page,check,setIdentity,token,account,ass
       await expect(page.getByLabel('정정할 기록',{exact:true})).toHaveCount(0);
       await capture(page,output,'context-correction-restored-'+beta,width,height);
       assert.deepEqual(await readState(),after,'editing and cancelling a correction must not mutate the ledger');
-      await page.getByRole('button',{name:'총 체결금액',exact:true}).click();
+      await totalMode.click();
       await page.getByLabel('총 체결금액 · KRW',{exact:true}).fill('123');
       await page.getByRole('button',{name:/^정산 금액/}).click();
       await page.getByRole('button',{name:'정산액 없이 체결만 기록',exact:true}).click();
