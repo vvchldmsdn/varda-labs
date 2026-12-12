@@ -24,7 +24,7 @@ export async function readOwnedSnapshotProgress(input: RequestScope) {
   ), current_work as (
     select a.id,w.snapshot_date, w.revision,
       case when w.status='running' and (w.lease_until is null or w.lease_until<=clock_timestamp()) then
-        case when w.attempts>=4 then 'failed' else 'pending' end else w.status end as status,
+        'failed' else w.status end as status,
       w.attempts>=4 and w.status<>'completed' as exhausted
     from owned a join daily_snapshot_work w on w.account_id=a.id and w.stage=a.stage
       and w.canonical_owner_user_id=a.canonical_owner_user_id

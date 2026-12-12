@@ -38,13 +38,13 @@ export async function claimSnapshotWork(stage:"legacy"|"native", snapshotDate:st
   // A worker that disappears on its final reserved attempt must not remain
   // "running" forever. Keep the exhausted row for explicit operator recovery.
   await queueWrite(`update daily_snapshot_work set status='failed',reason='worker_interrupted_retry_exhausted',lease_until=null,next_attempt_at=null,finished_at=clock_timestamp(),updated_at=clock_timestamp()
-    where stage=$1 and snapshot_date<=$2::date and status='running' and attempts>=4 and lease_until<clock_timestamp()
+    where stage=$1 and snapshot_date<=$2::date and status='running' and attempts>=4 and (lease_until is null or lease_until<=clock_timestamp())
     and ($3::uuid is null or (canonical_owner_user_id=$3::uuid and account_id=$4::uuid))`,[stage,snapshotDate,target?.ownerUserId??null,target?.accountId??null]);
   const rows=await queueWrite(`with due as materialized (
     select w.id from daily_snapshot_work w join accounts a on a.id=w.account_id and a.canonical_owner_user_id=w.canonical_owner_user_id join app_users u on u.id=w.canonical_owner_user_id
     where stage=$1 and snapshot_date<=$2::date and attempts<4 and a.is_active and u.status='active' and u.role in('user','admin') and (($1='native' and (a.native_state is not null and not ${holdingsPortfolioSql("a")})) or ($1='legacy' and ${holdingsPortfolioSql("a")}))
      and ($4::uuid is null or (w.canonical_owner_user_id=$4::uuid and w.account_id=$5::uuid))
-     and w.status<>'completed' and (w.status<>'running' or lease_until<clock_timestamp())
+     and w.status<>'completed' and (w.status<>'running' or lease_until is null or lease_until<=clock_timestamp())
      and (w.status<>'blocked' or (
        w.reason in ('missing_cutoff_price_evidence','missing_fx_rate','closing_valuation_unavailable')
        and w.snapshot_date >= $2::date-($3::int-1)

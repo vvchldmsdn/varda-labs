@@ -61,3 +61,23 @@ test('Preview preservation detects edited content even when every row count is u
     assert.throws(() => assertPreviewProtectedContentPreserved([], []), /incomplete/);
   } finally { await db.close(); }
 });
+
+test('trade release verifies both migration boundaries and refuses leaked trigger privileges', async () => {
+  const {verifyTradeRelease} = await import('../scripts/lib/trade-release-evidence.mjs');
+  const {verifyPublishedIdentityGuard} = await import('../scripts/migrate-reviewed-archived-identity.mjs');
+  const db = new PGlite();
+  try {
+    await db.exec('create role varda_tenant_app');
+    const query = async text => (await db.query(text)).rows;
+    const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8'));
+    for (const {tag,idx} of journal.entries) {
+      await db.exec(readFileSync('drizzle/' + tag + '.sql','utf8'));
+      if (idx < 71 || idx > 73) continue;
+      await verifyPublishedIdentityGuard(db, tag);
+      const catalog = await verifyTradeRelease(query, tag);
+      assertPreviewReleaseCatalog(await readPreviewReleaseCatalog(query),catalog);
+    }
+    await db.exec('grant execute on function enqueue_holdings_snapshot_revision() to public');
+    await assert.rejects(verifyTradeRelease(query,'0073_holdings_cutoff_boundary'), /trade_function_mismatch/);
+  } finally { await db.close(); }
+});

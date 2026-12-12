@@ -157,6 +157,21 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       (report.ledgerHttpFailures ??= []).push({ status: response.status(), method: response.request().method(), error: body.error ?? 'non_json_error' });
     });
     await setIdentity(sessionTokens[0]);
+    // This synthetic statement is ordered buy → sell → buy on one date.
+    // Confirm that the server asks for the predecessor without mutating holdings.
+    async function confirmOrder(container, submit, expectedQuantity) {
+      const first = page.waitForResponse(response => new URL(response.url()).pathname === '/api/portfolio/ledger'
+        && response.request().method() === 'POST' && !!response.request().postDataJSON()?.mutation);
+      await submit.click();
+      const response = await first;
+      assert.equal(response.status(), 400);
+      const result = await response.json();
+      assert.equal(result.error, 'historical_order_required');
+      assert.equal((await readState()).positions[0].quantity, expectedQuantity);
+      const predecessor = result.issue.preceding.at(-1).id;
+      const order = container.locator('select').filter({has: page.locator('option', {hasText:'순서를 선택하세요'})});
+      await order.selectOption(predecessor);
+    }
     await check('fullapp-native-home-quick-buy-sell-clock-skew-real-router-refresh', async () => {
       await page.clock.install({ time: new Date(Date.now() + 60_000) });
       await visitValuation('/?currency=USD');
@@ -173,6 +188,7 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       await page.clock.setSystemTime(new Date(Date.now() - 60_000));
       await page.getByRole('button', { name: 'TESTUSD 매도', exact: true }).click();
       await fillSettledTrade(dialog, '1', '110');
+      await confirmOrder(dialog, dialog.getByRole('button', {name:'매도 기록 저장',exact:true}), '12');
       const sellResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/portfolio/ledger' && response.request().method() === 'POST' && !!response.request().postDataJSON()?.mutation);
       await dialog.getByRole('button', { name: '매도 기록 저장', exact: true }).click();
       assert.equal((await sellResponse).status(), 201, 'Slow device clock must not reject the default trade time');
@@ -193,11 +209,12 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       let lost = true;
       await page.route('**/api/portfolio/ledger', async route => {
         const request = route.request();
-        if (lost && request.method() === 'POST' && request.postDataJSON()?.mutation) { await route.fetch(); await route.abort('failed'); }
+        if (lost && request.method() === 'POST' && request.postDataJSON()?.mutation?.history?.afterEventId) { const response=await route.fetch(); assert.equal(response.status(),201); await route.abort('failed'); }
         else await route.continue();
       });
       await page.goto(url + `/portfolio/ledger?accountId=${account}&assetId=${asset}&action=buy`);
       await fillSettledTrade(page, '1', '100');
+      await confirmOrder(page, page.getByRole('button', {name:'매수 기록 저장',exact:true}), '11');
       await page.getByRole('button', { name: '매수 기록 저장', exact: true }).click();
       await expect(page.getByText('저장 결과를 확인하지 못했어요.', { exact: false })).toBeVisible();
       assert.equal((await readState()).positions[0].quantity, '12');

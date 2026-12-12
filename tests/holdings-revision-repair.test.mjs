@@ -357,6 +357,7 @@ it('repairs the saved VXUS close through the scoped provider-free runner and rea
   assert.equal(await queue.claimSnapshotWork('legacy','2026-12-12',{...target,ownerUserId:randomUUID()}),null);
   const expired=await queue.claimSnapshotWork('legacy','2026-12-12',target);
   await pg.query("update daily_snapshot_work set lease_until=clock_timestamp()-interval '1 second' where id=$1",[expired.id]);
+  assert.equal((await status()).today,'failed');
   const run=await retry.runSnapshotRetry(new Date('2026-12-12T01:00:00Z'),target);
   const evidence=()=>pg.query(`select w.status,w.reason,w.generation,w.revision,w.attempts,p.quantity::float8 as qty,
     s.total_market_value::float8 as value,s.closing_performance->>'revision' as published
