@@ -60,7 +60,7 @@ export function BetaLab({read}:{read:LabRead}){
   <DraftPreservationNotice visible={draftNotPreserved} />
   <ResearchDisclosure slot="main" completed={ready ? read.readReceipt : visible.state === "loading" ? undefined : null}
     title={t("비교 기간 변경","Edit comparison period")} buttonLabel={periodLabel ?? (initial.start && initial.end ? initial.start+" — "+initial.end : t("기간 선택","Choose dates"))}
-    caption={t("비교 기간","Comparison period")} cancel={()=>{if(dirty)setDraft(initial);}}>
+    caption={t("비교 기간","Comparison period")}>
   <CairnForm className={styles.conditions} onSubmit={e=>{
     e.preventDefault();
     const reset = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value")==="reset";
@@ -72,7 +72,11 @@ export function BetaLab({read}:{read:LabRead}){
    <CairnButton variant="primary" className={styles.primary} type="submit" disabled={pending}>{pending?'비교 확인 중…':'과거 비교 실행'}</CairnButton>
    <CairnButton variant="secondary" type="submit" formNoValidate value="reset" disabled={pending}>기본 기간 선택</CairnButton>
   </CairnForm>
-  {dirty && <p role="status">새 기간을 적용하려면 과거 비교를 실행해 주세요.</p>}
+  {dirty && <>
+    <p role="status">{t("새 기간을 적용하려면 과거 비교를 실행해 주세요.","Run the comparison to apply these dates.")}</p>
+    <CairnButton type="button" variant="bare" data-close-research="" disabled={pending}
+      onClick={()=>setDraft(initial)}>{t("기간 수정 취소","Discard date changes")}</CairnButton>
+  </>}
   {!dirty && !ready && !['loading','idle'].includes(visible.state) && <p role="alert">{visible.message}</p>}
   <p className={styles.note}>날짜를 비우면 저장 기록 전체와 비교 가능한 최근 구간을 각각 표시해요.</p></ResearchDisclosure>
   {!dirty && !model && visible.personalHistory && <PersonalHistoryPanel history={visible.personalHistory}/>}
