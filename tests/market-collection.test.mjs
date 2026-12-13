@@ -61,6 +61,22 @@ async function workerFixture() {
 
 describe("durable market collection and distributed provider budgets",()=>{
   after(async()=>{await pg?.close();});
+  it("backs off only explicitly empty research windows and continues the next claim", async()=>{
+    const {queue,worker,pg,state}=await workerFixture();
+    await assert.rejects(queue.enqueueResearchHistory([target()]),/invalid_research_history_jobs/);
+    await queue.enqueueResearchHistory([historyTarget("EMPTY")]);
+    await queue.enqueueMarketCollection([historyTarget("NEXT")]);
+    state.failure=(_,ticker)=>ticker==="EMPTY"?Object.assign(new Error("empty"),{code:"research_empty_window"}):null;
+    await worker.drainMarketCollection({partition:{provider:"kis",historyOnly:true}});
+    assert.deepEqual(state.operations.map(x=>x.ticker),["NEXT","EMPTY"]);
+    await pg.exec("update market_collection_jobs set updated_at=now()-interval '10 days'");
+    await queue.maintainMarketCollection();
+    assert.deepEqual((await pg.query("select ticker,status,attempts,available_at>now()+interval '29 days' as cooling from market_collection_jobs")).rows,
+      [{ticker:"EMPTY",status:"failed",attempts:1,cooling:true}]);
+    await pg.exec("update market_collection_jobs set available_at=now()-interval '1 hour'");
+    await queue.maintainMarketCollection();
+    assert.equal((await pg.query("select * from market_collection_jobs")).rows.length,0);
+  });
   it("normalizes exact identity and bounds history work without synthetic prices",()=>{
     assert.equal(normalizeCollectionJobs([target(),{...target(),ticker:"voo",currency:"usd"}]).length,1);
     assert.throws(()=>normalizeCollectionJobs([{...target(),currency:"KRW"}]),/identity/);

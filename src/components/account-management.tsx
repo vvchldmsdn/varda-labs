@@ -231,7 +231,7 @@ function ActionMessage({ state }: { state: AccountManagementActionState }) {
       }
     >
       {state.message ? t(accountActionMessageKo(state.message), state.message) : null}
-      {state.message === NATIVE_ACCOUNT_BALANCE_MESSAGE ? <Link className="block py-2 underline underline-offset-4" href="/portfolio/ledger">{t("거래·현금 원장에서 확인하기", "Review holdings & cash")}</Link> : null}
+      {state.message === NATIVE_ACCOUNT_BALANCE_MESSAGE ? <Link className="block py-2 underline underline-offset-4" href="/portfolio/ledger">{t("거래 기록에서 확인하기", "Review trade records")}</Link> : null}
     </CairnStatus>
   );
 }

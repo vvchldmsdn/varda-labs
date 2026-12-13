@@ -96,7 +96,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
     {label:"집중·통화",href:betaHref("/beta/analysis",{...context,analysis:"holdings"}),beta:true},
     {label:"현재 보유 연구",href:betaHref("/beta/simulation",{...context,run:undefined}),beta:true},
   ] : workspace === "history" || workspace === "ledger" ? [
-    ...(context.mode === "domain" && existingCrudAvailable ? [{label:"거래·현금 기록",href:remainingWorkspaceHref("ledger",context),beta:true}] : []),
+    ...(context.mode === "domain" && existingCrudAvailable ? [{label:"거래 기록",href:remainingWorkspaceHref("ledger",context),beta:true}] : []),
     { label: "히스토리", href: betaHref("/beta/history", context), beta: true },
     context.mode === "domain" ? { label: "날짜별 이벤트", href: eventHref(context, undefined), beta: true } : { label: "거래 내역", href: originalHref("/portfolio/events", context) },
     { label: "저장된 평가", href: context.mode === "domain" ? snapshotHref(context, undefined) : originalHref("/portfolio/portfolio-snapshots", context), beta: context.mode === "domain" },
@@ -107,7 +107,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
     ...(context.mode === "domain" && existingCrudAvailable ? [{ label: "계좌 관리", href: managementHref(context), beta: true }] : []),
     ...(context.mode === "domain" && existingCrudAvailable ? [{ label: "보유 관리", href: ownedManagementHref("holdings", context), beta: true }, { label: "범위 관리", href: ownedManagementHref("groups", context), beta: true }] : [context.mode === "domain" ? { label: "범위 관리 · 미연결", note: "기존 조회 범위의 선택만 지원하며 범위 생성·편집은 연결하지 않았습니다" } : { label: "분석 범위", href: originalHref("/portfolio/groups", context) }]),
   ];
-  if(context.mode==='domain'&&existingCrudAvailable&&workspace&&['structure','holdings','accounts','groups','targets'].includes(workspace))subnav.push({label:'목표비중 관리',href:targetEditorHref(context),beta:true},{label:'거래·현금 기록',href:remainingWorkspaceHref('ledger',context),beta:true},{label:'저장된 투자계획',href:remainingWorkspaceHref('plans',context),beta:true});
+  if(context.mode==='domain'&&existingCrudAvailable&&workspace&&['structure','holdings','accounts','groups','targets'].includes(workspace))subnav.push({label:'목표비중 관리',href:targetEditorHref(context),beta:true},{label:'거래 기록',href:remainingWorkspaceHref('ledger',context),beta:true},{label:'저장된 투자계획',href:remainingWorkspaceHref('plans',context),beta:true});
   const ledgerAccount = context.scope.startsWith("account:") ? context.scope.slice(8) : undefined;
   const purposeHref = (item: Extract<(typeof purposeDestinations)[number], { beta: string }>) => {
     if (item.label === "분석" && context.mode === "domain") return labHref(context, { run: "1" });

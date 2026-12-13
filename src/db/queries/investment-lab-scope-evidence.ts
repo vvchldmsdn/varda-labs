@@ -210,7 +210,8 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
           snapshotId: dailyPortfolioSnapshots.id,
           closeRevision:sql<number>`coalesce((${dailyPortfolioSnapshots.nativeEvidence}->>'revision')::int,
             substring(${dailyPortfolioSnapshots.description} from '(?:^|; )native_revision=([0-9]+)(?:;|$)')::int,0)`,
-          receipt:sql<unknown>`${dailyPortfolioSnapshots.closingPerformance} - 'reviewedTrades'`,
+          receipt:personalOnly ? sql<unknown>`${dailyPortfolioSnapshots.closingPerformance} - 'reviewedTrades'`
+            : sql<unknown>`${dailyPortfolioSnapshots.closingPerformance}`,
         } : {}),
         ...(readNative ? {cutoffId: sql<string | null>`case when ${dailyPortfolioSnapshots.nativeEvidence} is not null
           then ${dailyPortfolioSnapshots.id} end`} : {}),
@@ -273,7 +274,7 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
     selectedAccounts.some(a=>a.id===row.accountId) ? [row.accountId] : []))];
   const [approvals, cutoffs] = await Promise.all([
     readNative && reviewedIds.length ? import("./account-history-review").then(m=>m.readApprovedLabHistory(
-      tenantContext,reviewedIds,personalOnly && previousStart ? previousStart : "0001-01-01",bounded ? endDate : "9999-12-31")) : new Map(),
+      tenantContext,reviewedIds,personalOnly && previousStart ? previousStart : "0001-01-01",personalOnly && bounded ? endDate : "9999-12-31", !personalOnly)) : new Map(),
     cutoffIds.length ? loadLabNativeCutoffs(tenantContext, cutoffIds, scope.kind === "portfolio_group") : [],
   ]);
   // Check the revision after all pages have been read.
@@ -292,6 +293,7 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
     directMemberships,
     assetMemberships: memberships.assetMemberships,
     requireDailyCoverage: readNative,
+    comparisonApprovals: readNative && !personalOnly ? approvals : undefined,
     observe: readNative ? (marks,selected,rows,whole)=>{
       const starts=new Map(selectedAccounts.map(a=>[a.id,
         a.cutoffStart ?? [a.firstRecord,earliest.get(a.id)].filter((v):v is string=>!!v).sort()[0] ??

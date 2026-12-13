@@ -5,20 +5,19 @@ export type RecordedTrade = NativeTradeInput & { at: string; dateEvidence?: Nati
 
 export type TradeDraftInput = { kind: "buy" | "sell"; fields: Record<string, string> };
 /** A correction gets its own fields. Never inherit the new trade's confirmations or amounts. */
-export function correctionDraft(id: string, trade: RecordedTrade, settlementOnly = false): TradeDraftInput {
+export function correctionDraft(id: string, trade: RecordedTrade): TradeDraftInput {
   return { kind: trade.type, fields: {
     currency: trade.currency, assetId: trade.assetId, quantity: trade.quantity,
     ...(trade.fractionalOrder ? { tradeKind: "fractional", orderAmountKrw: trade.fractionalOrder.amountKrw, reportedFxRate: trade.fractionalOrder.reportedFxRate ?? "" } : {}),
-    inputMode: settlementOnly ? "total" : trade.settlementStatus === "unconfirmed" ? trade.executionTotal ? "execution_total" : "execution" : trade.settlement ? "total" : "price",
+    inputMode: trade.settlementStatus === "unconfirmed" ? trade.executionTotal ? "execution_total" : "execution" : trade.settlement ? "total" : "price",
     executionInputMode: trade.executionTotal ? "execution_total" : "execution",
-    settlementMode: settlementOnly || trade.settlement ? "total" : "none",
     total: trade.settlement?.amount ?? "", settlementCurrency: trade.settlement?.currency ?? trade.currency,
     price: trade.executionUnitPrice?.amount ?? trade.price ?? "", executionTotal: trade.executionTotal?.amount ?? "",
     memo: trade.memo ?? "", fee: trade.fee?.amount ?? "", tax: trade.tax?.amount ?? "",
     orderPrice: trade.orderUnitPrice?.amount ?? "",
     ...(trade.fee ? { feeCurrency: trade.fee.currency } : {}),
     ...(trade.tax ? { taxCurrency: trade.tax.currency } : {}),
-    historyMode: "yes", replaces: id, reason: settlementOnly ? "체결 기록의 정산 정보 보완" : "", notInOpening: "",
+    historyMode: "yes", replaces: id, reason: "", notInOpening: "",
     timePrecision: trade.dateEvidence?.precision ?? "exact", tradeDate: trade.dateEvidence?.reportedDate ?? "",
     at: trade.dateEvidence ? "" : new Date(Date.parse(trade.at) - new Date(trade.at).getTimezoneOffset() * 60000).toISOString().slice(0, -1),
   } };

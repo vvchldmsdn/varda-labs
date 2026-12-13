@@ -56,6 +56,7 @@ export type InvestmentLabVooFxRow = Readonly<{
 
 export type InvestmentLabVooFlowRow = Readonly<{
   eventDate: string;
+  flowServiceDate?: string;
   sequence: number;
   direction: "inflow" | "outflow";
   amountKrw: number;
@@ -111,6 +112,7 @@ export type InvestmentLabVooValuationEvidence = Readonly<{
 export type InvestmentLabVooExecutionEvidence = Readonly<{
   sourceIndex: number;
   eventDate: string;
+  flowServiceDate?: string;
   sequence: number;
   direction: "inflow" | "outflow";
   amountKrw: number;
@@ -278,6 +280,7 @@ export function resolveInvestmentLabVooEvidence(
         Object.freeze({
           sourceIndex: flow.sourceIndex,
           eventDate: flow.eventDate,
+          ...(flow.flowServiceDate && {flowServiceDate: flow.flowServiceDate}),
           sequence: flow.sequence,
           direction: flow.direction,
           amountKrw: flow.amountKrw,

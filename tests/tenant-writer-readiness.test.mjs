@@ -22,6 +22,7 @@ const ROOT = process.cwd();
 // Deployed tables outside the historical canonical-owner migration inventory.
 // Audit metadata only: these entries do not grant database or session privileges.
 const RELEASE_WRITER_TABLE_POLICIES = [
+  { table: "cairn_market.kis_history_pairs", classification: "shared_reference", canonicalOwnerRolloutScope: "not_applicable" },
   { table: "contribution_effects", classification: "user_owned", canonicalOwnerRolloutScope: "not_applicable" },
   { table: "instrument_catalog", classification: "shared_reference", canonicalOwnerRolloutScope: "not_applicable" },
   { table: "daily_valuation_fx", classification: "shared_reference", canonicalOwnerRolloutScope: "not_applicable" },
@@ -616,6 +617,8 @@ describe("tenant writer Phase 1D-A readiness", () => {
       "/portfolio/holdings#prepareHoldingAnalysisData",
       "/portfolio/first-look#prepareHoldingAnalysisData",
     ]);
+    assert.ok(historyWriter.targets.some(t=>t.table==="cairn_market.kis_history_pairs" && t.classification==="shared_reference" &&
+      t.operations.join(",")==="insert,update"));
     assert.ok(historyWriter.targets.every(({ ownerPolicy }) => ownerPolicy === "owner_forbidden"));
     for (const writer of leaseWriters) {
       assert.ok(writer.targets.some(({ table, classification }) => table === "market_data_sync_runs" && classification === "admin_system"));

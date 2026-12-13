@@ -58,6 +58,7 @@ import {
 } from "./portfolio-account-scope.ts";
 
 export type InvestmentLabSourceEventRow = Readonly<{
+  flowServiceDate?: string;
   legacyAssetId?: string | null;
   account?: string | null;
   eventDate: string;
@@ -72,6 +73,7 @@ export type InvestmentLabSourceEventRow = Readonly<{
 }>;
 
 export type InvestmentLabSourceSnapshotRow = Readonly<{
+  valuationBasis?: "invested_positions_only";
   snapshotDate: string;
   account: string;
   cashValue: string | number | null;
@@ -658,6 +660,7 @@ function buildBoundaryFlows(
 
     flows.push({
       eventDate: row.eventDate,
+      ...(row.flowServiceDate && {flowServiceDate: row.flowServiceDate}),
       sequence: row.sequence,
       direction: classification.direction,
       amountKrw: resolved.amountKrw,

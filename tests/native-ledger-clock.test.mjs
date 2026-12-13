@@ -18,7 +18,20 @@ const ports = {'next/link':{default:()=>null},'@/components/app-navigation':{App
   '@/components/cairn-v2/reused/money-input':{MoneyInput:()=>null},
   '@/components/cairn-v2/reused/native-locale':{useI18n:()=>({t:(ko,en)=>en,locale:'en'})}};
 const [ui,betaUi,tradeAdapter] = await importUiWithPorts(['src/components/native-ledger-view.tsx','src/components/cairn-v2/reused/native-ledger-view.tsx','src/components/native-trade-input.ts'],ports);
-function build(at, nowMs, extra={}) { return ui.buildNativeLedgerMutation({account,kind:'buy',fields:{at,assetId,quantity:'1',inputMode:'total',total:'100'},lots:[],operationId:accountId,newAssetId:assetId,confirmed:false,nowMs,...extra}); }
+function build(at, nowMs, extra={}) { return ui.buildNativeLedgerMutation({account,kind:'buy',fields:{at,assetId,quantity:'1',inputMode:'execution',price:'100'},lots:[],operationId:accountId,newAssetId:assetId,confirmed:false,nowMs,...extra}); }
+for(const [surface,view] of [['original',ui],['beta',betaUi]]) it(surface+' confirms only starting holdings and rejects retired cash actions',()=>{
+  const first={...account,state:null};
+  const request={account:first,kind:'buy',fields:{at:SERVER,cashUsd:'10',cashKrw:'100'},lots:[],operationId:accountId,newAssetId:assetId,confirmed:true,nowMs:serverMs};
+  assert.throws(()=>view.buildNativeLedgerMutation({...request,confirmed:false}),/opening_confirmation_required/);
+  const saved=view.buildNativeLedgerMutation(request);
+  assert.equal(saved.expectedSequence,null);
+  assert.deepEqual(saved.opening,{at:SERVER,cashTracking:'excluded',positions:[{assetId,currency:'USD',quantity:'10',costLots:null}]});
+  assert.equal(saved.event,undefined);
+  for(const kind of ['deposit','withdraw','exchange','transfer']) {
+    assert.throws(()=>view.buildNativeLedgerMutation({...request,account,kind}),/invalid_input/);
+  }
+});
+
 function globalValue(t,name,value) { const original=Object.getOwnPropertyDescriptor(globalThis,name); Object.defineProperty(globalThis,name,{value,configurable:true,writable:true}); t.after(()=>{if(original) Object.defineProperty(globalThis,name,original);else delete globalThis[name];}); }
 function deviceClock(t,offset) {const RealDate=Date; globalValue(t,'Date',class extends RealDate {constructor(...args){super(...(args.length ? args : [serverMs+offset]));} static now(){return serverMs+offset;}});}
 
@@ -50,9 +63,9 @@ function hooks() {
 }
 // Real view event handlers with only browser/network ports substituted. Remote
 // authenticated browser QA separately covers the actual provider/session/writer.
-async function harness(t,offset,{entry='src/components/native-ledger-view.tsx',compact=true,embedded=false,entrySheet,recordLookup=null,trades=[],loseResponse=false,pendingOther=false,pendingResult,otherAccount=false,snapshotAt,postFailure={error:'conflict',status:409}}={}) {
+async function harness(t,offset,{entry='src/components/native-ledger-view.tsx',compact=true,embedded=false,entrySheet,recordLookup=null,trades=[],opening=false,loseResponse=false,pendingOther=false,pendingResult,otherAccount=false,snapshotAt,postFailure={error:'conflict',status:409}}={}) {
   deviceClock(t,offset);let monotonic=1000,serverNow=SERVER;const sent=[];
-  const loadedAccount=snapshotAt?{...account,state:{...account.state,at:snapshotAt}}:account;
+  const loadedAccount=opening?{...account,state:null}:snapshotAt?{...account,state:{...account.state,at:snapshotAt}}:account;
   t.mock.method(performance,'now',()=>monotonic);
   const values=new Map();globalValue(t,'localStorage',{getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)});
   if (pendingResult) {
@@ -88,10 +101,24 @@ async function harness(t,offset,{entry='src/components/native-ledger-view.tsx',c
   const render=()=>{h.begin();return elements(view.NativeLedgerView({compact,embedded,entrySheet,initialSelection:{accountId,assetId,action:'buy'}}));};
   render();h.effect();await new Promise(resolve=>setImmediate(resolve));
   const findTime=()=>render().find(e=>e.props?.name==='at');
-  const trade=render().find(e=>typeof e.props?.edit==='function');if(!pendingOther){trade.props.edit('quantity','1');trade.props.edit('price','100');}
+  const trade=render().find(e=>typeof e.props?.edit==='function');if(!pendingOther && !opening){trade.props.edit('quantity','1');trade.props.edit('price','100');}
   return {render,findTime,sent,advance(){monotonic+=5000;serverNow='2026-09-27T07:16:53.000Z';},
     submit:async(controls=[])=>{render().find(e=>e.type==='form').props.onSubmit({preventDefault(){},currentTarget:{elements:controls}});await new Promise(resolve=>setImmediate(resolve));}};
 }
+
+for(const entry of ['src/components/native-ledger-view.tsx','src/components/cairn-v2/reused/native-ledger-view.tsx']) it(entry+' exposes the starting holdings and timestamp without requiring cash evidence',async t=>{
+  const h=await harness(t,0,{entry,opening:true});
+  const tree=h.render();
+  assert.doesNotMatch(text(tree),/cash|deposit|withdrawal|balance/i);
+  assert.ok(text(tree).includes('10 shares'));
+  const at='2026-09-26T05:00:00.000Z';
+  h.findTime().props.onChange(nativeLedgerLocalTime(Date.parse(at)));
+  await h.submit();
+  assert.equal(h.sent.length,0);
+  h.render().find(el=>el.props?.type==='checkbox').props.onChange({target:{checked:true}});
+  await h.submit();
+  assert.deepEqual(h.sent[0].mutation.opening,{at,cashTracking:'excluded',positions:[{assetId,currency:'USD',quantity:'10',costLots:null}]});
+});
 
 for (const pendingResult of ['committed','cancelled']) it('compact reload after '+pendingResult+' recovery starts a date-only draft',async t=>{
   const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',pendingResult,entrySheet:{current:{acceptsSubmission:()=>true}}});
@@ -193,36 +220,38 @@ for(const entry of ['src/components/native-ledger-view.tsx','src/components/cair
   trade().props.edit('quantity','1');
   assert.deepEqual(trade().props.requiredErrors,['price']);
 });
-for(const entry of ['src/components/native-ledger-view.tsx','src/components/cairn-v2/reused/native-ledger-view.tsx']) it(entry+' retains separate type drafts without leaking a buy fee into exchange',async t=>{
+for(const entry of ['src/components/native-ledger-view.tsx','src/components/cairn-v2/reused/native-ledger-view.tsx']) it(entry+' offers only investment events and isolates a trade fee from standalone expenses',async t=>{
   const h=await harness(t,0,{entry,compact:false});
   const input=()=>h.render().find(e=>typeof e.props?.edit==='function');
   input().props.edit('quantity','0.896567');input().props.edit('price','701.263896');input().props.edit('fee','0.17');
   const selectKind=kind=>h.render().find(e=>e.props?.['aria-label']==='Record type').props.onChange({target:{value:kind}});
-  selectKind('exchange');
+  const kinds=h.render().find(e=>e.props?.['aria-label']==='Record type');
+  assert.deepEqual(elements(kinds).filter(e=>e.type==='option').map(e=>e.props.value),['buy','sell','dividend','fee','split','cost_basis']);
+  assert.doesNotMatch(text(h.render()),/Account cash|Complete settlement/);
+  selectKind('fee');
   const amount=name=>h.render().find(e=>e.props?.['aria-label']===name);
-  assert.equal(amount('Separately debited fee USD').props.value,'');
-  amount('Amount to exchange USD').props.onValueChange('12.34');
-  amount('Amount actually received KRW').props.onValueChange('17000');
+  assert.equal(amount('Amount USD').props.value,'');
+  amount('Amount USD').props.onValueChange('12.34');
   selectKind('buy');assert.equal(input().props.fields.quantity,'0.896567');assert.equal(input().props.fields.fee,'0.17');
-  selectKind('exchange');assert.equal(amount('Amount to exchange USD').props.value,'12.34');assert.equal(amount('Amount actually received KRW').props.value,'17000');
+  selectKind('fee');assert.equal(amount('Amount USD').props.value,'12.34');
   assert.equal(h.sent.length,0);
 });
 for(const entry of ['src/components/native-ledger-view.tsx','src/components/cairn-v2/reused/native-ledger-view.tsx']) {
-  it(`${entry} shows the actual cash-event timestamp after switching from a date-only trade`,async t=>{
+  it(`${entry} shows the actual dividend timestamp after switching from a date-only trade`,async t=>{
     const h=await harness(t,0,{entry,compact:false});
     const trade=h.render().find(e=>typeof e.props?.edit==='function');
     trade.props.edit('timePrecision','date_only');trade.props.edit('tradeDate','2026-09-20');
     const summary=()=>h.render().find(e=>e.type==='summary'&&text(e).startsWith('Date & corrections'));
     const selectKind=kind=>h.render().find(e=>e.props?.['aria-label']==='Record type').props.onChange({target:{value:kind}});
     for(const kind of ['buy','sell']) {selectKind(kind);assert.match(text(summary()),/2026-09-20.*Korea time/);}
-    selectKind('deposit');
+    selectKind('dividend');
     assert.ok(text(summary()).includes(nativeLedgerLocalTime(serverMs).replace('T',' ').slice(0,16)));
     assert.match(text(summary()),/Device time/);
     assert.doesNotMatch(text(summary()),/2026-09-20|Korea time/);
     h.render().find(e=>typeof e.props?.onValueChange==='function').props.onValueChange('100');
     await h.submit();
     assert.equal(h.sent.length,1);
-    assert.equal(h.sent[0].mutation.event.type,'deposit');
+    assert.equal(h.sent[0].mutation.event.type,'dividend');
     assert.equal(h.sent[0].mutation.event.at,SERVER);
     assert.equal(h.sent[0].mutation.event.dateEvidence,undefined);
   });
@@ -272,14 +301,14 @@ for(const entry of ['src/components/native-ledger-view.tsx','src/components/cair
  const amount=name=>h.render().find(e=>e.props?.['aria-label']===name);
  selectKind('cost_basis');h.render().find(e=>typeof e.props?.onValueChange==='function').props.onValueChange('420');
  selectKind('buy');
- selectKind('exchange');
- amount('Amount to exchange USD').props.onValueChange('12.34');amount('Amount actually received KRW').props.onValueChange('17000');
+ selectKind('dividend');
+ amount('Amount USD').props.onValueChange('12.34');
  selectKind('buy');
  const otherId='33333333-3333-4333-8333-333333333333',sessionKey='a'.repeat(64);
  localStorage.setItem('cairn:pending-trade:v1:'+sessionKey,JSON.stringify({sessionKey,mutation:{accountId:otherId,operationId:'77777777-7777-4777-8777-777777777777',expectedSequence:0,event:{type:'deposit',currency:'USD',amount:'1',at:'2026-09-26T07:00:00Z'}},savedAt:Date.now()}));
- await h.submit();selectKind('exchange');
+ await h.submit();selectKind('dividend');
  assert.equal(h.render().find(e=>e.type==='select').props.value,otherId);
- assert.equal(amount('Amount to exchange USD').props.value,'');assert.equal(amount('Amount actually received KRW').props.value,'');
+ assert.equal(amount('Amount USD').props.value,'');
  selectKind('cost_basis');assert.equal(h.render().find(e=>typeof e.props?.onValueChange==='function').props.value,'');
  assert.ok(h.sent.every(row=>!row.mutation),'recovery may look up a pending request, never create a new transaction');
 });
@@ -409,13 +438,32 @@ it('beta journal rejects a mismatched owner response without modifying the new d
   assert.match(text(h.render()),/original trade is unavailable/);
 });
 
+it('retains the historical broker gross and separately reported costs on a memo-only edit', async t=>{
+ const id='22222222-2222-4222-8222-222222222222';
+ const event={type:'buy',assetId,quantity:'2',currency:'USD',executionUnitPrice:{amount:'40.123456',currency:'USD'},
+   orderUnitPrice:{amount:'40.5',currency:'USD'},settlement:{amount:'102000',currency:'KRW'},
+   fee:{amount:'0.12',currency:'USD'},tax:{amount:'0',currency:'KRW'},at:'2026-09-26T07:00:00.000Z'};
+ const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',compact:false,trades:[{id,accountId,event}]});
+ await h.render().find(e=>typeof e.props?.onEdit==='function').props.onEdit(id,accountId);
+ for(const [key,value] of Object.entries({memo:'Updated',notInOpening:'yes',reason:'memo'})){
+   h.render().find(e=>typeof e.props?.edit==='function').props.edit(key,value);
+ }
+ await h.submit();
+ assert.equal(h.sent.length,0);
+ assert.match(text(h.render()),/102,000 KRW/);
+ assert.doesNotMatch(text(h.render()),/net debit|net credit|account cash/i);
+ await h.submit();
+ assert.deepEqual(h.sent[0].mutation.event,{...event,memo:'Updated'});
+});
+
 it('keeps separately denominated correction costs out of the settlement cash leg',()=>{
  const fields={assetId,quantity:'1',inputMode:'total',settlementCurrency:'KRW',total:'100000',feeCurrency:'USD',fee:'2',taxCurrency:'KRW',tax:'0',replaces:'old'};
  const event=tradeAdapter.tradeInputFromFields('buy',fields,'USD',assetId);
  assert.deepEqual(event.fee,{currency:'USD',amount:'2'});
- const preview=tradeAdapter.tradeCashAmount(event);
- assert.equal(preview.cash.amount,'100000');assert.deepEqual(preview.separateCosts,[event.fee]);
- assert.throws(()=>tradeAdapter.tradeInputFromFields('buy',{...fields,inputMode:'net',netTotal:'100000'},'USD',assetId),/net_cost_currency_mismatch/);
+ assert.deepEqual(event.tax,{currency:'KRW',amount:'0'});
+ assert.deepEqual(event.settlement,{currency:'KRW',amount:'100000'});
+ assert.equal(tradeAdapter.tradeConsideration(event),null);
+ assert.throws(()=>tradeAdapter.tradeInputFromFields('buy',{...fields,inputMode:'net',netTotal:'100000'},'USD',assetId),/invalid_input/);
 });
 
 it('does not dispatch or replace a new draft while resolving the selected journal original',async t=>{
@@ -456,14 +504,14 @@ for (const voided of [false,true]) it('resolves a restored correction against th
   if(voided){await h.submit();assert.equal(h.sent.length,0);}
 });
 
-it('requires both fee and tax evidence to confirm net settlement',()=>{
-  const base={type:'buy',assetId,quantity:'2',currency:'USD',settlement:{amount:'80',currency:'USD'}};
-  const zero={amount:'0',currency:'USD'};
-  for(const missing of [null,undefined]){
-    assert.equal(tradeAdapter.tradeCashAmount({...base,fee:missing,tax:zero}).costsKnown,false);
-    assert.equal(tradeAdapter.tradeCashAmount({...base,fee:zero,tax:missing}).costsKnown,false);
+it('preserves reported zero and unknown fees separately without producing a cash amount',()=>{
+  for(const type of ['buy','sell']) for(const fee of ['0','']) for(const tax of ['0','']) {
+    const event=tradeAdapter.tradeInputFromFields(type,{quantity:'2',price:'40',fee,tax},'USD',assetId);
+    assert.equal(event.fee?.amount,fee || undefined);
+    assert.equal(event.tax?.amount,tax || undefined);
+    assert.equal(event.settlement,undefined);
+    assert.equal(tradeAdapter.tradeConsideration(event).amount,'80');
   }
-  assert.equal(tradeAdapter.tradeCashAmount({...base,fee:zero,tax:zero}).costsKnown,true);
 });
 
 for (const selected of [0,1]) it('identifies the exact original trade when voiding equal quantities, selection '+selected, async t=>{
@@ -485,7 +533,8 @@ for (const selected of [0,1]) it('identifies the exact original trade when voidi
   assert.match(value,/Executed quantity2 shares/);
   assert.ok(value.includes(selected ? 'Execution price40 USD':'Execution price30 USD'));
   assert.ok(value.includes(selected ? '80.00 USD':'60.00 USD'));
-  assert.ok(value.includes(selected ? 'Calculated net debit80 USD':'Calculated net debitUnconfirmed'));
+  assert.ok(value.includes(selected ? 'Fee0 USD':'FeeUnconfirmed'));
+  assert.doesNotMatch(value,/net debit|net credit|account cash/i);
   if(selected) assert.ok(value.includes(nativeLedgerLocalTime(Date.parse(chosen.event.at)).replace('T',' ')+' · Device time'));
   else {
     assert.match(value,/Execution date2026-09-24 · Date only/);
@@ -498,21 +547,26 @@ for (const selected of [0,1]) it('identifies the exact original trade when voidi
   assert.equal(h.sent[0].mutation.event,undefined);
 });
 
-for (const settled of [false,true]) it('reviews reported cash, costs and memo before committing a fractional fill, settled='+settled, async t=>{
+for (const costs of [false,true]) it('reviews execution, costs and memo before committing a fractional fill, costs='+costs, async t=>{
   const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',entrySheet:{current:{acceptsSubmission:()=>true}}});
   const input=()=>h.render().find(e=>typeof e.props?.edit==='function').props;
-  for(const [key,value] of Object.entries({tradeKind:'fractional',orderAmountKrw:'521000',quantity:'5.031004',price:'77.8453',memo:'Broker note',
-    ...(settled ? {inputMode:'net',settlementCurrency:'KRW',netTotal:'518200',fee:'200',tax:'0'} : {})})) input().edit(key,value);
+  for(const [key,value] of Object.entries({tradeKind:'fractional',orderAmountKrw:'182000',quantity:'2.031004',price:'67.8453',memo:'Broker note',
+    ...(costs ? {fee:'0.2',tax:'0'} : {})})) input().edit(key,value);
   await h.submit();
   assert.equal(h.sent.length,0);
-  const summary=h.render().find(e=>e.type==='section' && e.props['aria-live']==='polite' && text(e).includes('Settlement and costs'));
+  const summary=h.render().find(e=>e.type==='section' && e.props['aria-live']==='polite' && text(e).includes('Fees and taxes'));
   assert.ok(summary);
   const rows=elements(summary).filter(e=>e.type==='div').map(text);
-  assert.ok(rows.includes('KRW order amount521,000 KRW'));
-  assert.ok(rows.includes('Executed quantity5.031004 shares'));
+  assert.ok(rows.includes('KRW order amount182,000 KRW'));
+  assert.ok(rows.includes('Executed quantity2.031004 shares'));
   assert.ok(rows.includes('MemoBroker note'));
-  assert.ok(rows.includes('Settlement before costs'+(settled?'518,000 KRW':'Unconfirmed')));
-  assert.ok(rows.includes('Tax'+(settled?'0 KRW':'Unconfirmed')));
-  assert.ok(rows.includes('Calculated net debit'+(settled?'518,200 KRW':'Unconfirmed')));
+  assert.ok(rows.includes('Fee'+(costs?'0.2 USD':'Unconfirmed')));
+  assert.ok(rows.includes('Tax'+(costs?'0 USD':'Unconfirmed')));
+  assert.doesNotMatch(text(summary),/settlement|debit|credit/i);
+  await h.submit();
+  assert.equal(h.sent.length,1);
+  assert.equal(h.sent[0].mutation.event.settlement,undefined);
+  assert.equal(h.sent[0].mutation.event.price,'67.8453');
+  assert.equal(h.sent[0].mutation.event.fee?.amount,costs?'0.2':undefined);
   assert.doesNotMatch(text(summary),/Reported exchange rate/);
 });

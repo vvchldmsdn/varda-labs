@@ -498,7 +498,7 @@ async function fetchKisHistoricalClosePrices(
           historyFailure({
             instrument,
             window: request.window,
-            code: "transport_error",
+            code: error instanceof EmptyUsHistoryWindow ? "empty_window" : "transport_error",
             error: redactSensitiveText(toErrorMessage(error)),
           }),
         );
@@ -630,6 +630,8 @@ async function fetchKoreanHistoryWindow(options: {
   };
 }
 
+class EmptyUsHistoryWindow extends Error {}
+
 async function fetchUsHistoryWindow(options: {
   target: PriceLookupTarget;
   token: string;
@@ -646,6 +648,7 @@ async function fetchUsHistoryWindow(options: {
     ? [options.knownExchange]
     : [...US_EXCHANGES];
   const errors: string[] = [];
+  let successfulEmpty = 0;
 
   for (const exchange of exchanges) {
     try {
@@ -679,6 +682,7 @@ async function fetchUsHistoryWindow(options: {
           exchange,
         };
       } else {
+        if (Array.isArray(data.output2)) successfulEmpty++;
         errors.push(`${exchange}:empty`);
       }
     } catch (error) {
@@ -689,6 +693,9 @@ async function fetchUsHistoryWindow(options: {
     await sleep(KIS_RAW_HISTORY_POLICY.requestDelayMilliseconds);
   }
 
+  if (!options.adjusted && successfulEmpty === exchanges.length && successfulEmpty > 0) {
+    throw new EmptyUsHistoryWindow("KIS returned empty history for every queried exchange");
+  }
   throw new Error(
     `KIS overseas history returned no rows (${options.target.ticker}): ${errors.join(" / ")}`,
   );

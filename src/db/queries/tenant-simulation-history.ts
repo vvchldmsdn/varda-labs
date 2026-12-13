@@ -5,7 +5,8 @@ import {SIMULATION_MARKET_CALENDAR} from "@/lib/shared-domain/simulation-market-
 import { and, asc, eq, gte, isNotNull, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { readSharedMarketHistory } from "./shared-market-history-cache";
-import { assetPriceSnapshots, fxRates } from "@/db/schema";
+import { fxRates } from "@/db/schema";
+import { researchPriceSource, type ResearchPriceSource } from "./research-price-source";
 import { planSimulationPeriodPreflightScan } from "@/lib/shared-domain/simulation-period-preflight-plan";
 import { isRiskDate, shiftRiskDate } from "@/lib/portfolio-risk-calendar";
 import type { SimulationResearchUniverseSelection } from "@/lib/simulation-research-universe-preflight";
@@ -29,7 +30,7 @@ function selectedInstruments(selection: SimulationResearchUniverseSelection): Pr
 function modeledInstruments(instruments: readonly PrivateOwnerRawHistoryInstrumentInput[]) {
   return instruments.filter(row => row.weightBps > 0 && row.classification === "listed_instrument");
 }
-function identityPredicate(instruments: readonly PrivateOwnerRawHistoryInstrumentInput[]) {
+function identityPredicate(assetPriceSnapshots: ResearchPriceSource, instruments: readonly PrivateOwnerRawHistoryInstrumentInput[]) {
   // Exact market/currency/ticker tuples prevent a same-symbol foreign listing
   // from entering even the server-side source set. The model checks again.
   return or(...instruments.map(row => and(
@@ -46,6 +47,7 @@ export async function getLatestCommonTenantRawServiceDate({selection,serviceDate
   const instruments = selectedInstruments(selection), modeled = modeledInstruments(instruments);
   if (!modeled.length || modeled.length > 64 || !isRiskDate(serviceDate)) return null;
   const lastSourceDate = shiftRiskDate(serviceDate, -1);
+  const assetPriceSnapshots = await researchPriceSource();
   const normalizedMarket = sql<string>`lower(trim(${assetPriceSnapshots.market}))`;
   const normalizedCurrency = sql<string>`upper(trim(${assetPriceSnapshots.currency}))`;
   const normalizedTicker = sql<string>`upper(trim(${assetPriceSnapshots.ticker}))`;
@@ -62,7 +64,7 @@ export async function getLatestCommonTenantRawServiceDate({selection,serviceDate
           ${assetPriceSnapshots.priceDate} < (${assetPriceSnapshots.adjustedCloseFetchedAt} at time zone 'America/New_York')::date))`,
       providerBindingCount: sql<number>`count(distinct (upper(trim(${assetPriceSnapshots.providerSymbol})) || '|' || upper(trim(${assetPriceSnapshots.providerExchange}))))`,
     }).from(assetPriceSnapshots).where(and(
-      identityPredicate(modeled), eq(assetPriceSnapshots.isSample, false),
+      identityPredicate(assetPriceSnapshots, modeled), eq(assetPriceSnapshots.isSample, false),
       gte(assetPriceSnapshots.priceDate, SIMULATION_MARKET_CALENDAR.sourceDateFrom),
       lte(assetPriceSnapshots.priceDate, lastSourceDate),
       sql`${assetPriceSnapshots.closePrice} > 0`,
@@ -106,6 +108,7 @@ export async function getReadOnlyTenantRawHistory({selection, endServiceDate, re
   const {sourceDateTo} = plan.queryRange;
   const sourceDateFrom = plan.queryRange.sourceDateFrom < SIMULATION_MARKET_CALENDAR.sourceDateFrom
     ? SIMULATION_MARKET_CALENDAR.sourceDateFrom : plan.queryRange.sourceDateFrom;
+  const assetPriceSnapshots = await researchPriceSource();
   const [priceRows, fxRows] = await Promise.all([
     readSharedMarketHistory("instrument-price-history", db.select({
       market: sql<string>`lower(trim(${assetPriceSnapshots.market}))`.as("market"),
@@ -120,7 +123,7 @@ export async function getReadOnlyTenantRawHistory({selection, endServiceDate, re
       source: assetPriceSnapshots.source, providerSymbol: assetPriceSnapshots.providerSymbol,
       providerExchange: assetPriceSnapshots.providerExchange, fetchedAt: sql<string | null>`${assetPriceSnapshots.fetchedAt}::text`.as("fetched_at"),
     }).from(assetPriceSnapshots).where(and(
-      identityPredicate(modeled), gte(assetPriceSnapshots.priceDate,sourceDateFrom),
+      identityPredicate(assetPriceSnapshots, modeled), gte(assetPriceSnapshots.priceDate,sourceDateFrom),
       lte(assetPriceSnapshots.priceDate,sourceDateTo), eq(assetPriceSnapshots.isSample,false),
     )).orderBy(asc(assetPriceSnapshots.priceDate),asc(assetPriceSnapshots.market),asc(assetPriceSnapshots.currency),asc(assetPriceSnapshots.ticker))),
     plan.requiresFx ? readSharedMarketHistory("fx-history", db.select({

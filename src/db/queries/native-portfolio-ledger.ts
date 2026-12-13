@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { cache } from "react";
 import { getTenantSqlClient } from "@/db/tenant-client";
 import type { TenantContext } from "@/lib/session-resolver-contract";
-import { applyNativeEvent, createNativePortfolioState, nativeTradeImpactAt, nativeTradeTimeAllowed, nativeTradeServiceDate, type NativeEvent, type NativeOpeningInput, type NativePortfolioState } from "@/lib/native-portfolio-ledger";
+import { applyNativeEvent, createNativePortfolioState, nativeTradeImpactAt, nativeTradeTimeAllowed, nativeTradeServiceDate, type NativeEvent, type NativeOpening, type NativePortfolioState } from "@/lib/native-portfolio-ledger";
 import { holdingsCutoffAppliesSql } from "@/lib/snapshots/holdings-revision-policy";
 import { Decimal, isCurrency } from "@/lib/money";
 import { resolveSnapshotCycle } from "@/lib/snapshots/market-calendar";
@@ -258,7 +258,7 @@ async function readNativeMutationContext(tenant: TenantContext, input: NativeMut
 type NativeUserEvent = NativeEvent extends infer E ? E extends NativeEvent ? Omit<E, "id" | "sequence" | "source"> : never : never;
 export type NativeMutation = {
   operationId: string; accountId: string; expectedSequence: number | null;
-  opening?: Omit<NativeOpeningInput, "accountId">;
+  opening?: NativeOpening;
   event?: NativeUserEvent;
   newAsset?: { id: string; name: string; ticker: string; market: "us" | "korea"; currency: "USD" | "KRW"; assetType: "stock" | "etf" };
   history?: HistoricalTrade;
@@ -281,10 +281,16 @@ function validNativeMutationChecked(value: unknown): value is NativeMutation {
     for (const id of [h.replaces, h.afterEventId]) if (id !== undefined && (typeof id !== "string" || !UUID.test(id))) return false;
     if (h.void !== undefined ? h.void !== true || !h.replaces || h.afterEventId || v.newAsset : !v.event || !["buy", "sell"].includes(v.event.type) || h.replaces && v.newAsset) return false;
   }
-  if (v.opening && (!strictKeys(v.opening, ["at", "cash", "positions"]) || v.expectedSequence !== null || v.newAsset)) return false;
+  if (v.opening) {
+    if (v.expectedSequence !== null || v.newAsset || !Array.isArray(v.opening.positions)) return false;
+    if (v.opening.cashTracking === "excluded") {
+      if (!strictKeys(v.opening, ["at", "cashTracking", "positions"])) return false;
+    } else if (!strictKeys(v.opening, ["at", "cash", "positions"]) || !v.opening.cash) return false;
+  }
   if (v.event) {
     const tradeFields = ["assetId", "quantity", "price", "currency", "settlement", "settlementStatus", "executionUnitPrice", "executionTotal", "memo", "orderUnitPrice", "fractionalOrder", "fee", "tax"];
-    const fields: Record<string, string[]> = { deposit: ["amount", "currency"], withdraw: ["amount", "currency"], dividend: ["amount", "currency", "assetId"], fee: ["amount", "currency", "assetId"], buy: tradeFields, sell: tradeFields, exchange: ["debit", "credit", "fee"], transfer: ["direction", "amount", "currency", "transferId", "peerAccountId"], split: ["assetId", "ratio"], cost_basis: ["assetId", "costLots"] };
+    const fields: Record<string, string[]> = { deposit: ["amount", "currency"], withdraw: ["amount", "currency"], dividend: ["amount", "currency", "assetId", "cashTracking"], fee: ["amount", "currency", "assetId", "cashTracking"], buy: tradeFields, sell: tradeFields, exchange: ["debit", "credit", "fee"], transfer: ["direction", "amount", "currency", "transferId", "peerAccountId"], split: ["assetId", "ratio"], cost_basis: ["assetId", "costLots"] };
+    if ((v.event.type === "dividend" || v.event.type === "fee") && v.event.cashTracking !== undefined && v.event.cashTracking !== "excluded") return false;
     if (!fields[v.event.type] || !strictKeys(v.event, ["type", "at", "dateEvidence", ...fields[v.event.type]]) || v.expectedSequence === null) return false;
     if ((v.event.type === "buy" || v.event.type === "sell") && v.event.fractionalOrder !== undefined) {
       const order = v.event.fractionalOrder;

@@ -43,6 +43,54 @@ function scenario() {
   return { state, legs, sale };
 }
 
+it('records new investment-only fees and income without changing a preexisting ledger balance', () => {
+  const state = opening();
+  const fee = {type:'fee', currency:'USD', amount:'0.10', cashTracking:'excluded'};
+  const expense = run(state,fee);
+  assert.deepEqual(expense.cashLegs,[]);
+  assert.deepEqual(run(expense.next,{...fee,type:'dividend'}).next.cash,state.cash);
+  reject(state,{...fee,type:'withdraw'},'invalid_cash_tracking');
+  reject(state,{...fee,cashTracking:'other'},'invalid_cash_tracking');
+  reject(state,{...fee,cashTracking:undefined},'insufficient_cash');
+});
+
+it('keeps untracked balances distinct from zero and preserves investment events without cash legs', () => {
+  const input = { accountId: 'account-one', at, cashTracking: 'excluded', positions: [] };
+  const created = createNativePortfolioState(input);
+  assert.equal(created.ok, true);
+  assert.deepEqual(created.state.cash, { KRW: null, USD: null });
+  assert.equal(createNativePortfolioState({ ...input, cash: { KRW: '0', USD: '0' } }).ok, false);
+  assert.equal(createNativePortfolioState({ ...input, cashTracking: 'unknown' }).ok, false);
+  const buy = { type: 'buy', assetId: 'a', currency: 'USD', quantity: '0.123456', price: '123.45', settlementStatus: 'unconfirmed' };
+  const purchased = run(created.state, buy);
+  assert.deepEqual(purchased.cashLegs, []);
+  assert.equal(purchased.next.positions[0].costLots, null);
+  assert.equal(purchased.execution.calculatedConsideration.amount, '15.2406432');
+  const dividend = run(purchased.next, { type: 'dividend', assetId: 'a', currency: 'USD', amount: '2.47' });
+  const expense = run(dividend.next, { type: 'fee', assetId: 'a', currency: 'KRW', amount: '210' });
+  assert.deepEqual(dividend.cashLegs, []);
+  assert.deepEqual(expense.cashLegs, []);
+  assert.deepEqual(expense.next.cash, { KRW: null, USD: null });
+  assert.deepEqual(expense.next.positions, purchased.next.positions);
+  reject(expense.next, { type: 'fee', currency: 'USD', amount: '0.001' });
+  reject(expense.next, { type: 'deposit', currency: 'USD', amount: '100' }, 'cash_tracking_excluded');
+  const confirmed = run(expense.next, { ...buy, type: 'sell', settlementStatus: undefined, settlement: { amount: '15.24', currency: 'USD' } });
+  assert.deepEqual(confirmed.cashLegs, []);
+  assert.equal(confirmed.execution.settlement.amount, '15.24');
+  reject(expense.next, { ...buy, type: 'sell', quantity: '0.123457' }, 'insufficient_quantity');
+  assert.equal(run(expense.next, { ...buy, type: 'sell' }).next.positions[0].quantity, '0');
+});
+
+it('retains evidence by asset without a 2000-fill settlement queue on a holdings-only account', () => {
+  let state = createNativePortfolioState({accountId:'account-one', at, cashTracking:'excluded', positions:[]}).state;
+  for (let i=0;i<2001;i++) {
+    state = run(state, {type:i%2?'sell':'buy',assetId:'a',currency:'KRW',quantity:'1',price:'100',settlementStatus:'unconfirmed'}).next;
+  }
+  assert.equal(state.positions[0].quantity,'1');
+  assert.equal(state.unsettledTrades.length,1);
+  assert.equal(state.cash.KRW,null);
+});
+
 it('reconciles deposit, buy, partial sale, fees and withdrawal to USD 1,897 and profit 97', () => {
   const { state, legs, sale } = scenario();
   assert.equal(state.cash.USD, '1237'); assert.equal(state.positions[0].quantity, '6');

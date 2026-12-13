@@ -106,11 +106,15 @@ export async function drainMarketCollection(options: {partition?:CollectionParti
           if(typeof error==="object"&&error!==null&&"code" in error&&error.code==="provider_history_pending")failureCode="history_finalization_pending";
           const wait = typeof error === "object" && error !== null && "retryAfterSeconds" in error ? Number(error.retryAfterSeconds) : 0;
           if (Number.isFinite(wait) && wait > 0) retryAfterSeconds = Math.max(retryAfterSeconds, Math.min(3600, Math.ceil(wait)));
+          if (job.key.endsWith(":research_v1") && typeof error==="object" && error!==null &&
+              "code" in error && error.code==="research_empty_window") {
+            terminal=true; failureCode="research_empty_window"; retryAfterSeconds=30*86400;
+          }
         }
         await finishMarketCollection(job, { ok, deferred, terminal, code: ok ? cacheHit ? "cache_fresh" : "collected" : deferred && failureCode!=="history_finalization_pending" ? "provider_budget_wait" : failureCode, retryAfterSeconds: ok ? 0 : retryAfterSeconds });
         processed++; if (!ok) failed++; if (cacheHit) cacheHits++;
         // One failed provider operation yields instead of probing every queued symbol.
-        if (!ok && failureCode!=="history_finalization_pending") break;
+        if (!ok && failureCode!=="history_finalization_pending" && failureCode!=="research_empty_window") break;
       }
     },budgetMs));
   } catch (error) {

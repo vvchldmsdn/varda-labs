@@ -5,13 +5,17 @@ export type NativeDateEvidence = { precision: "date_only"; reportedDate: string;
 export type NativeCostLot = { amount: string; currency: Currency; at: string; source: string; remaining: NativeFraction; dateEvidence?: NativeDateEvidence };
 export type NativePosition = { assetId: string; currency: Currency; quantity: string; costLots: NativeCostLot[] | null };
 export type NativeUnsettledTrade = { id: string; assetId: string; type: "buy" | "sell"; at: string; dateEvidence?: NativeDateEvidence };
-export type NativePortfolioState = { version: 1; accountId: string; startedAt: string; at: string; dateEvidence?: NativeDateEvidence; sequence: number; cash: { KRW: string; USD: string }; positions: NativePosition[]; unsettledTrades?: NativeUnsettledTrade[] };
+type CashBalances = { KRW: string; USD: string };
+type NativeCashState =
+  | { cashTracking?: never; cash: CashBalances }
+  | { cashTracking: "excluded"; cash: { KRW: null; USD: null } };
+export type NativePortfolioState = NativeCashState & { version: 1; accountId: string; startedAt: string; at: string; dateEvidence?: NativeDateEvidence; sequence: number; positions: NativePosition[]; unsettledTrades?: NativeUnsettledTrade[] };
 export type NativeMoney = { amount: string; currency: Currency };
 type EventBase = { id: string; sequence: number; at: string; source: string; dateEvidence?: NativeDateEvidence };
 export type NativeFractionalOrder = { amountKrw: string; reportedFxRate?: string };
 export type NativeTradeInput = { fractionalOrder?: NativeFractionalOrder; type: "buy" | "sell"; assetId: string; quantity: string; currency: Currency; price?: string; executionTotal?: NativeMoney; memo?: string; settlement?: NativeMoney; settlementStatus?: "unconfirmed"; executionUnitPrice?: NativeMoney; orderUnitPrice?: NativeMoney; fee?: NativeMoney | null; tax?: NativeMoney | null };
 export type NativeEvent = EventBase & (
-  | { type: "deposit" | "withdraw" | "dividend" | "fee"; amount: string; currency: Currency; assetId?: string }
+  | { type: "deposit" | "withdraw" | "dividend" | "fee"; amount: string; currency: Currency; assetId?: string; cashTracking?: "excluded" }
   | NativeTradeInput
   | { type: "exchange"; debit: NativeMoney; credit: NativeMoney; fee?: NativeMoney }
   | { type: "transfer"; direction: "in" | "out"; amount: string; currency: Currency; transferId: string; peerAccountId: string }
@@ -19,7 +23,11 @@ export type NativeEvent = EventBase & (
   | { type: "cost_basis"; assetId: string; costLots: NativeCostLot[] }
 );
 export type NativeCashLeg = { currency: Currency; delta: string; kind: "external" | "trade" | "income" | "fee" | "exchange" | "transfer" };
-export type NativeOpeningInput = { accountId: string; at: string; cash: { KRW: string; USD: string }; positions: NativePosition[] };
+export type NativeOpening = { at: string; positions: NativePosition[] } & (
+  | { cashTracking?: never; cash: CashBalances }
+  | { cashTracking: "excluded"; cash?: never }
+);
+export type NativeOpeningInput = NativeOpening & { accountId: string };
 export type NativeEventResult = { ok: true; next: NativePortfolioState; cashLegs: NativeCashLeg[]; quantityDelta: { assetId: string; quantity: string } | null; realized: { proceeds: NativeMoney; disposedCostLots: NativeCostLot[] | null } | null; execution: ReturnType<typeof resolveNativeTrade> | null } | { ok: false; reason: string };
 
 /** Sorting/whole-day weighting only, never an asserted intraday execution time. */
@@ -109,9 +117,13 @@ export const NATIVE_LEDGER_POLICY = Object.freeze({ version: "native_ledger_v1",
 /** An opening balance is an observed starting point, never a fabricated deposit or purchase. */
 export function createNativePortfolioState(input: NativeOpeningInput): { ok: true; state: NativePortfolioState } | { ok: false; reason: string } {
   try {
-    const state: NativePortfolioState = { version: 1, accountId: input.accountId, startedAt: input.at, at: input.at, sequence: 0, cash: { ...input.cash }, positions: structuredClone(input.positions) };
+    if (input.cashTracking !== undefined && (input.cashTracking !== "excluded" || input.cash !== undefined)) fail("invalid_cash_tracking");
+    const balances: NativeCashState = input.cashTracking === "excluded"
+      ? { cashTracking: "excluded", cash: { KRW: null, USD: null } }
+      : { cash: { ...input.cash } };
+    const state: NativePortfolioState = { version: 1, accountId: input.accountId, startedAt: input.at, at: input.at, sequence: 0, ...balances, positions: structuredClone(input.positions) };
     validateState(state);
-    state.cash = { KRW: money(state.cash.KRW, "KRW", false).toExactString(), USD: money(state.cash.USD, "USD", false).toExactString() };
+    if (!state.cashTracking) state.cash = { KRW: money(state.cash.KRW, "KRW", false).toExactString(), USD: money(state.cash.USD, "USD", false).toExactString() };
     state.positions = state.positions.map(position => ({ ...position, quantity: quantity(position.quantity).toExactString(), costLots: normalizeLots(position.costLots) }));
     return { ok: true, state };
   } catch (error) { return failure(error); }
@@ -149,6 +161,10 @@ function reduceNativeEvent(state: NativePortfolioState, event: NativeEvent, inve
       if (!isCurrency(currency)) fail("invalid_currency");
       // Validate each real settlement independently; no hidden fractional-cent rounding.
       money(delta.compare(0) < 0 ? delta.mul(-1).toExactString() : delta.toExactString(), currency, false);
+      if (next.cashTracking === "excluded") {
+        if (event.type === "buy" || event.type === "sell") return;
+        fail("cash_tracking_excluded");
+      }
       if (investmentOnly) return;
       const balance = Decimal.from(next.cash[currency]).add(delta);
       if (balance.compare(0) < 0) fail("insufficient_cash");
@@ -167,6 +183,11 @@ function reduceNativeEvent(state: NativePortfolioState, event: NativeEvent, inve
       case "deposit": case "withdraw": case "dividend": case "fee": {
         if (event.assetId !== undefined) position(event.assetId);
         const value = money(event.amount, event.currency, true);
+        // These are recorded investment facts even when balances are outside the ledger.
+        if (event.cashTracking !== undefined && (event.cashTracking !== "excluded" ||
+            (event.type !== "dividend" && event.type !== "fee"))) fail("invalid_cash_tracking");
+        if ((next.cashTracking === "excluded" || event.cashTracking === "excluded") &&
+            (event.type === "dividend" || event.type === "fee")) break;
         cash(event.currency, value.mul(event.type === "withdraw" || event.type === "fee" ? -1 : 1), event.type === "deposit" || event.type === "withdraw" ? "external" : event.type === "dividend" ? "income" : "fee");
         break;
       }
@@ -204,7 +225,14 @@ function reduceNativeEvent(state: NativePortfolioState, event: NativeEvent, inve
           if (settlement && gross) { cash(settlement.currency, gross, "trade"); fee(event.fee); fee(event.tax); }
           quantityDelta = { assetId: event.assetId, quantity: amount.mul(-1).toExactString() };
         }
-        if (!settlement) next.unsettledTrades = [...(next.unsettledTrades ?? []), { id: event.id, assetId: event.assetId, type: event.type, at: event.at, ...(event.dateEvidence ? { dateEvidence: event.dateEvidence } : {}) }];
+        // In a holdings-only account the journal retains each original fill.
+        // State needs only one outstanding evidence marker per instrument to
+        // protect its cost basis, never a growing cash reconciliation queue.
+        if (!settlement && (next.cashTracking !== "excluded" ||
+            !next.unsettledTrades?.some(trade => trade.assetId === event.assetId))) {
+          next.unsettledTrades = [...(next.unsettledTrades ?? []), { id: event.id, assetId: event.assetId,
+            type: event.type, at: event.at, ...(event.dateEvidence ? { dateEvidence: event.dateEvidence } : {}) }];
+        }
         break;
       }
       case "exchange": {
@@ -309,7 +337,12 @@ function validateState(state: NativePortfolioState, investmentOnly = false) {
   if (!state || state.version !== 1) fail("invalid_state");
   text(state.accountId, "account_id"); timestamp(state.startedAt); timestamp(state.at, state.dateEvidence);
   if (Date.parse(state.startedAt) > Date.parse(state.at) || !Number.isSafeInteger(state.sequence) || state.sequence < 0) fail("invalid_state");
-  money(state.cash?.KRW, "KRW", false); money(state.cash?.USD, "USD", false);
+  if (state.cashTracking === "excluded") {
+    if (state.cash?.KRW !== null || state.cash?.USD !== null) fail("invalid_cash_tracking");
+  } else {
+    if (state.cashTracking !== undefined) fail("invalid_cash_tracking");
+    money(state.cash?.KRW, "KRW", false); money(state.cash?.USD, "USD", false);
+  }
   if (state.unsettledTrades !== undefined) {
     if (!Array.isArray(state.unsettledTrades) || state.unsettledTrades.length > 2000) fail("invalid_unsettled_trades");
     const seen = new Set<string>();

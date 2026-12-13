@@ -14,7 +14,7 @@ const pages: Record<string, [string, WorkspacePresentation['section']]> = {
  '/beta/portfolio/holdings/new':['자산 / 보유종목 추가','assets'],
  '/beta/portfolio/groups':['자산 / 범위 관리','assets'],
  '/beta/portfolio/targets':['자산 / 목표비중','assets'],
- '/beta/portfolio/ledger':['기록 / 거래·현금','history'],
+ '/beta/portfolio/ledger':['기록 / 거래','history'],
  '/beta/plans':['계획 / 저장된 투자계획','plans'],
  '/beta/analysis':['분석 / 위험·분산','analysis'],
  '/beta/simulation':['분석 / 현재 보유 연구','analysis'],

@@ -44,7 +44,7 @@ export function attachNativeLedgerEvidence(base: TrackedPortfolioEvidence, ledge
       if (row) { row.accountId = account.id; row.kind = "holding"; row.costLots = p.costLots; if (!row.observation || Decimal.from(row.observation.quantity).compare(p.quantity) !== 0) complete = false; }
       else if (Decimal.from(p.quantity).compare(0) !== 0) complete = false;
     }
-    if (includesCash(account.id) && account.active !== false) for (const currency of ["KRW", "USD"] as const) {
+    if (state.cashTracking !== "excluded" && includesCash(account.id) && account.active !== false) for (const currency of ["KRW", "USD"] as const) {
       positions.push({ id: `cash:${account.id}:${currency}`, ownerId: base.ownerId, accountId: account.id, name: `${account.name} · ${currency}`, kind: "cash", cost: null,
         ...(unsettled ? { unsupportedReason: "cash_not_observed" } : {}),
         observation: unsettled ? null : { quantity: state.cash[currency], price: "1", currency, at: base.asOf, priceObservedAt: base.asOf, basis: "raw", source: "native_ledger_cash" } });
@@ -69,7 +69,7 @@ export function attachNativeLedgerEvidence(base: TrackedPortfolioEvidence, ledge
   const history: TrackedValuationFrame[] = [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([at, group]) => {
     // An explicitly closed, empty account stays part of historical ownership.
     // Its zero value after closure needs no invented quote or earlier quantity.
-    const closedEmpty = ledger.accounts.filter(account => !group.accounts.has(account.id) && account.active === false && account.updatedAt && Date.parse(account.updatedAt) <= Date.parse(at) && account.state && !hasUnsettledTrades(account.state) && Object.values(account.state.cash).every(value => Decimal.from(value).compare(0) === 0) && account.state.positions.every(position => Decimal.from(position.quantity).compare(0) === 0));
+    const closedEmpty = ledger.accounts.filter(account => !group.accounts.has(account.id) && account.active === false && account.updatedAt && Date.parse(account.updatedAt) <= Date.parse(at) && account.state && account.state.cashTracking !== "excluded" && !hasUnsettledTrades(account.state) && Object.values(account.state.cash).every(value => Decimal.from(value).compare(0) === 0) && account.state.positions.every(position => Decimal.from(position.quantity).compare(0) === 0));
     return { at, ...(group.frames.every(frame => frame.boundary === "before") ? { boundary: "before" as const } : {}), source: "native_ledger_snapshot", positions: group.frames.flatMap(frame => frame.positions), scopeComplete: group.accounts.size + closedEmpty.length === allowed.size && group.frames.every(frame => frame.scopeComplete && frame.boundary === group.frames[0].boundary) };
   }).filter(frame => frame.scopeComplete);
   const cashFlows: NonNullable<TrackedPortfolioEvidence["cashFlows"]>[number][] = [];
@@ -114,7 +114,7 @@ export function attachNativeLedgerEvidence(base: TrackedPortfolioEvidence, ledge
     for (const [id, row] of all) {
       for (const frame of [baseline, current]) if (!frame.positions.some(p => p.id === id)) {
         const leg = trades.find(t => t.positionId === id);
-        const closedZero = frame === current && row.kind === "cash" && row.observation && Decimal.from(row.observation.quantity).compare(0) === 0 && ledger.accounts.some(account => account.id === row.accountId && account.active === false && account.state && !hasUnsettledTrades(account.state) && Decimal.from(account.state.cash[row.observation!.currency]).compare(0) === 0);
+        const closedZero = frame === current && row.kind === "cash" && row.observation && Decimal.from(row.observation.quantity).compare(0) === 0 && ledger.accounts.some(account => account.id === row.accountId && account.active === false && account.state && account.state.cashTracking !== "excluded" && !hasUnsettledTrades(account.state) && Decimal.from(account.state.cash[row.observation!.currency]).compare(0) === 0);
         if ((!leg && !closedZero) || !row.observation) { frame.scopeComplete = false; continue; }
         const zero: TrackedNativePosition = { ...row, cost: null, costLots: [], observation: { ...row.observation, quantity: "0", at: frame.at, priceObservedAt: frame.at, price: "1", source: "zero_quantity_boundary" } };
         frame.positions = [...frame.positions, zero];

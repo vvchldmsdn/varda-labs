@@ -36,6 +36,14 @@ export async function enqueueMarketCollection(inputs: readonly CollectionInput[]
   return enqueueJobs(jobs);
 }
 
+/** Older gaps keep the provider, queue and leases. Only research jobs use
+ * the longer retry policy for empty windows. */
+export async function enqueueResearchHistory(inputs: readonly CollectionInput[]) {
+  const jobs = normalizeCollectionJobs(inputs);
+  if (jobs.length > 4 || jobs.some(job=>job.kind!=="history")) throw new Error("invalid_research_history_jobs");
+  return enqueueJobs(jobs.map(job=>({...job,key:job.key+":research_v1"})));
+}
+
 /** A successful, server-authorized live job owns this durable follow-up. The
  * captured close date must survive a worker restart across the market cutoff. */
 export async function enqueueLatestCloseCollection(target: Pick<CollectionJob, "ticker" | "market" | "currency">, priceDate: string) {
@@ -124,6 +132,7 @@ export async function maintainMarketCollection(partition: CollectionPartition = 
     where status='running' and leased_until<=now() and attempts >= $1::integer and starts_with(key,$2)`, [MARKET_COLLECTION_POLICY.maximumAttempts, partitionPrefix(partition)]);
   await sqlClient.query(`delete from market_collection_jobs where key in (
     select key from market_collection_jobs where status in ('done','failed') and coalesce(last_code,'') not in ('paired_history_conflict','paired_history_protected_v2') and updated_at < now()-interval '7 days' and starts_with(key,$1)
+    and (last_code is distinct from 'research_empty_window' or available_at<=now())
     order by updated_at limit 500)`, [partitionPrefix(partition)]);
 }
 
@@ -175,6 +184,7 @@ const CLAIM_SQL = `with candidate as (
     and attempts < $3::integer
     and starts_with(key,$4)
   order by case
+    when right(key,length(':research_v1'))=':research_v1' then 2
     when $5='quotes' and kind='history' and greatest(enqueued_at,available_at)<now()-interval '5 minutes'
       and not exists (select 1 from market_collection_jobs recent where starts_with(recent.key,$4)
         and recent.kind='history' and (recent.status='running' or recent.last_code is not null)

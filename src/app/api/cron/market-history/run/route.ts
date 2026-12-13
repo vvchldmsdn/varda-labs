@@ -21,6 +21,6 @@ export async function GET(request: Request) {
   if (process.env.MARKET_CYCLE_CRON_WRITE_ENABLED !== "true") {
     return NextResponse.json({ ok: false, status: "disabled", writesEnabled: false }, { status: 409, headers: NO_STORE_HEADERS });
   }
-  const result = await runRecentCloseCollection({ deadline: Date.now() + 120_000 });
+  const result = await runRecentCloseCollection({ deadline: Date.now() + 120_000, includeResearchHistory: true });
   return NextResponse.json({ ok: result.status !== "provider_unavailable", ...result }, { headers: NO_STORE_HEADERS });
 }

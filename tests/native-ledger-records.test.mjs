@@ -128,7 +128,11 @@ it('renders transaction types in both languages and retains decimal display with
   const ko=renderToStaticMarkup(createElement(view.NativeRecordItem,{record,locale:'ko'}));
   const en=renderToStaticMarkup(createElement(view.NativeRecordItem,{record,locale:'en'}));
   assert.match(ko,/매수/);assert.match(en,/Buy/);assert.match(en,/0\.010709/);assert.match(en,/701\.263896/);assert.match(en,/7\.509835062264/);
-  assert.doesNotMatch(en,/native_ledger|request|realized|profit/i);
+  assert.doesNotMatch(en,/native_ledger|request|realized|profit|settlement|cash/i);
+  const editable=renderToStaticMarkup(createElement(view.NativeRecordItem,{record,locale:'ko',journal:true,onEdit(){}}));
+  assert.match(editable,/기록 수정/);
+  assert.match(editable,/기록 삭제/);
+  assert.doesNotMatch(editable,/현금|정산 보완|정산 미확인/);
   const journal=renderToStaticMarkup(createElement(view.NativeRecordItem,{record:{...record,assetName:'VOO',ticker:'VOO'},locale:'ko',journal:true}));
   const summary=journal.match(/<summary>(.*?)<\/summary>/s)?.[1];
   assert.ok(summary);

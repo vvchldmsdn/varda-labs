@@ -2,8 +2,27 @@ import { updateNativeLedgerLocalMinute } from "./native-ledger-clock.ts";
 
 /** Form transitions only. No amounts, FX rates or financial records are inferred. */
 type Fields = Record<string, string>;
-export function executionDraftMode(fields: Fields) {
-  return fields.inputMode === "execution_total" || fields.executionInputMode === "execution_total" ? "execution_total" : "execution";
+/** Resume older, unsubmitted drafts without sending a hidden debit or
+ * relabelling a broker total as execution evidence. An operation already
+ * dispatched is recovered separately with its original immutable payload. */
+export function restoreTradeFields(fields: Fields): Fields {
+  const draft = { ...fields };
+  for (const prefix of ["", "general.", "fractional."]) {
+    const mode = draft[prefix + "inputMode"];
+    if (mode !== "net" && mode !== "total" && mode !== "unit" && mode !== "price") continue;
+    if (fields.replaces && mode !== "net") continue;
+    for (const key of ["fee", "tax"]) {
+      if (draft[prefix + key] && draft[prefix + "settlementCurrency"]) {
+        draft[prefix + key + "Currency"] ||= draft[prefix + "settlementCurrency"];
+      }
+    }
+    draft[prefix + "inputMode"] = fields.replaces ? "total"
+      : draft[prefix + "executionInputMode"] === "execution_total" ? "execution_total" : "execution";
+    if (fields.replaces) draft[prefix + "total"] = ""; // Require the gross amount for an unfinished net correction.
+    else delete draft[prefix + "total"];
+    delete draft[prefix + "netTotal"];
+  }
+  return draft;
 }
 
 export function editLedgerDraft(fields: Fields, kind: string, name: string, value: string, assetCurrency: string): Fields {
@@ -13,9 +32,6 @@ export function editLedgerDraft(fields: Fields, kind: string, name: string, valu
     return { ...fields, at, atBeforeEdit: at.length < 16 ? previous : "" };
   }
   if (name === "at") return { ...fields, at: value, atBeforeEdit: "" };
-  if (kind === "exchange" && name === "currency" && value !== fields.currency) {
-    return { ...fields, currency: value, amount: fields.credit ?? "", credit: fields.amount ?? "", fee: "", exchangeDirectionChanged: "yes" };
-  }
   if (kind !== "buy" && kind !== "sell") return { ...fields, [name]: value };
   if (name === "timePrecision" && fields.timePrecision === "date_only" && value === "exact") {
     // The service-day midpoint is never an observed execution time.
@@ -35,7 +51,10 @@ export function editLedgerDraft(fields: Fields, kind: string, name: string, valu
     const current = fields.tradeKind === "fractional" ? "fractional" : "general";
     if (current === value) return fields;
     const next: Fields = { ...fields, tradeKind: value };
-    for (const field of ["inputMode", "executionInputMode", "settlementMode", "settlementCurrency", "quantity", "price", "executionTotal", "total", "netTotal", "fee", "tax", "feeCurrency", "taxCurrency", "costsReset"]) {
+    // A correction edits one record. Its separate broker total, price and
+    // charges remain visible when correcting a fractional order designation.
+    if (fields.replaces) return next;
+    for (const field of ["inputMode", "executionInputMode", "quantity", "price", "executionTotal", "fee", "tax", "feeCurrency", "taxCurrency"]) {
       next[`${current}.${field}`] = fields[field] ?? "";
       next[field] = fields[`${value}.${field}`] || (field === "inputMode" ? "execution" : "");
     }
@@ -45,26 +64,11 @@ export function editLedgerDraft(fields: Fields, kind: string, name: string, valu
     }
     return next;
   }
-  const beforeCash = fields.inputMode === "net" || fields.inputMode === "total";
-  let next = { ...fields, [name]: value };
   if (name === "inputMode") {
-    const executionMode = value === "execution" || value === "execution_total" ? value : executionDraftMode(fields);
-    next = { ...next, executionInputMode: executionMode, settlementMode: value === "net" || value === "total" ? value : "none" };
-  } else if (name === "settlementMode" && value === "none") {
-    next.inputMode = executionDraftMode(fields);
-    next.executionInputMode = next.inputMode;
+    if (value !== "execution" && value !== "execution_total") return fields;
+    return { ...fields, inputMode: value, executionInputMode: value };
   }
-  const afterCash = next.inputMode === "net" || next.inputMode === "total";
-  const beforeCurrency = beforeCash ? fields.settlementCurrency || assetCurrency : assetCurrency;
-  const afterCurrency = afterCash ? next.settlementCurrency || assetCurrency : assetCurrency;
-  if (name === "settlementCurrency" && (fields.settlementCurrency || assetCurrency) !== value) {
-    // Both modes share the currency, including the currently hidden amount.
-    next = { ...next, total: "", netTotal: "" };
-  }
-  if (beforeCurrency !== afterCurrency) {
-    next = { ...next, fee: "", tax: "", feeCurrency: "", taxCurrency: "", costsReset: "yes" };
-  }
-  return next;
+  return { ...fields, [name]: value };
 }
 
 export function selectNewInstrument(fields: Fields, choice: { name: string; ticker: string; currency: string; assetType: string }): Fields {
@@ -88,7 +92,7 @@ export function freshLedgerKindDraft(fields: Fields, kind: string): Fields {
 export function applyTradePhotoFields(previous: Fields, assetId: string, photo: Fields): Fields {
   return {
     at: previous.at ?? "", assetType: previous.assetType ?? "etf",
-    ...photo, assetId, settlementMode: "none",
+    ...photo, assetId,
     ...(previous.historyMode ? { historyMode: "yes" } : {}),
   };
 }

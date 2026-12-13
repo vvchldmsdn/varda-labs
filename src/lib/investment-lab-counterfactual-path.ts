@@ -126,10 +126,10 @@ export function buildInvestmentLabUnitCounterfactualPath(input: {
   let units = anchor.totalValue / anchorPrice;
   const inWindowFlows = scheduledFlows.filter(
     (flow) =>
-      (anchor.at && flow.eventAt ? Date.parse(flow.eventAt) > Date.parse(anchor.at) || (anchor.boundary === "before" && Date.parse(flow.eventAt) === Date.parse(anchor.at)) : flow.eventDate > anchor.serviceDate) &&
-      flow.eventDate <= endServiceDate,
+      (anchor.at && flow.eventAt ? Date.parse(flow.eventAt) > Date.parse(anchor.at) || (anchor.boundary === "before" && Date.parse(flow.eventAt) === Date.parse(anchor.at)) : (flow.flowServiceDate ?? flow.eventDate) > anchor.serviceDate) &&
+      (flow.flowServiceDate ?? flow.eventDate) <= endServiceDate,
   );
-  const flowsByEvent = [...inWindowFlows, ...pendingFlows.filter(flow => anchor.at && (Date.parse(flow.eventAt!) > Date.parse(anchor.at) || (anchor.boundary === "before" && Date.parse(flow.eventAt!) === Date.parse(anchor.at))) && flow.eventDate <= endServiceDate)].sort(compareInvestmentLabEventOrder);
+  const flowsByEvent = [...inWindowFlows, ...pendingFlows.filter(flow => anchor.at && (Date.parse(flow.eventAt!) > Date.parse(anchor.at) || (anchor.boundary === "before" && Date.parse(flow.eventAt!) === Date.parse(anchor.at))) && (flow.flowServiceDate ?? flow.eventDate) <= endServiceDate)].sort(compareInvestmentLabEventOrder);
   const flowsByExecution = [...inWindowFlows].sort(
     compareInvestmentLabExecutionOrder,
   );
@@ -146,7 +146,7 @@ export function buildInvestmentLabUnitCounterfactualPath(input: {
   for (const actual of actualPath) {
     while (
       eventIndex < flowsByEvent.length &&
-      flowsByEvent[eventIndex].eventDate <= actual.serviceDate &&
+      (flowsByEvent[eventIndex].flowServiceDate ?? flowsByEvent[eventIndex].eventDate) <= actual.serviceDate &&
       (!actual.at || !flowsByEvent[eventIndex].eventAt || (Date.parse(flowsByEvent[eventIndex].eventAt!) < Date.parse(actual.at) || (actual.boundary !== "before" && Date.parse(flowsByEvent[eventIndex].eventAt!) === Date.parse(actual.at))))
     ) {
       const flow = flowsByEvent[eventIndex];
@@ -248,10 +248,10 @@ export function buildInvestmentLabUnitCounterfactualPath(input: {
     appliedFlows: Object.freeze(appliedFlows),
     ignoredFlows: Object.freeze({
       throughAnchor: scheduledFlows.filter(
-        (flow) => anchor.at && flow.eventAt ? Date.parse(flow.eventAt) <= Date.parse(anchor.at) : flow.eventDate <= anchor.serviceDate,
+        (flow) => anchor.at && flow.eventAt ? Date.parse(flow.eventAt) <= Date.parse(anchor.at) : (flow.flowServiceDate ?? flow.eventDate) <= anchor.serviceDate,
       ).length,
       afterWindow: scheduledFlows.filter(
-        (flow) => flow.eventDate > endServiceDate,
+        (flow) => (flow.flowServiceDate ?? flow.eventDate) > endServiceDate,
       ).length,
     }),
     pendingAtEnd: Object.freeze({

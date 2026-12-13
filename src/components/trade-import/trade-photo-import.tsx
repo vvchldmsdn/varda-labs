@@ -150,7 +150,7 @@ export function TradePhotoImport({ initial, preview = false, initialSelection = 
     {message && <Status as="p" tone="success">{message}</Status>}{error && <Status as="p" tone="danger" role="alert">{error}</Status>}
     {storageFailed&&<Status as="p" tone="warning">검토 내용을 임시 보관하지 못했어요. 이 화면을 나가기 전에 브라우저 저장 권한을 확인해 주세요.</Status>}
     {current?.accountId&&<div className={styles.hint}><Button variant="ghost" disabled={busy||checking} onClick={()=>void checkHistory(current.accountId)}>{checking?'이력 확인 중…':'계좌 이력 다시 확인'}</Button>{!accountContext(current.accountId).complete&&!checking&&<><Status as="p" tone="warning">{photoImportMessage(accountContexts[current.accountId]?'incomplete_history':'history_not_loaded')}</Status><Link href={manualHref}>직접 입력에서 확인 ↗</Link></>}</div>}
-    {rows.length === 0 ? <p className={styles.empty}>{t("현금 출금액 없이, 체결금액으로 기록해요. 기존 기록은 유지돼요.", "Record execution amounts without cash settlement. Existing records stay intact.")}</p> : <>
+    {rows.length === 0 ? <p className={styles.empty}>{t("체결금액으로 기록해요. 기존 기록은 유지돼요.", "Record the execution amount. Existing records stay intact.")}</p> : <>
       {!pending.length&&<Button variant="ghost" disabled={busy||uncertain} onClick={clearCompleted}>완료 목록 비우고 새 사진 가져오기</Button>}
       <div className={styles.stats}><span>{t("확인 대기", "To review")}<strong>{pending.length}</strong></span><span>{t("저장 준비", "Ready")}<strong>{ready}</strong></span><span>{t("저장 완료", "Saved")}<strong>{savedCount}</strong></span></div>
       <div className={styles.layout}>

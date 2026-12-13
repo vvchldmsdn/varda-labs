@@ -142,8 +142,11 @@ export async function runKisHistoryCacheSync(options: {
       );
     }
 
+    const companions = options.pairedClaim && (await sqlClient.query(
+      "select to_regclass('cairn_market.kis_history_pairs') is not null as installed"
+    ))[0]?.installed === true;
     let writeSummary = options.pairedClaim
-      ? await writeKisPairedHistory((text,params)=>sqlClient.query(text,params),options.pairedClaim,providerResult.rows)
+      ? await writeKisPairedHistory((text,params)=>sqlClient.query(text,params),options.pairedClaim,providerResult.rows,[],companions)
       : await applyAssetPriceSnapshotRows({
       rows: [...providerResult.rows],
       targets: options.targets,
@@ -164,7 +167,7 @@ export async function runKisHistoryCacheSync(options: {
         confirmation.failures.length === 0 && confirmation.rows.length === expected.size &&
         confirmation.rows.every(row => expected.has(kisHistoryIdentity(row)))) {
         writeSummary = await writeKisPairedHistory((text, params) => sqlClient.query(text, params),
-          options.pairedClaim, confirmation.rows, firstObservation);
+          options.pairedClaim, confirmation.rows, firstObservation, companions);
         providerResult = { ...confirmation, requestCount: providerResult.requestCount + confirmation.requestCount,
           warnings: [...providerResult.warnings, ...confirmation.warnings] };
       }
@@ -256,7 +259,12 @@ export async function runKisHistoryCacheSync(options: {
       })
       .where(eq(marketDataSyncRuns.id, run.id));
     if (isProviderCollectionDeferred(error)) throw error;
-    throw new KisHistoryCacheSyncError(message, run.id);
+    const failure = new KisHistoryCacheSyncError(message, run.id);
+    if (options.pairedClaim?.key.endsWith(":research_v1") && providerDiagnostics?.fetchedRowCount === 0 &&
+        providerDiagnostics.providerFailureCount > 0 && providerDiagnostics.failureCodes.empty_window === providerDiagnostics.providerFailureCount) {
+      throw Object.assign(failure, { code: "research_empty_window" });
+    }
+    throw failure;
   }
 }
 

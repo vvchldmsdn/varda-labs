@@ -24,6 +24,7 @@ export type InvestmentLabAmountProvenance =
 
 export type InvestmentLabBoundaryFlow = Readonly<{
   eventDate: string;
+  flowServiceDate?: string;
   sequence: number;
   direction: InvestmentLabFlowDirection;
   amountKrw: number;
@@ -262,7 +263,9 @@ function normalizeEvents(
     [];
 
   rows.forEach((row, sourceIndex) => {
-    if (!isRiskDate(row.eventDate) || (row.eventAt !== undefined && !Number.isFinite(Date.parse(row.eventAt)))) {
+    if (!isRiskDate(row.eventDate) ||
+        (row.flowServiceDate !== undefined && row.flowServiceDate !== mapRiskEvidenceDateToServiceDate(row.eventDate)) ||
+        (row.eventAt !== undefined && !Number.isFinite(Date.parse(row.eventAt)))) {
       blockers.push({ reason: "invalid_event_date", sourceIndex });
       return;
     }

@@ -1,1 +1,1 @@
-export { tradeInputFromFields, tradeCashAmount, tradeConsideration, exactTradeAmount } from "@/components/native-trade-input";
+export { tradeInputFromFields, tradeConsideration } from "@/components/native-trade-input";

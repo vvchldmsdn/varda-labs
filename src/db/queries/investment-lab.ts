@@ -4,9 +4,9 @@ import { brokerRecoverySnapshotPredicate } from "@/db/queries/broker-recovery-sn
 import { and, asc, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm";
 
 import { db } from "@/db/client";
+import { researchPriceSource } from "./research-price-source";
 import {
   accounts,
-  assetPriceSnapshots,
   assets,
   dailyPortfolioSnapshots,
   dailyPositionSnapshots,
@@ -547,6 +547,7 @@ async function loadInvestmentLabAnchorPriceRows({
     ),
   ];
   if (tickers.length === 0) return [];
+  const assetPriceSnapshots = await researchPriceSource();
   const rows = await db
     .select({
       ticker: assetPriceSnapshots.ticker,
@@ -598,6 +599,7 @@ async function loadScenarioCloseCandidates(
   market: string,
   currency: string,
 ) {
+  const assetPriceSnapshots = await researchPriceSource();
   const rows = await db
     .select({
       ticker: assetPriceSnapshots.ticker,

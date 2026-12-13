@@ -88,9 +88,9 @@ it('uses only active owned account and asset hints for the ledger form',async()=
   });
   const rows=[{id:account,active:true,assets:[{id:asset}]}];
   assert.deepEqual(ui.resolveNativeLedgerSelection(rows,{accountId:account,assetId:asset,action:'sell'}),{accountId:account,assetId:asset,action:'sell'});
-  assert.deepEqual(ui.resolveNativeLedgerSelection(rows,{accountId:owner,assetId:asset,action:'sell'}),{accountId:'',assetId:'',action:'deposit'});
-  assert.deepEqual(ui.resolveNativeLedgerSelection([{...rows[0],active:false}],{accountId:account,assetId:asset,action:'buy'}),{accountId:'',assetId:'',action:'deposit'});
-  assert.deepEqual(ui.resolveNativeLedgerSelection(rows,{accountId:account,assetId:owner,action:'delete'}),{accountId:account,assetId:'',action:'deposit'});
+  assert.deepEqual(ui.resolveNativeLedgerSelection(rows,{accountId:owner,assetId:asset,action:'sell'}),{accountId:'',assetId:'',action:'buy'});
+  assert.deepEqual(ui.resolveNativeLedgerSelection([{...rows[0],active:false}],{accountId:account,assetId:asset,action:'buy'}),{accountId:'',assetId:'',action:'buy'});
+  assert.deepEqual(ui.resolveNativeLedgerSelection(rows,{accountId:account,assetId:owner,action:'delete'}),{accountId:account,assetId:'',action:'buy'});
 });
 it('allows real full sale and rebuy, keeps dated cost lots authoritative, and blocks legacy restore',async()=>{
   const f=await fixture(); await f.open();

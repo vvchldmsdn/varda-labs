@@ -249,7 +249,7 @@ export function resolveInvestmentLabAnchorBasketEvidence(input: Readonly<{
       endServiceDate,
     );
     for (const flow of flows) {
-      if (flow.eventDate <= anchorDate) continue;
+      if ((flow.flowServiceDate ?? flow.eventDate) <= anchorDate) continue;
       relevantFlowCount += 1;
       if (flow.eventDate > endPriceDate) {
         blockers.push(
@@ -420,7 +420,7 @@ function resolveManualExecutions(input: Readonly<{
   const rows: InvestmentLabUnitExecution[] = [];
   let relevantFlowCount = 0;
   for (const flow of input.flows) {
-    if (flow.eventDate <= input.anchorDate) continue;
+    if ((flow.flowServiceDate ?? flow.eventDate) <= input.anchorDate) continue;
     relevantFlowCount += 1;
     const expectedServiceDate = mapRiskEvidenceDateToServiceDate(flow.eventDate);
     if (expectedServiceDate > input.endServiceDate) {

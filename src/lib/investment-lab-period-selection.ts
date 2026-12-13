@@ -150,8 +150,9 @@ export function sliceInvestmentLabCounterfactualInput(
     eventRows: Object.freeze(
       input.eventRows.filter(
         (row) =>
-          row.eventDate > startServiceDate &&
-          row.eventDate <= endServiceDate,
+          row.flowServiceDate
+            ? row.flowServiceDate > startServiceDate && row.flowServiceDate <= endServiceDate
+            : row.eventDate > startServiceDate && row.eventDate <= endServiceDate,
       ),
     ),
     closeRows: filterEvidenceWindow(

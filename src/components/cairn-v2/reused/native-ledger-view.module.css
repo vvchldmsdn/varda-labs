@@ -24,16 +24,13 @@
 .executionTotal>span{font-size:13px;color:var(--muted)}
 .executionTotal strong{font-size:clamp(28px,4vw,40px);font-weight:450;letter-spacing:-.045em;line-height:1.2;overflow-wrap:anywhere}
 .executionTotal small{font-size:15px;letter-spacing:0;color:var(--muted);font-weight:400}
-.cash{display:flex;flex-wrap:wrap;gap:24px;padding:20px 0;font-variant-numeric:tabular-nums}
-.cash span{display:grid;gap:8px;font-size:13px;color:var(--muted)}
-.cash strong{font-size:23px;color:var(--ink);font-weight:500}
-.cashDetails,.options{min-width:0;border-top:1px solid var(--line)}
+.options{min-width:0;border-top:1px solid var(--line)}
 .body details>summary{cursor:pointer;min-height:52px;padding:14px 0;font-size:14px;line-height:1.6}
-.cashDetails>summary,.options>summary{display:flex;justify-content:space-between;align-items:center;gap:12px;list-style:none}
-.cashDetails>summary::-webkit-details-marker,.options>summary::-webkit-details-marker{display:none}
-.cashDetails>summary::after,.options>summary::after{content:'+';font-size:22px;line-height:1;flex:none;color:var(--muted)}
-.cashDetails[open]>summary::after,.options[open]>summary::after{content:'−'}
-.cashDetails>summary>span,.options>summary>span{margin-left:auto;color:var(--muted);font-size:12px;text-align:right;overflow-wrap:anywhere}
+.options>summary{display:flex;justify-content:space-between;align-items:center;gap:12px;list-style:none}
+.options>summary::-webkit-details-marker{display:none}
+.options>summary::after{content:'+';font-size:22px;line-height:1;flex:none;color:var(--muted)}
+.options[open]>summary::after{content:'−'}
+.options>summary>span{margin-left:auto;color:var(--muted);font-size:12px;text-align:right;overflow-wrap:anywhere}
 .options[open]{display:grid;gap:16px;padding-bottom:8px}
 .holdings{margin:16px 0;font-size:14px}
 .holdings div{display:flex;justify-content:space-between;gap:15px;padding:14px 0;border-bottom:1px solid var(--line)}
@@ -51,12 +48,6 @@
 .confirm{display:flex!important;align-items:center;gap:12px!important;line-height:1.6}
 .confirm input{width:19px;min-height:19px;flex:none;accent-color:var(--ink)}
 .tradeKinds{display:flex;gap:10px;flex-wrap:wrap;margin:4px 0}
-.tradeModeOptions{display:grid;grid-template-columns:1fr;gap:10px}
-.tradeModeOptions button{display:flex;justify-content:space-between;align-items:center;gap:12px;min-width:0;width:100%;padding:14px 16px;text-align:left;border-radius:14px}
-.tradeModeOptions button>span{flex-shrink:0}.tradeModeOptions small{font-size:12px;line-height:1.5;text-align:right}
-.tradeModeOptions button[aria-pressed=true] small{color:inherit}
-.settlement{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 0;font-size:14px}
-.settlement strong{font-size:20px;font-weight:500;overflow-wrap:anywhere}
 .selectedAccount{font-size:13px;color:var(--muted);margin:0}
 .compact .body{padding:12px 0 0;max-width:none}.compact .form{margin-top:16px;gap:18px}
 .compact .executionFields{grid-template-columns:1fr;gap:20px}
@@ -66,7 +57,7 @@
 .compact :global(.varda-instrument-results){list-style:none;margin:0;padding:0}
 .compact :global(.varda-instrument-results) button{width:100%;text-align:left;min-height:48px;padding:12px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink)}
 @media(max-width:760px){.page{padding-left:0}.body{padding:32px 20px 140px}.heading{align-items:flex-start}.heading h1{font-size:30px}.grid,.executionFields{grid-template-columns:1fr}.row{grid-template-columns:minmax(0,1fr) 100px;gap:12px}.form{gap:20px}.body .executionFields input[data-cairn-control]{font-size:30px}.actions>.primary{width:100%}.options>summary>span{max-width:62%}}
-@media(max-width:359px){.body{padding-inline:16px}.heading{gap:12px}.heading h1{font-size:27px}.cash{gap:16px}.row{grid-template-columns:1fr}.body .executionFields input[data-cairn-control]{font-size:27px}}
+@media(max-width:359px){.body{padding-inline:16px}.heading{gap:12px}.heading h1{font-size:27px}.row{grid-template-columns:1fr}.body .executionFields input[data-cairn-control]{font-size:27px}}
 @media(prefers-reduced-motion:reduce){.page *,.compact *{animation:none!important;transition:none!important}}
 
 /* Independent ledger view inside the beta workspace. */
@@ -179,9 +170,9 @@
 @media(prefers-reduced-motion:no-preference){
   :global([data-reduced=false]) .editSheet .tradeSide::before{transition:transform 340ms cubic-bezier(.2,.85,.25,1),background 230ms}
 }
-.editSheet .tradeKinds:not(.tradeSide,.tradeModeOptions){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0;padding:3px;border:1px solid var(--line);border-radius:21px;background:color-mix(in srgb,var(--paper) 70%,transparent)}
-.editSheet .tradeKinds:not(.tradeSide,.tradeModeOptions) [data-cairn-button]{min-height:44px;padding:10px 8px;border:0;border-radius:17px;background:transparent;color:var(--muted);font:550 14px/1.4 SUIT,sans-serif}
-.editSheet .tradeKinds:not(.tradeSide,.tradeModeOptions) [data-cairn-button][aria-pressed=true]{color:var(--ink);background:var(--mobile-selected,var(--paper));box-shadow:0 1px 6px #25364a09}
+.editSheet .tradeKinds:not(.tradeSide){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0;padding:3px;border:1px solid var(--line);border-radius:21px;background:color-mix(in srgb,var(--paper) 70%,transparent)}
+.editSheet .tradeKinds:not(.tradeSide) [data-cairn-button]{min-height:44px;padding:10px 8px;border:0;border-radius:17px;background:transparent;color:var(--muted);font:550 14px/1.4 SUIT,sans-serif}
+.editSheet .tradeKinds:not(.tradeSide) [data-cairn-button][aria-pressed=true]{color:var(--ink);background:var(--mobile-selected,var(--paper));box-shadow:0 1px 6px #25364a09}
 :global([data-home-theme=dark]) .editSheet{color-scheme:dark;--trade-primary:#d6e0ef;--trade-primary-text:#233145;--paper:#263641;--ink:#e3eaee;--muted:#a6b5c0;--line:#a9c4d12e;--control:#364955;--cairn-v2-ink:var(--ink);--cairn-v2-muted:var(--muted);--cairn-v2-surface:var(--paper);--cairn-v2-line:var(--line)}
 :global([data-home-theme=light]) .editSheet{color-scheme:light;--paper:#edf2f7;--ink:#263c49;--muted:#526774;--line:#53677b26;--control:#dbe3ea;--cairn-v2-ink:var(--ink);--cairn-v2-muted:var(--muted);--cairn-v2-surface:var(--paper);--cairn-v2-line:var(--line)}
 

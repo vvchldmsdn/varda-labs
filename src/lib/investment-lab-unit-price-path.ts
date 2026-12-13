@@ -11,6 +11,7 @@ export type InvestmentLabUnitValuation = Readonly<{
 export type InvestmentLabUnitExecution = Readonly<{
   sourceIndex: number;
   eventDate: string;
+  flowServiceDate?: string;
   sequence: number;
   direction: "inflow" | "outflow";
   amountKrw: number;
@@ -145,7 +146,7 @@ export function buildInvestmentLabUnitPricePath(input: Readonly<{
 
     while (
       eventIndex < flowsByEvent.length &&
-      flowsByEvent[eventIndex].eventDate <= actual.serviceDate
+      (flowsByEvent[eventIndex].flowServiceDate ?? flowsByEvent[eventIndex].eventDate) <= actual.serviceDate
     ) {
       const flow = flowsByEvent[eventIndex];
       activePending.add(flow.sourceIndex);

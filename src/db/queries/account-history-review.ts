@@ -56,7 +56,7 @@ const pointProjection = {
   positions: `case when p.value->>'date' >= (least(g.end_date,g.last_unaffected_cutoff,$4::date)-31)::text then ${storedPositions} else ${scalars} end`,
   attribution: storedPositions,
 };
-function accountHistoryReviewSql(detail: ReviewDetail, approved = false) {
+function accountHistoryReviewSql(detail: ReviewDetail, approved = false, includeTrades = false) {
   return `
 with selected as (
   select distinct on (r.account_id) r.canonical_owner_user_id, r.account_id, r.captured_revision, r.created_at,
@@ -88,7 +88,7 @@ select g.account_id::text,g.evidence_hash,g.captured_revision,
   ((p.ordinality-1)/366)::int as page, min(p.ordinality)::int as first_point,max(p.ordinality)::int as last_point,
   g.start_date::text as start_date,least(g.end_date,g.last_unaffected_cutoff)::text as end_date,g.excluded_labels,
   bool_or(p.value->>'valueKrw' is not null) and bool_and(p.value->>'valueKrw' is null or s.snapshot_date is not null) as materialized,
-  jsonb_agg(${approved ? "(p.value - 'trades')" : pointProjection[detail]} order by p.ordinality) as points
+  jsonb_agg(${approved ? (includeTrades ? "p.value" : "(p.value - 'trades')") : pointProjection[detail]} order by p.ordinality) as points
 from guarded g cross join lateral jsonb_array_elements(g.points) with ordinality p(value,ordinality)
 left join public.daily_portfolio_snapshots s on s.canonical_owner_user_id=g.canonical_owner_user_id and s.account_id=g.account_id
   and s.snapshot_date=(p.value->>'date')::date and s.source='varda_manual_daily_snapshot' and not s.is_sample
@@ -173,17 +173,17 @@ export function joinReviewPages(rows: readonly Readonly<Record<string, unknown>>
   return history;
 }
 
-export async function readApprovedLabHistory(tenant: TenantContext, ids: string[], start: string, end: string) {
-  const result = new Map<string, { hash: string; history: AccountHistoryReview }>();
+export async function readApprovedLabHistory(tenant: TenantContext, ids: string[], start: string, end: string, includeTrades = false) {
+  const result = new Map<string, { hash: string; history: AccountHistoryReview; capturedRevision: number }>();
   if (!ids.length) return result;
   const [rows] = await runTenantReadTransaction(tenant.ownerUserId, tx => [
-    tx.query(accountHistoryReviewSql("values", true), [tenant.ownerUserId, ids, start, end]),
+    tx.query(accountHistoryReviewSql("values", true, includeTrades), [tenant.ownerUserId, ids, start, end]),
   ]);
   for (const id of ids) {
     const pages = rows.filter(row => row.account_id === id);
     const history = joinReviewPages(pages, "positions");
     const hash = pages[0]?.evidence_hash;
-    if (history && typeof hash === "string") result.set(id, {hash, history});
+    if (history && typeof hash === "string") result.set(id, {hash, history, capturedRevision:Number(pages[0].captured_revision)});
   }
   return result;
 }

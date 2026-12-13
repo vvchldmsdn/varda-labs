@@ -17,6 +17,6 @@ export async function readRemainingWorkspace(kind:RemainingKind,params:Params,po
  try{const session=await ports.session();if(!session.ok)return {...base,state:session.failure.httpStatus===401||session.failure.httpStatus===403?'unauthorized':'unavailable'};const catalog=await ports.scopes({scope:params.scope,tenantContext:session.tenantContext});if(catalog.state!=='ready')return base;if(catalog.resolution.state!=='resolved')return {...base,state:'unauthorized',message:'허용되지 않은 조회 범위입니다'};
   if(selection.accountId&&!catalog.catalog.scopes.some(s=>s.kind==='account'&&s.key==='account:'+selection.accountId))return {...base,state:'unauthorized',message:'선택한 계좌에 접근할 수 없습니다'};
   base={...base,scopes:catalog.catalog.scopes.map(s=>({key:s.key,label:s.label,detail:s.kind==='all'?'소유 범위 전체':s.kind==='account'?'소유 계좌':'소유 분석 범위'}))};
-  return {...base,state:'ready',message:kind==='ledger'?'거래·현금 원장 · 기존 기록 처리 경로':'저장된 투자계획 · 기존 계획 처리 경로'};
+  return {...base,state:'ready',message:kind==='ledger'?'거래 기록':'저장된 투자계획 · 기존 계획 처리 경로'};
  }catch{return base;}
 }

@@ -1,3 +1,4 @@
+import { mapRiskEvidenceDateToServiceDate } from './portfolio-risk-calendar.ts';
 import type { InvestmentLabAnalysisScopeEvidence } from './investment-lab-analysis-scope.ts';
 import { buildInvestmentLabObservedHistory, type InvestmentLabObservedHistorySegment } from './investment-lab-observed-history-segments.ts';
 import { resolveInvestmentLabPeriodSelection, type InvestmentLabPeriodRequest, type InvestmentLabPeriodSelection } from './investment-lab-period-selection.ts';
@@ -14,20 +15,25 @@ export function labTradePeriod(
   const end = period.selectedEndServiceDate ?? period.availableEndServiceDate;
   if (!start || !end) return null;
 
-  // Anchor-day unknowns cannot be placed before or after the saved observation.
+  // A verified 07:00 cutoff includes the previous service day's trades.
+  // Sources without that boundary still require an unambiguous anchor.
+  const inside = (date: string) => {
+    const cutoff = evidence.usesServiceDates ? mapRiskEvidenceDateToServiceDate(date) : date;
+    return cutoff > start && cutoff <= end;
+  };
   const blocked = evidence.blocked
-    .filter(row => row.date >= start && row.date <= end)
+    .filter(row => inside(row.date) || (!evidence.usesServiceDates && row.date === start))
     .map(({ date, label, reason }) => ({ date, label, reason }))
-    .concat((evidence.valued ?? []).filter(row => row.date === start)
+    .concat((evidence.valued ?? []).filter(row => !evidence.usesServiceDates && row.date === start)
       .map(({date}) => ({ date, label: null, reason: 'opening_boundary' as const })))
     .sort((a, b) => a.date.localeCompare(b.date));
   const valued = { recorded_krw: 0, reported_execution_krw: 0, historical_fx: 0 };
   for (const row of evidence.valued ?? []) {
-    if (row.date > start && row.date <= end) valued[row.basis]++;
+    if (inside(row.date)) valued[row.basis]++;
   }
   if (blocked.length === 0 && Object.values(valued).every(count => count === 0)) return null;
   const lastBlocked = blocked.at(-1)?.date;
-  const tradeDates = new Set(evidence.valued?.map(row => row.date));
+  const tradeDates = new Set(evidence.usesServiceDates ? [] : evidence.valued?.map(row => row.date));
   let candidate: { start: string; end: string } | null = null;
   // The observed history model orders segments and rows by service date.
   for (let i = segments.length - 1; lastBlocked && i >= 0; i--) {
@@ -83,10 +89,10 @@ export function nativeLabDefaultWindow(
       const through: string = last;
       const price = prices.findLast(date => date < through);
       if (!price) return null;
-      const pending = events.find(row => row.eventDate > first && row.eventDate > price && row.eventDate <= through);
+      const pending = events.find(row => (row.flowServiceDate ?? row.eventDate) > first && row.eventDate > price && (row.flowServiceDate ?? row.eventDate) <= through);
       if (!pending) break;
       reasons.add('close_pending');
-      last = dates.findLast(date => date < pending.eventDate);
+      last = dates.findLast(date => date < (pending.flowServiceDate ?? pending.eventDate));
     }
   }
   if (!last || first >= last) return null;

@@ -147,7 +147,7 @@ export async function loadInvestmentLabAnchorScenarios(
     (row) => row.snapshotDate >= anchor.selectedAnchorDate!,
   );
   const selectedEventRows = input.source.eventRows.filter(
-    (row) => row.eventDate > anchor.selectedAnchorDate!,
+    (row) => (row.flowServiceDate ?? row.eventDate) > anchor.selectedAnchorDate!,
   );
   const flowResolution = resolveInvestmentLabBoundaryFlows(
     selectedEventRows,

@@ -9,8 +9,8 @@ import {
 } from "./portfolio-account-scope.ts";
 
 export const INVESTMENT_LAB_RETURN_EVIDENCE_POLICY = Object.freeze({
-  version: "position_return_evidence_v1",
-  snapshotCash: "zero_required_until_cash_semantics_versioned",
+  version: "position_return_evidence_v2",
+  snapshotCash: "outside_position_sum_otherwise_require_verified_zero",
   cashLedgerEvents: "outside_invested_position_boundary",
   positionMetadata:
     "allowed_only_without_amount_quantity_price_or_fx_payload",
@@ -18,6 +18,7 @@ export const INVESTMENT_LAB_RETURN_EVIDENCE_POLICY = Object.freeze({
 } as const);
 
 export type InvestmentLabReturnEvidenceSnapshot = Readonly<{
+  valuationBasis?: "invested_positions_only";
   snapshotDate: string;
   account: string;
   cashValue: string | number | null;
@@ -93,6 +94,9 @@ export function validateInvestmentLabReturnEvidence(input: {
 
     const key = `${row.snapshotDate}|${account}`;
     namedCashRows.set(key, (namedCashRows.get(key) ?? 0) + 1);
+    // The scoped reader summed only security marks. The balance remains
+    // unknown and never becomes a reported zero or an investment flow.
+    if (row.valuationBasis === "invested_positions_only") continue;
     const cashValue = finiteNumber(row.cashValue);
     if (cashValue === null) {
       blockers.add("cash_evidence_unavailable");

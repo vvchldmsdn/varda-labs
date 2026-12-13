@@ -4,7 +4,7 @@ import {importWithPorts} from './helpers/import-with-ports.mjs';
 import {createNativePortfolioState,applyNativeEvent,projectNativeInvestmentEvent,resolveNativeTrade,nativeCostAmounts} from '../src/lib/native-portfolio-ledger.ts';
 import {investmentEventKey} from '../src/lib/native-investment-basis.ts';
 import {tradeEntryKey,saveTradeEntry,readTradeEntry,clearTradeEntry} from '../src/lib/trade-entry-draft.ts';
-import {editLedgerDraft,freshLedgerKindDraft,applyTradePhotoFields,selectNewInstrument} from '../src/lib/ledger-form-draft.ts';
+import {editLedgerDraft,restoreTradeFields,freshLedgerKindDraft,applyTradePhotoFields,selectNewInstrument} from '../src/lib/ledger-form-draft.ts';
 import {existingPhotoFillTrades} from '../src/lib/trade-photo-ledger.ts';
 import {correctionDraft,tradeCorrectionChanges} from '../src/lib/trade-correction-draft.ts';
 const [input] = await importWithPorts(['src/components/native-trade-input.ts'],{});
@@ -16,7 +16,7 @@ test('fractional drafts keep the KRW order, USD consideration and actual settlem
     const trade=input.tradeInputFromFields(side,fields,'USD','asset');
     assert.deepEqual(trade.fractionalOrder,{amountKrw:'20000'});
     assert.equal(trade.settlementStatus,'unconfirmed');
-    assert.equal(input.tradeCashAmount(trade),null);
+    assert.equal(trade.settlement,undefined);
     assert.deepEqual(input.tradeConsideration(trade),{amount:'7.5',currency:'USD'});
     assert.equal(trade.fee,undefined);
     const changed=input.tradeInputFromFields(side,{...fields,orderAmountKrw:'30000',reportedFxRate:'1400'},'USD','asset');
@@ -27,31 +27,26 @@ test('fractional drafts keep the KRW order, USD consideration and actual settlem
     assert.equal(draft.fields.reportedFxRate,'1400');
     assert.deepEqual(tradeCorrectionChanges({...trade,at},{...changed,at}).map(x=>x.en),['KRW order amount','Reported exchange rate']);
   }
-  const settled=input.tradeInputFromFields('buy',{...fields,inputMode:'total',total:'10620',settlementCurrency:'KRW'},'USD','asset');
+  const settled=input.tradeInputFromFields('buy',{...fields,replaces:'old',inputMode:'total',total:'10620',settlementCurrency:'KRW'},'USD','asset');
   assert.deepEqual(input.tradeConsideration(settled),{amount:'7.5',currency:'USD'});
-  assert.deepEqual(input.tradeCashAmount(settled).cash,{amount:'10620',currency:'KRW'});
+  assert.deepEqual(settled.settlement,{amount:'10620',currency:'KRW'});
   assert.throws(()=>input.tradeInputFromFields('buy',{...fields,quantity:'0.12345678'},'USD','asset'),/invalid_quantity/);
   assert.throws(()=>resolveNativeTrade({...settled,settlement:undefined,price:'10'}),/settlement_required/);
 });
 
-test('fractional gross and net default to the displayed currency and cannot reuse amounts across currencies',()=>{
-  for(const side of ['buy','sell']) for(const unit of ['USD','KRW']) {
-    const edit=(fields,key,value)=>editLedgerDraft(fields,side,key,value,unit);
-    const parse=fields=>input.tradeInputFromFields(side,fields,unit,'asset');
-    const initial=edit({inputMode:'execution',quantity:'0.1',price:'100'},'tradeKind','fractional');
-    let fields=edit({...initial,orderAmountKrw:'14000'},'inputMode','total');
-    fields=edit(fields,'total','10');
-    assert.deepEqual(parse(fields).settlement,{amount:'10',currency:unit});
-    fields={...edit(fields,'inputMode','net'),netTotal:side==='buy'?'11':'9',fee:'1',tax:'0'};
-    assert.deepEqual(parse(fields).settlement,{amount:'10',currency:unit});
-    assert.throws(()=>parse({...fields,settlementCurrency:'EUR'}),/invalid_currency/);
-    const changed=edit(fields,'settlementCurrency',unit==='USD'?'KRW':'USD');
-    for(const key of ['total','netTotal','fee','tax']) assert.equal(changed[key],'');
-    assert.throws(()=>parse({...changed,fee:'0',tax:'0'}),/invalid_amount/);
-    assert.throws(()=>parse(edit(changed,'inputMode','total')),/invalid_amount/);
-    assert.equal(changed.orderAmountKrw,'14000');
-    assert.equal(changed.price,'100');
-    assert.equal(changed.quantity,'0.1');
+test('old drafts never turn payment fields into execution evidence or silently relabel fees',()=>{
+  for(const side of ['buy','sell']) for(const inputMode of ['net','total','price','unit']) {
+    const legacy={inputMode,tradeKind:'fractional',quantity:'0.1',price:'100',orderAmountKrw:'14000',
+      settlementCurrency:'KRW',total:'13800',netTotal:'13900',fee:'100',tax:'0'};
+    const parse=fields=>input.tradeInputFromFields(side,fields,'USD','asset');
+    assert.throws(()=>parse(legacy),/invalid_input/);
+    const fields=restoreTradeFields(legacy);
+    const restored=parse(fields);
+    assert.deepEqual(input.tradeConsideration(restored),{amount:'10',currency:'USD'});
+    assert.equal(restored.settlement,undefined);
+    assert.deepEqual(restored.fee,{amount:'100',currency:'KRW'});
+    assert.deepEqual(restored.tax,{amount:'0',currency:'KRW'});
+    assert.throws(()=>parse({...fields,price:''}),/invalid_amount/);
   }
 });
 
@@ -87,34 +82,38 @@ test('fractional corrections keep both exact execution inputs and reject conflic
   const corrected=parse({memo:'changed'});
   assert.deepEqual(corrected.executionTotal,original.executionTotal);
   assert.deepEqual(corrected.executionUnitPrice,{amount:original.price,currency:'USD'});
-  assert.equal(input.tradeCashAmount(corrected),null);
+  assert.equal(corrected.settlement,undefined);
   assert.deepEqual(tradeCorrectionChanges(original,{...corrected,at}).map(x=>x.en),['Memo']);
   assert.throws(()=>parse({price:'60'}),/execution_evidence_conflict/);
   assert.throws(()=>parse({price:''}),/invalid_fractional_order/);
   assert.throws(()=>parse({replaces:''}),/invalid_input/);
 });
 
-test('settlement keeps the exact execution and uses only the reported debit or credit',()=>{
+test('corrections retain separate consideration, original broker gross, order, and expense currencies',()=>{
   for (const type of ['buy','sell']) {
-    const original={type,assetId:'asset',currency:'USD',at,quantity:'5.031004',price:'77.8453',
-      fractionalOrder:{amountKrw:'521000'},settlementStatus:'unconfirmed'};
-    const {fields}=correctionDraft('trade',original,true);
-    const net=type==='buy'?'391.74':'391.54';
-    const settled=input.tradeInputFromFields(type,{...fields,inputMode:'net',netTotal:net,fee:'0.1',tax:'0'},'USD','asset');
-    assert.equal(settled.executionUnitPrice.amount,'77.8453');
-    assert.deepEqual(settled.fractionalOrder,{amountKrw:'521000'});
-    assert.equal(resolveNativeTrade(settled).calculatedConsideration.amount,'391.6400156812');
-    assert.equal(input.tradeCashAmount(settled).gross.amount,'391.64');
-    assert.equal(input.tradeCashAmount(settled).cash.amount,net);
-    assert.throws(()=>input.tradeInputFromFields(type,{...fields,total:'391.63'},'USD','asset'),/execution_evidence_conflict/);
+    const original={type,assetId:'asset',currency:'USD',at,quantity:'2.031004',price:'67.8453',
+      fractionalOrder:{amountKrw:'182000'},settlement:{amount:'181900',currency:'KRW'},
+      fee:{amount:'0.1',currency:'USD'},tax:{amount:'0',currency:'KRW'},
+      orderUnitPrice:{amount:'78',currency:'USD'}};
+    const {fields}=correctionDraft('trade',original);
+    const corrected=input.tradeInputFromFields(type,{...fields,memo:'corrected'},'USD','asset');
+    assert.equal(resolveNativeTrade(corrected).calculatedConsideration.amount,'137.7940756812');
+    assert.deepEqual(tradeCorrectionChanges(original,{...corrected,at}).map(x=>x.en),['Memo']);
+    const changed=editLedgerDraft(fields,type,'tradeKind','general','USD');
+    const changedTrade=input.tradeInputFromFields(type,changed,'USD','asset');
+    assert.deepEqual(tradeCorrectionChanges(original,{...changedTrade,at}).map(x=>x.en),['Trade entry mode','KRW order amount']);
+    const resumed=restoreTradeFields({...fields,inputMode:'net',netTotal:'182000'});
+    assert.throws(()=>input.tradeInputFromFields(type,resumed,'USD','asset'),/invalid_amount/);
   }
-  const original={type:'buy',assetId:'asset',currency:'USD',at,quantity:'1.005',executionTotal:{amount:'10.054',currency:'USD'},settlementStatus:'unconfirmed'};
-  const {fields}=correctionDraft('trade',original,true);
-  const corrected=input.tradeInputFromFields('buy',{...fields,total:'10.05'},'USD','asset');
+  const original={type:'buy',assetId:'asset',currency:'USD',at,quantity:'1.005',
+    executionTotal:{amount:'10.054',currency:'USD'},settlement:{amount:'10.05',currency:'USD'}};
+  const {fields}=correctionDraft('trade',original);
+  const corrected=input.tradeInputFromFields('buy',fields,'USD','asset');
   assert.deepEqual(corrected.executionTotal,original.executionTotal);
   assert.equal(corrected.executionUnitPrice,undefined);
   assert.equal(corrected.fee,undefined);
   assert.equal(corrected.tax,undefined);
+  assert.throws(()=>input.tradeInputFromFields('buy',{...fields,total:'10.06'},'USD','asset'),/execution_evidence_conflict/);
 });
 
 test('returning to general mode omits fractional-only evidence and restores both mode drafts',()=>{
@@ -160,38 +159,21 @@ test('photo duplicate evidence is scoped to the account and uses execution curre
   assert.equal(rows[2].executionTotal,undefined);assert.equal(rows[2].price,undefined);
 });
 
-test('settlement controls return to the explicit execution total without using a retained per-share price',()=>{
-  const original={inputMode:'execution_total',quantity:'0.896567',executionTotal:'628.91',price:'10',memo:'retained'};
-  let fields=editLedgerDraft(original,'buy','inputMode','net','USD');
-  fields=editLedgerDraft(fields,'buy','inputMode','total','USD');
-  fields=editLedgerDraft(fields,'buy','settlementMode','none','USD');
-  assert.equal(fields.inputMode,'execution_total');assert.equal(fields.executionTotal,'628.91');
+test('resuming an old execution-total draft retains the exact total and ignores stale per-share input',()=>{
+  const original={inputMode:'net',netTotal:'630',executionInputMode:'execution_total',quantity:'0.896567',executionTotal:'628.91',price:'10',memo:'retained'};
+  const fields=restoreTradeFields(original);
   const event=input.tradeInputFromFields('buy',fields,'USD','asset');
   assert.equal(event.executionTotal.amount,'628.91');assert.equal(event.price,undefined);assert.equal(event.settlement,undefined);
-  fields=editLedgerDraft(fields,'buy','inputMode','execution','USD');
-  fields=editLedgerDraft(fields,'buy','inputMode','net','USD');
-  fields=editLedgerDraft(fields,'buy','settlementMode','none','USD');
-  assert.equal(fields.inputMode,'execution');assert.equal(fields.price,'10');
+  const unit=editLedgerDraft(fields,'buy','inputMode','execution','USD');
+  assert.equal(unit.inputMode,'execution');assert.equal(unit.price,'10');
+  assert.equal(editLedgerDraft(unit,'buy','inputMode','net','USD'),unit);
 });
 
-test('exchange direction swaps amounts in their currencies and discards a fee in the old debit currency',()=>{
-  const original={currency:'USD',amount:'12.34',credit:'17000',fee:'0.12'};
-  const changed=editLedgerDraft(original,'exchange','currency','KRW','USD');
-  assert.equal(changed.amount,'17000');assert.equal(changed.credit,'12.34');assert.equal(changed.fee,'');
-  const back=editLedgerDraft(changed,'exchange','currency','USD','USD');
-  assert.equal(back.amount,'12.34');assert.equal(back.credit,'17000');
-  assert.equal(original.fee,'0.12');
-});
-
-test('trade fee currency changes require new costs and new record types do not inherit amounts or corrections',()=>{
+test('standalone fees do not inherit trade charges or correction fields',()=>{
   const original={currency:'USD',inputMode:'execution_total',quantity:'0.896567',executionTotal:'628.91',fee:'2',tax:'1',assetId:'asset',at,historyMode:'yes',notInOpening:'yes',replaces:'old'};
-  let fields=editLedgerDraft(original,'buy','settlementCurrency','KRW','USD');
-  fields=editLedgerDraft(fields,'buy','inputMode','total','USD');
-  assert.equal(fields.fee,'');assert.equal(fields.tax,'');assert.equal(fields.quantity,original.quantity);
-  fields=editLedgerDraft({...fields,fee:'100'},'buy','settlementMode','none','USD');assert.equal(fields.fee,'');
-  const exchange=freshLedgerKindDraft(original,'exchange');
-  for(const key of ['fee','quantity','executionTotal','historyMode','notInOpening','replaces','assetId'])assert.equal(exchange[key],undefined);
-  assert.equal(exchange.at,at);assert.equal(exchange.currency,'USD');
+  const expense=freshLedgerKindDraft(original,'fee');
+  for(const key of ['fee','tax','quantity','executionTotal','historyMode','notInOpening','replaces'])assert.equal(expense[key],undefined);
+  assert.equal(expense.at,at);assert.equal(expense.currency,'USD');assert.equal(expense.assetId,'asset');
 });
 test('total-only fractional execution preserves exact consideration without price or cash fabrication',()=>{
   const event=fill('buy','0.896567','628.91');

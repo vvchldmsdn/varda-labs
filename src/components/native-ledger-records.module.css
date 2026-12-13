@@ -94,5 +94,4 @@
 .fractionalBadge{display:inline-block;padding:1px 5px;margin-inline-start:5px;vertical-align:1px;border-radius:8px;font:500 12px/1.4 SUIT,sans-serif;white-space:nowrap;color:var(--mobile-down,var(--cairn-down,#50778c));background:color-mix(in srgb,currentColor 12%,transparent)}
 :global([data-home-theme=dark]) .journal{--cairn-v2-ink:#e3eaee;--cairn-v2-surface:#263641;--cairn-v2-line:#a9c4d12e;--cairn-v2-muted:#a6b5c0;--cairn-up:#e0ac97;--cairn-down:#a8c6d8}
 
-.journalAmount .cashSummary{font:550 14px/1.45 SUIT,sans-serif;color:var(--cairn-v2-ink,var(--ink));overflow-wrap:anywhere}
-.journalAmount strong+.cashSummary{font-size:13px;color:var(--cairn-v2-muted,var(--muted))}
+.journalAmount .recordedAmount{font:550 14px/1.45 SUIT,sans-serif;color:var(--cairn-v2-ink,var(--ink));overflow-wrap:anywhere}

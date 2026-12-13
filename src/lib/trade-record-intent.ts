@@ -14,7 +14,7 @@ export function resolveTradeRecordSelection(accounts: readonly SelectableAccount
   const hint = normalizeTradeRecordHint(input);
   const account = accounts.find(row => row.active !== false && row.id === hint.accountId);
   const asset = account?.assets.find(row => row.id === hint.assetId);
-  return { accountId: account?.id ?? "", assetId: asset?.id ?? "", action: ((!hint.accountId || account) ? hint.action ?? "deposit" : "deposit") as TradeRecordAction | "deposit" };
+  return { accountId: account?.id ?? "", assetId: asset?.id ?? "", action: ((!hint.accountId || account) ? hint.action ?? "buy" : "buy") as TradeRecordAction };
 }
 export function tradeRecordHref(input: TradeRecordHint = {}, reportingCurrency?: string, beta = false) {
   const hint = normalizeTradeRecordHint(input), params = new URLSearchParams();
@@ -33,7 +33,7 @@ export function tradePhotoImportHref(input: TradeRecordHint = {}, reportingCurre
   const href = tradeRecordHref(input, reportingCurrency).replace("/portfolio/ledger", "/portfolio/trades/import");
   return beta ? href + (href.includes("?") ? "&" : "?") + "frontend=beta" : href;
 }
-/** Opening balances do not complete the requested trade; retain instrument selection, never opening amounts. */
+/** Opening holdings do not complete the requested trade; retain instrument selection, never opening amounts. */
 export function fieldsAfterLedgerSave(previous: Record<string, string>, wasOpening: boolean, at: string): Record<string, string> {
   const selection = wasOpening ? Object.fromEntries(["assetId", "name", "ticker", "assetType", "inputMode"].filter(key => previous[key] !== undefined).map(key => [key, previous[key]])) : {};
   return { currency: previous.currency ?? "USD", at, assetType: "etf", ...selection };

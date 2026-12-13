@@ -4,7 +4,7 @@ import { reviewedPositionKey } from "./cairn-v2/reviewed-history-positions.ts";
 import { INVESTMENT_LAB_CURRENT_SNAPSHOT_SOURCE as manual, LAB_CUTOFF_SOURCE, isLabWriterRule } from "./investment-lab-source-segment-authority.ts";
 import type { InvestmentLabScopePositionCandidate, InvestmentLabScopeSnapshotProvenance } from "./investment-lab-analysis-scope";
 
-export type ApprovedHistory = Map<string, {hash:string; history:AccountHistoryReview}>;
+export type ApprovedHistory = Map<string, {hash:string; history:AccountHistoryReview; capturedRevision?:number}>;
 type Mark = InvestmentLabScopePositionCandidate & { unitPrice?: string | number | null; markFx?: string | number | null };
 type Row = InvestmentLabScopeSnapshotProvenance & {closeRevision?:number; totalMarketValue?: string | number | null; receipt?: unknown; snapshotId?: string};
 type Component = {
@@ -19,7 +19,7 @@ const same = (a:unknown,b:unknown) => JSON.stringify(a) === JSON.stringify(b);
 const near = (a:unknown,b:number,tolerance=0.01) => a != null && Math.abs(Number(a)-b)<=tolerance;
 const key = (r:{snapshotDate:string;accountId:string|null;source?:string|null}) => JSON.stringify([r.snapshotDate,r.accountId,r.source]);
 
-function verifyClose(row:Row, marks:Mark[], approval:{hash:string;history:AccountHistoryReview}, p:ReviewedHistoryPoint) {
+export function verifyClose(row:Row, marks:Mark[], approval:{hash:string;history:AccountHistoryReview}, p:ReviewedHistoryPoint) {
   const receipt = parseCanonicalClose(row.receipt, dayBefore(row.snapshotDate));
   if (!receipt || !p.positions || p.valueKrw === null || !near(row.totalMarketValue,p.valueKrw) ||
       receipt.reviewEvidenceHash !== approval.hash || p.returnPct !== receipt.returnPct ||

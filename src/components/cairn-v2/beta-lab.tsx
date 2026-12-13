@@ -100,9 +100,12 @@ export function BetaLab({read}:{read:LabRead}){
    </dl></details>
    {(model.observedHistory.status!=='ready'||!ready)&&<div className={styles.caution} role="note"><strong>일부 기록은 비교할 수 없어요</strong><p>확인된 구간만 표시합니다.</p>{model.period.reason&&<p>{labPeriodReason(model.period.reason)}</p>}{!!c?.blockers.length&&<ul>{c.blockers.map(b=><li key={b}>{labBlockerLabel(b)}</li>)}</ul>}</div>}
 
-   {model.funding&&<dl className={styles.funding}><div><dt>실제 자금 근거</dt><dd>{labFundingLabel(model.funding.actual.status)}</dd></div><div><dt>KODEX 200 자금 근거</dt><dd>{labFundingLabel(model.funding.kodex200.status)}</dd></div></dl>}
-   {!!model.tradeEvidence?.valued.historical_fx && <p className={styles.note}>거래 {model.tradeEvidence.valued.historical_fx}건은 당시 저장 환율로 환산했습니다. 원화 결제액은 별도로 확인해야 합니다.</p>}
-   {!!model.tradeEvidence?.valued.reported_execution_krw && <p className={styles.note}>거래 {model.tradeEvidence.valued.reported_execution_krw}건은 기록된 원화 체결가 기준입니다. 결제액과 차이가 있을 수 있습니다.</p>}
+   {model.funding&&<dl className={styles.funding}><div><dt>실제 매매금액</dt><dd>{labFundingLabel(model.funding.actual.status)}</dd></div><div><dt>KODEX 200 매매금액</dt><dd>{labFundingLabel(model.funding.kodex200.status)}</dd></div></dl>}
+   {ready && model.personalHistory?.points.some(point => point.date >= (model.period.selectedStartServiceDate ?? "") &&
+     point.date <= (model.period.selectedEndServiceDate ?? "") && point.components.some(component => component.estimated)) &&
+     <p className={styles.note}>검토한 과거 마감의 추정 평가가 포함됩니다. 같은 매매는 한 번만 반영합니다.</p>}
+   {!!model.tradeEvidence?.valued.historical_fx && <p className={styles.note}>거래 {model.tradeEvidence.valued.historical_fx}건은 당시 저장 환율로 환산했습니다.</p>}
+   {!!model.tradeEvidence?.valued.reported_execution_krw && <p className={styles.note}>거래 {model.tradeEvidence.valued.reported_execution_krw}건은 기록된 원화 체결가 기준입니다.</p>}
    <p className={styles.note}>가격 기준 {c?.scenario.priceBasis==='kis_raw_close'?'KIS 원종가 · 총수익 아님':c?.scenario.priceBasis==='provider_adjusted_close'?'제공자 조정종가 · 배당·비용 별도 미관측':'근거 없음'} · 현금 제외 투자경로 · 수수료·세금·주문 실행 가능성 미평가.</p>
    {!!c&&(c.coverage.pendingAtEndRows>0||c.coverage.delayedExecutionRows>0)&&<p className={styles.caution}>지연 실행 {c.coverage.delayedExecutionRows}건 · 기간 말 보류 {c.coverage.pendingAtEndRows}건 · 비교일과 가격 관측일은 근거 표에서 구분합니다.</p>}
    <details className={styles.evidence}><summary>관측·가격·자금 근거</summary>
@@ -148,8 +151,8 @@ function LabTradeNotice({ evidence, onRun }: {
 
 function LabCashNote() {
  const {t}=useI18n();
- return <p>{t('현금 잔액을 확인하지 못한 계좌가 있어 수익률은 표시하지 않습니다. 차트는 현금을 제외한 보유 종목 평가액입니다.',
-    'Some cash balances are unconfirmed. The chart shows invested holdings excluding cash. Returns are unavailable.')}</p>;
+ return <p>{t('일부 마감의 보유 종목 평가 근거가 부족해 수익률을 계산할 수 없어요.',
+    'Some closing holdings could not be verified. Returns are unavailable.')}</p>;
 }
 
 function LabScheduleNote({explicit}: {explicit: boolean}) {
@@ -202,7 +205,7 @@ function PersonalHistoryPanel({history,comparison,returns}:{
    <p>계좌별 평가액 {span(points)}</p>
    <p>저장 누적 수익률 {span(performance)}</p>
    <p>저장 일간 수익률 {span(daily)}</p>
-   <p>수익률 재계산 {returns ?? "거래·현금 근거 확인 필요"}</p>
+   <p>수익률 재계산 {returns ?? "거래·평가 근거 확인 필요"}</p>
    <p>전략 비교 {comparison ?? "비교 근거 부족"}</p>
    {history.excludedDays>0 && <p>전체 합계 보류 {history.excludedDays}일 · {history.reasons.join(" / ")}</p>}
    <p>저장 수익률은 계좌별 검토 구간 기준입니다. 구간 사이의 공백은 연결하지 않습니다.</p>

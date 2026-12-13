@@ -134,6 +134,7 @@ type FlowLeg = Readonly<{
   componentKey: string;
   sourceIndex: number;
   eventDate: string;
+  flowServiceDate?: string;
   sequence: number;
   direction: "inflow" | "outflow";
   amountKrw: number;
@@ -316,7 +317,7 @@ export function buildInvestmentLabAnchorScheduledRebalanceScenario(
     const hasPendingExecution = legs.some(
       (leg, pendingIndex) =>
         pendingIndex >= legIndex &&
-        leg.eventDate <= actual.serviceDate &&
+        (leg.flowServiceDate ?? leg.eventDate) <= actual.serviceDate &&
         leg.executionServiceDate > actual.serviceDate,
     );
     let rebalanced = false;
@@ -543,6 +544,7 @@ function resolveFlowLegs(components: readonly ReadyComponent[]) {
             componentKey: component.instrument.key,
             sourceIndex: execution.sourceIndex,
             eventDate: execution.eventDate,
+            ...(execution.flowServiceDate && {flowServiceDate: execution.flowServiceDate}),
             sequence: execution.sourceIndex * components.length + componentIndex,
             direction: execution.direction,
             amountKrw,

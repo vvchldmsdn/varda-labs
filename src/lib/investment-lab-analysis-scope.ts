@@ -11,6 +11,9 @@ import {
   type PortfolioAccountScope,
 } from "./portfolio-account-scope.ts";
 import type { PortfolioAnalysisScope } from "./portfolio-analysis-scope.ts";
+import { mapRiskEvidenceDateToServiceDate } from "./portfolio-risk-calendar.ts";
+import { reviewedComparison } from "./investment-lab-reviewed-comparison.ts";
+import type { ApprovedHistory } from "./investment-lab-personal-history.ts";
 import {
   INVESTMENT_LAB_CURRENT_SNAPSHOT_SOURCE, LAB_CUTOFF_SOURCE, LAB_CUTOFF_RULE, isLabWriterRule,
 } from "./investment-lab-source-segment-authority.ts";
@@ -68,6 +71,10 @@ export type InvestmentLabScopeSnapshotProvenance = Readonly<{
   source: string;
   ruleVersion: string | null;
   numAssets?: number | null;
+  closeRevision?: number;
+  receipt?: unknown;
+  totalMarketValue?: string | number | null;
+  snapshotId?: string;
 }>;
 
 export type InvestmentLabAnalysisScopeEvidence = Readonly<{
@@ -75,6 +82,7 @@ export type InvestmentLabAnalysisScopeEvidence = Readonly<{
   requireDailyCoverage?: boolean;
   saleFunding?: import("./investment-lab-counterfactual-read-model.ts").LabSaleFunding;
   nativeTradeEvidence?: {
+    usesServiceDates?: true;
     blocked: readonly {date: string; reason: LabNativeTradeIssue; label: string | null}[];
     valued: readonly {date: string; basis: LabNativeAmountBasis}[];
   };
@@ -102,6 +110,7 @@ export function buildInvestmentLabAnalysisScopeEvidence({
   positions,
   provenanceRows,
   observe,
+  comparisonApprovals,
   requireDailyCoverage = false,
   scope,
 }: {
@@ -112,6 +121,7 @@ export function buildInvestmentLabAnalysisScopeEvidence({
   events: readonly InvestmentLabScopeEventCandidate[];
   positions: readonly InvestmentLabScopePositionCandidate[];
   provenanceRows: readonly InvestmentLabScopeSnapshotProvenance[];
+  comparisonApprovals?: ApprovedHistory;
   observe?: (marks: readonly InvestmentLabScopePositionCandidate[], selected: readonly InvestmentLabScopePositionCandidate[],
     rows: readonly InvestmentLabScopeSnapshotProvenance[], whole: readonly InvestmentLabScopeSnapshotProvenance[]) =>
     import("./investment-lab-personal-history").PersonalHistory;
@@ -122,7 +132,7 @@ export function buildInvestmentLabAnalysisScopeEvidence({
   const activeAccountIds = new Set(
     accounts.filter((account) => account.isActive).map((account) => account.id),
   );
-  const selectedPositions = positions.filter((row) =>
+  let selectedPositions = positions.filter((row) =>
     isIncludedAtDate({
       accountMemberships,
       assetMemberships,
@@ -132,7 +142,7 @@ export function buildInvestmentLabAnalysisScopeEvidence({
       scope,
     }),
   );
-  const selectedEvents = events.filter((row) =>
+  let selectedEvents = events.filter((row) =>
     isIncludedAtDate({
       accountMemberships,
       assetMemberships,
@@ -142,6 +152,18 @@ export function buildInvestmentLabAnalysisScopeEvidence({
       scope,
     }),
   );
+  const wholeAccount = (row: InvestmentLabScopeSnapshotProvenance) => includesAccountCashAtDate({
+    accountId: row.accountId, accountMemberships, activeAccountIds, date: row.snapshotDate, scope,
+  });
+  let selectedCashProvenance = provenanceRows.filter(wholeAccount);
+  const personalHistory = observe?.(positions, selectedPositions, provenanceRows, selectedCashProvenance);
+  if (requireDailyCoverage && comparisonApprovals?.size) {
+    ({positions: selectedPositions, events: selectedEvents, provenanceRows} = reviewedComparison({
+      approvals: comparisonApprovals, rows: provenanceRows, whole: selectedCashProvenance,
+      positions: selectedPositions, events: selectedEvents,
+    }));
+    selectedCashProvenance = provenanceRows.filter(wholeAccount);
+  }
   const fountIdentity = collectFountIdentity(selectedPositions);
   const scopedPositions = selectedPositions.filter(
     (row) => !matchesFountPosition(row),
@@ -159,15 +181,6 @@ export function buildInvestmentLabAnalysisScopeEvidence({
       ? { ...row, amountKrw: null, nativeTrace: { reason: "unsupported" as const } }
       : row,
   ).sort((left, right) => left.eventDate.localeCompare(right.eventDate) || left.sequence - right.sequence) : includedEvents;
-  const selectedCashProvenance = provenanceRows.filter((row) =>
-    includesAccountCashAtDate({
-      accountId: row.accountId,
-      accountMemberships,
-      activeAccountIds,
-      date: row.snapshotDate,
-      scope,
-    }),
-  );
   const includedAccountCodes = Object.freeze(
     [
       ...new Set(
@@ -191,6 +204,7 @@ export function buildInvestmentLabAnalysisScopeEvidence({
         accountMemberships, directMemberships, accounts, scopedEvents, positions)
     : { positions: scopedPositions, provenanceRows, incomplete: new Set<string>(), missingCash: new Set<string>() };
   const snapshotRows = buildSnapshotRows({
+    requireDailyCoverage,
     accountMemberships,
     activeAccountIds,
     engineAccount: engine.account,
@@ -218,6 +232,8 @@ export function buildInvestmentLabAnalysisScopeEvidence({
         legacyAssetId: row.legacyAssetId,
         account: remapAccount ? engine.account : row.account,
         eventDate: row.eventDate,
+        ...(row.flowServiceDate ? {flowServiceDate: row.flowServiceDate} :
+          requireDailyCoverage && row.nativeTrace ? {flowServiceDate: mapRiskEvidenceDateToServiceDate(row.eventDate)} : {}),
         eventType: row.eventType,
         sequence: index + 1,
         amountKrw: row.amountKrw,
@@ -241,7 +257,7 @@ export function buildInvestmentLabAnalysisScopeEvidence({
       } : undefined;
 
   return Object.freeze({
-    ...(observe ? {personalHistory: observe(positions,selectedPositions,provenanceRows,selectedCashProvenance)} : {}),
+    ...(personalHistory ? {personalHistory} : {}),
     policy: INVESTMENT_LAB_ANALYSIS_SCOPE_POLICY,
     ...(requireDailyCoverage ? { requireDailyCoverage: true } : {}),
     ...(saleFunding ? { saleFunding } : {}),
@@ -251,6 +267,7 @@ export function buildInvestmentLabAnalysisScopeEvidence({
     snapshotRows,
     eventRows,
     ...(hasNative ? {nativeTradeEvidence: {
+      ...(requireDailyCoverage && {usesServiceDates: true as const}),
       blocked: scopedEvents.flatMap(row => row.nativeTrace && "reason" in row.nativeTrace
         ? [{ date: row.eventDate, reason: row.nativeTrace.reason, label: row.assetName }] : []),
       valued: scopedEvents.flatMap(row => row.nativeTrace && "basis" in row.nativeTrace
@@ -399,6 +416,7 @@ function resolveEngineAccount(
 }
 
 function buildSnapshotRows({
+  requireDailyCoverage,
   accountMemberships,
   activeAccountIds,
   engineAccount,
@@ -415,6 +433,7 @@ function buildSnapshotRows({
   provenanceRows: readonly InvestmentLabScopeSnapshotProvenance[];
   incomplete: ReadonlySet<string>;
   missingCash: ReadonlySet<string>;
+  requireDailyCoverage: boolean;
   scope: PortfolioAnalysisScope;
 }) {
   const provenance = new Map(
@@ -531,6 +550,7 @@ function buildSnapshotRows({
           snapshotDate,
           account,
           cashValue: missingCash.has(snapshotDate) ? null : cashValue,
+          ...(requireDailyCoverage && {valuationBasis: "invested_positions_only" as const}),
           totalMarketValue: incomplete.has(snapshotDate) ? null : totalMarketValue,
           usdKrw,
           source: source || null,

@@ -184,7 +184,7 @@ export function buildInvestmentLabVooPath(input: {
 
     while (
       eventIndex < flowsByEvent.length &&
-      flowsByEvent[eventIndex].eventDate <= actual.serviceDate
+      (flowsByEvent[eventIndex].flowServiceDate ?? flowsByEvent[eventIndex].eventDate) <= actual.serviceDate
     ) {
       const flow = flowsByEvent[eventIndex];
       activePending.add(flow.sourceIndex);

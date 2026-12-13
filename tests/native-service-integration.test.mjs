@@ -24,7 +24,7 @@ create unique index snapshot_owner_date_account_source on daily_portfolio_snapsh
 `;
 const quote = value => `"${value.replaceAll('"', '""')}"`;
 
-async function fixture({ unknownCost = false, holdingsPresentation = false } = {}) {
+async function fixture({ unknownCost = false, holdingsPresentation = false, unopened = false } = {}) {
   const pg = database ??= new PGlite();
   await pg.exec("drop schema public cascade; create schema public; do $$ begin if not exists(select 1 from pg_roles where rolname='varda_tenant_app') then create role varda_tenant_app; end if; end $$;" + baseDdl);
   for (const name of ["0043_powerful_living_tribunal.sql", "0049_twelve_data_collection.sql", "0050_native_portfolio_ledger.sql", "0051_market_provider_observations.sql"]) await pg.exec(readFileSync(`drizzle/${name}`, "utf8"));
@@ -76,9 +76,11 @@ async function fixture({ unknownCost = false, holdingsPresentation = false } = {
     if (endpoint === "/dividends") return { meta, dividends: state.dividends };
     throw new Error("unexpected_external_fixture_endpoint");
   };
-  const [writer, loader, service, engine, snapshots, legacyTrades, durableWork] = await importWithPorts([
+  const [writer, loader, service, engine, snapshots, legacyTrades, durableWork, management] = await importWithPorts([
     "src/db/queries/native-portfolio-ledger.ts", "src/db/queries/currency-tracked-portfolio.ts", "src/lib/market-data/twelve-data-service.ts", "src/lib/currency-tracked-portfolio.ts", "src/db/queries/native-portfolio-snapshots.ts", "src/db/queries/native-legacy-trades.ts", "src/lib/snapshots/durable-work.ts",
+    "src/lib/account-management-write.ts",
   ], {
+    "@/lib/auth/current-tenant-context": { resolveCurrentTenantContext: async () => ({ ok: true, tenantContext: { ownerUserId: owner } }) },
     "@/db/client": { db: drizzle(pg), sqlClient: transport(false) },
     "@/db/tenant-client": { getTenantSqlClient: () => transport(true) },
     "./tenant-client": { getTenantSqlClient: () => transport(true) },
@@ -90,7 +92,10 @@ async function fixture({ unknownCost = false, holdingsPresentation = false } = {
   async function open(accountId, ownerId, cash, positions = []) {
     assert.equal((await writer.writeNativeMutation({ ownerUserId: ownerId }, { operationId: randomUUID(), accountId, expectedSequence: null, opening: { at: openingAt, cash: { USD: cash, KRW: "0" }, positions } })).status, "created");
   }
-  if (holdingsPresentation) {
+  if (unopened) {
+    await pg.query("update accounts set account_type='brokerage' where id=$1", [account]);
+    await pg.exec("alter table event_ledger_entries alter column id set default gen_random_uuid()");
+  } else if (holdingsPresentation) {
     // Real non-native history precedes opening. This is a local-only synthetic
     // observation; the new ledger must not opt this portfolio into a new UI.
     await pg.query("update accounts set account_type='brokerage' where id=$1", [account]);
@@ -109,8 +114,93 @@ async function fixture({ unknownCost = false, holdingsPresentation = false } = {
   }
   await open(peer, owner, "50"); await open(foreign, other, "400");
   const scope = accountId => ({ kind: "account", key: `account:${accountId}`, accountId, accountCode: accountId === account ? "one" : accountId === peer ? "two" : "foreign", label: "Test" });
-  return { pg, writer, loader, service, engine, snapshots, legacyTrades, durableWork, config, calls, scope, state, listing, buyAt };
+  return { pg, writer, loader, service, engine, snapshots, legacyTrades, durableWork, management, config, calls, scope, state, listing, buyAt };
 }
+
+it("routes a new holdings ledger through investment costs and daily holdings work across a corrected buy and partial sale", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 8, 10, 22) });
+  const f = await fixture({ unopened: true }), tenant = { ownerUserId: owner };
+  const write = input => f.writer.writeNativeMutation(tenant, { operationId: randomUUID(), accountId: account, ...input });
+  const opening = { at: "2026-09-06T00:00:00Z", cashTracking: "excluded", positions: [] };
+  for (const invalid of [{ ...opening, cash: { KRW: "0", USD: "0" } }, { ...opening, cashTracking: "skip" }, { at: opening.at, positions: [] }]) {
+    assert.deepEqual(await write({ expectedSequence: null, opening: invalid }), { status: "invalid", reason: "invalid_input" });
+  }
+  const start = { operationId: randomUUID(), expectedSequence: null, opening };
+  assert.equal((await write(start)).status, "created");
+  assert.equal((await write(start)).status, "existing");
+  assert.equal(await f.writer.requiresNativePortfolioSurface(tenant, f.scope(account)), false);
+  assert.equal(await f.writer.requiresNativePortfolioSurface(tenant, f.scope(peer)), true);
+  const buy = { type: "buy", at: "2026-09-07T00:00:00Z", assetId: asset, currency: "KRW", quantity: "4", price: "100", settlementStatus: "unconfirmed" };
+  const newAsset = { id: asset, name: "Synthetic domestic ETF", ticker: "123450", market: "korea", currency: "KRW", assetType: "etf" };
+  assert.equal((await write({ expectedSequence: 0, event: buy, newAsset })).status, "created");
+  const sell = { ...buy, type: "sell", at: "2026-09-08T01:00:00Z", quantity: "1", price: "130" };
+  assert.equal((await write({ expectedSequence: 1, event: sell })).status, "created");
+  assert.equal((await write({ expectedSequence: 2, event: { ...sell, quantity: "4" } })).status, "invalid");
+  const originals = async () => (await f.pg.query("select id,native_data from event_ledger_entries where account_id=$1 and native_sequence<=2 order by native_sequence", [account])).rows;
+  const before = await originals();
+  assert.deepEqual(before[1].native_data.effect.cashLegs, []);
+  assert.deepEqual(before[2].native_data.effect.cashLegs, []);
+  const history = { replaces: before[1].id, notInOpening: true, reason: "Correct unit price" };
+  await f.pg.query("select set_trade_reliability_mode('compatible','Synthetic holdings revision test')");
+  assert.equal((await write({ expectedSequence: 2, history, event: { ...buy, price: "110" } })).status, "created");
+  assert.deepEqual(await originals(), before, "the original executions remain immutable");
+  const ledger = await f.writer.readNativeLedger(tenant, account, { includeSnapshots: false });
+  const state = ledger.accounts[0].state;
+  assert.equal(state.cashTracking, "excluded");
+  assert.deepEqual(state.cash, { KRW: null, USD: null });
+  assert.equal(state.positions[0].quantity, "3");
+  assert.equal(state.positions[0].costLots, null, "no settlement was claimed");
+  const [cost] = await f.legacyTrades.loadNativeHoldingCosts(tenant, { accountIds: [account] });
+  assert.equal(cost.costKrw, "330");
+  const rows = await f.legacyTrades.loadNativeLegacyTrades(tenant, { accountIds: [account], investment: true });
+  assert.equal(rows.length, 2);
+  assert.equal(rows.find(row => row.eventType === "buy").amountKrw, "440");
+  assert.equal(JSON.parse(rows.find(row => row.eventType === "sell").afterValue).trade_metrics.realized_pnl_krw, "20");
+  assert.deepEqual(await f.legacyTrades.loadNativeHoldingCosts({ ownerUserId: other }, { accountIds: [account] }), []);
+  for (const stage of ["legacy", "native"]) await f.durableWork.discoverSnapshotWork(stage, "2026-09-11");
+  const queues = (await f.pg.query("select distinct stage,revision from daily_snapshot_work where account_id=$1", [account])).rows;
+  assert.deepEqual(queues, [{ stage: "legacy", revision: 3 }]);
+  const archive = async () => {
+    const [{ version }] = (await f.pg.query("select to_char(updated_at at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') as version from accounts where id=$1", [account])).rows;
+    const form = new FormData();
+    form.set("accountId", account);
+    form.set("expectedUpdatedAt", version);
+    form.set("archiveConfirmed", "yes");
+    return f.management.archiveSessionAccount(form);
+  };
+  assert.equal((await archive()).status, "conflict", "active positions still block closure");
+  assert.equal((await write({ expectedSequence: 3, event: { ...sell, quantity: "3", at: "2026-09-10T00:00:00Z" } })).status, "created");
+  assert.equal((await archive()).status, "success", "an excluded cash balance does not need settlement to archive sold holdings");
+  assert.deepEqual(await originals(), before);
+  assert.equal(f.calls.length, 0);
+});
+
+for (const evidence of ["zero net cash flows", "native snapshot"]) it(`recognizes older execution-only accounts while preserving ${evidence}`, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 8, 10, 22) });
+  const f = await fixture({ unopened: true }), tenant = { ownerUserId: owner };
+  const write = input => f.writer.writeNativeMutation(tenant, { operationId: randomUUID(), accountId: account, ...input });
+  const opening = { at: "2026-09-06T00:00:00Z", cash: { KRW: "0", USD: "0" }, positions: [] };
+  assert.equal((await write({ expectedSequence: null, opening })).status, "created");
+  assert.equal(await f.writer.requiresNativePortfolioSurface(tenant, f.scope(account)), true, "zero opening alone is not an opt-out");
+  if (evidence === "native snapshot") {
+    const at = "2026-09-06T22:00:00Z";
+    const positions = ["KRW","USD"].map(currency => ({ kind: "cash", ownerId: owner, accountId: account, observation: { currency, quantity: "0", at } }));
+    await f.pg.query("insert into daily_portfolio_snapshots(canonical_owner_user_id,snapshot_date,account,account_id,source,captured_at,native_evidence) values($1,'2026-09-07','one',$2,'native_ledger_cutoff_v2',$3,$4)",
+      [owner, account, at, JSON.stringify({ version: 1, sequence: 0, frame: { at, positions, boundary: "before" } })]);
+  }
+  const event = { type: "buy", at: "2026-09-07T00:00:00Z", assetId: asset, currency: "KRW", quantity: "4", price: "100", settlementStatus: "unconfirmed" };
+  const newAsset = { id: asset, name: "Synthetic domestic ETF", ticker: "123450", market: "korea", currency: "KRW", assetType: "etf" };
+  assert.equal((await write({ expectedSequence: 0, event, newAsset })).status, "created");
+  if (evidence === "native snapshot") {
+    assert.equal(await f.writer.requiresNativePortfolioSurface(tenant, f.scope(account)), true, "the published series stays cash-inclusive");
+    return;
+  }
+  assert.equal(await f.writer.requiresNativePortfolioSurface(tenant, f.scope(account)), false);
+  const deposit = { type: "deposit", at: "2026-09-08T00:00:00Z", currency: "KRW", amount: "1000" };
+  assert.equal((await write({ expectedSequence: 1, event: deposit })).status, "created");
+  assert.equal((await write({ expectedSequence: 2, event: { ...deposit, type: "withdraw", at: "2026-09-09T00:00:00Z" } })).status, "created");
+  assert.equal(await f.writer.requiresNativePortfolioSurface(tenant, f.scope(account)), true, "historical deposits cannot disappear when cash returns to zero");
+});
 
 it("keeps a holdings portfolio in its existing surface after an actual full sale while retaining native-only routing and owner isolation", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 8, 10, 22) });

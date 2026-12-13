@@ -194,11 +194,11 @@ test('trade field names stay stable while required errors are connected as descr
       }
     }
   }
-  const optional=renderToStaticMarkup(createElement(ui.TradeExecutionFields,{kind:'buy',fields:{inputMode:'net'},unit:'USD',quantity:'0',edit(){},locale:'ko',t:ko=>ko}));
+  const optional=renderToStaticMarkup(createElement(ui.TradeExecutionFields,{kind:'buy',fields:{inputMode:'total',replaces:'old',settlementCurrency:'KRW'},unit:'USD',quantity:'0',edit(){},locale:'ko',t:ko=>ko}));
   assert.match(optional,/aria-label="체결 단가 · USD · 선택"/);
 });
 
-test('beta trade sheet separates order, execution and settlement guidance for each side', async()=>{
+test('beta trade sheet separates orders, consideration and fees without managing cash on either side', async()=>{
   const [ui] = await importUiWithPorts(['src/components/cairn-v2/reused/native-trade-fields.tsx'], i18n);
   const render = (kind,fields) => renderToStaticMarkup(createElement(ui.NativeTradeFields,{
     entrySheet:true,kind,unit:'USD',quantity:'2',edit(){},fields,
@@ -206,20 +206,22 @@ test('beta trade sheet separates order, execution and settlement guidance for ea
   const execution = {tradeKind:'fractional',orderAmountKrw:'15000',quantity:'0.125',price:'80'};
   const buy = render('buy',execution);
   const [main,options] = buy.split('<details');
-  assert.match(main,/주문금액.*체결금액.*정산액/);
+  assert.match(main,/주문금액.*체결금액/);
   assert.match(main,/계산한 체결금액.*10(?:\.00)? <small>USD/);
   assert.match(main,/수수료·세금 제외/);
-  assert.match(main,/KRW·USD 현금.*미확인/);
-  assert.match(options,/<summary>[^<]*환율[^<]*정산/);
+  assert.match(options,/<summary>[^<]*환율[^<]*수수료/);
   assert.match(options,/name="reportedFxRate"/);
-  const net = {inputMode:'net',quantity:'1',settlementCurrency:'KRW',netTotal:'10000',fee:'100',tax:'0'};
-  for (const [side, action] of [['buy',/실제 출금액 · 비용 포함/],['sell',/실제 입금액 · 비용 차감 후/]]) {
-    const settled = render(side,net);
-    assert.match(settled,action);
-    assert.match(settled,/결제 통화.*KRW/);
-    assert.match(settled,/수수료 · KRW.*세금 · KRW/);
-    assert.doesNotMatch(settled,/KRW·USD 현금.*미확인/);
-    assert.doesNotMatch(settled,/<summary>.*선택.*<\/summary>/);
+  for (const side of ['buy','sell']) {
+    for(const fields of [execution,{quantity:'1',price:'100'}]){
+      const html=render(side,fields);
+      assert.doesNotMatch(html,/현금|정산|출금|입금|결제 통화|netTotal/);
+      assert.match(html,/수수료 · USD.*세금 · USD/);
+      assert.match(html,/name="price"/);
+    }
+    const original=render(side,{inputMode:'total',replaces:'old',quantity:'1',settlementCurrency:'KRW',total:'10000',feeCurrency:'USD',fee:'0.01',tax:'0'});
+    assert.match(original,/원거래 정산 기준금액.*KRW/);
+    assert.match(original,/수수료 · USD.*세금 · KRW/);
+    assert.doesNotMatch(original,/현금|출금|입금|결제 통화|netTotal/);
   }
 });
 

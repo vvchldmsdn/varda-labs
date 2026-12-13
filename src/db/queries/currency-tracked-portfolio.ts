@@ -72,7 +72,7 @@ export async function getTrackedCurrencyEvidence(tenant: TenantContext, scope: P
       const group = targets.get(resolved.target.key) ?? { target: resolved.target, assets: [] };
       group.assets.push(asset); targets.set(resolved.target.key, group);
     }
-    const needCurrentFx = sources.assetRows.some(asset => isCurrency(asset.currency) && asset.currency !== reporting) || ledger.accounts.some(account => account.state && Decimal.from(account.state.cash[reporting === "USD" ? "KRW" : "USD"]).compare(0) !== 0);
+    const needCurrentFx = sources.assetRows.some(asset => isCurrency(asset.currency) && asset.currency !== reporting) || ledger.accounts.some(account => account.state && account.state.cashTracking !== "excluded" && Decimal.from(account.state.cash[reporting === "USD" ? "KRW" : "USD"]).compare(0) !== 0);
     const [providerFx] = await Promise.allSettled([
       // Preserve already-known FX in a USD-only snapshot too; absent FX creates
       // collection demand only when the requested valuation needs conversion.

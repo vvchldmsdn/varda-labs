@@ -22,16 +22,13 @@
 .executionTotal>span{font-size:13px;color:var(--muted)}
 .executionTotal strong{font-size:clamp(28px,4vw,40px);font-weight:450;letter-spacing:-.045em;line-height:1.2;overflow-wrap:anywhere}
 .executionTotal small{font-size:15px;letter-spacing:0;color:var(--muted);font-weight:400}
-.cash{display:flex;flex-wrap:wrap;gap:24px;padding:20px 0;font-variant-numeric:tabular-nums}
-.cash span{display:grid;gap:8px;font-size:13px;color:var(--muted)}
-.cash strong{font-size:23px;color:var(--ink);font-weight:500}
-.cashDetails,.options{min-width:0;border-top:1px solid var(--line)}
+.options{min-width:0;border-top:1px solid var(--line)}
 .body details>summary{cursor:pointer;min-height:52px;padding:14px 0;font-size:14px;line-height:1.6}
-.cashDetails>summary,.options>summary{display:flex;justify-content:space-between;align-items:center;gap:12px;list-style:none}
-.cashDetails>summary::-webkit-details-marker,.options>summary::-webkit-details-marker{display:none}
-.cashDetails>summary::after,.options>summary::after{content:'+';font-size:22px;line-height:1;flex:none;color:var(--muted)}
-.cashDetails[open]>summary::after,.options[open]>summary::after{content:'−'}
-.cashDetails>summary>span,.options>summary>span{margin-left:auto;color:var(--muted);font-size:12px;text-align:right;overflow-wrap:anywhere}
+.options>summary{display:flex;justify-content:space-between;align-items:center;gap:12px;list-style:none}
+.options>summary::-webkit-details-marker{display:none}
+.options>summary::after{content:'+';font-size:22px;line-height:1;flex:none;color:var(--muted)}
+.options[open]>summary::after{content:'−'}
+.options>summary>span{margin-left:auto;color:var(--muted);font-size:12px;text-align:right;overflow-wrap:anywhere}
 .options[open]{display:grid;gap:16px;padding-bottom:8px}
 .holdings{margin:16px 0;font-size:14px}
 .holdings div{display:flex;justify-content:space-between;gap:15px;padding:14px 0;border-bottom:1px solid var(--line)}
@@ -52,12 +49,6 @@
 .tradeNumber{display:flex;align-items:center;gap:8px;min-width:0}
 .tradeNumber input{min-width:0;flex:1}
 .tradeNumber small{flex:none;color:var(--muted)}
-.tradeModeOptions{display:grid;grid-template-columns:1fr;gap:10px}
-.tradeModeOptions button{display:flex;justify-content:space-between;align-items:center;gap:12px;min-width:0;width:100%;padding:14px 16px;text-align:left;border-radius:14px}
-.tradeModeOptions button>span{flex-shrink:0}.tradeModeOptions small{font-size:12px;line-height:1.5;text-align:right}
-.tradeModeOptions button[aria-pressed=true] small{color:inherit}
-.settlement{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 0;font-size:14px}
-.settlement strong{font-size:20px;font-weight:500;overflow-wrap:anywhere}
 .selectedAccount{font-size:13px;color:var(--muted);margin:0}
 .compact .body{padding:12px 0 0;max-width:none}.compact .form{margin-top:16px;gap:18px}
 .compact .executionFields{grid-template-columns:1fr;gap:20px}
@@ -67,6 +58,6 @@
 .compact :global(.varda-instrument-results){list-style:none;margin:0;padding:0}
 .compact :global(.varda-instrument-results) button{width:100%;text-align:left;min-height:48px;padding:12px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink)}
 @media(max-width:760px){.page{padding-left:0}.body{padding:32px 20px 140px}.heading{align-items:flex-start}.heading h1{font-size:30px}.grid,.executionFields{grid-template-columns:1fr}.row{grid-template-columns:minmax(0,1fr) 100px;gap:12px}.form{gap:20px}.body .executionFields input[data-cairn-control]{font-size:30px}.actions>.primary{width:100%}.options>summary>span{max-width:62%}}
-@media(max-width:359px){.body{padding-inline:16px}.heading{gap:12px}.heading h1{font-size:27px}.cash{gap:16px}.row{grid-template-columns:1fr}.body .executionFields input[data-cairn-control]{font-size:27px}}
+@media(max-width:359px){.body{padding-inline:16px}.heading{gap:12px}.heading h1{font-size:27px}.row{grid-template-columns:1fr}.body .executionFields input[data-cairn-control]{font-size:27px}}
 @media(prefers-reduced-motion:reduce){.page *,.compact *{animation:none!important;transition:none!important}}
 .body [hidden]{display:none!important}

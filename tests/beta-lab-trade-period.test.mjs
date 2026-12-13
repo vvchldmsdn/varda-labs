@@ -24,6 +24,15 @@ test('period candidate only uses one observed current-writer segment after the l
   assert.doesNotMatch(JSON.stringify(result), /privateEvent|2025-01-01|2027-01-01/);
 });
 
+test('verified service boundaries include anchor day trades once and defer trades after the last cutoff', () => {
+  const evidence={usesServiceDates:true,blocked:[issue(dates[3])],valued:[
+    {date:dates[0],basis:'historical_fx'},{date:dates[3],basis:'recorded_krw'}]};
+  const result=labTradePeriod(period,[],evidence);
+  assert.deepEqual(result.blocked,[]);
+  assert.equal(result.valued.historical_fx,1);
+  assert.equal(result.valued.recorded_krw,0);
+});
+
 test('one observation in each segment does not form a range, even with two dates on screen', () => {
   const segments = [segment('current_writer', [dates[1]]), segment('current_writer', [dates[2]]), segment('legacy_display', [dates[3]])];
   assert.equal(labTradePeriod(period, segments, { blocked: [issue(dates[0])] }).candidate, null);

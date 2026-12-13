@@ -114,8 +114,8 @@ describe("investment lab return evidence", () => {
 
   it("publishes the fail-closed policy without I/O dependencies", async () => {
     assert.deepEqual(INVESTMENT_LAB_RETURN_EVIDENCE_POLICY, {
-      version: "position_return_evidence_v1",
-      snapshotCash: "zero_required_until_cash_semantics_versioned",
+      version: "position_return_evidence_v2",
+      snapshotCash: "outside_position_sum_otherwise_require_verified_zero",
       cashLedgerEvents: "outside_invested_position_boundary",
       positionMetadata:
         "allowed_only_without_amount_quantity_price_or_fx_payload",

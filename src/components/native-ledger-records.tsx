@@ -11,7 +11,7 @@ import styles from "./native-ledger-records.module.css";
 type ReadyRecords = Extract<NativeLedgerRecordsRead, { state: "ready" }>;
 type ReadState = { key: string; result: ReadyRecords | null; error: boolean; changed?: boolean };
 
-type EditRecord = (id: string, accountId: string, retainDraft?: boolean, intent?: "void" | "settlement") => void;
+type EditRecord = (id: string, accountId: string, retainDraft?: boolean, intent?: "void") => void;
 export function NativeLedgerRecords({ accountId, sessionKey, refreshKey = "", locale = "ko", journal = false, entryHref, initialAssetId, onEdit, editingDisabled }: {
   accountId: string; sessionKey: string; journal?: boolean; initialAssetId?: string; refreshKey?: string | number; locale?: "ko" | "en"; entryHref?: string; onEdit?: EditRecord; editingDisabled?: boolean;
 }) {
@@ -142,9 +142,9 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
     timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
   }).format(new Date(record.at));
   const typeLabel = nativeRecordTypeLabel(record.type, locale);
-  const action = (intent?: "void" | "settlement") => {
+  const action = (intent?: "void") => {
     if (!onEdit || (record.type !== "buy" && record.type !== "sell")) return null;
-    const label = intent === "void" ? t("기록 삭제","Delete record") : intent === "settlement" ? t("정산 보완","Add settlement") : t("기록 수정", "Edit record");
+    const label = intent === "void" ? t("기록 삭제","Delete record") : t("기록 수정", "Edit record");
     return <Button type="button" variant="secondary" size="sm" className={!intent && journal ? styles.editButton : undefined} disabled={editingDisabled}
       aria-label={[record.assetName || record.ticker, typeLabel, label].filter(Boolean).join(" ")} onClick={() => onEdit(record.id, record.accountId,false,intent)}>{intent ? label : t("수정","Edit")}</Button>;
   };
@@ -160,11 +160,10 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
       {record.fractionalOrder?.reportedFxRate && <span>{t("실제 적용환율", "Reported exchange rate")} <strong>{nativeRecordNumber(record.fractionalOrder.reportedFxRate)} KRW/USD</strong></span>}
       {record.ratio && <span>{t("수량 비율", "Quantity ratio")} {record.ratio.n}:{record.ratio.d}</span>}
       {record.costLotCount !== null && <span>{t(`매입 근거 ${record.costLotCount}건`, `${record.costLotCount} acquisition cost entries`)}</span>}
-      {record.settlementUnconfirmed && <span className={styles.note}>{t("현금 정산 미확인", "Cash settlement unconfirmed")}</span>}
     </div>
     {record.memo && <p className={styles.memo}>{record.memo}</p>}
     {onEdit && (record.type === "buy" || record.type === "sell") && <div className={styles.recordActions}>
-      {!journal && action()}{record.settlementUnconfirmed && action("settlement")}{action("void")}
+      {!journal && action()}{action("void")}
     </div>}
   </>;
   if (!journal) return <li className={styles.record}>{evidence}</li>;
@@ -187,9 +186,8 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
       </span>
       <span className={styles.journalAmount}>
         {amountLabel.length > 0 && <strong>{amountLabel.map((label,index)=><span key={index}>{index > 0 && <span>→ </span>}{label}</span>)}</strong>}
-        {settlement && <span className={styles.cashSummary}>{t("정산 기준금액","Settlement before costs")} {nativeRecordNumber(settlement.amount)} {settlement.currency}</span>}
+        {settlement && !amountLabel.length && <span className={styles.recordedAmount}>{t("정산 기준금액","Settlement before costs")} {nativeRecordNumber(settlement.amount)} {settlement.currency}</span>}
         {record.quantity && <small>{nativeRecordNumber(record.quantity)} {t("주","shares")}</small>}
-        {record.settlementUnconfirmed && <small>{t("현금 정산 미확인","Settlement pending")}</small>}
       </span>
     </summary>
     <div className={styles.record}>{evidence}</div>

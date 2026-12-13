@@ -28,7 +28,7 @@ const groups = [
     { href: "/etfs", title: "ETF 정보", description: "ETF의 분류와 참고 정보를 확인합니다.", icon: FolderOpen },
   ] },
   { title: "기록", links: [
-    { href: "/portfolio/ledger", title: "매매·현금 기록", description: "체결한 매매와 입출금을 기록합니다.", icon: ListChecks },
+    { href: "/portfolio/ledger", title: "거래 기록", description: "매수·매도와 배당, 수수료를 기록합니다.", icon: ListChecks },
     { href: "/portfolio/events?account=all", title: "거래와 이벤트", description: "매매·입출금 등 자산의 변화를 확인합니다.", icon: ListChecks },
     { href: "/portfolio/portfolio-snapshots?account=all", title: "포트폴리오 스냅샷", description: "날짜별로 저장된 평가액과 수익률입니다.", icon: Database },
     { href: "/portfolio/position-snapshots?account=all", title: "종목별 스냅샷", description: "보유 종목의 날짜별 평가 근거입니다.", icon: FolderOpen },
