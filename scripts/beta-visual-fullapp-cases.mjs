@@ -109,7 +109,7 @@ export async function runBetaVisualCases({page,check,url,output}) {
       const contribution=home.locator('[data-beta-card=contribution]');
       const settings=mobile ? contribution.getByRole('button',{name:/추가 투자/}) : contribution.getByRole('button',{name:'추가 투자 설정',exact:true});
       if(mobile){
-        await expect(today).toContainText('시세 비교 종목 기준');
+        await expect(today).toContainText('비교 8종목 소계 · 제외 1종목');
         await headline.click();
         await expect(panels).toContainText('비교 8종목 · 제외 1종목');
         await page.keyboard.press('Escape');
