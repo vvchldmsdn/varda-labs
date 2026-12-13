@@ -1,28 +1,36 @@
-name: Cairn US data connectivity
+name: Cairn US data recovery
 
 on:
+  schedule:
+    - cron: '17 11 * * *'
+  workflow_dispatch:
   push:
     branches: [master]
     paths:
       - .github/workflows/forecast-source.yml
       - scripts/forecast-source.mjs
-  workflow_dispatch:
+      - src/lib/forecast/us-source.ts
+      - src/app/api/cron/forecast/source/route.ts
 
-permissions: {}
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: cairn-us-data-recovery
+  cancel-in-progress: false
 
 jobs:
-  check:
+  recover:
     if: github.repository == 'vvchldmsdn/varda-labs' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 9
     steps:
-      - name: Check public FRED policy-rate CSV
-        shell: bash
-        run: |
-          set -euo pipefail
-          end=$(date -u +%F)
-          start=$(date -u -d "119 days ago" +%F)
-          url="https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFEDTARL,DFEDTARU&cosd=$start,$start&coed=$end,$end"
-          curl -4 --silent --show-error --fail --max-time 20 --write-out 'FRED HTTP %{http_code} in %{time_total}s\n' --output "$RUNNER_TEMP/check.csv" "$url"
-          grep -q '^observation_date,DFEDTARL,DFEDTARU' "$RUNNER_TEMP/check.csv"
-          test "$(wc -l < "$RUNNER_TEMP/check.csv")" -gt 90
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Verify on push or deliver missing public releases after the daily jobs
+        run: node --no-warnings scripts/forecast-source.mjs

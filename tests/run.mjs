@@ -165,6 +165,7 @@ import "./forecast-study.test.mjs";
 import "./forecast-migration.test.mjs";
 import "./forecast-conditional.test.mjs";
 import "./forecast-state.test.mjs";
+import "./forecast-source.test.mjs";
 import "./holding-analysis-recovery-freshness.test.mjs";
 import "./investment-lab-personal-history.test.mjs";
 import "./investment-lab-reviewed-comparison.test.mjs";

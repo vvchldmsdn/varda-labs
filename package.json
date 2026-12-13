@@ -117,6 +117,7 @@
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.0.0",
     "drizzle-orm": "^0.45.2",
+    "jose": "6.2.5",
     "lucide-react": "^1.37.0",
     "next": "16.3.4",
     "react": "19.2.4",

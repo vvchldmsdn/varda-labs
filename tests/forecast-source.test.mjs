@@ -1,0 +1,182 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import { generateKeyPair, SignJWT } from "jose";
+import { acceptSource, sourceAudience, verifySource, validatePages } from "../src/lib/forecast/us-source.ts";
+import { importWithPorts } from "./helpers/import-with-ports.mjs";
+import { collectMacroSeries } from "../src/lib/forecast/macro.ts";
+import { shiftDay } from "../src/lib/forecast/macro-catalog.ts";
+
+const day = "2026-12-13";
+const ref = "refs/heads/master",
+  sha = "e".repeat(40),
+  repository = "vvchldmsdn/varda-labs";
+const workflow = repository + "/.github/workflows/forecast-source.yml@" + ref;
+const valid = {
+  repository,
+  repository_id: "1289771871",
+  repository_owner_id: "97656279",
+  ref,
+  ref_type: "branch",
+  sha,
+  workflow_ref: workflow,
+  workflow_sha: sha,
+  runner_environment: "github-hosted",
+  event_name: "schedule",
+};
+test("only the trusted deployed source workflow can sign a date- and body-bound receipt", async () => {
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const raw = Buffer.from('{"mode":"plan"}');
+  const now = Math.floor(Date.now() / 1000);
+  const make = (overrides = {}) =>
+    new SignJWT({
+      ...valid,
+      iss: "https://token.actions.githubusercontent.com",
+      iat: now,
+      nbf: now - 5,
+      exp: now + 120,
+      aud: sourceAudience(day, raw),
+      ...overrides,
+    })
+      .setProtectedHeader({ alg: "RS256" })
+      .sign(privateKey);
+  const token = await make();
+  const verify = (s, bytes = raw, d = day, commit = sha) =>
+    verifySource(s, bytes, d, commit, async () => publicKey);
+  assert.equal(await verify(token), "schedule");
+  for (const override of [
+    { workflow_ref: workflow + "2" },
+    { job_workflow_ref: "untrusted" },
+    { ref: "refs/heads/fork" },
+    { event_name: "pull_request" },
+    { repository_id: "99" },
+    { repository_owner_id: "3" },
+    { runner_environment: "self-hosted" },
+    { sha: "d".repeat(40) },
+    { workflow_sha: "f".repeat(40) },
+    { iss: "https://untrusted.test" },
+    { exp: now - 20 },
+    { iat: now - 900 },
+  ]) {
+    await assert.rejects(verify(await make(override)));
+  }
+  await assert.rejects(verify(token, Buffer.from('{"mode":"deliver"}')));
+  await assert.rejects(verify(token, raw, "2026-12-14"));
+  await assert.rejects(verify(token, raw, day, "b".repeat(40)));
+  await assert.rejects(verify(token, Buffer.alloc(1_500_001)));
+  await assert.rejects(acceptSource(() => assert.fail(), day, { mode: "plan", day }, "push"));
+});
+
+async function synthetic(target, series, content) {
+  let url;
+  await collectMacroSeries({
+    ...target,
+    asOfDate: day,
+    fetchImpl: async (value) => {
+      url = value;
+      return new Response("");
+    },
+  });
+  return [url, "observation_date," + series + "\n" + content];
+}
+test("the fixed rate probe is read-only, and public evidence is revalidated under the original URL and contract", async () => {
+  const target = { key: "us_fed_target_midpoint", fromDate: shiftDay(day, -119), toDate: day };
+  const plan = { day, ticket: "", targets: [target] };
+  const page = await synthetic(
+    target,
+    "DFEDTARL,DFEDTARU",
+    Array.from({ length: 120 }, (_, i) => shiftDay(day, i - 119) + ",3,3.5").join("\n"),
+  );
+  const result = await acceptSource(() => assert.fail(), day, { day, mode: "probe", pages: [page] }, "push");
+  assert.deepEqual(result, { status: "verified", rows: 120 });
+  assert.equal((await validatePages(plan, [["https://untrusted.test/", page[1]]])).size, 0);
+  assert.equal((await validatePages(plan, [[page[0], page[1].replace("3,3.5", "4,3.5")]])).size, 0);
+  await assert.rejects(validatePages(plan, [page, page]));
+  await assert.rejects(validatePages({ ...plan, targets: [{ ...target, key: "kr_cpi" }] }, [page]));
+});
+
+test("independent recovery is atomic, limited to missing US series and leaves other providers and earlier runs intact", async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec("create role varda_tenant_app;" + readFileSync("drizzle/0074_forecast_research.sql", "utf8"));
+  const query = async (q, p = []) =>
+    (await db.query(q.replaceAll("clock_timestamp()", "timestamptz '2026-12-13 11:00Z'"), p)).rows;
+  const study = { issued: 3, blocked: 0, issues: [], liveBlocked: 0, liveIssueCount: 0 };
+  const series = {
+    calls: 12,
+    added: 30,
+    checked: 20,
+    failed: 2,
+    deferred: 1,
+    backfills: 0,
+    retryKeys: ["usdkrw", "us_cpi", "kr_base_rate"],
+    transient: { usdkrw: "provider_timeout", kr_base_rate: "provider_timeout" },
+  };
+  await query(
+    "insert into cairn_forecast.jobs(day,lease,status,finished_at,summary) values($1,gen_random_uuid(),'partial','2026-12-13 09:45Z',$2)",
+    [day, JSON.stringify({ study, series, macro: study, recovery: { series } })],
+  );
+  const act = (body) => acceptSource(query, day, { ...body, day }, "schedule");
+  const { plan } = await act({ mode: "plan" });
+  assert.deepEqual(
+    plan.targets.map((t) => t.key),
+    ["usdkrw", "us_cpi"],
+  );
+  const usd = await synthetic(plan.targets[0], "DEXKOUS", "2026-12-10,1300");
+  const cpi = await synthetic(plan.targets[1], "OTHER", "2026-11-01,5");
+  const ask = { mode: "deliver", pages: [usd, cpi], ticket: plan.ticket };
+  assert.equal((await act({ ...ask, ticket: "mismatch" })).status, "changed");
+  assert.equal((await act({ ...ask, pages: [cpi] })).status, "missing");
+  const attempts = await Promise.all([act(ask), act(ask)]);
+  assert.equal(attempts.filter((x) => x.status === "partial").length, 1);
+  assert.equal((await act(ask)).status, "changed");
+  assert.deepEqual(await query("select series,value from cairn_forecast.observations"), [
+    { series: "usdkrw", value: 1300 },
+  ]);
+  const [{ summary }] = await query("select summary from cairn_forecast.jobs");
+  assert.deepEqual(summary.series.retryKeys.sort(), ["kr_base_rate", "us_cpi"]);
+  // The successful current FX observation still has a historical daily gap.
+  assert.equal(summary.series.failed, 2);
+  assert.deepEqual(summary.series.transient, { kr_base_rate: "provider_timeout" });
+  assert.match(
+    (await query("select issues[1] as issue from cairn_forecast.series_state where series='usdkrw'"))[0]
+      .issue,
+    /^daily_gap:/,
+  );
+  assert.equal(attempts.find((x) => x.status === "partial").restored, 1);
+  assert.equal(summary.series.deferred, 1);
+  assert.equal(summary.series.added, 31);
+  assert.deepEqual(summary.recovery.series, series);
+  assert.deepEqual(summary.macro, study);
+  assert.deepEqual(summary.study, study);
+  assert.deepEqual(await act({ mode: "plan" }), { status: "deferred", remaining: 1 });
+});
+test("source API fails closed before reading the database", async () => {
+  const [api] = await importWithPorts(["src/app/api/cron/forecast/source/route.ts"], {
+    "@/db/client": { sqlClient: { query: () => assert.fail() } },
+    "@/lib/forecast/enabled": { forecastEnabled: () => true },
+    "@/lib/forecast/us-source": {
+      byteLimit: 300,
+      verifySource: async () => {
+        throw Error("private");
+      },
+      acceptSource: () => assert.fail(),
+    },
+  });
+  const req = (auth = "", size = 2) =>
+    api.POST(
+      new Request("https://example.test/api/cron/forecast/source", {
+        method: "POST",
+        body: "{}",
+        headers: { "content-length": String(size), "content-type": "application/json", authorization: auth },
+      }),
+    );
+  assert.equal((await req()).status, 401);
+  const invalid = "Bearer " + "x".repeat(100);
+  assert.equal((await req(invalid, 301)).status, 400);
+  const denied = await req(invalid);
+  assert.equal(denied.status, 401);
+  assert.equal(denied.headers.get("cache-control"), "no-store");
+  assert.doesNotMatch(await denied.text(), /private/);
+});

@@ -270,7 +270,7 @@ export async function refreshSeries(
   // Settle all started writes before the lease can be completed.
   const settled = await Promise.allSettled([drain(fed, true), drain(fed, true), drain(other, false)]);
   if (settled.some((s) => s.status === "rejected")) throw Error("forecast_collection_failed");
-  if (!recoveryKeys && summary.checked === order.length) {
+  if (!recoveryKeys && Date.now()+1500<deadline) {
     const eligible = order.filter((s) => !retry.has(s.key) && !(blocked && usesFed(s)));
     const pending = eligible.filter(
       (s) =>
