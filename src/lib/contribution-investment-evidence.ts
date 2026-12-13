@@ -1,3 +1,4 @@
+import { nativeTradeTimeAllowed } from './native-portfolio-ledger.ts';
 import { Decimal } from './money.ts';
 import type { TrackedPortfolioEvidence } from './currency-tracked-portfolio.ts';
 import type { NativeStoredAccount } from '../db/queries/native-portfolio-ledger.ts';
@@ -27,7 +28,7 @@ export function currentInvestmentEvidence(evidence: TrackedPortfolioEvidence, le
         const row = positions.find(row => row.id === asset.id);
         if (!account || account.active === false || !stored || !row || row.ownerId !== evidence.ownerId || row.accountId && row.accountId !== account.id || stored.currency !== asset.currency || Decimal.from(stored.quantity).compare(asset.quantity) !== 0) return false;
         if (row.observation && (row.observation.currency !== asset.currency || Decimal.from(row.observation.quantity).compare(asset.quantity) !== 0)) return false;
-        return !account.state || Date.parse(account.state.at) <= Date.parse(evidence.asOf) && account.state.positions.some(position => position.assetId === asset.id && position.currency === asset.currency && Decimal.from(position.quantity).compare(asset.quantity) === 0);
+        return !account.state || nativeTradeTimeAllowed(account.state.at, account.state.dateEvidence, Date.parse(evidence.asOf)) && account.state.positions.some(position => position.assetId === asset.id && position.currency === asset.currency && Decimal.from(position.quantity).compare(asset.quantity) === 0);
       });
   } catch { complete = false; }
   return { ...evidence, current: { ...evidence.current, source: 'owned_investments_current_only', positions, scopeComplete: complete }, history: [], trades: null, cashFlows: undefined, realizedTrades: undefined, ledgerComplete: false } satisfies TrackedPortfolioEvidence;
@@ -41,7 +42,7 @@ export function contributionInvestmentEvidence(evidence: TrackedPortfolioEvidenc
     if (!ledger.accountsComplete || ledger.accounts.length !== 1 || !account || account.active === false) return null;
     const assets = account.assets.filter(asset => !asset.archived);
     if (new Set(assets.map(asset => asset.id)).size !== assets.length) return null;
-    if (account.state && (Date.parse(account.state.at) > Date.parse(evidence.asOf) ||
+    if (account.state && (!nativeTradeTimeAllowed(account.state.at, account.state.dateEvidence, Date.parse(evidence.asOf)) ||
       account.state.positions.some(p => !account.assets.some(a => a.id === p.assetId && a.currency === p.currency && Decimal.from(a.quantity).compare(p.quantity) === 0 && a.archived === (Decimal.from(p.quantity).compare(0) === 0))) ||
       assets.some(a => !account.state!.positions.some(p => p.assetId === a.id && p.currency === a.currency && Decimal.from(p.quantity).compare(a.quantity) === 0)))) return null;
     const rows = evidence.current.positions.filter(row => row.kind !== 'cash');
