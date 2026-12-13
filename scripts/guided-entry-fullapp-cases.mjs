@@ -165,8 +165,11 @@ export async function runGuidedTradeQa({page,check,setIdentity,token,account,ass
       const qty=page.getByLabel('체결 수량',{exact:true});
       const totalMode=page.getByRole('button',{name:beta?'금액 기준':'총 체결금액',exact:true});
       await qty.fill(String(Number(beforeQuantity)+1));
-      await expect(qty).toHaveAttribute('aria-invalid','true');
-      await expect(page.getByRole('alert').filter({hasText:`최대 ${beforeQuantity}주까지`})).toBeVisible();
+      // A past sale can exceed today's quantity. The server checks the dated ledger.
+      const quantityHint=page.getByRole('status').filter({hasText:`현재 수량은 ${beforeQuantity}주예요. 입력한 매도일의 수량과 이후 거래를 저장할 때 확인해요.`});
+      await expect(quantityHint).toBeVisible();
+      await expect(qty).not.toHaveAttribute('aria-invalid','true');
+      await expect(qty).toHaveAttribute('aria-describedby',await quantityHint.getAttribute('id'));
       await qty.fill('0.896567');
       await totalMode.click();
       await page.getByLabel('총 체결금액 · KRW',{exact:true}).fill('123');
