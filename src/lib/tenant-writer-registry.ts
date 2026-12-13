@@ -929,7 +929,7 @@ export const TENANT_WRITER_REGISTRY = [
     id: "cron_forecast_research",
     classification: "admin_system",
     authorization: "machine_admin",
-    entrypoints: ["/api/cron/forecast"],
+    entrypoints: ["/api/cron/forecast", "/api/cron/forecast/retry"],
     implementationPaths: ["src/lib/forecast/job.ts", "src/lib/forecast/series.ts", "src/lib/forecast/study.ts"],
     targets: [
       adminTarget("cairn_forecast.jobs", "insert", "update"),

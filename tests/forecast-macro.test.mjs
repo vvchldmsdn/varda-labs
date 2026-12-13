@@ -86,6 +86,17 @@ describe("forecast macro provider windows", () => {
     assert.deepEqual(rateLimited.issues, ["provider_http_429"]);
     const aborted = await collect("us_effr", "", { signal: AbortSignal.abort() });
     assert.deepEqual([aborted.providerCallCount, ...aborted.issues], [0, "provider_aborted"]);
+    const cutoff = new AbortController();
+    const expired = await collect("us_effr", "", {
+      signal: cutoff.signal,
+      fetchImpl: async () => {
+        cutoff.abort(new DOMException("late", "TimeoutError"));
+        throw cutoff.signal.reason;
+      },
+    });
+    assert.deepEqual([expired.providerCallCount, ...expired.issues], [1, "provider_timeout"]);
+    const deferred = await collect("us_effr", "", { reserveCall: () => false });
+    assert.deepEqual([deferred.providerCallCount, ...deferred.issues], [0, "provider_deferred"]);
   });
 
   it("matches all ECOS dimensions and units, refuses partial pages, and keeps month keys", async () => {

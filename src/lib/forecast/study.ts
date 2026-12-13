@@ -218,10 +218,10 @@ async function publish(
   return { count: saved.length, economicReason: rows[0].snapshot.economicReason };
 }
 
-export async function runStateStudy(query: ResearchQuery, lease: Lease, deadline: number) {
+export async function runStateStudy(query: ResearchQuery, lease: Lease, deadline: number, issueOnly = false) {
   const asOf = new Date().toISOString();
   const rows = await readStateHistory(query, asOf, "2015-01-01", lease.day);
-  return runStudy(query, lease, deadline, rows, asOf);
+  return runStudy(query, lease, deadline, rows, asOf, issueOnly);
 }
 
 export async function runStudy(
@@ -230,11 +230,13 @@ export async function runStudy(
   deadline: number,
   observations?: readonly Observation[],
   asOf?: string,
+  issueOnly = false,
 ) {
   const policy = observations ? STATE_POLICY : FORECAST_POLICY;
   const binding = [policy.version, BENCHMARK];
   const result = {
     issued: 0,
+    liveBlocked:0,liveIssueCount:0,
     scored: 0,
     retrospective: 0,
     blocked: 0,
@@ -328,6 +330,9 @@ export async function runStudy(
       }
     }
   }
+  result.liveBlocked=result.blocked;
+  result.liveIssueCount=result.issues.length;
+  if (issueOnly) return result;
   // Inspect due work in a rotating batch. A permanent hole must not starve newer outcomes.
   const due = existing
     .filter((row) => row.pending && row.kind === "live")

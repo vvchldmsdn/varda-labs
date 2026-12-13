@@ -231,13 +231,13 @@ test("252-day paired scores, receipt frontier and immutable issuance stay separa
   assert.equal(initial.issued, 3, JSON.stringify(initial));
   assert.ok(initial.retrospective >= 6);
   await query("update cairn_forecast.jobs set summary=$1::jsonb", [
-    JSON.stringify({study:{blocked:0},macro:{...initial,blocked:2,waiting:3}}),
+    JSON.stringify({ study: { blocked: 0 }, macro: { ...initial, blocked: 2, waiting: 3 } }),
   ]);
   const report = await loadReport(query);
-  assert.equal(report.jobs[0].macroBlocked,2);
-  assert.equal(report.jobs[0].macroWaiting,3);
-  assert.equal(report.jobs[0].blocked,0);
-  assert.equal(report.jobs[0].waiting,null);
+  assert.equal(report.jobs[0].macroBlocked, 2);
+  assert.equal(report.jobs[0].macroWaiting, 3);
+  assert.equal(report.jobs[0].blocked, 0);
+  assert.equal(report.jobs[0].waiting, null);
   assert.ok(report.groups.every((g) => g.pending + g.scored === 0));
   for (const g of report.macroGroups) {
     if (g.kind === "live") {
@@ -278,14 +278,119 @@ test("252-day paired scores, receipt frontier and immutable issuance stay separa
   assert.equal(scored.score.models.length, 3);
 });
 
+test("FRED timeouts do not exhaust Korean requests and a delayed recovery collects only the remaining series", async (t) => {
+  const { db, query, at } = await isolated(t);
+  await references(db);
+  const { readStateHistory, STATE_POLICY } = await import("../src/lib/forecast/state-input.ts");
+  await db.exec(
+    "alter table cairn_forecast.runs alter column created_at set default '2026-12-13 07:00Z';alter table cairn_forecast.observations alter column received_at set default '2026-12-13 06:59Z'",
+  );
+  const reads = [[], []];
+  let active = 0,
+    high = 0;
+  const read = async ({ key, recovery, fromDate, toDate }) => {
+    const spec = MACRO_CATALOG.find((s) => s.key === key);
+    reads[+recovery].push(key);
+    if (spec.source.includes("FRED")) {
+      high = Math.max(high, ++active);
+      await new Promise((resolve) => setImmediate(resolve));
+      active--;
+      if (!recovery) return { observations: [], issues: ["provider_timeout"], providerCallCount: 1 };
+    }
+    const i = STATE_POLICY.factors.indexOf(key);
+    const observations = [];
+    if (i >= 0)
+      for (let d = fromDate; d <= toDate; d = shiftRiskDate(d, 1)) {
+        if (i < 3 || d.endsWith("-01")) observations.push(sample(d, [4, 3, 1300, 100, 110][i]));
+      }
+    else observations.push(sample(fromDate, 1));
+    return { observations, issues: [], providerCallCount: 1 };
+  };
+  const issueModes = [];
+  const stateStudy = async (q, lease, deadline, only) => {
+    issueModes.push(only);
+    const stamp = "2026-12-13T07:00:00Z";
+    const history = await readStateHistory(q, stamp, "2015-01-01", lease.day);
+    return runStudy(q, lease, deadline, history, stamp, only);
+  };
+  const invoke = (q, recovery) => runForecastJob(q, undefined, { recovery, read, stateStudy });
+  assert.equal((await invoke(query, false)).status, "partial");
+  const inspect = async () => (await query("select summary from cairn_forecast.jobs"))[0].summary;
+  const before = await inspect();
+  assert.equal(before.study.issued, 3);
+  assert.equal(before.macro.issued, 0);
+  assert.ok(reads[0].includes("kr_base_rate") && reads[0].includes("kr_bok_decision"));
+  assert.ok(high <= 2 && high > 0);
+  assert.ok(before.series.retryKeys.length > 4);
+  assert.ok(Object.keys(before.series.transient).length <= 5);
+  assert.ok(!before.series.retryKeys.includes("kr_cpi"));
+  assert.equal((await invoke(query, true)).status, "already_claimed");
+  await db.exec("update cairn_forecast.jobs set finished_at='2026-12-13 06:45Z'");
+  const saved = async () =>
+    query(
+      "select md5(snapshot::text) id,md5(score::text) score from cairn_forecast.runs where version='forecast_v1' order by kind,cutoff,horizon,alternate",
+    );
+  const snapshot = await saved();
+  assert.equal((await invoke(query, false)).status, "already_claimed");
+  const outcomes = await Promise.all([invoke(query, true), invoke(query, true)]);
+  assert.deepEqual(outcomes.map((x) => x.status).sort(), ["already_claimed", "partial"]);
+  const after = await inspect();
+  assert.deepEqual(issueModes, [false, true]);
+  assert.deepEqual(reads[1].sort(), [...before.series.retryKeys].sort());
+  assert.equal(after.macro.issued, 3);
+  assert.equal(after.macro.retrospective, 0);
+  assert.deepEqual(after.study, before.study);
+  assert.deepEqual(after.initial.series, before.series);
+  assert.equal(after.series.backfills, before.series.backfills);
+  assert.equal(after.series.calls, before.series.calls + after.recovery.series.calls);
+  assert.equal(after.series.added, before.series.added + after.recovery.series.added);
+  assert.equal(after.series.retryKeys.length, 0);
+  assert.equal(after.recovery.series.transport, "fred_ipv4");
+  assert.deepEqual(await saved(), snapshot);
+  assert.equal((await query("select count(*)::int n from cairn_forecast.runs where kind='live'"))[0].n, 6);
+  await db.exec("update cairn_forecast.jobs set finished_at='2026-12-13 06:30Z'");
+  assert.equal((await invoke(query, true)).status, "already_claimed");
+  const resumed = await claimDay(at("2026-12-14"), true);
+  assert.equal(resumed.day, "2026-12-14");
+  assert.equal(resumed.previous, undefined);
+});
+
+test("current receipt filtering, non-retryable publication issues and a hard limit of one recovery", async (t) => {
+  const { query, db } = await isolated(t);
+  const { missingCurrentSeries } = await import("../src/lib/forecast/series.ts");
+  const lease = await claimDay(query);
+  const fake = async ({ key, fromDate }) => ({
+    observations: [sample(fromDate, 10)],
+    issues: key === "us_cpi" ? ["source_unpublished:2025-10-01"] : [],
+    providerCallCount: 1,
+  });
+  const summary = await refreshSeries(query, lease, Date.now() + 30000, undefined, fake);
+  assert.deepEqual(summary.retryKeys, []);
+  await query("update cairn_forecast.jobs set status='partial',finished_at='2026-12-13T05:00Z',summary=$1", [
+    JSON.stringify({ series: summary, macro: { issues: ["macro_window_2022-01-01:21"] } }),
+  ]);
+  assert.equal(await claimDay(query, true), null);
+  await db.exec(
+    "update cairn_forecast.series_state set last_success=null,issues=array['provider_timeout'] where series='usdkrw'",
+  );
+  assert.deepEqual(await missingCurrentSeries(query, day), ["usdkrw"]);
+  await query("update cairn_forecast.jobs set summary=$1", [
+    JSON.stringify({ series: { ...summary, retryKeys: ["usdkrw"] }, recovery: { series: summary } }),
+  ]);
+  assert.equal(await claimDay(query, true), null);
+});
+
 test("one failed study does not disable macro refresh or allow duplicate jobs", async (t) => {
   const { query } = await isolated(t);
   const fake = async () => ({ observations: [], issues: ["provider_timeout"], providerCallCount: 1 });
   const fail = async () => {
     throw Error("private diagnostic");
   };
-  assert.equal((await runForecastJob(query, undefined, fake, fail)).status, "partial");
-  assert.equal((await runForecastJob(query, undefined, fake, fail)).status, "already_claimed");
+  assert.equal((await runForecastJob(query, undefined, { read: fake, study: fail })).status, "partial");
+  assert.equal(
+    (await runForecastJob(query, undefined, { read: fake, study: fail })).status,
+    "already_claimed",
+  );
   assert.doesNotMatch(
     JSON.stringify(await query("select summary from cairn_forecast.jobs")),
     /private diagnostic/,
@@ -294,16 +399,28 @@ test("one failed study does not disable macro refresh or allow duplicate jobs", 
 
 test("forecast cron denies unknown callers, runtime overrides and disabled mode before writes", async () => {
   let calls = 0;
-  const [route] = await importWithPorts(["src/app/api/cron/forecast/route.ts"], {
-    "next/server": { NextResponse: Response },
-    "@/db/client": { sqlClient: { query: () => assert.fail() } },
-    "@/lib/forecast/job": {
-      runForecastJob: async () => {
-        calls++;
-        return { status: "completed" };
+  const modes = [];
+  const [route, retry] = await importWithPorts(
+    ["src/app/api/cron/forecast/route.ts", "src/app/api/cron/forecast/retry/route.ts"],
+    {
+      "@/lib/forecast/macro": {
+        collectMacroSeries: async (options) => {
+          assert.equal(options.key, "us_fed_target_midpoint");
+          assert.ok(options.recovery);
+          return { issues: [], observations: [sample("2026-12-09", 4)] };
+        },
+      },
+      "next/server": { NextResponse: Response },
+      "@/db/client": { sqlClient: { query: () => assert.fail() } },
+      "@/lib/forecast/job": {
+        runForecastJob: async (_db, _key, options) => {
+          modes.push(options.recovery);
+          calls++;
+          return { status: "completed" };
+        },
       },
     },
-  });
+  );
   const before = process.env.FORECAST_RESEARCH_ENABLED,
     secret = process.env.CRON_SECRET;
   const request = (q = "", key = "synthetic") =>
@@ -322,6 +439,21 @@ test("forecast cron denies unknown callers, runtime overrides and disabled mode 
     assert.equal(calls, 0);
     assert.equal((await request()).headers.get("cache-control"), "no-store");
     assert.equal(calls, 1);
+    const r = (method, query = "", secret = "synthetic") =>
+      retry[method === "POST" ? "POST" : "GET"](
+        new Request("https://example.test/api/cron/forecast/retry" + query, {
+          method,
+          headers: { authorization: "Bearer " + secret },
+        }),
+      );
+    assert.equal((await r("GET", "", "bad")).status, 401);
+    assert.equal((await r("POST", "", "bad")).status, 401);
+    assert.equal((await r("POST", "?key=xxx")).status, 400);
+    assert.equal((await r("HEAD")).status, 405);
+    assert.equal((await (await r("POST")).json()).rows, 1);
+    assert.equal(calls, 1);
+    assert.equal((await r("GET")).status, 200);
+    assert.deepEqual(modes, [false, true]);
   } finally {
     if (before === undefined) delete process.env.FORECAST_RESEARCH_ENABLED;
     else process.env.FORECAST_RESEARCH_ENABLED = before;

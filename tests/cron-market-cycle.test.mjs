@@ -175,6 +175,7 @@ describe("Cron market-cycle controller", () => {
       { path: "/api/cron/simulation-executions", schedule: "0 20 * * *" },
       { path: "/api/cron/market-history/run", schedule: "15 5 * * *" },
       { path: "/api/cron/forecast", schedule: "30 6 * * *" },
+      { path: "/api/cron/forecast/retry", schedule: "30 9 * * *" },
     ]);
   });
 });

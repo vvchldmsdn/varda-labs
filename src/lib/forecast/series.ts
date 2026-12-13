@@ -103,12 +103,35 @@ export function seriesWindow(
   return { fromDate: from, toDate: end };
 }
 
+function temporary(issue: string) {
+  return /^(provider_(timeout|aborted|unavailable|deferred|http_(408|429|5\d\d))|refresh_failed|empty)$/.test(
+    issue,
+  );
+}
+// If the first process exited without returning its checklist, recover from
+// durable per-series progress. Never infer a current failure from a retro gap.
+export async function missingCurrentSeries(query: ResearchQuery, day: string) {
+  const rows = await query(
+    `select series,issues,
+    (last_success at time zone 'Asia/Seoul')::date=$1::date ok,
+    (checked_at at time zone 'Asia/Seoul')::date=$1::date checked
+    from cairn_forecast.series_state`,
+    [day],
+  );
+  return MACRO_CATALOG.filter((s) => {
+    const row = rows.find((r) => r.series === s.key);
+    return !row?.ok && (!row?.checked || (Array.isArray(row.issues) && row.issues.some(temporary)));
+  }).map((s) => s.key);
+}
+
 export async function refreshSeries(
   query: ResearchQuery,
   lease: Lease,
   deadline: number,
   ecosApiKey?: string,
   read = collectMacroSeries,
+  recoveryKeys?: readonly string[],
+  recovery = !!recoveryKeys,
 ) {
   const prev = await query(
     `select series,cursor_before::text,repair_from::text,attempts,issues,
@@ -116,13 +139,26 @@ export async function refreshSeries(
     [],
   );
   const bySeries = new Map(prev.map((s) => [s.series, s]));
-  const order = [...MACRO_CATALOG].sort((a, b) =>
-    String(bySeries.get(a.key)?.checked_at ?? "").localeCompare(
-      String(bySeries.get(b.key)?.checked_at ?? ""),
-    ),
+  const priority = (s: Series) => (STATE_POLICY.factors.some((key) => key === s.key) ? 0 : 1);
+  const order = MACRO_CATALOG.filter((s) => !recoveryKeys || recoveryKeys.includes(s.key)).sort(
+    (a, b) =>
+      priority(a) - priority(b) ||
+      String(bySeries.get(a.key)?.checked_at ?? "").localeCompare(
+        String(bySeries.get(b.key)?.checked_at ?? ""),
+      ),
   );
   const summary = { checked: 0, failed: 0, calls: 0, added: 0, backfills: 0 };
   const publicPages = new Map<string, string>();
+  const retry = new Set(order.map((s) => s.key));
+  const transient: Record<string, string> = {};
+  const reserved = { calls: 0 };
+  const limit = recoveryKeys ? 32 : 46;
+  const reserveCall = () => {
+    if (reserved.calls >= limit || Date.now() >= deadline) return false;
+    reserved.calls++;
+    return true;
+  };
+  const budgetSignal = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
   async function run(s: Series, historic: boolean, repairing = false) {
     const state = bySeries.get(s.key);
     const cursor = (state?.cursor_before as string | null) ?? null;
@@ -143,7 +179,9 @@ export async function refreshSeries(
           asOfDate: lease.day,
           ecosApiKey,
           publicPages,
-          signal: AbortSignal.timeout(Math.max(1, Math.min(deadline - Date.now(), 12000))),
+          signal: budgetSignal,
+          reserveCall,
+          recovery,
         });
         calls = r.providerCallCount;
         issues.push(...r.issues.filter((v) => /^[a-z0-9_:-]{1,64}$/.test(v)).slice(0, 12));
@@ -178,6 +216,11 @@ export async function refreshSeries(
     } catch {
       issues.push("refresh_failed");
     }
+    const fault = issues.find(temporary);
+    if (!historic && !repairing) {
+      if (fault) transient[s.key] = fault;
+      else retry.delete(s.key);
+    }
     const nextCursor = accepted && (historic || !cursor) && !repairing ? batch.fromDate : cursor;
     const previousIssues = (state?.issues as string[]) ?? [];
     if (historic || repairing) issues.push(...previousIssues.filter((v) => v !== "backfill_pending"));
@@ -206,20 +249,35 @@ export async function refreshSeries(
     summary.checked++;
     if (issues.length) summary.failed++;
     if (historic || repairing) summary.backfills++;
+    return fault;
   }
-  // A bounded round robin. A provider with a permanent historic gap must
-  // never starve current releases. Last successful observations stay readable.
-  for (const series of order) {
-    if (Date.now() + 1500 > deadline || summary.calls >= 38) break;
-    await run(series, false);
+  // The two FRED consumers share a queue and stop together on rate limiting
+  // or consecutive network failures. Korean sources continue independently.
+  const usesFed = (s: Series) => s.source === "FRED" || s.source === "Fed+FRED";
+  const fed = order.filter(usesFed),
+    other = order.filter((s) => !usesFed(s));
+  let streak = 0,
+    blocked = false;
+  async function drain(queue: Series[], us: boolean) {
+    while (queue.length && !(us && blocked) && Date.now() + 1500 < deadline) {
+      const fault = await run(queue.shift()!, false);
+      if (us) {
+        streak = fault && fault !== "empty" ? streak + 1 : 0;
+        if (streak >= 4 || fault === "provider_http_429") blocked = true;
+      }
+    }
   }
-  if (summary.checked === order.length) {
-    const pending = order.filter(
+  // Settle all started writes before the lease can be completed.
+  const settled = await Promise.allSettled([drain(fed, true), drain(fed, true), drain(other, false)]);
+  if (settled.some((s) => s.status === "rejected")) throw Error("forecast_collection_failed");
+  if (!recoveryKeys && summary.checked === order.length) {
+    const eligible = order.filter((s) => !retry.has(s.key) && !(blocked && usesFed(s)));
+    const pending = eligible.filter(
       (s) =>
         String(bySeries.get(s.key)?.cursor_before ?? "") > s.fromDate && (!s.requiresEcosKey || ecosApiKey),
     );
     const start = Math.floor(Date.parse(lease.day) / 86400000) * 4;
-    const repairs = order.filter(
+    const repairs = eligible.filter(
       (s) => bySeries.get(s.key)?.repair_from && (!s.requiresEcosKey || ecosApiKey),
     );
     if (repairs.length && Date.now() + 1500 < deadline && summary.calls < 42)
@@ -232,5 +290,11 @@ export async function refreshSeries(
       await run(pending[(start + i) % pending.length], true);
     }
   }
-  return { ...summary, deferred: order.length - summary.checked + summary.backfills };
+  return {
+    ...summary,
+    deferred: order.length - summary.checked + summary.backfills,
+    retryKeys: [...retry],
+    transient,
+    transport: recovery ? "fred_ipv4" : "fetch",
+  };
 }
