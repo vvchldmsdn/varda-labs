@@ -11,7 +11,7 @@ function evidence(value:unknown,keys:readonly string[]) {
  const o=value && typeof value==='object'?value as Record<string,unknown>:{};
  return Object.fromEntries(keys.flatMap(key=>{const v=o[key];return typeof v==='string'||typeof v==='number'||v===null||Array.isArray(v)&&v.every(x=>typeof x==='string')?[[key,v]]:[];}));
 }
-export function adaptOwnerResearch(read:SimulationResearchResult) {
+export function adaptOwnerResearch(read:SimulationResearchResult,scenario?:SimulationRead['scenario']) {
  const p=read.inputPreflight,e=read.execution;
  return {
   verifiedManualGold:read.verifiedManualGold===true,
@@ -19,7 +19,7 @@ export function adaptOwnerResearch(read:SimulationResearchResult) {
   ...(read.pathDetailNotice && {pathDetailNotice:read.pathDetailNotice}),
   candidate:{status:p.status,policy:p.policy,summary:p.summary,blockers:p.blockers,identityGaps:p.identityGaps,valuationGaps:p.valuationGaps,evidenceSummary:p.evidenceSummary,requestedEndServiceDate:p.requestedEndServiceDate,historicalPriceBasis:p.historicalPriceBasis,corporateActionAdjustment:p.corporateActionAdjustment,distributionAdjustment:p.distributionAdjustment,
    instruments:p.instruments.map(r=>({instrumentKey:r.instrumentKey,accounts:r.accounts,name:r.name,ticker:r.ticker,market:r.market,currency:r.currency,classification:r.classification,currentValueKrw:r.currentValueKrw,weightBps:r.weightBps,historicalStatus:r.historicalStatus,admissionStatus:r.admissionStatus,storedCoverage:evidence(r.storedCoverage,['status','readyReturnCount','requiredReturnCount','reasons']),provenance:evidence(r.provenance,['status','priceBasis','adjustment','storedRowCount','rawCloseRowCount','qualifiedRowCount','sourceDateFrom','sourceDateTo','sources','providerSymbols','providerExchanges','issues'])}))},
-  execution:{status:e.status,reason:e.reason,policy:e.policy,source:e.source,endSelection:e.endSelection,coverage:e.coverage,instruments:e.instruments,executionWeights:e.executionWeights,assumptions:e.assumptions,terminal:e.terminal,bands:e.bands,samplePaths:e.samplePaths,displayPaths:e.displayPaths},
+  execution:{status:e.status,reason:e.reason,policy:scenario&&e.policy?{...e.policy,modelVersion:scenario.version,sourceReturnStepCount:e.source?.returnStepCount,bootstrapModel:scenario.mode}:e.policy,source:e.source,endSelection:e.endSelection,coverage:e.coverage,instruments:e.instruments,executionWeights:e.executionWeights,assumptions:e.assumptions,terminal:e.terminal,bands:e.bands,samplePaths:e.samplePaths,displayPaths:e.displayPaths},
   historyRecovery:read.historyRecovery??null,
   marketCoverage:read.marketCoverage??null,
   priceFrontier:read.priceFrontier??null,

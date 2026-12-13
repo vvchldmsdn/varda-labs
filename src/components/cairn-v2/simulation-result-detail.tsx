@@ -90,7 +90,7 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
       {model.priceFrontier.status==='provider_pending'&&model.priceFrontier.pendingUsTradeDate&&<details><summary>최근 종가 갱신 안내</summary><p>{model.priceFrontier.pendingUsTradeDate} 미국 일봉은 공급자에서 갱신 중이어서 제외했습니다. 확정된 종가가 수집되면 최신 기준에 반영합니다.</p></details>}
     </Status>}
     <div className={styles.context}>
-      <StatusPill>과거 수익률 재표본</StatusPill>
+      <StatusPill>{read.scenario ? read.scenario.mode==="policy"?t("정책금리 연동","Policy rates"):t("변동성 조정","Volatility adjusted") : "과거 수익률 재표본"}</StatusPill>
 
       <span>{formatNumber(pathCount, { maximumFractionDigits: 0 })}개 경로 {source.kind === "all" ? "전체 표시" : "표본 표시"}</span>
 
@@ -105,6 +105,17 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
     {heading && <DetailHeader title="시뮬레이션" description={scopeLabel + " · KRW"} />}
 
     {!compact && <SimulationPeriodSummary read={read} />}
+    {read.scenario && <details className={styles.disclosure} data-scenario-comparison={read.scenario.mode}>
+      <summary>{t("같은 조건으로 기존 경로와 비교", "Compare with historical paths")}<span aria-hidden="true">＋</span></summary>
+      <p>{t("같은 보유 비중과 시장 자료로 계산한 가상 결과입니다. 수동 평가액은 비교에서 제외합니다.", "Both simulations use the same weights and data, excluding fixed valuations.")}</p>
+      <div className={styles.tableScroll}><table><thead><tr><th>{t("지표","Metric")}</th><th>{t("과거 수익률","Historical")}</th><th>{read.scenario.mode==="policy"?t("정책금리 연동","Policy rates"):t("변동성 조정","Volatility adjusted")}</th></tr></thead>
+      <tbody>{([[t("종료 수익률 중앙값","Median return"),read.scenario.reference.median,terminal.p50ReturnPct],
+        [t("손실로 끝난 경로","Loss probability"),read.scenario.reference.loss,terminal.lossProbabilityPct],
+        [t("최대 낙폭 중앙값","Median drawdown"),read.scenario.reference.drawdown,terminal.maxDrawdownP50Pct]] as const)
+        .map(([label,ref,value])=><tr key={label}><th scope="row">{label}</th><td>{formatPercent(ref,2)}</td><td>{formatPercent(value,2)}</td></tr>)}</tbody></table></div>
+      {read.scenario.observed!==null && <p>{t("경제지표 변화 확인","Observed transitions")} {read.scenario.observed} · {t("시작 시점 유효 표본","Initial effective sample")} {Math.round(read.scenario.effectiveCount!)}</p>}
+      <p>{t("과거 검증에는 이후 수정된 지표가 포함될 수 있습니다.","Historical comparisons may include later data revisions.")}</p>
+    </details>}
     {compact && fixed && <p className={styles.variableHeading}>{instrumentLabel(fixed.instrument)} {formatNumber(fixed.fixedKrw,{maximumFractionDigits:0})}{t("원 고정 · 그래프는 변동 종목 기준", " KRW fixed · variable holdings chart")}</p>}
     {!compact && fixed && <>
       <FixedValuationSummary fixed={fixed} />
@@ -196,7 +207,7 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
         <div><dt>분포 읽기</dt><dd>P50은 시점별 중앙값이며 특정 경로 하나가 아닙니다. P10–P90는 모형 안의 80% 구간입니다.</dd></div>
         <div><dt>계산 범위</dt><dd>{model.candidate.historicalPriceBasis === 'provider_adjusted_close' ? 'KRW 기준 제공사 조정 종가와 날짜별 환율을 사용합니다. 배당 재투자 총수익, 비용·세금은 보장하지 않습니다.' : 'KRW 기준 원가격 수익률입니다. 배당·분할 조정 총수익, 비용·세금은 반영하지 않았습니다.'}</dd></div>
       </dl>
-      <p>기존 화면의 ‘경제지표 경로’는 별도 모형입니다. 여기서는 ‘과거 수익률 경로’를 사용하며, 모형과 관측 조건을 같게 놓고 비교해야 합니다.</p>
+      <p>{read.scenario?.mode==="policy"?t("한미 금리와 원·달러 참고환율, 미국 물가·산업생산의 변화와 종목별 수익률을 함께 뽑습니다. 다음 블록은 바뀐 경제 상태와 비슷한 구간에 더 높은 확률을 줍니다.","Each new block favors dates with economic conditions similar to the evolving state."):read.scenario?.mode==="adjusted"?t("종목별 평균 로그수익률을 50% 반영하고 최근 변동성으로 조정합니다. 같은 날의 종목들을 함께 추출합니다.","Joint returns reflect half the historical log drift and recent volatility."):t("같은 날의 종목별 원화 수익률을 함께 뽑아 당시 자산 간 관계를 유지합니다.","Returns are sampled jointly across assets.")}</p>
     </details>
     {context.currency === "USD" && <p className={styles.currencyNote}>이 연구의 분석 통화는 KRW입니다. 화면의 USD 선택으로 결과를 재환산하지 않습니다.</p>}
     <ActionGroup label="시뮬레이션 이어서 살펴보기"><a href={historicalLink}><ActionContent icon={<ChartNoAxesCombined size={22}/>} title={t("기존 모형의 비중 실험과 검증", "Explore the original model")} description={t("별도 연구 · 과거 시장 수익률 90개 사용","Separate study using 90 historical market returns")} /></a></ActionGroup>

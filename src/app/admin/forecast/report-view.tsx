@@ -458,6 +458,19 @@ export function ForecastReportView({ report, enabled }: { report: ForecastReport
       </section>
       <section id="forecast-policy" className="scroll-mt-6 border-t border-[var(--line)] py-6">
         <h2 className={heading}>경제 상황을 반영한 252구간 모형</h2>
+        <details className="my-3" id="portfolio-trials">
+          <summary className={disclosure}>베타 선택 모형 · 사전 검증</summary>
+          <p className={muted}>KODEX 200과 VOO에 절반씩 배분한 공용 검증입니다. 같은 기준일의 과거 수익률 경로와
+            비교해 분포 오차(CRPS)와 손실 확률 오차(Brier)의 차이를 표시합니다. 음수면 해당 오차가 더 작습니다.
+            최근 {report.sample}개 채점일 중 함께 발행한 경우만 셉니다.</p>
+          <ul className="mt-2 grid gap-3 sm:grid-cols-2">
+            {report.portfolioTrials.map(row=><li key={row.version+row.horizon} className={muted}>
+              <strong>{row.mode==="adjusted"?"변동성 조정":"정책금리 연동"} · {row.horizon}단계</strong>
+              <div>{row.pending ? row.pending+" 기준 채점 대기":"현재 대기 중인 발행 없음"}</div>
+              <div>채점 {row.count}건 · ΔCRPS {fmt(row.crps,5)} · ΔBrier {fmt(row.brier,5)}</div>
+            </li>)}
+          </ul>
+        </details>
         <p className="my-2 text-sm leading-6">
           한·미 정책금리와 원·달러 환율, 미국 물가와 산업생산이 기준일과 비슷한 날에 더 큰 가중치를 줍니다.
           경로를 만드는 동안 기준 경제 상황은 고정합니다.

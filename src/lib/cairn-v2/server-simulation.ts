@@ -10,7 +10,9 @@ import {sharedExecutionOwnerEnabled} from '@/lib/simulation-execution-availabili
 import {bootstrapPathSnapshot} from '@/lib/simulation-path-snapshot';
 import {registerTenantSimulationPath} from '@/lib/server/simulation-path-details';
 import {packBootstrapSelection} from './selected-bootstrap-path';
-import {bootstrapAssetComparison,economicAssetComparison,type SimulationAssetComparison} from './simulation-asset-comparison';
+import {readScenarioFactors} from './server-portfolio-scenarios';
+import {portfolioScenarios,portfolioVersions,type ScenarioComparison} from './portfolio-scenarios';
+import {summarizeAssetGrowth,bootstrapAssetComparison,economicAssetComparison,type SimulationAssetComparison} from './simulation-asset-comparison';
 import type {PagePathSelection} from './server-path-selection';
 type Params = Record<string,string|string[]|undefined>;
 export async function getBetaSimulationRead(params:Params,expectedBinding?:string) {
@@ -45,14 +47,51 @@ async function loadSimulation(params:Params,pageSelection:boolean,expectedBindin
   } : undefined);
  },
  research:async options=>{
-  const enabled=!preview && sharedExecutionOwnerEnabled(process.env,options.tenantContext.ownerUserId);
-  const research=await getReadOnlyBetaTenantSimulationResearch(options,enabled || pageSelection);
+  const enabled=!options.scenario && !preview && sharedExecutionOwnerEnabled(process.env,options.tenantContext.ownerUserId);
+  const research=await getReadOnlyBetaTenantSimulationResearch(options,enabled || pageSelection || !!options.scenario);
   if(!research.execution || research.execution.status!=='ready')return research;
   const {periods}=options;
   const evidence={
    revision:research.personalHistory?.revision??null,recordFrom:periods.recordFrom,recordTo:periods.recordTo,
    marketSteps:periods.marketSteps,horizon:periods.horizon,
   };
+  if(options.scenario){
+   const mode=options.scenario;
+   const base=research.execution, prepared=research.preparedPaths;
+   if(prepared?.status!=='ready'||!base.terminal||!research.revisionHash)
+     return {execution:null,personalHistory:research.personalHistory,scenarioError:'unavailable' as const};
+   const {matrix,assumptions}=prepared;
+   const features=mode==='policy'?await readScenarioFactors(matrix).catch(()=>null):undefined;
+   if(features===null)return {execution:null,personalHistory:research.personalHistory,scenarioError:'unavailable' as const};
+   let trial;
+   try{
+    trial=portfolioScenarios({...assumptions,matrix,features,weights:base.executionWeights,mode,
+      samplePathCount:base.policy.samplePathCount,retainAssets:pageSelection});
+   }catch(error){
+    const scenarioError=error instanceof Error&&error.message.includes('macro')?'macro' as const:'unavailable' as const;
+    return {execution:null,personalHistory:research.personalHistory,scenarioError};
+   }
+   const {summary,draw,assetGrowth}=trial;
+   const {bands,samplePaths,displayPaths,terminal}=summary;
+   const execution={...base,bands,samplePaths,displayPaths,terminal};
+   const scenario:ScenarioComparison={mode,version:portfolioVersions[mode],
+     reference:{median:base.terminal.p50ReturnPct,loss:base.terminal.lossProbabilityPct,drawdown:base.terminal.maxDrawdownP50Pct},
+     observed:draw.observed,effectiveCount:draw.effectiveCount,dates:features?.currentDates??[]};
+   await research.verifyAfterStorage?.();
+   if(pageSelection && displayBinding && assetGrowth){
+    const packed=packBootstrapSelection(execution,prepared,evidence,{mode,draw,features});
+    if(packed){
+     selection={model:'bootstrap',packed,readReceipt,displayBinding,scope:options.scope.key,
+        revisionHash:research.revisionHash,issuedAt:Date.now()};
+     const {seed,horizon,pathCount}=assumptions;
+     const assets=matrix.instruments.map(r=>({key:r.instrumentKey,currency:r.currency}));
+     comparison=summarizeAssetGrowth({executionId:readReceipt,model:'bootstrap',seed,horizon,pathCount,assets,
+       fx:mode==='policy'?research.fxRatios:undefined},
+       (path,step,asset)=>assetGrowth[(path*(horizon+1)+step)*assets.length+asset]);
+    }
+   }
+   return {...research,execution,scenario,...(pageSelection&&!selection&&{pathDetailNotice:'selection_unavailable' as const})};
+  }
   let detail: Pick<import('./simulation-adapter').SimulationResearchResult,'pathDetail'|'pathDetailNotice'> =
     preview ? {} : {pathDetailNotice:'disabled'};
   if(enabled){
@@ -78,7 +117,7 @@ async function loadSimulation(params:Params,pageSelection:boolean,expectedBindin
  }},preview);
  // No shared/global result cache. Receipt binds this authorized request and its exact public result.
  const model=read.economic??read.model;
- const resultIdentity=model?createHash('sha256').update(JSON.stringify([readReceipt,readEpoch,displayBinding,read.context,read.periods,read.personalHistory?.revision,model])).digest('hex'):undefined;
+ const resultIdentity=model?createHash('sha256').update(JSON.stringify([readReceipt,readEpoch,displayBinding,read.context,read.periods,read.personalHistory?.revision,read.scenario,model])).digest('hex'):undefined;
  // Only the selected page receives aggregates. API, home and server action
  // payloads retain their existing boundaries.
  const assetComparison=model && (read.state==='ready' || read.state==='partial') ? comparison : undefined;

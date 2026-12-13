@@ -57,7 +57,7 @@ export function historicalFxRatios(
   return { dates: matrix.requestedServiceDates, ratios, carried };
 }
 
-function summarize(
+export function summarizeAssetGrowth(
   metadata: Omit<SimulationAssetComparison, "values">,
   growthAt: (path: number, step: number, asset: number) => number,
 ): SimulationAssetComparison | undefined {
@@ -99,7 +99,7 @@ export function bootstrapAssetComparison(
       assets.some((row, index) => row.key !== instrumentKeys[index])) return;
   const aligned = fx && fx.dates.length === prepared.matrix.requestedServiceDates.length &&
     fx.dates.every((date, i) => date === prepared.matrix.requestedServiceDates[i]);
-  return summarize({ model: "bootstrap", executionId, pathCount, horizon, seed, assets, fx: aligned ? fx : undefined },
+  return summarizeAssetGrowth({ model: "bootstrap", executionId, pathCount, horizon, seed, assets, fx: aligned ? fx : undefined },
     (path, step, asset) => {
       const cell = paths[path]?.points[step]?.grossGrowthFactors[asset];
       return cell?.instrumentKey === assets[asset].key ? cell.value : NaN;
@@ -111,7 +111,7 @@ export function economicAssetComparison(result: ReadySimulationOwnerEconomicRese
   const assets = result.executionWeights.map(row => ({ key: row.instrumentKey, currency: row.currency }));
   if (assetGrowth.length !== pathCount * (horizon + 1) * assetKeys.length || assets.length !== assetKeys.length ||
       assets.some((row, index) => row.key !== assetKeys[index])) return;
-  return summarize({ model: "economic", executionId, pathCount, horizon, seed, assets },
+  return summarizeAssetGrowth({ model: "economic", executionId, pathCount, horizon, seed, assets },
     (path, step, asset) => assetGrowth[(path * (horizon + 1) + step) * assets.length + asset]);
 }
 

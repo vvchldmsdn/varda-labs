@@ -23,12 +23,12 @@ function vector(state: MacroState | null) {
   return values.every(Number.isFinite) ? values : null;
 }
 
-// A single cutoff state conditions all restarts. There is no simulated
-// policy-rate path. Fit scales only on the complete pre-return observations.
-function restartWeights(rows: number[][], current: number[]) {
-  const distance = new Float64Array(rows.length);
-  let dimensions = 0;
-  for (let k = 0; k < current.length; k++) {
+// Fit scales only once, on complete pre-return observations. The issued
+// forecast keeps a fixed target. Personal simulations can query this same
+// kernel at the evolving state without refitting the historical columns.
+function fitRestartWeights(rows: number[][]) {
+  const columns: { k: number; scale: number; scaled: number[]; sd: number }[] = [];
+  for (let k = 0; k < rows[0].length; k++) {
     const column = rows.map((row) => row[k]);
     if (column.every((x) => x === column[0])) continue;
     // Rescale before calculating variance to avoid squaring very large levels.
@@ -37,25 +37,35 @@ function restartWeights(rows: number[][], current: number[]) {
     const mean = scaled.reduce((sum, x) => sum + x, 0) / rows.length;
     const sd = Math.sqrt(scaled.reduce((sum, x) => sum + (x - mean) ** 2, 0) / rows.length);
     if (sd === 0) continue;
-    dimensions++;
-    for (let i = 0; i < rows.length; i++) {
-      distance[i] += Math.min(3, Math.abs(current[k] / scale - scaled[i]) / sd) ** 2;
-    }
+    columns.push({ k, scale, scaled, sd });
   }
-  if (distance.every((d) => d === distance[0])) return { cdf: null, effectiveCount: rows.length };
+  const distance = new Float64Array(rows.length);
+  return (current: readonly number[], cdf = new Float64Array(rows.length)) => {
+    distance.fill(0);
+    for (const { k, scale, scaled, sd } of columns) {
+      const value = current[k] / scale;
+      for (let i = 0; i < rows.length; i++) {
+        distance[i] += Math.min(3, Math.abs(value - scaled[i]) / sd) ** 2;
+      }
+    }
+    if (distance.every((d) => d === distance[0])) return { cdf: null, effectiveCount: rows.length };
 
-  const kernel = distance.map((d) => Math.exp((-0.5 * d) / dimensions));
-  const total = kernel.reduce((sum, weight) => sum + weight, 0);
-  let cumulative = 0;
-  let squares = 0;
-  const cdf = kernel.map((weight) => {
-    const probability = UNIFORM_SHARE / rows.length + ((1 - UNIFORM_SHARE) * weight) / total;
-    squares += probability ** 2;
-    cumulative += probability;
-    return cumulative;
-  });
-  cdf[cdf.length - 1] = 1;
-  return { cdf, effectiveCount: Math.min(rows.length, 1 / squares) };
+    let total = 0;
+    for (let i = 0; i < rows.length; i++) {
+      cdf[i] = Math.exp((-0.5 * distance[i]) / columns.length);
+      total += cdf[i];
+    }
+    let cumulative = 0;
+    let squares = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const probability = UNIFORM_SHARE / rows.length + ((1 - UNIFORM_SHARE) * cdf[i]) / total;
+      squares += probability ** 2;
+      cumulative += probability;
+      cdf[i] = cumulative;
+    }
+    cdf[cdf.length - 1] = 1;
+    return { cdf, effectiveCount: Math.min(rows.length, 1 / squares) };
+  };
 }
 
 function quantileIndex(cdf: Float64Array, u: number) {
@@ -98,6 +108,10 @@ export function conditionalPlan(input: {
 }
 
 export function assessStates(states: readonly (MacroState | null)[], current: MacroState | null) {
+  return prepareConditionalRestarts(states, current).assessment;
+}
+
+export function prepareConditionalRestarts(states: readonly (MacroState | null)[], current: MacroState | null) {
   if (!Array.isArray(states) || states.length !== TRAINING_ROWS)
     throw new RangeError("invalid_conditional_plan");
   const rows: number[][] = [];
@@ -114,7 +128,8 @@ export function assessStates(states: readonly (MacroState | null)[], current: Ma
     }
   }
   const observed = rows.length;
-  const weights = !invalid && target && observed >= MIN_OBSERVED ? restartWeights(rows, target) : null;
+  const fit = !invalid && target && observed >= MIN_OBSERVED ? fitRestartWeights(rows) : null;
+  const weights = fit && target ? fit(target) : null;
   const effectiveCount = weights?.effectiveCount ?? null;
   const reason = invalid
     ? "invalid_macro_state"
@@ -126,7 +141,17 @@ export function assessStates(states: readonly (MacroState | null)[], current: Ma
           ? "insufficient_macro_effective_count"
           : null;
 
-  return { starts, weights, observed, effectiveCount, reason };
+  const assessment = { starts, weights, observed, effectiveCount, reason };
+  const scratch = new Float64Array(observed);
+  function draw(state: MacroState, u: number) {
+    if (!fit || reason) throw new Error(reason ?? "invalid_macro_state");
+    const target = vector(state);
+    if (!target) throw new Error("invalid_macro_state");
+    const next = fit(target, scratch);
+    if (next.effectiveCount < MIN_EFFECTIVE) throw new Error("insufficient_macro_effective_count");
+    return starts[next.cdf ? quantileIndex(next.cdf, u) : Math.floor(u * observed)];
+  }
+  return { assessment, draw };
 }
 
 function samplePlan(

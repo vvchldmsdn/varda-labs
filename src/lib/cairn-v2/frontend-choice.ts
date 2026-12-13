@@ -83,6 +83,7 @@ export function resolveFrontendChoice(input: FrontendChoiceRequest): FrontendCho
     if (typeof context.horizon==='string') {oldQuery.set('horizon',context.horizon);betaQuery.set('horizon',context.horizon)}
     if (!copyDate(context.end,'end',oldQuery,betaQuery)) return unavailable('invalid','연구 기준일 형식이 올바르지 않습니다');
     const model = context.model ?? (input.current === 'beta' ? 'bootstrap' : 'economic');
+    if (model === 'policy' || model === 'adjusted') return unavailable('selection-required','새 모형은 베타 화면에서만 사용할 수 있습니다.');
     if (model !== 'bootstrap' && model !== 'economic') return unavailable('invalid','계산 모형을 하나만 선택해 주세요');
     if (input.current === 'beta' && context.marketSteps !== undefined && context.marketSteps !== '90')
       return unavailable('selection-required','기존 화면으로 전환하려면 시장 기간을 수익률 90개로 변경해 주세요.');

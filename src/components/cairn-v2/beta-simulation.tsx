@@ -40,6 +40,7 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
   const mobile = useV38Mobile();
   const selected = betaSimulationModel(context.model);
   const economic = selected === "economic";
+  const policy = selected === "policy", adjusted = selected === "adjusted";
   const [settingsOpen, setSettingsOpen] = useState((read.economic?.result.status ?? read.model?.execution.status) !== "ready");
   const [running, startRun] = useTransition();
   const key = simulationKey(context);
@@ -78,8 +79,8 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
     : read;
   const shell = blankDomainView(visible.state === "ready" || visible.state === "partial" ? visible.state : visible.state === "unauthorized" ? "unauthorized" : "loading", visible.message);
   shell.domain!.scopes = visible.scopes;
-  const fixed = selected === "bootstrap" ? simulationFixedValuation(visible) : null;
-  const hasPaths = economic ? visible.economic?.result.status === "ready" : selected === "bootstrap" && visible.model?.execution.status === "ready";
+  const fixed = selected && !economic ? simulationFixedValuation(visible) : null;
+  const hasPaths = economic ? visible.economic?.result.status === "ready" : !!selected && visible.model?.execution.status === "ready";
   const hasResult = hasPaths || fixed?.kind === "fixed-only";
   const blocker = visible.economicBlocker;
   const unsupported = blocker === "usd_economic_policy_unvalidated"
@@ -91,7 +92,7 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
     : blocker === "native_valuation_incomplete"
     ? t("계좌의 원화 평가 근거가 부족해 경제지표 경로를 계산할 수 없습니다.", "The account lacks the complete KRW valuation required for economic paths.")
     : t("계좌의 보유 종목이나 비중이 경제모형의 입력과 일치하지 않습니다.", "Account holdings or weights do not match the economic model inputs.");
-  const showRecovery = !hasResult && crudAvailable && !blocker && (!visible.economic || visible.economic.recoveryReasons.length > 0);
+  const showRecovery = !hasResult && crudAvailable && !visible.scenarioError && !blocker && (!visible.economic || visible.economic.recoveryReasons.length > 0);
 
   // A model or scope change starts a preview, never another storage request.
   // Keep unsubmitted settings separate from the applied query in both history entries.
@@ -99,7 +100,8 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
     const target = { ...next, run: undefined };
     if (!dirty || target.mode !== "domain" || target.scope !== context.scope) return setContext(target);
     const draft = { ...edited, key: simulationKey(target) };
-    if (target.marketSteps !== context.marketSteps) draft.marketSteps = String(target.marketSteps);
+    if (target.model === "policy" && target.marketSteps === "252") draft.marketSteps="252";
+    else if (target.marketSteps !== context.marketSteps) draft.marketSteps = String(target.marketSteps);
     setContext(target, { simulationDraft: JSON.stringify(draft) });
   }
 
@@ -114,12 +116,16 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
     <section className={styles.workspace} data-simulation-state={visible.state} data-simulation-model={selected} data-result-identity={visible.resultIdentity}><ResearchDock replayDisabled={dirty || !hasPaths}>
       <div className={styles.model}>
         <ChoiceGroup appearance="segmented" label={t("계산 모형", "Simulation model")} data-simulation-model-selector>
-          {(["bootstrap", "economic"] as const).map(model => <CairnButton variant="bare" type="button" key={model}
-            aria-pressed={selected === model} onClick={() => { if (model !== selected) preview({ ...context, model }); }}>
-            {model === "bootstrap" ? t("과거 수익률 경로", "Historical paths") : t("경제지표 경로", "Economic paths")}
+          {(["bootstrap", "economic", "adjusted", "policy"] as const).map(model => <CairnButton variant="bare" type="button" key={model}
+            aria-pressed={selected === model} onClick={() => { if (model !== selected) preview({ ...context, model, ...(model==="policy" && {marketSteps:"252"}) }); }}>
+            {model === "bootstrap" ? t("과거 수익률 경로", "Historical paths") : model==="economic" ? t("경제지표 경로", "Economic paths")
+              : model==="adjusted" ? t("변동성 조정", "Volatility adjusted") : t("정책금리 연동 · 252개", "Policy rates · 252")}
           </CairnButton>)}
         </ChoiceGroup>
-        <p className={styles.intro}>{economic
+        <p className={styles.intro}>{policy
+          ? t("연구용 · 한미 금리, 환율, 미국 물가와 산업생산이 함께 움직이는 경로", "Experimental · joint rates, FX, US inflation and production")
+          : adjusted ? t("연구용 · KRW · 평균 로그수익률은 절반으로, 변동성은 최근 흐름에 맞춰 조정", "Experimental · KRW · half the mean log return, scaled to recent volatility")
+          : economic
           ? t("경제모형 · 환율과 미국 금리 변화 반영 · KRW", "Economic model · FX and US yields · KRW")
           : selected ? t("과거 수익률을 다시 뽑아 만든 가상 경로 · KRW", "Resampled historical returns · KRW")
           : t("계산 모형을 하나 선택해 주세요.", "Select one simulation model.")}</p>
@@ -143,7 +149,7 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
         <CairnField>{t("과거 시장 입력 기간", "Market input period")}
           <CairnSelect disabled={visible.state === "loading"} name="marketSteps" value={marketSteps} onChange={event => setEdited({...edited, key, marketSteps:event.currentTarget.value})}>
             {SIMULATION_MARKET_PERIOD_POLICY.allowedSteps.map(steps => <option key={steps} value={steps}
-              disabled={economic && steps !== ECONOMIC_MARKET_STEPS && String(steps) !== marketSteps}>
+              disabled={(economic && steps !== ECONOMIC_MARKET_STEPS || policy && steps!==252) && String(steps) !== marketSteps}>
               {t(`수익률 ${steps}개`, `${steps} returns`)}{economic && steps !== ECONOMIC_MARKET_STEPS && t(" · 과거 경로 전용", " · Historical only")}
             </option>)}
           </CairnSelect>
@@ -157,17 +163,23 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
         </CairnField>
         {endField}
         {dirty && <p role="status">{t("새 조건을 적용하려면 다시 실행해 주세요.", "Run to apply the new settings.")}</p>}
-        <CairnButton variant="primary" type="submit" disabled={!selected || visible.state === "loading" || visible.state === "unauthorized" || (economic && (context.currency !== "KRW" || marketSteps !== String(ECONOMIC_MARKET_STEPS)))}>{running ? t("계산 중…", "Running…") : t("시뮬레이션 실행", "Run simulation")}</CairnButton>
+        <CairnButton variant="primary" type="submit" disabled={!selected || visible.state === "loading" || visible.state === "unauthorized" || (policy && (marketSteps!=="252" || context.currency!=="KRW")) || (economic && (context.currency !== "KRW" || marketSteps !== String(ECONOMIC_MARKET_STEPS)))}>{running ? t("계산 중…", "Running…") : t("시뮬레이션 실행", "Run simulation")}</CairnButton>
         {!hasResult && (mobile || !blocker) && !["idle","loading"].includes(visible.state) && <p role="alert">{blocker ? unsupported : visible.message}</p>}
-        <p id="simulation-condition-help">{economic
+        <p id="simulation-condition-help">{policy
+          ? t("원화 기준입니다. 과거 252개 구간 중 경제지표의 전후 변화가 확인되는 구간이 189개 이상 필요해요. 참고환율은 경제 상태에만 사용해요.", "KRW only. At least 189 of 252 transitions need complete data. Reference FX is used for state changes only.")
+          : economic
           ? t("개인 기록은 비교용입니다. 시장 수익률 90개 중 환율·금리와 겹치는 관측이 45개 이상 필요합니다. 기준일을 비우면 최근 공통 가격과 현재 경제 상태를 사용합니다.",
             "Personal records are for reference. At least 45 of 90 returns must align with FX and yields. Leave the date blank to use the latest common prices and current economic state.")
           : t("개인 기록은 비교용입니다. 시장 기준일을 비우면 최근 공통 자료를 사용해요. 기존 90개 모형은 최대 3일 전 저장 환율을 허용하고, 장기 모형은 해당 날짜의 환율을 요구해요. 수익률 252개는 약 1년치이며 실제 날짜는 휴장일에 따라 달라집니다.", "Personal records are for reference. Leave the market end date blank to use the latest common data. 252 returns span roughly a year, depending on trading holidays.")}</p>
       </CairnForm>
       </details></ResearchDisclosure>
       {dirty && hasResult && <p role="status" className={styles.previous}>{t("이전 조건의 결과입니다.", "Previous result.")} {recordLabel(applied.recordPeriod)} · {t("시장", "Market")} {applied.marketSteps} · {t("미래", "Future")} {applied.horizon} · {applied.end || t("최근 공통일", "Latest common date")}</p>}
-      {!economic && !hasResult && visible.periods && <SimulationPeriodSummary read={visible} />}
-      {blocker ? <div role="status" className={styles.blocked}>
+      {!economic && !hasResult && !visible.scenarioError?.startsWith("needs_") && visible.periods && <SimulationPeriodSummary read={visible} />}
+      {visible.scenarioError ? <div role="status" className={styles.blocked}><p>{visible.message}</p>
+        {visible.scenarioError==="needs_252" ? <CairnButton type="button" onClick={()=>preview({...context,marketSteps:"252"})}>{t("수익률 252개로 전환","Use 252 returns")}</CairnButton>
+          : visible.scenarioError==="needs_krw" ? <CairnButton type="button" onClick={()=>preview({...context,currency:"KRW"})}>{t("KRW로 전환","Switch to KRW")}</CairnButton>
+          : <CairnButton type="button" onClick={()=>preview({...context,model:"bootstrap"})}>{t("같은 기간 과거 수익률로 보기","Use historical paths for the same period")}</CairnButton>}
+        </div> : blocker ? <div role="status" className={styles.blocked}>
         <p>{unsupported}</p>
         {blocker === "usd_economic_policy_unvalidated" && <CairnButton type="button" onClick={() => preview({ ...context, currency: "KRW" })}>{t("KRW로 전환", "Switch to KRW")}</CairnButton>}
         {blocker === "economic_market_period" && <CairnButton type="button" onClick={() => preview({ ...context, marketSteps: String(ECONOMIC_MARKET_STEPS) })}>{t("수익률 90개로 전환", "Use 90 returns")}</CairnButton>}

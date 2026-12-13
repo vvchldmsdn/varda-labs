@@ -234,6 +234,7 @@ test("252-day paired scores, receipt frontier and immutable issuance stay separa
     JSON.stringify({ study: { blocked: 0 }, macro: { ...initial, blocked: 2, waiting: 3 } }),
   ]);
   const report = await loadReport(query);
+  assert.equal(report.portfolioTrials.filter(t=>t.pending==="2026-12-12").length,6);
   assert.equal(report.jobs[0].macroBlocked, 2);
   assert.equal(report.jobs[0].macroWaiting, 3);
   assert.equal(report.jobs[0].blocked, 0);
@@ -276,6 +277,19 @@ test("252-day paired scores, receipt frontier and immutable issuance stay separa
   assert.equal(scored.id, orig.id);
   assert.equal(scored.version, STATE_POLICY.version);
   assert.equal(scored.score.models.length, 3);
+  const afterReport=await loadReport(dueQuery);
+  assert.equal(afterReport.portfolioTrials.filter(t=>t.pending).length,4);
+  // A later issue without a matching candidate must not hide an older pending trial.
+  await query(`insert into cairn_forecast.runs(version,benchmark,kind,cutoff,horizon,alternate,manifest,snapshot)
+    select version,benchmark,kind,cutoff+7,horizon,alternate,manifest-'portfolioTrials',snapshot
+    from cairn_forecast.runs where kind='live' and horizon=63`);
+  const overlapping=await loadReport(dueQuery);
+  assert.deepEqual(overlapping.portfolioTrials.filter(t=>t.horizon===63).map(t=>t.pending),["2026-12-12","2026-12-12"]);
+  assert.deepEqual(scored.score.portfolioTrials.map(t=>t.version),["cairn_adjusted_blocks_v1","cairn_joint_policy_blocks_v1"]);
+  for(const trial of scored.score.portfolioTrials) {
+    assert.equal(trial.baselineCrps,scored.score.models.find(m=>m.model==="bootstrap").metrics.logCRPS);
+    assert.ok(Number.isFinite(trial.crps)&&Number.isFinite(trial.brier));
+  }
 });
 
 test("FRED timeouts do not exhaust Korean requests and a delayed recovery collects only the remaining series", async (t) => {

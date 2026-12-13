@@ -34,7 +34,7 @@ export function inspectSimulationStep(detail: SimulationPathDetail, step: number
   return {
     portfolioIndex: nav, valueKrw: krw(nav), returnPct: sinceStart(detail.portfolio, step),
     draw: detail.model === "bootstrap" ? detail.draws.find(draw => draw.step === step) : undefined,
-    factors: detail.model === "economic" ? detail.factors.map(factor => ({ ...factor, value: factor.values[step] })) : [],
+    factors: detail.factors.length ? detail.factors.map(factor => ({ ...factor, value: factor.values[step] })) : [],
     assets: detail.assets.map(asset => ({
       key: asset.key, label: asset.label, contribution: asset.values[step], startContribution: asset.values[0],
       valueKrw: krw(asset.values[step]), startValueKrw: krw(asset.values[0]),

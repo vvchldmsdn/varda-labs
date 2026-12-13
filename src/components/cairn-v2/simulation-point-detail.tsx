@@ -99,10 +99,10 @@ function SelectedPoint({ handle, notice, pathIndex, step, indexValue, reader, mo
           </details>)}
           {fixedHolding && <p>{fixedHolding.label} · {won(fixedHolding.valueKrw)} {t("고정 · 위 합계와 비중에서 제외", "fixed · outside the total and weights above")}</p>}
         </section>
-        {detail.model === "economic" && <section className={styles.environment}><h4>{t("경제 상태", "Economic state")}</h4>
+        {(detail.model === "economic" || point.factors.length>0) && <section className={styles.environment}><h4>{t("경제 상태", "Economic state")}</h4>
           {point.factors.length ? <><p>{step === 0 ? t("출발 시점의 관측값", "Starting observations") : t("선택한 경로의 모형 값", "Simulated values on this path")}</p><dl>
-            {point.factors.map(factor => <div key={factor.key}><dt>{factor.key === "us_10y_yield" ? t("미국 10년 국채 금리", "US 10-year Treasury yield") : factor.key === "us_10y2y_curve" ? t("미국 10년–2년 금리차", "US 10Y–2Y spread") : factor.label}</dt><dd>{formatNumber(factor.value)} <small>{factor.unit === "pp" ? t("%p", "pp") : factor.unit === "KRW / USD" ? t("원/달러", "KRW/USD") : factor.unit}</small></dd></div>)}
-          </dl></> : <p>{t("이 실행은 경제 상태를 제공하지 않아요.", "Economic states are unavailable for this run.")}</p>}
+            {point.factors.map(factor => <div key={factor.key}><dt>{factor.key==="usRate"?t("미국 목표금리 중간값","US target midpoint"):factor.key==="krRate"?t("한국 기준금리","BOK base rate"):factor.key==="fx"?t("참고 원·달러 환율","Reference USD/KRW"):factor.key==="inflation"?t("미국 소비자물가 전년비","US CPI YoY"):factor.key==="production"?t("미국 산업생산 전년비","US industrial production YoY"):factor.key === "us_10y_yield" ? t("미국 10년 국채 금리", "US 10-year Treasury yield") : factor.key === "us_10y2y_curve" ? t("미국 10년–2년 금리차", "US 10Y–2Y spread") : factor.label}</dt><dd>{formatNumber(factor.value)} <small>{factor.unit === "pp" ? t("%p", "pp") : factor.unit === "KRW / USD" ? t("원/달러", "KRW/USD") : factor.unit}</small></dd></div>)}
+          </dl>{detail.model==="bootstrap" && <p>{t("참고환율은 경제 상태를 나타냅니다. 종목 평가에는 추출된 날의 원화 환산 수익률을 사용합니다.", "Reference FX describes economic conditions. Asset returns already include their historical FX movement.")}</p>}</> : <p>{t("이 실행은 경제 상태를 제공하지 않아요.", "Economic states are unavailable for this run.")}</p>}
         </section>}
         <details className={styles.basis}><summary>{t("계산 기준", "Calculation basis")}</summary>
           {detail.model === "bootstrap" && <p>{t("추출한 과거 구간", "Historical draw")} · {point.draw ? `${point.draw.from} → ${point.draw.to} · ${point.draw.blockStart ? t("새 블록", "new block") : t("이어진 블록", "continuing block")}` : t("시작 시점에는 추출한 구간이 없어요.", "No interval was drawn at the starting step.")}</p>}

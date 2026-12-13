@@ -6,8 +6,8 @@ import {shiftRiskDate} from '../portfolio-risk-calendar';
 import {resolveSimulationOwnerExecutionEndSelection} from '../simulation-owner-research-execution';
 import {resolveSnapshotCycle} from '../snapshots/market-calendar';
 import type {getReadOnlyTenantSimulationOwnerResearch} from '../../db/queries/simulation-owner-research';
-export type SimulationRunOptions = Extract<Parameters<typeof getReadOnlyTenantSimulationOwnerResearch>[0], {serviceDate:string}> & {periods:SimulationPeriods};
-type RunResult = (SimulationResearchResult | { execution: null }) & {personalHistory:SimulationPersonalHistory|null};
+export type SimulationRunOptions = Extract<Parameters<typeof getReadOnlyTenantSimulationOwnerResearch>[0], {serviceDate:string}> & {periods:SimulationPeriods; scenario?:import('./portfolio-scenarios').PortfolioMode};
+type RunResult = (SimulationResearchResult | { execution: null }) & {personalHistory:SimulationPersonalHistory|null;scenario?:SimulationRead['scenario'];scenarioError?:SimulationRead['scenarioError']};
 type EconomicRun = Pick<SimulationRead, 'economic'|'economicBlocker'|'personalHistory'|'state'|'message'>;
 export type SimulationPorts=Pick<BetaReadPorts,'session'|'scopes'|'now'> & {
  research:(options:SimulationRunOptions)=>Promise<RunResult>;
@@ -17,7 +17,7 @@ export type SimulationPorts=Pick<BetaReadPorts,'session'|'scopes'|'now'> & {
 export async function readBetaSimulation(params:Record<string,string|string[]|undefined>,ports:SimulationPorts,preview=false):Promise<SimulationRead> {
  const context=domainContext(params),result=blankSimulation(context,'unavailable','현재 보유 연구 조회 실패 · 다른 읽기 화면은 독립적으로 유지됩니다');
  const selected=betaSimulationModel(params.model);
- if(!selected)return {...result,state:'invalid',message:'과거 수익률 경로와 경제지표 경로 중 하나를 선택해 주세요.'};
+ if(!selected)return {...result,state:'invalid',message:'계산 모형을 하나 선택해 주세요.'};
  const marketSteps=resolveSimulationMarketSteps(params.marketSteps);
  const recordPeriod=RECORD_PERIODS.find(period=>period===(params.recordPeriod??DEFAULT_RECORD_PERIOD));
  const {horizon}=resolveSimulationResearchHorizon(params.horizon);
@@ -41,10 +41,18 @@ export async function readBetaSimulation(params:Record<string,string|string[]|un
    if(!ports.economic)return result;
    return {...result,...await ports.economic(options)};
   }
-  const research=await ports.research(options);
+  const scenario=selected==='policy'||selected==='adjusted'?selected:undefined;
+  if(scenario==='policy'&&context.currency!=='KRW')return {...result,state:'unsupported',scenarioError:'needs_krw',message:'정책금리 경로는 원화 기준으로 계산합니다.'};
+  if(scenario==='policy'&&marketSteps!==252)return {...result,state:'unsupported',scenarioError:'needs_252',message:'정책금리 경로는 시장 수익률 252개가 필요합니다.'};
+  const research=await ports.research(scenario?{...options,scenario}:options);
   result.personalHistory=research.personalHistory;
+  if(scenario&& (research.scenarioError||research.execution?.status==='ready'&&research.scenario?.mode!==scenario)){
+   const scenarioError=research.scenarioError??'unavailable';
+   return {...result,scenarioError,message:scenarioError==='macro'?'기준일의 경제지표 또는 함께 관측된 구간이 부족합니다.':'선택한 모형을 계산할 수 없습니다.'};
+  }
   if(!research.execution)return result;
-  const model=adaptOwnerResearch(research);return {...result,...ownerSimulationState(model),model};
+  if(scenario)result.scenario=research.scenario;
+  const model=adaptOwnerResearch(research,result.scenario);return {...result,...ownerSimulationState(model),model};
  }catch(error){
   if(error instanceof Error && error.message==='lab_revision_changed') return {...result,message:'원장이 변경되어 다시 계산해야 합니다.'};
   return result;

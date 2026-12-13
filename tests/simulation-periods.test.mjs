@@ -196,7 +196,73 @@ test("beta model controls switch either way without replaying a run or showing t
   assert.ok(!screen().some(node=>node.props["data-result-identity"]==="old"));
   button("과거 수익률 경로").onClick();
   assert.deepEqual(context,{...previous,run:undefined});
+  button("변동성 조정").onClick();
+  assert.equal(context.model,"adjusted");
+  button("정책금리 연동 · 252개").onClick();
+  assert.deepEqual(context,{...previous,model:"policy",marketSteps:"252",run:undefined});
 });
+
+async function checkPortfolioVariants(captured) {
+  const { inspectSimulationStep } = await import("../src/lib/simulation-point-inspection.ts");
+  const { compareSimulationAssets } = await import("../src/lib/cairn-v2/simulation-asset-comparison.ts");
+  const axis = captured.preparedPaths.matrix.requestedServiceDates;
+  const levels = axis.map((_, i) => ({ usRate: 4 + Math.floor(i / 70) / 4,
+    krRate: 3, fx: 1300 + i, inflation: 2.1, production: Math.sin(i/40) }));
+  const features = { axis, states: levels.slice(0,-1), current: levels.at(-1), currentDates:Array(5).fill(axis.at(-2)) };
+  let reads=0, changed=false, missing=false, allowed=true;
+  const [server]=await importWithPorts(["src/lib/cairn-v2/server-simulation.ts"],{
+    "@/lib/auth/current-tenant-context":{ resolveCurrentTenantContext: auth.session },
+    "@/db/queries/portfolio-analysis-scopes":{ getReadOnlyTenantPortfolioAnalysisScopeContext: async()=>allowed?auth.scopes():{state:"ready",catalog:{scopes:[]},resolution:{state:"denied"}} },
+    "@/lib/cairn-v2/display-session":{ displayBindingForScopes:()=> "binding" },
+    "@/lib/cairn-v2/simulation-shared-research":{getReadOnlyBetaTenantSimulationResearch:async options=>{
+      assert.equal(options.scope,scope);
+      return {...captured,verifyAfterStorage: async()=>{ if(changed) throw Error("lab_revision_changed"); }};
+    }},
+    "@/lib/cairn-v2/server-portfolio-scenarios":{readScenarioFactors:async()=>{reads++;return missing?{...features,current:null}:features;}},
+    "@/lib/simulation-execution-availability":{sharedExecutionOwnerEnabled:()=>true},
+    "@/lib/server/simulation-path-details":{registerTenantSimulationPath:()=>assert.fail("writes forbidden")},
+  });
+  const run = (model, overrides={})=>server.getBetaSimulationPage({...args,currency:"KRW",model,...overrides});
+  assert.equal((await run("policy",{marketSteps:"90"})).read.scenarioError,"needs_252");
+  assert.equal((await run("policy",{currency:"USD"})).read.scenarioError,"needs_krw");
+  assert.equal((await run(["adjusted","policy"])).read.state,"invalid");
+  allowed=false;
+  assert.equal((await run("policy")).read.state,"unauthorized");
+  allowed=true;
+  for (const mode of ["adjusted","policy"]) {
+    const {read,selection}=await run(mode);
+    assert.equal(read.state,"ready",read.message);
+    assert.equal(read.scenario.mode,mode);
+    assert.equal(read.scenario.reference.median,captured.execution.terminal.p50ReturnPct);
+    assert.equal(read.model.pathDetail,undefined);
+    assert.ok(selection.packed.length<600000);
+    assert.ok(!JSON.stringify(read).includes(selection.packed));
+    const values=read.model.execution.displayPaths.values;
+    for (const path of [0,491,999]){
+      const line=values.slice(path*64,path*64+64);
+      const detail=projectBootstrapSelection(selection.packed,read.readReceipt,path,line);
+      assert.equal(detail.modelVersion,read.scenario.version);
+      assert.equal(detail.runEvidence.revision,"rev-1");
+      const point=inspectSimulationStep(detail,17,130000);
+      assert.equal(point.factors.length,mode==="policy"?5:0);
+      const [asset]=compareSimulationAssets(read.assetComparison,detail,17);
+      assert.equal(asset.pathCount,1000);
+      assert.equal(asset.fxReturnPct===null,mode==="adjusted");
+      assert.ok(Math.abs(detail.portfolio[17]-line[17])<0.0001);
+      assert.equal(projectBootstrapSelection(selection.packed,read.readReceipt,path,[101,...line.slice(1)]),null);
+    }
+  }
+  assert.equal(reads,1);
+  missing=true;
+  const blocked=await run("policy");
+  assert.equal(blocked.read.scenarioError,"macro");
+  assert.equal(blocked.read.model,null);
+  assert.equal(blocked.selection,undefined);
+  changed=true;
+  const stale=await run("adjusted");
+  assert.equal(stale.read.model,null);
+  assert.equal(stale.selection,undefined);
+}
 
 test("PGlite adjusted history, independent user records, exact engine rows and retained path evidence agree",async()=>{
   const pg=new PGlite();
@@ -251,6 +317,7 @@ test("PGlite adjusted history, independent user records, exact engine rows and r
     assert.equal(first.model.execution.policy.sourceReturnStepCount,252);
     assert.equal(first.model.pricePolicy.returnStepCount,252);
     assert.equal(captured.preparedPaths.matrix.matrix.length,252);
+    await checkPortfolioVariants(captured);
     const last=captured.preparedPaths.matrix.matrix.at(-1).cells[0];
     const fx=day=>1300+(Date.parse(day)-Date.parse("2024-01-01"))/86400000;
     const expectedKrw=(100+dates.length%20)*fx("2026-12-11")/((100+(dates.length-1)%20)*fx("2026-12-10"))-1;

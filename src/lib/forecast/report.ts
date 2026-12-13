@@ -8,6 +8,7 @@ import {
 import { MACRO_CATALOG, shiftDay } from "./macro-catalog.ts";
 import type { ResearchQuery } from "./series.ts";
 import { BENCHMARK, RETRO_END } from "./study.ts";
+import { portfolioVersions } from "../cairn-v2/portfolio-scenarios.ts";
 import { STATE_POLICY } from "./state-input.ts";
 
 const SAMPLE = 32;
@@ -62,11 +63,16 @@ group by kind,horizon`;
 // transfer the encoded paths, portfolio holdings or model input manifests.
 const pendingSql = `
 with latest as (
-  select distinct on (horizon) horizon, cutoff, snapshot from cairn_forecast.runs
+  select distinct on (horizon) horizon, cutoff, snapshot,
+    (max(cutoff) filter(where manifest#>>'{portfolioTrials,trials,0,version}'=$4
+      and manifest#>'{portfolioTrials,trials,0}' ? 'logs') over(partition by horizon))::text adj,
+    (max(cutoff) filter(where manifest#>>'{portfolioTrials,trials,1,version}'=$5
+      and manifest#>'{portfolioTrials,trials,1}' ? 'logs') over(partition by horizon))::text joint
+  from cairn_forecast.runs
   where version=$1 and benchmark=$2 and kind='live' and not alternate and scored_at is null
   order by horizon,cutoff desc
 )
-select horizon, cutoff::text, m->>'medianPct' median, m->>'lossProbability' loss,
+select horizon, cutoff::text, adj, joint, m->>'medianPct' median, m->>'lossProbability' loss,
   snapshot->>'effectiveCount' effective, snapshot#>>'{bindings,0,alignedObservationCount}' observed,
   snapshot->'current' current_state, snapshot->'currentDates' dates,
   band->>'lowerPct' low, band->>'upperPct' high
@@ -231,10 +237,15 @@ export async function loadReport(query: ResearchQuery) {
       query(coverageSql, [MACRO_CATALOG.map((item) => item.key)]),
       query(jobsSql, []),
       query(countsSql, binding),
-      query(pendingSql, [...binding, "bootstrap"]),
+      query(pendingSql, [...binding, "bootstrap", null, null]),
       query(scoresSql, [...binding, SAMPLE]),
       query(countsSql, macroBinding),
-      query(pendingSql, [...macroBinding, "policy_state"]),
+      query(pendingSql, [
+        ...macroBinding,
+        "policy_state",
+        portfolioVersions.adjusted,
+        portfolioVersions.policy,
+      ]),
       query(scoresSql, [...macroBinding, SAMPLE]),
     ],
   );
@@ -290,6 +301,50 @@ export async function loadReport(query: ResearchQuery) {
       macroWaiting: number(job.macro_waiting),
       macroBlocked: number(job.macro_blocked),
     })),
+    portfolioTrials: FORECAST_HORIZONS.flatMap((horizon) => {
+      const pending = macroPending.find((r) => r.horizon === horizon);
+      return (["adjusted", "policy"] as const).map((mode) => {
+        const version = portfolioVersions[mode];
+        const scores = macroScored.flatMap((row) => {
+          if (row.kind !== "live" || row.horizon !== horizon || !isBound(row.score, row, "primary", true))
+            return [];
+          const trials = (row.score as ForecastScore & { portfolioTrials?: Row[] }).portfolioTrials;
+          if (!Array.isArray(trials)) return [];
+          const t = trials.find((x) => x?.version === version);
+          const base = row.score.models.find((m) => m.model === "bootstrap")?.metrics;
+          if (
+            !base ||
+            !t ||
+            t.cutoff !== row.cutoff ||
+            t.horizon !== horizon ||
+            t.steps !== 252 ||
+            t.seedMode !== "primary" ||
+            t.baselineCrps !== base.logCRPS ||
+            t.baselineBrier !== base.lossBrier ||
+            typeof t.crps !== "number" ||
+            !Number.isFinite(t.crps) ||
+            t.crps < 0 ||
+            typeof t.brier !== "number" ||
+            !Number.isFinite(t.brier) ||
+            t.brier < 0 ||
+            t.brier > 1
+          )
+            return [];
+          return [{ crps: t.crps - base.logCRPS, brier: t.brier - base.lossBrier }];
+        });
+        const mean = (key: "crps" | "brier") =>
+          scores.length ? scores.reduce((a, t) => a + t[key], 0) / scores.length : null;
+        return {
+          mode,
+          horizon,
+          version,
+          pending: date(pending?.[mode === "adjusted" ? "adj" : "joint"]),
+          count: scores.length,
+          crps: mean("crps"),
+          brier: mean("brier"),
+        };
+      });
+    }),
     macroVersion: STATE_POLICY.version,
     macroGroups: kinds.flatMap((kind) =>
       FORECAST_HORIZONS.map((horizon) => {

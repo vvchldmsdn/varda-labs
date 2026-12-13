@@ -13,6 +13,7 @@ import {
   type ForecastHorizon,
   type ForecastSnapshot,
 } from "./engine.ts";
+import { freezePortfolioTrials, scorePortfolioTrials } from "./scenario-validation.ts";
 import { assessStates } from "./conditional.ts";
 import { held, type Lease, type ResearchQuery } from "./series.ts";
 import {
@@ -25,6 +26,8 @@ import {
 
 export const BENCHMARK = "kr_us_50_v1";
 export const RETRO_END = "2026-12-12";
+const PAIRS_PER_HORIZON = 2;
+const CANDIDATES_PER_HORIZON = PAIRS_PER_HORIZON + 3;
 const basket = [
   { market: "korea", ticker: "069500", currency: "KRW", instrumentKey: "korea|KRW|069500" },
   { market: "us", ticker: "VOO", currency: "USD", instrumentKey: "us|USD|VOO" },
@@ -49,10 +52,71 @@ export function historicalWindows(
   h: ForecastHorizon,
   trainingSteps: number = FORECAST_POLICY.trainingSteps,
 ) {
-  const windows: Window[] = [];
+  const windows: Required<Window>[] = [];
   for (let i = axis.lastIndexOf(RETRO_END); i >= h + trainingSteps; i -= h)
     windows.push({ cutoff: axis[i - h], end: axis[i], horizon: h });
   return windows;
+}
+
+export async function researchPriceSource(query: ResearchQuery) {
+  const [source] = await query(
+    "select to_regclass('cairn_market.simulation_prices') is not null as installed",
+    [],
+  );
+  return source?.installed ? "cairn_market.simulation_prices" : "asset_price_snapshots";
+}
+
+// A union of bounded date ranges, not a join: overlapping windows must never
+// multiply price, FX or factor observations. Only fixed column names enter SQL.
+export async function readResearchBatch(
+  query: ResearchQuery,
+  prices: string,
+  ranges: readonly { start: string; end: string }[],
+  includeFactors: boolean,
+) {
+  if (!ranges.length || ranges.length > CANDIDATES_PER_HORIZON * FORECAST_HORIZONS.length)
+    throw Error("invalid_research_ranges");
+  const range = ranges.flatMap(({ start, end }) => [shift(start, -10), shift(end, -1)]);
+  const within = (column: "date" | "release_date") =>
+    "(" +
+    ranges.map((_, i) => `${column} between $${i * 2 + 1}::date and $${i * 2 + 2}::date`).join(" or ") +
+    ")";
+  // Only these public instruments. No personal positions, portfolio or cash data.
+  if (prices !== "cairn_market.simulation_prices" && prices !== "asset_price_snapshots")
+    throw Error("invalid_price_relation");
+  const [priceRows, fxRows, factors] = await Promise.all([
+    query(
+      `select market,ticker,currency,date::text "priceDate",close_price::text "closePrice",
+      adjusted_close_price::text "adjustedClosePrice",adjusted_close_basis "adjustedCloseBasis",
+      adjusted_close_provider "adjustedCloseProvider",adjusted_close_source "adjustedCloseSource",
+      adjusted_close_fetched_at::text "adjustedCloseFetchedAt",source,provider_symbol "providerSymbol",
+      provider_exchange "providerExchange",fetched_at::text "fetchedAt"
+      from ${prices} where not is_sample and (market,currency,ticker) in (('korea','KRW','069500'),('us','USD','VOO'))
+      and ${within("date")} order by date,market`,
+      range,
+    ),
+    query(
+      `select date::text "rateDate",usdkrw::text "usdKrw",lower(trim(status)) status
+      from fx_rates where not is_sample and lower(trim(status))='ok' and ${within("date")} order by date`,
+      range,
+    ),
+    includeFactors === true
+      ? query(
+          `select factor_key "factorKey",date::text "factorDate",release_date::text "releaseDate",
+      period_end_date::text "periodEndDate",value::text,volatility_20d_pct::text "volatility20dPct",source,
+      source_series_id "sourceSeriesId",observed_at "observedAt"
+      from global_market_factors where not is_sample and not is_preliminary and observed_at<=now()
+      and factor_key in ('usdkrw','us_10y_yield','us_10y2y_curve')
+      and ${within("release_date")} order by factor_key,release_date,date`,
+          range,
+        )
+      : [],
+  ]);
+  return {
+    priceRows: priceRows as unknown as Raw["priceRows"],
+    fxRows: fxRows as unknown as Raw["fxRows"],
+    factors: factors as Factors,
+  };
 }
 
 export async function loadResearchWindow(
@@ -65,40 +129,23 @@ export async function loadResearchWindow(
 ) {
   const start = axis[axis.indexOf(cutoff) - steps];
   if (!start) return null;
-  const from = shift(start, -10),
-    to = shift(cutoff, -1);
-  const range = [from, to];
-  // Only these public instruments. No personal positions, portfolio or cash data.
-  if (prices !== "cairn_market.simulation_prices" && prices !== "asset_price_snapshots")
-    throw Error("invalid_price_relation");
-  const [priceRows, fxRows, factors] = await Promise.all([
-    query(
-      `select market,ticker,currency,date::text "priceDate",close_price::text "closePrice",
-      adjusted_close_price::text "adjustedClosePrice",adjusted_close_basis "adjustedCloseBasis",
-      adjusted_close_provider "adjustedCloseProvider",adjusted_close_source "adjustedCloseSource",
-      adjusted_close_fetched_at::text "adjustedCloseFetchedAt",source,provider_symbol "providerSymbol",
-      provider_exchange "providerExchange",fetched_at::text "fetchedAt"
-      from ${prices} where not is_sample and (market,currency,ticker) in (('korea','KRW','069500'),('us','USD','VOO'))
-      and date between $1::date and $2::date order by date,market`,
-      range,
-    ),
-    query(
-      `select date::text "rateDate",usdkrw::text "usdKrw",lower(trim(status)) status
-      from fx_rates where not is_sample and lower(trim(status))='ok' and date between $1::date and $2::date order by date`,
-      range,
-    ),
-    includeFactors === true
-      ? query(
-          `select factor_key "factorKey",date::text "factorDate",release_date::text "releaseDate",
-      period_end_date::text "periodEndDate",value::text,volatility_20d_pct::text "volatility20dPct",source,
-      source_series_id "sourceSeriesId",observed_at "observedAt"
-      from global_market_factors where not is_sample and not is_preliminary and observed_at<=now()
-      and factor_key in ('usdkrw','us_10y_yield','us_10y2y_curve')
-      and release_date between $1::date and $2::date order by factor_key,release_date,date`,
-          range,
-        )
-      : [],
-  ]);
+  const rows = await readResearchBatch(query, prices, [{ start, end: cutoff }], includeFactors === true);
+  return researchWindow(rows, axis, cutoff, steps, includeFactors);
+}
+
+export function researchWindow(
+  rows: Awaited<ReturnType<typeof readResearchBatch>>,
+  axis: readonly string[],
+  cutoff: string,
+  steps: number,
+  includeFactors: boolean | "macro",
+) {
+  const start = axis[axis.indexOf(cutoff) - steps];
+  if (!start) return null;
+  const from = shift(start, -10);
+  // Recreate the exact date predicates of a single-window query before
+  // admission. Later observations and neighboring gaps cannot affect it.
+  const inRange = (date: string) => date >= from && date < cutoff;
   const source: Raw = {
     instruments,
     requireAdjusted: true,
@@ -106,9 +153,10 @@ export async function loadResearchWindow(
     returnStepCount: steps,
     requestedEndServiceDate: cutoff,
     sourceDateFrom: from,
-    priceRows: priceRows as unknown as Raw["priceRows"],
-    fxRows: fxRows as unknown as Raw["fxRows"],
+    priceRows: rows.priceRows.filter((row) => inRange(row.priceDate)),
+    fxRows: rows.fxRows.filter((row) => inRange(row.rateDate)),
   };
+  if (!source.priceRows.length || !source.fxRows.length) return null;
   const { matrix, status } = buildPrivateOwnerRawHistory(source);
   if (
     status !== "ready" ||
@@ -130,10 +178,11 @@ export async function loadResearchWindow(
     )
   )
     return null;
-  return { matrix, factorRows: factors as Factors };
+  const factorRows = includeFactors === true ? rows.factors.filter((row) => inRange(row.releaseDate)) : [];
+  return { matrix, factorRows };
 }
 
-function artifact(
+export function researchArtifact(
   input: NonNullable<Awaited<ReturnType<typeof loadResearchWindow>>>,
   horizon: ForecastHorizon,
   alternateSeed: boolean,
@@ -171,11 +220,13 @@ async function publish(
 ) {
   const kind = after ? "retro" : "live";
   const rows = (after ? [false, true] : [false]).map((alternate) => {
-    const snapshot = artifact(training, window.horizon, alternate, features);
+    const snapshot = researchArtifact(training, window.horizon, alternate, features);
     const score = after ? scoreForecast(snapshot, after.matrix, window.horizon) : null;
     return { alternate, snapshot, score };
   });
   const manifest = {
+    ...(!after &&
+      features && { portfolioTrials: freezePortfolioTrials(rows[0].snapshot, training.matrix, features) }),
     policy: features
       ? {
           ...STATE_POLICY,
@@ -236,7 +287,8 @@ export async function runStudy(
   const binding = [policy.version, BENCHMARK];
   const result = {
     issued: 0,
-    liveBlocked:0,liveIssueCount:0,
+    liveBlocked: 0,
+    liveIssueCount: 0,
     scored: 0,
     retrospective: 0,
     blocked: 0,
@@ -249,11 +301,7 @@ export async function runStudy(
   }
   const axis = researchAxis(lease.day);
   if (!axis.length) throw Error("calendar_unavailable");
-  const companions = await query(
-    "select to_regclass('cairn_market.simulation_prices') is not null as installed",
-    [],
-  );
-  const prices = companions[0]?.installed ? "cairn_market.simulation_prices" : "asset_price_snapshots";
+  const prices = await researchPriceSource(query);
   const existing = await query(
     `select kind,cutoff::text,horizon,scored_at is null as pending
     from cairn_forecast.runs where version=$1 and benchmark=$2 and not alternate order by cutoff`,
@@ -330,8 +378,8 @@ export async function runStudy(
       }
     }
   }
-  result.liveBlocked=result.blocked;
-  result.liveIssueCount=result.issues.length;
+  result.liveBlocked = result.blocked;
+  result.liveIssueCount = result.issues.length;
   if (issueOnly) return result;
   // Inspect due work in a rotating batch. A permanent hole must not starve newer outcomes.
   const due = existing
@@ -365,7 +413,7 @@ export async function runStudy(
       continue;
     }
     const [record] = await query(
-      `select snapshot from cairn_forecast.runs where version=$1 and benchmark=$2 and
+      `select snapshot,manifest->'portfolioTrials' trials from cairn_forecast.runs where version=$1 and benchmark=$2 and
       kind='live' and cutoff=$3::date and horizon=$4 and not alternate and score is null`,
       [...binding, cutoff, h],
     );
@@ -373,7 +421,10 @@ export async function runStudy(
     const snapshot = record.snapshot as ForecastSnapshot;
     if (snapshot.version !== policy.version || snapshot.cutoff !== cutoff || snapshot.seedMode !== "primary")
       throw Error("forecast_snapshot_mismatch");
-    const score = scoreForecast(snapshot, outcome.matrix, h);
+    const baseScore = scoreForecast(snapshot, outcome.matrix, h);
+    const score = record.trials
+      ? { ...baseScore, portfolioTrials: scorePortfolioTrials(record.trials, baseScore) }
+      : baseScore;
     const saved = await query(
       `update cairn_forecast.runs set score=$7::jsonb,scored_at=clock_timestamp(),
       outcome_end=$8::date,outcome_hash=$9 where ${held} and version=$3 and benchmark=$4 and kind='live'
@@ -389,19 +440,42 @@ export async function runStudy(
     [lease.day, observations ? "macro" : "study"],
   );
   const cooling = new Set(recent.flatMap((r) => (Array.isArray(r.issues) ? r.issues : [])));
-  for (const horizon of FORECAST_HORIZONS) {
-    const pending = historicalWindows(axis, horizon, policy.trainingSteps).filter(
+  const batches = FORECAST_HORIZONS.map((horizon) => {
+    const all = historicalWindows(axis, horizon, policy.trainingSteps);
+    const pending = all.filter(
       (w) =>
         !done.has(key("retro", w.cutoff, horizon)) &&
         !cooling.has("retro_training_missing_" + w.cutoff + ":" + horizon) &&
         !cooling.has("retro_outcome_missing_" + w.cutoff + ":" + horizon) &&
         !cooling.has("macro_window_" + w.cutoff + ":" + horizon),
     );
-    if (!pending.length) continue;
-    // Retry the most recent window, and rotate older holes independently.
-    const windows = [pending[0]];
-    if (pending.length > 1) windows.push(pending[1 + (ordinal % (pending.length - 1))]);
-    for (const w of windows) {
+    if (pending.length <= 1) return pending;
+    // Rotate on the fixed calendar, never on a shrinking queue. Try up to
+    // three substitutes for gaps while keeping the two-pair publication cap.
+    const offset = ordinal % all.length;
+    const rotating = pending.find((w) => w !== pending[0] && w.cutoff <= all[offset].cutoff) ?? pending[1];
+    return [pending[0], rotating, ...pending.slice(1).filter((w) => w !== rotating)].slice(
+      0,
+      CANDIDATES_PER_HORIZON,
+    );
+  });
+  const ranges = batches.flat().map(({ cutoff, end }) => ({
+    start: axis[axis.indexOf(cutoff) - policy.trainingSteps],
+    end,
+  }));
+  let batch: Awaited<ReturnType<typeof readResearchBatch>> | undefined;
+  for (const windows of batches) {
+    let pairs = 0;
+    for (const [index, w] of windows.entries()) {
+      if (pairs >= PAIRS_PER_HORIZON) break;
+      // A source missing from the whole batch cannot support a substitute.
+      // Keep the two regular diagnostics without cooling unexamined origins.
+      if (
+        index >= PAIRS_PER_HORIZON &&
+        (observations?.length === 0 || (batch && (!batch.priceRows.length || !batch.fxRows.length)))
+      )
+        break;
+      const { horizon } = w;
       if (!budget()) {
         issue("deadline");
         break;
@@ -412,19 +486,19 @@ export async function runStudy(
         issue("macro_window_" + w.cutoff + ":" + horizon);
         continue;
       }
-      const input = await loadResearchWindow(
-        query,
-        prices,
+      batch ??= await readResearchBatch(query, prices, ranges, !observations);
+      if (!budget()) {
+        issue("deadline");
+        break;
+      }
+      const input = researchWindow(
+        batch,
         axis,
         w.cutoff,
         policy.trainingSteps,
         observations ? "macro" : true,
       );
-      if (!budget()) {
-        issue("deadline");
-        break;
-      }
-      const outcome = input && (await loadResearchWindow(query, prices, axis, w.end!, horizon, false));
+      const outcome = input && researchWindow(batch, axis, w.end, horizon, false);
       if (!budget()) {
         issue("deadline");
         break;
@@ -435,6 +509,7 @@ export async function runStudy(
         continue;
       }
       const saved = await publish(query, lease, w, prices, input, outcome, features);
+      pairs++;
       result.retrospective += saved.count;
       trackEconomic(saved.economicReason);
     }

@@ -12,6 +12,7 @@ import { isRiskDate } from "../portfolio-risk-calendar.ts";
 import type { SimulationReturnMatrixResult } from "../simulation-return-matrix-types.ts";
 import { scoreDistribution, summarizeForecastScores } from "./engine-scoring.ts";
 import { conditionalPlan } from "./conditional.ts";
+import { candidateGrowth, variance, PORTFOLIO_ADJUSTMENT } from "./portfolio-growth.ts";
 import { STATE_POLICY, type StateInput } from "./state-input.ts";
 
 export { summarizeForecastScores };
@@ -27,8 +28,7 @@ export const FORECAST_POLICY = Object.freeze({
   economicVersion: economic.modelPolicyVersion,
   pathCount: bootstrap.pathCount,
   expectedBlockLength: bootstrap.expectedBlockLength,
-  meanRetention: 0.5,
-  ewmaDecay: 0.94,
+  ...PORTFOLIO_ADJUSTMENT,
   jointDownside: "at_least_two_terminal_krw_returns_at_or_below_minus_5_pct",
   drawdownDuration: "longest_consecutive_steps_strictly_below_running_high",
   alternateSeedMask: 0x9e3779b9,
@@ -42,7 +42,7 @@ type ForecastInput = Pick<SimulationOwnerEconomicResearchInput, "account" | "wei
   alternateSeed?: boolean;
 };
 
-function portfolioHash(policy: string, weights: readonly ForecastWeight[]) {
+export function portfolioHash(policy: string, weights: readonly ForecastWeight[]) {
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -53,7 +53,7 @@ function portfolioHash(policy: string, weights: readonly ForecastWeight[]) {
     .digest("hex");
 }
 
-function admit(matrix: SimulationReturnMatrixResult, weights: readonly ForecastWeight[], steps: number) {
+export function admit(matrix: SimulationReturnMatrixResult, weights: readonly ForecastWeight[], steps: number) {
   const { canonical } = validateAndHashReadyReturnMatrix(matrix);
   if (
     !canonical ||
@@ -92,15 +92,6 @@ function admit(matrix: SimulationReturnMatrixResult, weights: readonly ForecastW
   return canonical.inputMatrixHash;
 }
 
-function mean(values: readonly number[]) {
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
-}
-
-function variance(values: readonly number[]) {
-  const center = mean(values);
-  return mean(values.map((value) => (value - center) ** 2));
-}
-
 // Both classifiers use only the training basket. The comparison window ends
 // before the latest 21 steps, so a future crash cannot label its own forecast.
 function classify(matrix: SimulationReturnMatrixResult, weights: readonly ForecastWeight[]) {
@@ -117,38 +108,6 @@ function classify(matrix: SimulationReturnMatrixResult, weights: readonly Foreca
   const volatility =
     variance(daily.slice(-21)) > variance(daily.slice(0, -21)) ? "higher_vol" : "lower_or_equal_vol";
   return `${trend}_${volatility}` as const;
-}
-
-// Filter each column with lagged EWMA scale. Recenter and normalize the
-// innovations before applying the cutoff scale, preserving the fitted log
-// drift in the volatility-only arm. Draw indices stay joint across assets.
-function candidateGrowth(matrix: SimulationReturnMatrixResult) {
-  const { ewmaDecay, meanRetention } = FORECAST_POLICY;
-  const columns = matrix.instruments.map((_, asset) => {
-    const logs = matrix.matrix.map((row) => Math.log1p(row.cells[asset].value!));
-    const drift = mean(logs);
-    let scale2 = variance(logs);
-    const shocks = logs.map((value) => {
-      const residual = value - drift;
-      const z = scale2 > 0 ? residual / Math.sqrt(scale2) : 0;
-      scale2 = ewmaDecay * scale2 + (1 - ewmaDecay) * residual ** 2;
-      return z;
-    });
-    const center = mean(shocks);
-    const shockVariance = variance(shocks);
-    const scale = shockVariance > 0 ? Math.sqrt(scale2 / shockVariance) : 0;
-    return { drift, innovations: shocks.map((z) => (z - center) * scale) };
-  });
-  return {
-    bootstrap: matrix.matrix.map((row) => row.cells.map((cell) => 1 + cell.value!)),
-    mean_shrink: matrix.matrix.map((row) =>
-      row.cells.map((cell, i) => (1 + cell.value!) * Math.exp((meanRetention - 1) * columns[i].drift)),
-    ),
-    filtered: matrix.matrix.map((_, t) => columns.map((c) => Math.exp(c.drift + c.innovations[t]))),
-    combined: matrix.matrix.map((_, t) =>
-      columns.map((c) => Math.exp(meanRetention * c.drift + c.innovations[t])),
-    ),
-  };
 }
 
 function quantile(sorted: readonly number[], p: number) {
