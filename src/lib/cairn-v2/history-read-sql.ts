@@ -1,3 +1,4 @@
+import { holdingsCutoffAppliesSql } from "../snapshots/holdings-revision-policy.ts";
 import "server-only";
 
 // Limited read-only port of the verified deployment source copy; no writer imports.
@@ -10,7 +11,7 @@ export function holdingsRevisionInvalidSql(alias: string, revision = "revision")
   return `${alias}.source='varda_manual_daily_snapshot'
     and ${revision}.canonical_owner_user_id=${alias}.canonical_owner_user_id
     and (${revision}.account_id=${alias}.account_id or ${alias}.account='all')
-    and ${revision}.affected_at <= coalesce(${alias}.cycle_end_at,(${alias}.snapshot_date::timestamp AT TIME ZONE 'Asia/Seoul')+interval '7 hours')
+    and ${holdingsCutoffAppliesSql(alias, revision+".affected_at")}
     and ${revision}.recorded_at > coalesce(${alias}.captured_at,${alias}.created_at)
     and ((${alias}.account<>'all' and ${revision}.marker_sequence > coalesce(substring(${alias}.description from '(?:^|; )native_revision=([0-9]+)(?:;|$)')::integer,0))
       or (${alias}.account='all' and ${revision}.recorded_at>coalesce(${alias}.updated_at,${alias}.captured_at,${alias}.created_at)))`;

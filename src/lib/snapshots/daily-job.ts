@@ -19,7 +19,7 @@ import {
 } from "@/lib/snapshots/daily-job-result";
 import { SNAPSHOT_INVESTMENT_ASSET_TYPES } from "@/lib/snapshots/investment-eligibility";
 import { resolveSnapshotCycle } from "@/lib/snapshots/market-calendar";
-import { runSnapshotWork } from "./durable-work";
+import { runSnapshotWork, type RepairTarget } from "./durable-work";
 
 type DailySnapshotJobOptions = {
   dryRun?: boolean;
@@ -27,6 +27,7 @@ type DailySnapshotJobOptions = {
   now?: Date;
   durable?:boolean;
   discover?:boolean;
+  target?: RepairTarget;
 };
 
 export async function runDailySnapshotJob(
@@ -44,7 +45,7 @@ export async function runDailySnapshotJob(
       // ordinary cutoff guard must admit the historical evidence on its own.
       try { await runDailySnapshot({tenantContext:{ownerUserId:work.ownerUserId,role:work.role},account:work.code,snapshotDate:work.snapshotDate,dryRun:false}); return {status:"completed"}; }
       catch(error) { if(error instanceof DailySnapshotRequestError) return {status:"blocked",reason:error.code}; throw error; }
-    },{discover:options.discover});
+    },{discover:options.discover,target:options.target});
     return {...buildDailySnapshotJobResult({dryRun,snapshotDate,requestedAccount,targets:[]}),...totals,ok:totals.failedCount===0&&totals.blockedCount===0,writeReady:totals.failedCount===0&&totals.blockedCount===0};
   }
   const targets = await loadActiveSnapshotTenantContexts();

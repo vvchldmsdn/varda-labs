@@ -94,6 +94,29 @@ test('fractional corrections keep both exact execution inputs and reject conflic
   assert.throws(()=>parse({replaces:''}),/invalid_input/);
 });
 
+test('settlement keeps the exact execution and uses only the reported debit or credit',()=>{
+  for (const type of ['buy','sell']) {
+    const original={type,assetId:'asset',currency:'USD',at,quantity:'5.031004',price:'77.8453',
+      fractionalOrder:{amountKrw:'521000'},settlementStatus:'unconfirmed'};
+    const {fields}=correctionDraft('trade',original,true);
+    const net=type==='buy'?'391.74':'391.54';
+    const settled=input.tradeInputFromFields(type,{...fields,inputMode:'net',netTotal:net,fee:'0.1',tax:'0'},'USD','asset');
+    assert.equal(settled.executionUnitPrice.amount,'77.8453');
+    assert.deepEqual(settled.fractionalOrder,{amountKrw:'521000'});
+    assert.equal(resolveNativeTrade(settled).calculatedConsideration.amount,'391.6400156812');
+    assert.equal(input.tradeCashAmount(settled).gross.amount,'391.64');
+    assert.equal(input.tradeCashAmount(settled).cash.amount,net);
+    assert.throws(()=>input.tradeInputFromFields(type,{...fields,total:'391.63'},'USD','asset'),/execution_evidence_conflict/);
+  }
+  const original={type:'buy',assetId:'asset',currency:'USD',at,quantity:'1.005',executionTotal:{amount:'10.054',currency:'USD'},settlementStatus:'unconfirmed'};
+  const {fields}=correctionDraft('trade',original,true);
+  const corrected=input.tradeInputFromFields('buy',{...fields,total:'10.05'},'USD','asset');
+  assert.deepEqual(corrected.executionTotal,original.executionTotal);
+  assert.equal(corrected.executionUnitPrice,undefined);
+  assert.equal(corrected.fee,undefined);
+  assert.equal(corrected.tax,undefined);
+});
+
 test('returning to general mode omits fractional-only evidence and restores both mode drafts',()=>{
   const initial={inputMode:'execution',quantity:'4',price:'11',orderPrice:'12'};
   let fields=editLedgerDraft(initial,'buy','tradeKind','fractional','USD');

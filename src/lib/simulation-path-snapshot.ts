@@ -2,6 +2,7 @@ import type { buildSimulationOwnerEconomicResearch } from "./simulation-owner-ec
 import type { SimulationOwnerResearchExecutionResult } from "./simulation-owner-research-execution.ts";
 import type { PreparedSimulationResearchPaths } from "./simulation-research-execution-core.ts";
 import { PATH_DETAIL_LIMITS, type PathSnapshot } from "./simulation-path-detail-store.ts";
+import type { SimulationRunEvidence } from "./simulation-path-detail.ts";
 
 /** Adapters only copy states produced by this very render's engine execution. */
 export function economicPathSnapshot(result: ReturnType<typeof buildSimulationOwnerEconomicResearch>, baseline: SimulationOwnerResearchExecutionResult): PathSnapshot | null {
@@ -24,9 +25,15 @@ export function economicPathSnapshot(result: ReturnType<typeof buildSimulationOw
   };
 }
 
-export function bootstrapPathSnapshot(execution: SimulationOwnerResearchExecutionResult, prepared: PreparedSimulationResearchPaths | undefined): PathSnapshot | null {
+export function bootstrapPathSnapshot(execution: SimulationOwnerResearchExecutionResult, prepared: PreparedSimulationResearchPaths | undefined, runEvidence?: SimulationRunEvidence): PathSnapshot | null {
   if (execution.status !== "ready" || !execution.displayPaths || prepared?.status !== "ready") return null;
   const { pathCount, horizon } = prepared.assumptions;
+  if (runEvidence && (runEvidence.marketSteps !== prepared.matrix.matrix.length || runEvidence.horizon !== horizon ||
+    execution.source?.returnStepCount !== runEvidence.marketSteps || execution.assumptions?.horizon !== horizon ||
+    execution.source.inputMatrixHash !== prepared.grossGrowth.inputMatrixHash ||
+    execution.source.firstServiceDate !== prepared.matrix.requestedServiceDates[0] ||
+    execution.source.lastServiceDate !== prepared.matrix.requestedServiceDates.at(-1) ||
+    execution.assumptions.seed !== prepared.assumptions.seed)) return null;
   const keys = prepared.grossGrowth.instrumentKeys;
   if (keys.length > PATH_DETAIL_LIMITS.assets || horizon > PATH_DETAIL_LIMITS.horizon || pathCount > PATH_DETAIL_LIMITS.paths) return null;
   const weights = new Map(execution.executionWeights.map(row => [row.instrumentKey, row]));
@@ -45,7 +52,8 @@ export function bootstrapPathSnapshot(execution: SimulationOwnerResearchExecutio
   for (const path of prepared.drawPlan.paths) for (const draw of path.draws) blockStarts[path.pathIndex * (horizon + 1) + draw.stepIndex + 1] = Number(draw.blockStart);
   const history = prepared.matrix.matrix.map(row => ({ from: row.previousServiceDate, to: row.serviceDate, returns: keys.map(key => row.cells.find(cell => cell.instrumentKey === key)?.value ?? NaN) }));
   return {
-    model: "bootstrap", modelVersion: "stationary_bootstrap_buy_and_hold_v1", currency: "KRW", seed: prepared.assumptions.seed, horizon, pathCount,
+    ...(runEvidence && {runEvidence}),
+    model: "bootstrap", modelVersion: execution.policy?.modelVersion ?? "stationary_bootstrap_buy_and_hold_v1", currency: "KRW", seed: prepared.assumptions.seed, horizon, pathCount,
     provenance: JSON.stringify({ input: prepared.grossGrowth.inputMatrixHash, draw: prepared.grossGrowth.drawPlanHash, account: execution.account, source: execution.source, assumptions: prepared.assumptions }),
     coveragePct: execution.coverage.modeledCurrentValuePct,
     assets: keys.map(key => ({ key, label: names.get(key) ?? weights.get(key)!.ticker, weightBps: weights.get(key)!.weightBps })),

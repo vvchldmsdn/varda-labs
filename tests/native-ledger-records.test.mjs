@@ -75,6 +75,13 @@ it('reads effective corrections under owner RLS and filters the account before t
     assert.equal(a.state,'ready');assert.equal(a.records.length,2);assert.equal(a.records[0].quantity,'0.010709');assert.deepEqual(a.records[0].fractionalOrder,corrected.fractionalOrder);assert.equal(a.complete,true);
     assert.equal(JSON.stringify(a).includes('never public'),false);
     const b=await query.readNativeLedgerRecords(tenant,peer);assert.equal(b.records.length,100);assert.equal(b.hasMore,true);assert.equal(b.complete,false);
+    assert.equal(b.before,11);assert.equal(b.sequence,110);
+    const next=await query.readNativeLedgerRecords(tenant,peer,{before:b.before,sequence:b.sequence});
+    assert.equal(next.records.length,10);assert.equal(next.hasMore,false);
+    assert.equal(new Set([...b.records,...next.records].map(row=>row.id)).size,110);
+    assert.equal((await query.readNativeLedgerRecords(tenant,peer,{before:b.before,sequence:109})).state,'changed');
+    assert.equal((await query.readNativeLedgerRecords(tenant,account,{from:'2026-10-30',to:'2026-10-30',q:'voo'})).records[0].id,recordId);
+    assert.equal((await query.readNativeLedgerRecords(tenant,account,{from:'2026-10-31'})).records.length,0);
     assert.deepEqual(await query.readNativeLedgerRecords(tenant,foreign),{state:'not_found',records:[],complete:false});
     assert.equal(calls.every(call=>call.params[0]===owner),true);
     const editable=await query.readNativeTradeForCorrection(tenant,account,recordId);
@@ -94,14 +101,12 @@ it('fails closed on incomplete, malformed or cross-account query evidence',async
 });
 
 it('keeps the records route read-only, private and bound to the resolved session owner',async()=>{
-  let authenticated=true,allowed=true,canCorrect=false;const calls=[],editCalls=[];
+  let authenticated=true,allowed=true;const calls=[];
   const [route]=await importWithPorts(['src/app/api/portfolio/ledger/records/route.ts'],{
     '@/lib/auth/current-session-subject':{readCurrentSessionSubject:async()=>authenticated?{state:'authenticated',provider:'credentials',providerSubject:'synthetic'}:{state:'unauthenticated'}},
     '@/lib/auth/current-tenant-context':{resolveCurrentTenantContext:async()=>({ok:true,tenantContext:tenant})},
-    '@/lib/release-admission':{releaseOwnerAllowed:()=>canCorrect},
     '@/db/queries/native-ledger-records':{
       readNativeLedgerRecords:async(context,id)=>{calls.push({context,id});return allowed?ready():{state:'not_found',records:[],complete:false};},
-      readNativeTradeForCorrection:async(context,accountId,id)=>{editCalls.push({context,accountId,id});return accountId===account?{id,accountId,event}:null;},
     },
   });
   const get=query=>route.GET(new Request('https://test.invalid/api/portfolio/ledger/records'+query));
@@ -112,12 +117,9 @@ it('keeps the records route read-only, private and bound to the resolved session
   allowed=false;assert.equal((await get(`?accountId=${foreign}`)).status,404);
   const edit=`?accountId=${account}&recordId=${recordId}`;
   assert.equal((await get(edit+'&recordId='+recordId)).status,400);
-  assert.equal((await get(edit)).status,403);assert.equal(editCalls.length,0);
-  canCorrect=true;
-  const editable=await (await get(edit)).json();
-  assert.deepEqual(editable.event,event);assert.equal(editable.id,recordId);assert.equal(editable.accountId,account);
-  assert.deepEqual(editCalls,[{context:tenant,accountId:account,id:recordId}]);
-  assert.equal((await get(`?accountId=${foreign}&recordId=${recordId}`)).status,404);
+  assert.equal((await get(edit)).status,400,'an effective row may contain an operation ID and must never be in a URL');
+  for(const bad of ['&before=1','&sequence=110','&from=2026-02-30','&before=1x&sequence=100','&q=VOO%01'])
+    assert.equal((await get(`?accountId=${account}`+bad)).status,400);
 });
 
 it('renders transaction types in both languages and retains decimal display without raw diagnostics',async()=>{

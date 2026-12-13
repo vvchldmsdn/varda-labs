@@ -1,3 +1,4 @@
+import {confirmOrder} from './lib/confirm-trade-order.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -82,10 +83,12 @@ export async function runUiContextCases({ page, check, admin, setIdentity, legac
         await page.goto(`${url}/portfolio/ledger?accountId=${nativeAccount}&assetId=${nativeAsset}&action=${action}`);
         await expect(page.getByLabel(locale==='ko'?'기록 종류':'Record type',{exact:true})).toHaveValue(action);
         await page.locator('summary').filter({hasText:locale==='ko'?/^거래일·정정/:/^Date & corrections/}).click();
-        await expect(page.getByLabel(locale==='ko'?'기록 날짜':'Record date',{exact:true})).toBeVisible();
+        await expect(page.getByLabel(locale==='ko'?'체결일':'Execution date',{exact:true})).toBeVisible();
         await page.getByLabel(locale==='ko'?'체결 수량':'Executed quantity',{exact:true}).fill('1');
         await page.getByLabel(locale==='ko'?'체결 단가 · KRW':'Execution price · KRW',{exact:true}).fill('10000');
-        await page.getByRole('button',{name:locale==='ko'?(action==='buy'?'매수 기록 저장':'매도 기록 저장'):(action==='buy'?'Save buy record':'Save sell record'),exact:true}).click();
+        const submit=page.getByRole('button',{name:locale==='ko'?(action==='buy'?'매수 기록 저장':'매도 기록 저장'):(action==='buy'?'Save buy record':'Save sell record'),exact:true});
+        await confirmOrder(page,page,submit,async ()=>(await readNativeState()).positions[0].quantity);
+        await submit.click();
         await expect(page.getByRole('status').filter({hasText:locale==='ko'?'기록했어요.':'Recorded.'})).toBeVisible();
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
         await page.screenshot({path:path.join(output,`${action}-${locale}-${width}.png`),fullPage:true});

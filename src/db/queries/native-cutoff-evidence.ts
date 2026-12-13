@@ -4,7 +4,7 @@ import { sqlClient } from "@/db/client";
 import { getTenantSqlClient } from "@/db/tenant-client";
 import { readNativeLedger,readNativeSnapshotObservations } from "./native-portfolio-ledger";
 import { buildNativeCutoffEvidence } from "@/lib/snapshots/native-cutoff-evidence";
-import { buildCycleForSnapshotDate } from "@/lib/snapshots/market-calendar";
+import { buildCycleForSnapshotDate, shiftDate } from "@/lib/snapshots/market-calendar";
 import type { TenantContext } from "@/lib/session-resolver-contract";
 import type { TrackedNativePosition, TrackedPortfolioEvidence } from "@/lib/currency-tracked-portfolio";
 import type { FxEvidence } from "@/lib/currency-valuation";
@@ -24,7 +24,8 @@ type CutoffAssetRow = {
 /** Read stored, admitted observations only, including now-archived holdings.
  * No provider call and no timestamp reconstructed from a bare price date. */
 export async function readNativeCutoffEvidence(tenant: TenantContext, accountId: string, snapshotDate: string, capturedAt: string) {
-  const [ledger,observations]=await Promise.all([readNativeLedger(tenant,accountId),readNativeSnapshotObservations(tenant,accountId)]);
+  const range = { snapshotFrom: shiftDate(snapshotDate, -10), snapshotTo: snapshotDate };
+  const [ledger,observations]=await Promise.all([readNativeLedger(tenant,accountId,range),readNativeSnapshotObservations(tenant,accountId,range)]);
   if (!ledger.accounts.length || ledger.accounts.length !== 1 || ledger.accounts[0].id !== accountId) return null;
   const at = buildCycleForSnapshotDate(snapshotDate, new Date(capturedAt)).cycleEndAt.toISOString();
   const [[, assetRows], fixing, retained] = await Promise.all([

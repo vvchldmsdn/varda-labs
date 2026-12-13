@@ -33,15 +33,18 @@ export async function discoverSnapshotWork(stage:"legacy"|"native", snapshotDate
    ) select ((select count(*) from missing)-(select count(*) from inserted))::int as deferred`,[stage,snapshotDate]);
   return Number(rows[0]?.deferred ?? 0);
 }
-export async function claimSnapshotWork(stage:"legacy"|"native", snapshotDate:string):Promise<SnapshotWork|null> {
+export type RepairTarget = Pick<SnapshotWork, "ownerUserId" | "accountId">;
+export async function claimSnapshotWork(stage:"legacy"|"native", snapshotDate:string, target?: RepairTarget):Promise<SnapshotWork|null> {
   // A worker that disappears on its final reserved attempt must not remain
   // "running" forever. Keep the exhausted row for explicit operator recovery.
   await queueWrite(`update daily_snapshot_work set status='failed',reason='worker_interrupted_retry_exhausted',lease_until=null,next_attempt_at=null,finished_at=clock_timestamp(),updated_at=clock_timestamp()
-    where stage=$1 and snapshot_date<=$2::date and status='running' and attempts>=4 and lease_until<clock_timestamp()`,[stage,snapshotDate]);
+    where stage=$1 and snapshot_date<=$2::date and status='running' and attempts>=4 and (lease_until is null or lease_until<=clock_timestamp())
+    and ($3::uuid is null or (canonical_owner_user_id=$3::uuid and account_id=$4::uuid))`,[stage,snapshotDate,target?.ownerUserId??null,target?.accountId??null]);
   const rows=await queueWrite(`with due as materialized (
     select w.id from daily_snapshot_work w join accounts a on a.id=w.account_id and a.canonical_owner_user_id=w.canonical_owner_user_id join app_users u on u.id=w.canonical_owner_user_id
     where stage=$1 and snapshot_date<=$2::date and attempts<4 and a.is_active and u.status='active' and u.role in('user','admin') and (($1='native' and (a.native_state is not null and not ${holdingsPortfolioSql("a")})) or ($1='legacy' and ${holdingsPortfolioSql("a")}))
-     and w.status<>'completed' and (w.status<>'running' or lease_until<clock_timestamp())
+     and ($4::uuid is null or (w.canonical_owner_user_id=$4::uuid and w.account_id=$5::uuid))
+     and w.status<>'completed' and (w.status<>'running' or lease_until is null or lease_until<=clock_timestamp())
      and (w.status<>'blocked' or (
        w.reason in ('missing_cutoff_price_evidence','missing_fx_rate','closing_valuation_unavailable')
        and w.snapshot_date >= $2::date-($3::int-1)
@@ -53,7 +56,7 @@ export async function claimSnapshotWork(stage:"legacy"|"native", snapshotDate:st
    ), claimed as(update daily_snapshot_work set status='running',generation=generation+1,attempts=attempts+1,started_at=clock_timestamp(),lease_until=clock_timestamp()+interval '90 seconds',updated_at=clock_timestamp() where id in(select id from due) returning *)
    select c.id,c.canonical_owner_user_id as "ownerUserId",c.account_id as "accountId",a.code,u.role,c.snapshot_date::text as "snapshotDate",c.revision,c.generation,
      (c.reason='previous_close_updated') is true as "returnOnly"
-   from claimed c join accounts a on a.id=c.account_id join app_users u on u.id=c.canonical_owner_user_id`,[stage,snapshotDate,SNAPSHOT_RETRY_POLICY.lookbackDays]);
+   from claimed c join accounts a on a.id=c.account_id join app_users u on u.id=c.canonical_owner_user_id`,[stage,snapshotDate,SNAPSHOT_RETRY_POLICY.lookbackDays,target?.ownerUserId??null,target?.accountId??null]);
   return (rows[0] as SnapshotWork|undefined) ?? null;
 }
 export async function finishSnapshotWork(work:SnapshotWork,status:"completed"|"blocked"|"failed"|"deferred",reason:string|null) {
@@ -128,11 +131,11 @@ export function isSnapshotLockContention(error:unknown) {
   }
   return false;
 }
-export async function runSnapshotWork(stage:"legacy"|"native",snapshotDate:string,execute:(work:SnapshotWork)=>Promise<{status:"completed"|"blocked"|"deferred";reason?:string}>,options:{discover?:boolean}={}) {
-  const deferred=options.discover===false ? 0 : await discoverSnapshotWork(stage,snapshotDate);
+export async function runSnapshotWork(stage:"legacy"|"native",snapshotDate:string,execute:(work:SnapshotWork)=>Promise<{status:"completed"|"blocked"|"deferred";reason?:string}>,options:{discover?:boolean;target?:RepairTarget}={}) {
+  const deferred=options.target || options.discover===false ? 0 : await discoverSnapshotWork(stage,snapshotDate);
   const deadline=Math.min(snapshotDeadline.getStore()??Infinity,Date.now()+SNAPSHOT_RETRY_POLICY.timeBudgetMs);
-  for(let count=0;count<SNAPSHOT_RETRY_POLICY.maxTasks && Date.now()<deadline;count++) {
-    const work=await claimSnapshotWork(stage,snapshotDate); if(!work) break;
+  for(let count=0;count<(options.target ? 3 : SNAPSHOT_RETRY_POLICY.maxTasks) && Date.now()<deadline;count++) {
+    const work=await claimSnapshotWork(stage,snapshotDate,options.target); if(!work) break;
     try {
       // Yesterday's recovered valuation changes today's daily return. Today's
       // saved closing balance still supplies the same opening for tomorrow.
@@ -149,7 +152,8 @@ export async function runSnapshotWork(stage:"legacy"|"native",snapshotDate:strin
   const rows=await sqlClient.query(`select w.status,count(*)::int as count,count(*) filter(where w.attempts>=4)::int as exhausted from daily_snapshot_work w join accounts a on a.id=w.account_id join app_users u on u.id=w.canonical_owner_user_id
     where stage=$1 and snapshot_date<=$2::date and (snapshot_date >= $2::date-2 or w.status<>'completed') and a.is_active and u.status='active' and u.role in('user','admin') and (($1='native' and (a.native_state is not null and not ${holdingsPortfolioSql("a")})) or ($1='legacy' and ${holdingsPortfolioSql("a")}))
     and w.revision=coalesce((select max(marker_sequence) from native_ledger_revisions r where r.account_id=a.id and r.canonical_owner_user_id=w.canonical_owner_user_id and ${snapshotWorkRevisionAppliesSql("w")}),0)
-    group by w.status`,[stage,snapshotDate]);
+    and ($3::uuid is null or (w.canonical_owner_user_id=$3::uuid and w.account_id=$4::uuid))
+    group by w.status`,[stage,snapshotDate,options.target?.ownerUserId??null,options.target?.accountId??null]);
   const counts=Object.fromEntries(rows.map(r=>[String(r.status),Number(r.count)]));
   return {targetCount:deferred+rows.reduce((sum,r)=>sum+Number(r.count),0),writtenCount:counts.completed??0,failedCount:counts.failed??0,blockedCount:deferred+(counts.blocked??0)+(counts.pending??0)+(counts.running??0),exhaustedCount:rows.reduce((sum,r)=>sum+Number(r.exhausted??0),0),evidenceBlockedCount:counts.blocked??0};
 }

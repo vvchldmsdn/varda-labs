@@ -16,6 +16,10 @@
   },
   "crons": [
     {
+      "path": "/api/cron/snapshots/retry",
+      "schedule": "30 23 * * *"
+    },
+    {
       "path": "/api/cron/market-cycle/run",
       "schedule": "0 22 * * *"
     },

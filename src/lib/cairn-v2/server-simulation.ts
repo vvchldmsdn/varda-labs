@@ -23,14 +23,18 @@ export async function getBetaSimulationRead(params:Record<string,string|string[]
  const read=await readBetaSimulation(params,{...common,admission:'tenant_owned_shared_history',research:async options=>{
   const enabled=sharedExecutionOwnerEnabled(process.env,options.tenantContext.ownerUserId);
   const research=await getReadOnlyBetaTenantSimulationResearch(options,enabled);
-  if(research.execution.status!=='ready')return research;
+  if(!research.execution || research.execution.status!=='ready')return research;
   if(!enabled)return {...research,pathDetailNotice:'disabled'};
   try {
-   const snapshot=bootstrapPathSnapshot(research.execution,research.preparedPaths);
+   const {periods}=options;
+   const snapshot=bootstrapPathSnapshot(research.execution,research.preparedPaths,{
+    revision:research.personalHistory?.revision??null,recordFrom:periods.recordFrom,recordTo:periods.recordTo,
+    marketSteps:periods.marketSteps,horizon:periods.horizon,
+   });
    const registration=await registerTenantSimulationPath(options.tenantContext,snapshot);
    return {...research,pathDetail:registration.handle,pathDetailNotice:registration.notice};
   } catch {return {...research,pathDetailNotice:'storage'};}
  }});
  // No shared/global result cache. Receipt binds this authorized request and its exact public result.
- return {...read,readReceipt,readEpoch,displayBinding,resultIdentity:read.model?createHash('sha256').update(JSON.stringify([readReceipt,readEpoch,read.context,read.model])).digest('hex'):undefined};
+ return {...read,readReceipt,readEpoch,displayBinding,resultIdentity:read.model?createHash('sha256').update(JSON.stringify([readReceipt,readEpoch,displayBinding,read.context,read.periods,read.personalHistory?.revision,read.model])).digest('hex'):undefined};
 }

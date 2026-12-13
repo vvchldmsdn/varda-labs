@@ -1,7 +1,7 @@
 import "server-only";
 
 import { runTenantReadTransaction } from "@/db/tenant-transaction-context";
-import { ACCOUNT_HISTORY_ATTRIBUTION_SQL, projectAccountHistoryReview } from "@/db/queries/account-history-review";
+import { ACCOUNT_HISTORY_ATTRIBUTION_SQL, joinReviewPages } from "@/db/queries/account-history-review";
 import { ownedRecoveredReturnSql, recoveredCurveAtClose } from "@/db/queries/period-return-recovery";
 import { fxFactor, valuePosition, type FxEvidence } from "../currency-valuation";
 import type { TrackedNativePosition } from "../currency-tracked-portfolio";
@@ -110,7 +110,7 @@ export async function readPeriodAttribution({ tenantContext, scope, range }: {
     ...(account ? [tx.query(ACCOUNT_HISTORY_ATTRIBUTION_SQL, [tenantContext.ownerUserId, account, range.start, cutoffDateForValuation(range.end)]),
       tx.query(CANONICAL_CLOSE_SCOPE_SQL,[account, range.end])] : []),
   ]);
-  const review = account && projectAccountHistoryReview(reviews?.[0], "attribution");
+  const review = account && joinReviewPages(reviews ?? [], "attribution");
   const scopeReceipt = parseCanonicalClose(scopes?.[0]?.receipt, String(scopes?.[0]?.date));
   const includes = scopeReceipt && (scopeReceipt.excludedLabels.length || scopeReceipt.excludedTickers.length)
     ? canonicalBasketIncludes(scopeReceipt) : undefined;

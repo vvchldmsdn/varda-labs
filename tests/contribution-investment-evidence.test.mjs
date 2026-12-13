@@ -86,3 +86,22 @@ test('only reconciled sold-out history rows are omitted from current investments
   evidence.current.positions.at(-1).observation.quantity='1';
   assert.equal(currentInvestmentEvidence(evidence,ledger,expected).current.scopeComplete,false);
 });
+
+test('current holdings accept a broker day before its midpoint, never a future instant or future day',()=>{
+  const {ledger,evidence}=fixture();
+  const account=ledger.accounts[0];
+  const expected=account.assets.map(row=>({...row,accountId:'account'}));
+  const state=account.state={at:'2026-10-27T10:00:00.000Z',sequence:1,
+    positions:[{assetId:'holding',currency:'KRW',quantity:'2'}]};
+  const check=available=>{
+    assert.equal(currentInvestmentEvidence(evidence,ledger,expected).current.scopeComplete,available);
+    assert.equal(!!contributionInvestmentEvidence(evidence,ledger,'account'),available);
+  };
+  check(false);
+  state.dateEvidence={precision:'date_only',reportedDate:'2026-10-27',timeZone:'Asia/Seoul',policy:'service_day_midpoint'};
+  check(true);
+  state.dateEvidence.reportedDate='2026-10-28';
+  check(false);
+  state.at='2026-10-28T10:00:00.000Z';
+  check(false);
+});

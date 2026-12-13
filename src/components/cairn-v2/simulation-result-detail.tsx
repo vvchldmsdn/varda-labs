@@ -6,6 +6,8 @@ import { ChartNoAxesCombined } from "lucide-react";
 import type { BetaContext } from "@/lib/cairn-v2/navigation";
 import { originalHref } from "@/lib/cairn-v2/navigation";
 import type { OwnerSimulationModel, SimulationRead } from "@/lib/cairn-v2/simulation-contract";
+import type { SimulationFixedValuation } from "@/lib/cairn-v2/simulation-fixed-valuation";
+import { useI18n } from "@/components/i18n/locale-provider";
 import { SimulationFanExplorer } from "./reused/simulation-fan-explorer";
 import { resolveSimulationFanPathSource, simulationFanPathCount } from "./reused/simulation-presentation";
 import { StatusPill } from "./ui/atoms";
@@ -15,32 +17,65 @@ import styles from "./simulation-result.module.css";
 import { ResearchDisclosure } from "./research-disclosure";
 import research from "./mobile-research.module.css";
 import { useV38Mobile } from "./use-v38-mobile";
+import { SimulationPeriodSummary } from "./simulation-period-summary";
 
-export function ownerResearchChart(model: OwnerSimulationModel, identity: string) {
+export function ownerResearchChart(model: OwnerSimulationModel, identity: string, name = "현재 보유") {
   const execution = model.execution;
   if (!execution.assumptions) return null;
   return {
-    id: identity, name: "현재 보유", assumptions: execution.assumptions,
+    id: identity, name, assumptions: execution.assumptions,
     bands: execution.bands, samplePaths: execution.samplePaths, displayPaths: execution.displayPaths,
   };
 }
 
+function FixedValuationSummary({ fixed }: { fixed: NonNullable<SimulationFixedValuation> }) {
+  const { t } = useI18n();
+  const krw = (value: number) => formatNumber(value, { maximumFractionDigits: 0 }) + t("원", " KRW");
+  const mixed = fixed.kind === "mixed";
+  const title = mixed ? t("수동 평가액 포함 · 종료 평가액과 수익률", "Ending value and return including fixed valuation")
+    : t("수동 평가액 고정", "Fixed manual valuation");
+  return <section className={styles.fixedSummary} aria-label={title}>
+    <h3>{title}</h3>
+    <p>{mixed && <>{t("시작", "Start")} {krw(fixed.startKrw)} · </>}{instrumentLabel(fixed.instrument)} {krw(fixed.fixedKrw)} {t("고정", "held constant")}</p>
+    {mixed ? <dl>{fixed.outcomes.map((outcome, index) =>
+      <div key={index}>
+        <dt>{["P10", t("중앙값 · P50", "Median · P50"), "P90"][index]}</dt>
+        <dd>{krw(outcome.endKrw)}</dd>
+        <dd>{formatPercent(outcome.returnPct, 2, true)}</dd>
+      </div>)}</dl> :
+      <p>{t("계산 대상이 수동 평가 종목뿐이라 시작과 종료 평가액이 같습니다. 변동 경로는 생성하지 않았습니다.",
+        "Only manually valued holdings qualify. Their starting and ending values are equal. No variable paths were generated.")}</p>}
+    <p>{t("현금 제외", "Cash excluded")}
+      {fixed.fountExcluded > 0 && t(` · FOUNT ${fixed.fountExcluded}건 제외`, ` · ${fixed.fountExcluded} FOUNT positions excluded`)}
+      {mixed && fixed.excludedCount > 0 && t(` · 기타 ${fixed.excludedCount}종목 제외`, ` · ${fixed.excludedCount} other holdings excluded`)}
+    </p>
+  </section>;
+}
+
 /** One result composition for the home dialog and the dedicated research page. */
-export default function SimulationResultDetail({ read, context, heading = true }: {
-  read: SimulationRead; context: BetaContext; heading?: boolean;
+export default function SimulationResultDetail({ read, context, fixed, heading = true }: {
+  read: SimulationRead; context: BetaContext; fixed: SimulationFixedValuation; heading?: boolean;
 }) {
   const mobile = useV38Mobile();
+  const { t } = useI18n();
   const compact = !heading && mobile === true;
   const model = read.model;
-  if (!model || model.execution.status !== "ready" || !read.resultIdentity) return null;
+  if (!model || !read.resultIdentity) return null;
+  const scopeLabel = read.scopes.find(scope => scope.key === context.scope)?.label ?? "현재 선택 범위";
+  if (fixed?.kind === "fixed-only") return <section className={styles.result} data-home-simulation-state={read.state} data-result-identity={read.resultIdentity}>
+    {heading && <DetailHeader title="시뮬레이션" description={scopeLabel + " · KRW"} />}
+    <FixedValuationSummary fixed={fixed} />
+    <SimulationPeriodSummary read={read} fixedOnly />
+  </section>;
+  if (model.execution.status !== "ready") return null;
   const execution = model.execution;
-  const chart = ownerResearchChart(model, read.resultIdentity);
+  const chart = ownerResearchChart(model, read.resultIdentity, fixed ? t("변동 종목", "Variable holdings") : undefined);
   if (!chart || !execution.terminal) return null;
   const terminal = execution.terminal;
   const source = resolveSimulationFanPathSource(chart);
   const pathCount = simulationFanPathCount(source);
-  const coverage = Math.max(0, Math.min(100, execution.coverage.modeledCurrentValuePct));
-  const scopeLabel = read.scopes.find(scope => scope.key === context.scope)?.label ?? "현재 선택 범위";
+  const coverage = fixed?.coveragePct ?? Math.max(0, Math.min(100, execution.coverage.modeledCurrentValuePct));
+  const partial = fixed ? fixed.excludedCount > 0 || fixed.fountExcluded > 0 : read.state === "partial";
   const historicalLink = originalHref("/simulation", {
     ...context, currency: "KRW",
     ...(execution.source?.lastServiceDate ? { end: execution.source.lastServiceDate } : {}),
@@ -58,7 +93,7 @@ export default function SimulationResultDetail({ read, context, heading = true }
       <span>{formatNumber(pathCount, { maximumFractionDigits: 0 })}개 경로 {source.kind === "all" ? "전체 표시" : "표본 표시"}</span>
 
       <span>미래 예측 아님</span>
-      {read.state === "partial" && <StatusPill>일부 종목만 포함</StatusPill>}
+      {partial && <StatusPill>일부 종목만 포함</StatusPill>}
       {context.currency === "USD" && <span>분석 통화 KRW</span>}
     </div>
   </>;
@@ -67,8 +102,13 @@ export default function SimulationResultDetail({ read, context, heading = true }
     data-home-simulation-state={read.state} data-result-identity={read.resultIdentity}>
     {heading && <DetailHeader title="시뮬레이션" description={scopeLabel + " · KRW"} />}
 
+    <SimulationPeriodSummary read={read} />
+    {fixed && <>
+      <FixedValuationSummary fixed={fixed} />
+      <h3 className={styles.variableHeading}>{t("변동 종목만 반영한 지표와 경로", "Metrics and paths for variable holdings only")}</h3>
+    </>}
     {!compact && sourceInformation}
-    {compact && read.state === "partial" && <StatusPill>일부 종목만 포함</StatusPill>}
+    {compact && partial && !fixed && <StatusPill>일부 종목만 포함</StatusPill>}
     {!compact && <MetricGroup className={styles.metrics}>
       <Metric label="종료 수익률 중앙값" value={formatPercent(terminal.p50ReturnPct, 2, true)}
         tone={terminal.p50ReturnPct < 0 ? "negative" : "positive"} />
@@ -78,12 +118,13 @@ export default function SimulationResultDetail({ read, context, heading = true }
         note={`P90 ${formatPercent(terminal.maxDrawdownP90Pct, 1)} · 약 10% 경로는 이보다 더 하락`} />
     </MetricGroup>}
 
-    <section className={styles.chartSection} aria-label="전체 계산 경로">
+    <section className={styles.chartSection} aria-label={fixed ? t("변동 종목 경로", "Variable holdings paths") : "전체 계산 경로"}>
       <SimulationFanExplorer key={read.resultIdentity} execution={chart} large initialMode={compact ? "band" : "paths"}
         mobileReading={compact} pathDetail={model.pathDetail} pathDetailNotice={model.pathDetailNotice} />
     </section>
 
     <ResearchDisclosure enabled={!heading} title="결과와 계산 가정" sheetTitle="경로를 읽는 방법" caption={"손실 경로 " + formatPercent(terminal.lossProbabilityPct,1)}>
+    {compact && fixed && <h3 className={styles.variableHeading}>{t("변동 종목만 반영한 지표와 경로", "Metrics and paths for variable holdings only")}</h3>}
     {compact && <dl className={research.resultStats}>
       <div><dt>종료 수익률 중앙값</dt><dd>{formatPercent(terminal.p50ReturnPct,2,true)}</dd></div>
       <div><dt>손실로 끝난 경로</dt><dd>{formatPercent(terminal.lossProbabilityPct,1)}</dd></div>
@@ -95,13 +136,16 @@ export default function SimulationResultDetail({ read, context, heading = true }
     <section className={styles.coverage} aria-label="연구에 포함된 보유 범위">
       <div>
         <SectionHeading title="어디까지 포함했나요?"
-          actions={<StatusPill>{execution.coverage.modeledInstrumentCount}/{execution.coverage.candidateInstrumentCount}종목</StatusPill>} />
+          actions={<StatusPill>{execution.coverage.modeledInstrumentCount + (fixed ? 1 : 0)}/{execution.coverage.candidateInstrumentCount}종목</StatusPill>} />
         <div className={styles.coverageBar} role="img" aria-label={"후보 평가액의 " + formatPercent(coverage, 1) + " 포함"}>
           <span style={{ width: coverage + "%" }} />
         </div>
         <p className={styles.coverageCaption}><strong>{formatPercent(coverage, 1)} 포함</strong><span>{formatPercent(100 - coverage, 1)} 제외</span></p>
       </div>
-      <p className={styles.coverageCopy}>{read.state === "partial"
+      <p className={styles.coverageCopy}>{fixed
+        ? t("후보 평가액 중 변동 종목과 고정 평가액을 합친 비중입니다. 그래프와 경로 상세는 변동 종목을 100%로 환산합니다.",
+          "Coverage combines variable and fixed valuations within eligible holdings. Charts and path details normalize variable holdings to 100%.")
+        : read.state === "partial"
         ? "포함 종목만 100%로 환산한 부분 결과입니다."
         : "현재 비중으로 시작하며 이후 매매·추가 투입은 가정하지 않습니다."}</p>
     </section>
@@ -110,17 +154,19 @@ export default function SimulationResultDetail({ read, context, heading = true }
       <summary>포함 종목과 제외 사유<span aria-hidden="true">＋</span></summary>
       <div className={styles.tableScroll} role="region" aria-label="시뮬레이션 포함 종목" tabIndex={0}>
         <table>
-          <caption>현재 후보 비중과 계산에 사용한 비중</caption>
-          <thead><tr><th>종목</th><th>현재 비중</th><th>계산 비중</th><th>포함 상태</th></tr></thead>
+          <caption>{fixed ? t("현재 후보 비중과 변동 종목 경로 내 비중", "Current weights and weights in variable paths") : "현재 후보 비중과 계산에 사용한 비중"}</caption>
+          <thead><tr><th>종목</th><th>현재 비중</th><th>{fixed ? t("경로 비중", "Path weight") : "계산 비중"}</th><th>포함 상태</th></tr></thead>
           <tbody>{model.candidate.instruments.map(instrument => {
             const weight = execution.executionWeights.find(row => row.instrumentKey === instrument.instrumentKey);
             const included = weight != null && weight.weightBps > 0;
+            const heldFixed = fixed?.instrument.instrumentKey === instrument.instrumentKey;
             return <tr key={instrument.instrumentKey}>
               <th scope="row">{instrumentLabel(instrument)}<small>{instrument.ticker} · {instrument.accounts.join(" / ")}</small></th>
               <td>{formatPercent(instrument.weightBps == null ? null : instrument.weightBps / 100)}</td>
               <td>{formatPercent(weight == null ? null : weight.weightBps / 100)}</td>
-              <td><StatusPill tone={included ? "neutral" : "muted"}>{included ? "포함" : "제외"}</StatusPill>
-                {!included && <small>{instrument.classification === "physical_commodity_position" ? "연속 가격 이력 부족" : "가격·환율 또는 포함 근거 부족"}</small>}
+              <td><StatusPill tone={included || heldFixed ? "neutral" : "muted"}>{heldFixed ? t("고정 합산", "Fixed") : included ? "포함" : "제외"}</StatusPill>
+                {!included && !heldFixed && <small>{instrument.weightBps === 0 ? t("계산 비중 0%", "Zero weight") :
+                  instrument.classification === "physical_commodity_position" ? "연속 가격 이력 부족" : "가격·환율 또는 포함 근거 부족"}</small>}
               </td>
             </tr>;
           })}</tbody>
@@ -132,7 +178,10 @@ export default function SimulationResultDetail({ read, context, heading = true }
     <details className={styles.disclosure}>
       <summary>계산 방식과 결과 읽는 법<span aria-hidden="true">＋</span></summary>
       <dl className={styles.methodGrid}>
-        <div><dt>계산 기간</dt><dd>{chart.assumptions.horizon}개 관측 단계</dd></div><div><dt>사용한 관측</dt><dd>{execution.source?.firstServiceDate} — {execution.source?.lastServiceDate}</dd><dd>{execution.source?.returnStepCount}개 수익률 관측 · 날짜별 저장 환율</dd></div>
+        {fixed && <div><dt>{t("고정 평가액 합산", "Fixed valuation")}</dt>
+          <dd>{t("선택한 기준일은 수익률 관측에만 적용합니다. 각 경로의 시작과 종료에 현재 수동 평가액을 같은 금액으로 더하고, 합산 시작액 기준으로 수익률을 계산합니다.",
+            "The selected date applies only to return observations. Each path starts and ends with the same manual valuation added. Returns use the combined starting value.")}</dd></div>}
+        <div><dt>{t("모형 버전", "Model version")}</dt><dd>{execution.policy?.modelVersion} · seed {chart.assumptions.seed}</dd><dd>{execution.source?.calendarVersion}</dd></div>
         <div><dt>경로 계산</dt><dd>과거 수익률을 평균 {chart.assumptions.expectedBlockLength}단계 블록으로 재표본 추출</dd><dd>초기 비중 유지 · 중간 리밸런싱 없음</dd></div>
         <div><dt>분포 읽기</dt><dd>P50은 시점별 중앙값이며 특정 경로 하나가 아닙니다. P10–P90는 모형 안의 80% 구간입니다.</dd></div>
         <div><dt>계산 범위</dt><dd>{model.candidate.historicalPriceBasis === 'provider_adjusted_close' ? 'KRW 기준 제공사 조정 종가와 날짜별 환율을 사용합니다. 배당 재투자 총수익, 비용·세금은 보장하지 않습니다.' : 'KRW 기준 원가격 수익률입니다. 배당·분할 조정 총수익, 비용·세금은 반영하지 않았습니다.'}</dd></div>
@@ -140,7 +189,7 @@ export default function SimulationResultDetail({ read, context, heading = true }
       <p>기존 화면의 ‘경제지표 경로’는 별도 모형입니다. 여기서는 ‘과거 수익률 경로’를 사용하며, 모형과 관측 조건을 같게 놓고 비교해야 합니다.</p>
     </details>
     {context.currency === "USD" && <p className={styles.currencyNote}>이 연구의 분석 통화는 KRW입니다. 화면의 USD 선택으로 결과를 재환산하지 않습니다.</p>}
-    <ActionGroup label="시뮬레이션 이어서 살펴보기"><a href={historicalLink}><ActionContent icon={<ChartNoAxesCombined size={22}/>} title="같은 조건으로 더 살펴보기" description="과거 수익률 모형의 비중 실험과 검증" /></a></ActionGroup>
+    <ActionGroup label="시뮬레이션 이어서 살펴보기"><a href={historicalLink}><ActionContent icon={<ChartNoAxesCombined size={22}/>} title={t("기존 모형의 비중 실험과 검증", "Explore the original model")} description={t("별도 연구 · 과거 시장 수익률 90개 사용","Separate study using 90 historical market returns")} /></a></ActionGroup>
     </ResearchDisclosure>
   </section>;
 }

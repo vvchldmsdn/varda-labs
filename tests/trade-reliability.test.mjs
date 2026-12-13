@@ -3,10 +3,11 @@ import { describe, it } from "node:test";
 import { importWithPorts } from "./helpers/import-with-ports.mjs";
 
 // Pure modules only: no DB, credentials, provider calls, or browser session.
-const [replay, recovery, engine] = await importWithPorts([
+const [replay, recovery, engine, investment] = await importWithPorts([
   "src/lib/native-ledger-replay.ts",
   "src/lib/trade-operation-recovery.ts",
   "src/lib/native-portfolio-ledger.ts",
+  "src/lib/native-investment-basis.ts",
 ], {});
 
 const id = number => `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
@@ -153,6 +154,36 @@ describe("historical native trade replay: independent financial expectations", (
 });
 
 describe("date-only replay ordering uses the KST service interval", () => {
+  it("accepts a date-only morning purchase at 07:00 KST but rejects an observed future execution", () => {
+    const midpoint = "2026-05-03T10:00:00.000Z", day = dated("2026-05-03");
+    const opening = Date.parse("2026-05-02T22:00:00.000Z");
+    assert.equal(engine.nativeTradeTimeAllowed(midpoint, day, opening-1),false);
+    assert.equal(engine.nativeTradeTimeAllowed(midpoint, day, opening),true);
+    assert.equal(engine.nativeTradeTimeAllowed(midpoint, undefined, opening),false);
+    assert.equal(engine.nativeTradeTimeAllowed(midpoint, {...day,timeZone:"UTC"}, opening),false);
+    assert.equal(engine.nativeTradeTimeAllowed(midpoint, dated("2026-05-02"), opening),false);
+  });
+  it("keeps the explicit buy-before-sale order even when the sale predates the date-only midpoint", () => {
+    const request = input();
+    request.history.afterEventId=OPEN_A;
+    const [change] = run(basic("2026-05-02T23:00:00.000Z"),request);
+    assert.deepEqual(change.effective.map(row=>row.id),[OPEN_A,OP,SALE]);
+    assert.equal(change.effective[2].data.event.at,"2026-05-02T23:00:00.000Z");
+    assert.equal(change.next.cash.USD,"1130");
+    assert.equal(change.affectedAt,"2026-05-02T22:00:00.000Z");
+    const project=(asOf,boundary="before")=>investment.projectInvestmentAccount(account(change.next),change.effective,{asOf,boundary});
+    assert.equal(project().state.positions[0].quantity,"9");
+    assert.equal(project("2026-05-02T22:00:00.000Z").state.positions[0].quantity,"10");
+    assert.throws(()=>project("2026-05-02T23:00:00.000Z","inclusive"),/investment_execution_order_unknown/);
+    assert.equal(project("2026-05-03T22:00:00.000Z").state.positions[0].quantity,"9");
+  });
+  it("does not demand a predecessor for a same-day independent sale", () => {
+    const request=input();
+    request.event.type="sell";
+    const [change]=run(basic("2026-05-02T23:00:00.000Z"),request);
+    assert.equal(change.next.positions[0].quantity,"5");
+    assert.equal(change.next.cash.USD,"1530");
+  });
   const input = () => mutation({ event: trade("buy", "2", "200", "2026-05-03T10:00:00.000Z",
     { dateEvidence: dated("2026-05-03") }) });
 
@@ -181,6 +212,22 @@ describe("date-only replay ordering uses the KST service interval", () => {
     const fixture = basic("2026-05-03T10:00:00.000Z");
     fixture.entries[1].data.event.dateEvidence = dated("2026-05-03");
     expectReject(fixture, mutation({ event: trade("buy", "2", "200", "2026-05-02T23:00:00.000Z") }), /historical_order_required/);
+  });
+
+  it("keeps the confirmed order when an intervening exact fill already places a date-only sale", () => {
+    const fixture = basic("2026-05-03T10:00:00.000Z");
+    fixture.entries[1].data.event.dateEvidence = dated("2026-05-03");
+    const first = "2026-05-03T00:30:00.000Z";
+    const owned = state(A, "8", "1230", 2, first);
+    const id = "aaaaaaaa-aaaa-4aaa-8aaa-998877665544";
+    fixture.accounts = [account(owned)];
+    fixture.entries.push(entry(id,owned,trade("buy","1","100",first,{id,sequence:2,source:"synthetic_test"})));
+    const input = mutation({expectedSequence:2,event:trade("buy","2","200","2026-05-03T01:00:00.000Z")});
+    const [change]=run(fixture,input);
+    assert.deepEqual(change.effective.map(row=>row.id),[OPEN_A,SALE,id,OP]);
+    assert.equal(change.next.cash.USD,"1030");
+    input.history.afterEventId=SALE;
+    expectReject(fixture,input,/historical_order_invalid/);
   });
 
   it("retains the confirmed sequence for a correction without changing the reported date", () => {

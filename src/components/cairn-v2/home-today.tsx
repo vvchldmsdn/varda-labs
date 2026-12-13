@@ -32,8 +32,8 @@ export function HomeToday({ view, currency, onMobileDetail }: { view: BetaView; 
     notes.push("오전 7시 마감 평가액 대비");
     if (manualNames) notes.push(`${manualNames} 수동 평가액 유지`);
     else if (!reviewedMovement && !unavailable) notes.push("가격·환율 근거 확인 전");
-  } else if (market?.partial && rate != null) {
-    notes.push("시세 비교 종목 기준");
+  } else if ((market?.partial || market?.excludedCount) && !unavailable) {
+    notes.push("비교 " + market.includedCount + "종목 소계");
   } else if (!domain) {
     notes.push("예시 · 전일 대비");
   }
@@ -48,9 +48,9 @@ export function HomeToday({ view, currency, onMobileDetail }: { view: BetaView; 
       priceChangeKrw={domain ? factors?.priceChangeKrw ?? null : view.priceMoveKrw}
       fxChangeKrw={domain ? factors?.fxChangeKrw ?? null : view.fxMoveKrw}
       quantityChangeKrw={reviewedMovement?.quantityChangeKrw}/>}
-    {(unavailable || market?.partial || market?.excludedCount || currency === "USD" && rate != null) ? <small>{unavailable
-      ? t("비교 근거 확인 전","Comparison unavailable")
-      : currency === "USD" && rate != null ? t("변동률은 원화 기준","Return in KRW") : t("시세 비교 종목 기준","Comparable holdings only")}</small> : null}
+    {unavailable ? <small>{t("비교 근거 확인 전","Comparison unavailable")}</small>
+      : !reviewChange && (market?.partial || market?.excludedCount) ? <small>{t("비교 " + market.includedCount + "종목 소계 · 제외 " + market.excludedCount + "종목","Subtotal · " + market.includedCount + " included, " + market.excludedCount + " excluded")}</small> : null}
+    {!unavailable && currency === "USD" && rate != null && <small>{t("변동률은 원화 기준","Return in KRW")}</small>}
   </div>;
   return <div className={styles.body} data-available={!unavailable}>
     <div className={styles.headline}>

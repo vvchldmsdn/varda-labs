@@ -101,7 +101,7 @@
 .editSheet .entryBody label{color:var(--muted);font-size:14px;gap:7px}
 .editSheet .entryBody input[data-cairn-control]:not([type=checkbox]),.editSheet .entryBody select[data-cairn-control]{color:var(--ink);border:0;border-radius:0;border-bottom:1px solid var(--line);background:transparent;box-shadow:none;width:100%;min-height:46px;padding:8px 0;font-size:18px}
 .tradeMainGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:22px}
-.tradeMainGrid>:only-child{grid-column:1/-1}
+.tradeMainGrid>:only-child,.tradeMainGrid>:global(.cairn-timestamp){grid-column:1/-1}
 .tradeHelp{margin:-7px 0 0;color:var(--muted);font-size:14px;line-height:1.6;word-break:keep-all;overflow-wrap:anywhere}
 .tradeEntryModes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:-7px;padding:3px;border-bottom:1px solid var(--line)}
 .tradeEntryModes [data-cairn-button]{position:relative;min-height:46px;padding:10px 12px 12px;border:0;border-radius:12px 12px 0 0;background:transparent;color:var(--muted);font:550 16px/1.4 SUIT,sans-serif}
@@ -185,5 +185,5 @@
   .editSheet .tradeMainGrid+.tradeHelp{margin-top:-13px}
   .editSheet .tradeHelp+.tradeFields{margin-top:-5px}
 }
-@media(max-width:360px){.editSheet .form{padding-inline:18px}.editSheet .entryBody{gap:16px}}
+@media(max-width:360px){.editSheet .form{padding-inline:18px}.editSheet .entryBody{gap:16px}.editSheet :global(.cairn-timestamp)>div{grid-template-columns:1fr}}
 @media(max-height:640px){.editSheet .entryBody{gap:13px}}

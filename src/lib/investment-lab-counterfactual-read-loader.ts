@@ -1,6 +1,7 @@
 import {
   buildInvestmentLabCounterfactualReadModel,
   type InvestmentLabCounterfactualReadModel,
+  type LabSaleFunding,
   type InvestmentLabSourceCloseRow,
   type InvestmentLabSourceEventRow,
   type InvestmentLabSourceSnapshotRow,
@@ -41,6 +42,7 @@ import {
   listInvestmentLabCompleteSnapshotDates,
   listInvestmentLabLatestCurrentWriterDates,
 } from "./investment-lab-source-segment-authority.ts";
+import type { nativeLabDefaultWindow } from "./investment-lab-native-period.ts";
 import {
   applyInvestmentLabFountObservedRuntimeScope,
   applyInvestmentLabFountRuntimeScope,
@@ -67,6 +69,8 @@ export interface InvestmentLabCounterfactualReadRepository
   loadEvents(): Promise<readonly InvestmentLabSourceEventRow[]>;
   loadSnapshots(): Promise<readonly InvestmentLabSourceSnapshotRow[]>;
   loadScenarioCloses(): Promise<readonly InvestmentLabSourceCloseRow[]>;
+  defaultWindow?(closes: readonly InvestmentLabSourceCloseRow[]): ReturnType<typeof nativeLabDefaultWindow>;
+  saleFunding?: LabSaleFunding;
   loadVooCloses(): Promise<readonly InvestmentLabSourceCloseRow[]>;
   loadFxRows(): Promise<readonly InvestmentLabVooFxRow[]>;
   loadFountRuntimeEvidence(
@@ -86,6 +90,7 @@ export async function loadInvestmentLabCounterfactualReadModel(
 ): Promise<Readonly<{
   model: InvestmentLabCounterfactualReadModel;
   period: InvestmentLabPeriodSelection;
+  defaultContext?: NonNullable<ReturnType<typeof nativeLabDefaultWindow>>["context"] | null;
   rollingComparison: InvestmentLabRollingComparison;
   anchorBasketScenario: InvestmentLabAnchorBasketScenario;
   anchorValueWeightScenario: InvestmentLabAnchorValueWeightScenario;
@@ -131,8 +136,9 @@ export async function loadInvestmentLabCounterfactualReadModel(
     snapshotRows,
     account,
   );
+  const window = request ? null : repository.defaultWindow?.(closeRows);
   const period = resolveInvestmentLabPeriodSelection({
-    request,
+    request: window?.request ?? request,
     availableServiceDates,
     defaultServiceDates: request
       ? undefined
@@ -186,6 +192,7 @@ export async function loadInvestmentLabCounterfactualReadModel(
     fountScope.source,
     {
       account,
+      saleFunding: repository.saleFunding,
       fixedMixSelection,
       fountScopeAdjustmentStatus: fountScope.scope.status,
       preperiodEvidence,
@@ -392,6 +399,7 @@ export async function loadInvestmentLabCounterfactualReadModel(
   return Object.freeze({
     model,
     rollingComparison,
+    ...(window ? { defaultContext: window.context } : {}),
     period: resolvedPeriod,
     anchorBasketScenario,
     anchorValueWeightScenario,

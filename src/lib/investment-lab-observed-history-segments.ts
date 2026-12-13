@@ -2,7 +2,7 @@ import { isRiskDate } from "./portfolio-risk-calendar.ts";
 import {
   INVESTMENT_LAB_CURRENT_SNAPSHOT_SOURCE,
   INVESTMENT_LAB_LEGACY_SNAPSHOT_SOURCE,
-  isInvestmentLabCurrentSnapshotRuleVersion,
+  isLabWriterRule, LAB_CUTOFF_SOURCE,
 } from "./investment-lab-source-segment-authority.ts";
 import {
   accountsForPortfolioScope,
@@ -169,7 +169,7 @@ export function buildInvestmentLabObservedHistory(
     if (
       role === "current_writer" &&
       dateRows.some(
-        (row) => !isInvestmentLabCurrentSnapshotRuleVersion(row.ruleVersion),
+        (row) => !isLabWriterRule(row),
       )
     ) {
       blockers.add("current_writer_provenance_invalid");
@@ -278,7 +278,7 @@ function sourceRole(
   if (source === INVESTMENT_LAB_LEGACY_SNAPSHOT_SOURCE) {
     return "legacy_display";
   }
-  if (source === INVESTMENT_LAB_CURRENT_SNAPSHOT_SOURCE) {
+  if (source === INVESTMENT_LAB_CURRENT_SNAPSHOT_SOURCE || source === LAB_CUTOFF_SOURCE) {
     return "current_writer";
   }
   return null;

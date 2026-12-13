@@ -13,8 +13,18 @@ export async function readBetaLab(p:LabParams,ports:LabPorts):Promise<LabRead>{c
  const args={scope:scopes.resolution.scope,tenantContext:session.tenantContext};
  // One scope evidence promise and one existing orchestrator supply readiness and result together.
  // Auxiliary comparisons inside the original loader still run; no separate readiness call.
- const evidencePromise=ports.evidence(args);
- const source=await ports.research({...args,evidencePromise,request:labPeriodRequest(p)}),model=adaptLab(source,await evidencePromise);
+ const evidencePromise=ports.evidence({...args,period:labPeriodRequest(p)});
+ const [evidence,source]=await Promise.all([evidencePromise,
+   ports.research({...args,evidencePromise,request:labPeriodRequest(p)}).catch(()=>null)]);
+ if (!source) return evidence.personalHistory?.points.length
+   ? {...base,personalHistory:evidence.personalHistory,state:'partial',message:'저장 이력만 표시합니다. 전략 비교를 불러오지 못했어요.'}
+   : base;
+ const model=adaptLab(source,evidence);
  const usable=['full','current_writer','selected'].includes(model.period.status),ready=usable&&model.comparison.status==='ready';
  return {...base,model,state:!usable?'blocked':ready?(model.observedHistory.status==='partial'?'partial':'ready'):'blocked',message:!usable?'요청 기간의 비교 근거 부족 · 다른 기간으로 대체하지 않습니다':ready?'저장 관측과 동일 거래금액 기반 KODEX 200 과거 비교 · 분석 기준 KRW':'비교 계산 보류 · 허용된 관측 이력만 표시합니다'};
- }catch{return base;}}
+ }catch(error){
+  if(error instanceof Error && ['lab_cutoff_limit','lab_cutoff_incomplete'].includes(error.message)){
+   return {...base,message:'조회할 마감 자료가 많거나 일부가 누락됐어요. 시작일과 종료일을 지정해 더 짧은 기간으로 다시 실행해 주세요.'};
+  }
+  return base;
+ }}

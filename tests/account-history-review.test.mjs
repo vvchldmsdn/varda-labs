@@ -30,7 +30,18 @@ test('reviewed history stays in one account, replays the latest review, stops at
     await assert.rejects(db.query(put,[other,account,'c'.repeat(64),JSON.stringify(points),required]),e=>e.code==='23503');
     await assert.rejects(db.query('update account_history_reviews set points=points'),/immutable/);
     await assert.rejects(db.query('delete from account_history_reviews'),/immutable/);
+    // Use the real widened constraint, owner role, and two 366-point SQL pages.
+    const boundary=readFileSync(new URL('../drizzle/0073_holdings_cutoff_boundary.sql',import.meta.url),'utf8');
+    await db.exec(boundary.slice(boundary.indexOf("ALTER TABLE account_history_reviews")));
+    const longer=Array.from({length:383},(_,i)=>({...points[0],segment:"2025-11-25",
+      date:new Date(Date.parse("2025-11-25")+i*86400000).toISOString().slice(0,10)}));
+    await db.query(put.replace("2026-09-13","2025-11-25").replace("2026-09-15","2026-12-12"),
+      [other,second,'e'.repeat(64),JSON.stringify(longer),required]);
     await db.exec('set role varda_tenant_app');
+    await db.query("select set_config('app.current_user_id',$1,false)",[other]);
+    const pages=(await db.query(reader.ACCOUNT_HISTORY_REVIEW_SQL,[other,second,'2025-11-25','2026-12-12'])).rows;
+    assert.deepEqual(pages.map(row=>row.points.length),[366,17]);
+    assert.deepEqual(reader.joinReviewPages(pages).points,longer);
     const get=async(id,target=account)=>{await db.query("select set_config('app.current_user_id',$1,false)",[id]);return reader.projectAccountHistoryReview((await db.query(reader.ACCOUNT_HISTORY_REVIEW_SQL,[id,target,days[0],days[2]])).rows[0]);};
     assert.deepEqual((await get(owner)).points,points);
     assert.equal(await get(other),null);assert.equal(await get(owner,second),null);
@@ -84,7 +95,7 @@ test('reviewed history stays in one account, replays the latest review, stops at
     // An orphan revision still uses the conservative inferred time.
     await db.query("insert into native_ledger_revisions values($1,$2,null,'2026-09-14T13:00Z',6)",[account,owner]);
     assert.deepEqual((await get(owner)).points,points.slice(0,2));
-    await db.query("delete from accounts where id=$1",[account]);
+    await db.query("delete from accounts where id in ($1,$2)",[account,second]);
     assert.equal((await db.query('select count(*)::int n from account_history_reviews')).rows[0].n,0);
   } finally {await db.close();}
 });

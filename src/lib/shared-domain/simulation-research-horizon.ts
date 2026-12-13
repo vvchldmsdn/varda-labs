@@ -1,3 +1,16 @@
+/** Source return rows are independent of the number of simulated steps. */
+export const SIMULATION_MARKET_PERIOD_POLICY = Object.freeze({
+  allowedSteps: Object.freeze([90, 252, 504] as const),
+  defaultSteps: 90,
+} as const);
+
+export type SimulationMarketSteps = (typeof SIMULATION_MARKET_PERIOD_POLICY.allowedSteps)[number];
+
+export function resolveSimulationMarketSteps(raw: string | string[] | undefined) {
+  if (raw === undefined) return SIMULATION_MARKET_PERIOD_POLICY.defaultSteps;
+  return SIMULATION_MARKET_PERIOD_POLICY.allowedSteps.find(steps => String(steps) === raw) ?? null;
+}
+
 export const SIMULATION_RESEARCH_HORIZON_POLICY = Object.freeze({
   version: "simulation_research_horizon_v1",
   queryParameter: "horizon",

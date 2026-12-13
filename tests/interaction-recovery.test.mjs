@@ -198,6 +198,31 @@ test('trade field names stay stable while required errors are connected as descr
   assert.match(optional,/aria-label="체결 단가 · USD · 선택"/);
 });
 
+test('beta trade sheet separates order, execution and settlement guidance for each side', async()=>{
+  const [ui] = await importUiWithPorts(['src/components/cairn-v2/reused/native-trade-fields.tsx'], i18n);
+  const render = (kind,fields) => renderToStaticMarkup(createElement(ui.NativeTradeFields,{
+    entrySheet:true,kind,unit:'USD',quantity:'2',edit(){},fields,
+  }));
+  const execution = {tradeKind:'fractional',orderAmountKrw:'15000',quantity:'0.125',price:'80'};
+  const buy = render('buy',execution);
+  const [main,options] = buy.split('<details');
+  assert.match(main,/주문금액.*체결금액.*정산액/);
+  assert.match(main,/계산한 체결금액.*10(?:\.00)? <small>USD/);
+  assert.match(main,/수수료·세금 제외/);
+  assert.match(main,/KRW·USD 현금.*미확인/);
+  assert.match(options,/<summary>[^<]*환율[^<]*정산/);
+  assert.match(options,/name="reportedFxRate"/);
+  const net = {inputMode:'net',quantity:'1',settlementCurrency:'KRW',netTotal:'10000',fee:'100',tax:'0'};
+  for (const [side, action] of [['buy',/실제 출금액 · 비용 포함/],['sell',/실제 입금액 · 비용 차감 후/]]) {
+    const settled = render(side,net);
+    assert.match(settled,action);
+    assert.match(settled,/결제 통화.*KRW/);
+    assert.match(settled,/수수료 · KRW.*세금 · KRW/);
+    assert.doesNotMatch(settled,/KRW·USD 현금.*미확인/);
+    assert.doesNotMatch(settled,/<summary>.*선택.*<\/summary>/);
+  }
+});
+
 test('ready lab price evidence is explicit without claiming all research requirements passed',async()=>{
   const [ui]=await importUiWithPorts(['src/components/holding-analysis-data-panel.tsx'],{
     '@/components/i18n/localized-text':{T:({ko})=>ko},'@/components/holding-analysis-data-form':{HoldingAnalysisDataForm:()=>null},

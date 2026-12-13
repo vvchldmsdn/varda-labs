@@ -56,20 +56,20 @@ const pointProjection = {
   positions: `case when p.value->>'date' >= (least(g.end_date,g.last_unaffected_cutoff,$4::date)-31)::text then ${storedPositions} else ${scalars} end`,
   attribution: storedPositions,
 };
-function accountHistoryReviewSql(detail: ReviewDetail) {
+function accountHistoryReviewSql(detail: ReviewDetail, approved = false) {
   return `
 with selected as (
-  select r.canonical_owner_user_id, r.account_id, r.captured_revision, r.created_at,
+  select distinct on (r.account_id) r.canonical_owner_user_id, r.account_id, r.captured_revision, r.created_at,
     r.start_date,r.end_date,r.excluded_labels,r.points,r.evidence_hash
   from public.account_history_reviews r
   join public.accounts a on a.id=r.account_id and a.canonical_owner_user_id=r.canonical_owner_user_id and a.is_active
-  where r.account_id=$2::uuid and r.canonical_owner_user_id=$1::uuid
+  where r.account_id=${approved ? 'any($2::uuid[])' : '$2::uuid'} and r.canonical_owner_user_id=$1::uuid
     and r.canonical_owner_user_id=nullif(current_setting('app.current_user_id',true),'')::uuid
-  order by r.created_at desc,r.evidence_hash desc limit 1
+  order by r.account_id,r.created_at desc,r.evidence_hash desc
 ), guarded as (
   select s.*,least(
-    (select min((((v.affected_at - case when e.native_data#>>'{request,event,dateEvidence,precision}'='date_only'
-      or e.id is null then interval '12 hours' else interval '0 hours' end) at time zone 'Asia/Seoul')-interval '7 hours')::date)
+    (select min((((v.affected_at - case when (e.native_data#>>'{request,event,dateEvidence,precision}'='date_only' or e.id is null)
+      and (v.affected_at at time zone 'Asia/Seoul')::time<>'07:00' then interval '12 hours' else interval '0 hours' end) at time zone 'Asia/Seoul')-interval '7 hours')::date)
      from public.native_ledger_revisions v left join public.event_ledger_entries e on e.account_id=v.account_id and
        e.canonical_owner_user_id=v.canonical_owner_user_id and e.native_sequence=v.marker_sequence and e.native_operation_id=v.operation_id
        and not e.is_sample
@@ -84,16 +84,19 @@ with selected as (
     ) as last_unaffected_cutoff
   from selected s where s.start_date<=$4::date and s.end_date>=$3::date
 )
-select g.start_date::text as start_date,least(g.end_date,g.last_unaffected_cutoff)::text as end_date,g.excluded_labels,
+select g.account_id::text,g.evidence_hash,g.captured_revision,
+  ((p.ordinality-1)/366)::int as page, min(p.ordinality)::int as first_point,max(p.ordinality)::int as last_point,
+  g.start_date::text as start_date,least(g.end_date,g.last_unaffected_cutoff)::text as end_date,g.excluded_labels,
   bool_or(p.value->>'valueKrw' is not null) and bool_and(p.value->>'valueKrw' is null or s.snapshot_date is not null) as materialized,
-  jsonb_agg(${pointProjection[detail]} order by p.ordinality) as points
+  jsonb_agg(${approved ? "(p.value - 'trades')" : pointProjection[detail]} order by p.ordinality) as points
 from guarded g cross join lateral jsonb_array_elements(g.points) with ordinality p(value,ordinality)
 left join public.daily_portfolio_snapshots s on s.canonical_owner_user_id=g.canonical_owner_user_id and s.account_id=g.account_id
   and s.snapshot_date=(p.value->>'date')::date and s.source='varda_manual_daily_snapshot' and not s.is_sample
   and s.rule_version='${CANONICAL_REVIEW_RULE}' and s.closing_performance->>'reviewEvidenceHash'=g.evidence_hash
   and s.total_market_value is not null
 where p.value->>'date' between greatest(g.start_date,$3::date)::text and least(g.end_date,g.last_unaffected_cutoff,$4::date)::text
-group by g.start_date,g.end_date,g.last_unaffected_cutoff,g.excluded_labels`;
+group by g.account_id,g.evidence_hash,g.captured_revision,g.start_date,g.end_date,g.last_unaffected_cutoff,g.excluded_labels,((p.ordinality-1)/366)
+order by g.account_id,page`;
 }
 
 export const ACCOUNT_HISTORY_REVIEW_SQL = accountHistoryReviewSql("values");
@@ -143,5 +146,44 @@ export async function readAccountHistoryReview(tenant: TenantContext, accountId:
   const [rows] = await runTenantReadTransaction(tenant.ownerUserId, tx => [
     tx.query(accountHistoryReviewSql(detail),[tenant.ownerUserId,accountId,range?.start ?? "0001-01-01",range?.end ?? "9999-12-31"]),
   ]);
-  return projectAccountHistoryReview(rows[0], detail);
+  return joinReviewPages(rows, detail);
+}
+
+/** Pages come from one statement, pinned to one publication per account.
+ * Verify cross-page boundaries before exposing any part of the requested run. */
+export function joinReviewPages(rows: readonly Readonly<Record<string, unknown>>[], detail: ReviewDetail = "values") {
+  let history: AccountHistoryReview | null = null;
+  let previous = 0;
+  for (const row of rows) {
+    const part = projectAccountHistoryReview(row, detail);
+    if (!part || row.account_id !== rows[0].account_id || row.evidence_hash !== rows[0].evidence_hash ||
+        row.captured_revision !== rows[0].captured_revision || !Number.isInteger(row.first_point) ||
+        Number(row.last_point) - Number(row.first_point) + 1 !== part.points.length) return null;
+    if (history) {
+      if (row.first_point !== previous + 1 ||
+          Date.parse(part.points[0].date) - Date.parse(history.points.at(-1)!.date) !== 86400000 ||
+          JSON.stringify(part.excludedTickers) !== JSON.stringify(history.excludedTickers) ||
+          JSON.stringify(part.excludedLabels) !== JSON.stringify(history.excludedLabels)) return null;
+      history.points.push(...part.points);
+      history.usesEstimates ||= part.usesEstimates;
+      if (!part.materialized) delete history.materialized;
+    } else history = part;
+    previous = Number(row.last_point);
+  }
+  return history;
+}
+
+export async function readApprovedLabHistory(tenant: TenantContext, ids: string[], start: string, end: string) {
+  const result = new Map<string, { hash: string; history: AccountHistoryReview }>();
+  if (!ids.length) return result;
+  const [rows] = await runTenantReadTransaction(tenant.ownerUserId, tx => [
+    tx.query(accountHistoryReviewSql("values", true), [tenant.ownerUserId, ids, start, end]),
+  ]);
+  for (const id of ids) {
+    const pages = rows.filter(row => row.account_id === id);
+    const history = joinReviewPages(pages, "positions");
+    const hash = pages[0]?.evidence_hash;
+    if (history && typeof hash === "string") result.set(id, {hash, history});
+  }
+  return result;
 }

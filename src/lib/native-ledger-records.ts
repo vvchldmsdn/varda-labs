@@ -13,10 +13,11 @@ export type NativeLedgerRecord = {
   direction: "in" | "out" | null; ratio: { n: string; d: string } | null; costLotCount: number | null;
 };
 export type NativeRecordRow = { id: string; accountId: string; event: unknown; assetName: string | null; ticker: string | null };
+export type NativeRecordsFilter = { from?: string; to?: string; q?: string; before?: number; sequence?: number };
 export type NativeLedgerRecordsRead = {
   state: "ready"; account: { id: string; name: string }; records: NativeLedgerRecord[];
-  complete: boolean; hasMore: boolean; limit: number;
-} | { state: "not_found" | "unavailable" | "integrity_error"; records: []; complete: false };
+  sequence: number; before?: number; complete: boolean; hasMore: boolean; limit: number;
+} | { state: "not_found" | "unavailable" | "integrity_error" | "changed"; records: []; complete: false };
 
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid_native_record");

@@ -14,7 +14,7 @@ import {sqlTransport,ROOT} from './krw-usd-rc-rehearsal.mjs';
 export async function runBrowserCases({admin,worker,tenant,report,output}) {
  const owner=randomUUID(),other=randomUUID(),account=randomUUID(),asset=randomUUID(),session=new AsyncLocalStorage();
  const sql=sqlTransport(worker,new Set()),tenantSql=sqlTransport(tenant,new Set());
- const ports={'@/db/client':{sqlClient:sql},'@/db/tenant-client':{getTenantSqlClient:()=>tenantSql},
+ const ports={'next/server':{after:()=>{}},'@/db/client':{sqlClient:sql},'@/db/tenant-client':{getTenantSqlClient:()=>tenantSql},
   '@/lib/auth/current-session-subject':{readCurrentSessionSubject:async()=>session.getStore()==='signed-out'?{state:'anonymous'}:{state:'authenticated',provider:'synthetic',providerSubject:session.getStore()==='other'?other:owner}},
   '@/lib/auth/current-tenant-context':{resolveCurrentTenantContext:async()=>({ok:true,tenantContext:{ownerUserId:session.getStore()==='other'?other:owner,role:'user'}})},
   '@/lib/release-admission':{releaseOwnerAllowed:()=>true}};
@@ -36,14 +36,15 @@ export async function runBrowserCases({admin,worker,tenant,report,output}) {
  const server=createServer(async(req,res)=>{
   try {
    const origin=`http://127.0.0.1:${server.address().port}`;
-   if(req.url==='/api/portfolio/ledger') {
+   if(req.url==='/api/portfolio/ledger' || req.url.startsWith('/api/portfolio/ledger?')) {
     if(req.method==='GET' && req.headers.cookie?.includes('identity=signed-out')) blockNextCommit=false;
     const chunks=[];for await(const part of req)chunks.push(part);
     const bytes=Buffer.concat(chunks),body=bytes.length?bytes:undefined;
     const response=await session.run(req.headers.cookie?.includes('identity=other')?'other':req.headers.cookie?.includes('identity=signed-out')?'signed-out':'owner',()=>route[req.method](new Request(origin+req.url,{method:req.method,headers:req.headers,body})));
-    if(blockNextCommit && req.method==='POST' && [200,201].includes(response.status)){res.destroy();return;}
+    if(blockNextCommit && req.method==='POST' && body && JSON.parse(body.toString()).mutation && [200,201].includes(response.status)){res.destroy();return;}
     res.writeHead(response.status,Object.fromEntries(response.headers));res.end(await response.text());return;
    }
+   if(req.url.startsWith('/api/portfolio/snapshot-progress')) {res.writeHead(503);res.end();return;}
    if(req.url==='/ui.js'||req.url==='/ui.css') {res.setHeader('Content-Type',req.url.endsWith('.js')?'text/javascript':'text/css');res.end(await readFile(path.join(output,req.url.slice(1))));return;}
    res.setHeader('Content-Type','text/html; charset=utf-8');res.end(`<!doctype html><html lang="ko"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/ui.css"><style>:root{--paper:#fafaf8;--ink:#20221f;--line:#dedfda;--muted:#666b63;--accent:#e65024}*{box-sizing:border-box}body{margin:0;padding:24px;max-width:650px;margin:auto;background:var(--paper);font-family:Arial,sans-serif}button,input,select{font:inherit}</style><main id="root"></main><script src="/ui.js"></script></html>`);
   }catch{res.writeHead(500);res.end('unavailable');}
@@ -69,10 +70,8 @@ export async function runBrowserCases({admin,worker,tenant,report,output}) {
    await page.screenshot({path:path.join(output,'desktop-recovered.png'),fullPage:true});
   });
   await check('browser-historical-entry-and-mobile',async()=>{
-   await page.locator('summary').filter({hasText:/^거래일·정정/}).click();await page.getByText('과거 거래 추가·정정',{exact:true}).click();await page.getByLabel('시작 잔액 이후 거래를 다시 계산',{exact:true}).check();
+   await page.locator('input[name="tradeDate"]').fill('2026-08-02');
    await page.getByLabel('체결 수량',{exact:true}).fill('1');await page.getByLabel('체결 단가 · USD',{exact:true}).fill('100');
-   await page.getByText('초 단위 시각 확인·수정',{exact:true}).click();await page.locator('input[name="at"]').fill('2026-08-02T12:00');await page.getByLabel('변경 이유',{exact:true}).fill('Synthetic missing transaction');
-   await page.getByLabel('시작 잔액에 이미 포함된 거래가 아닙니다.',{exact:true}).check();
    await page.getByRole('button',{name:'매수 기록 저장',exact:true}).click();
    await expect(page.getByText('기록했어요. 홈에서 변경된 보유 정보를 확인할 수 있어요.',{exact:true})).toBeVisible();
    const state=await ledger.readNativeLedger(ctx,account);assert.equal(state.accounts[0].state.positions[0].quantity,'13');assert.equal(state.accounts[0].state.cash.USD,'1000');

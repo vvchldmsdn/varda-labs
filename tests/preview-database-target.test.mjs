@@ -129,21 +129,18 @@ describe("Preview database target operational guard", () => {
     assert.deepEqual(
       PREVIEW_DATABASE_TARGET_GUARD_POLICY.latestReviewedMigration,
       {
-        tag: "0071_contribution_buy_holds",
-        createdAt: 1795910400000,
-        sha256:
-          "dd40dd7da0b016583a13dd11418f2cb18bf01c43a2d88eec2d67a644196dc868",
+        tag: "0073_holdings_cutoff_boundary", createdAt: 1796083200000,
+    sha256: "1ed314b1a80308118d84d666981d060859f886a7b74b997885588992d911ce59",
       },
     );
     assert.deepEqual(PREVIEW_DATABASE_TARGET_GUARD_POLICY.allowedPendingMigrations.map(row => row.tag), [
-      "0068_reviewed_archived_asset_identity", "0069_reviewed_identity_native_rebuy", "0070_account_realized_profit_reviews", "0071_contribution_buy_holds",
+      "0068_reviewed_archived_asset_identity", "0069_reviewed_identity_native_rebuy", "0070_account_realized_profit_reviews", "0071_contribution_buy_holds", "0072_native_trade_commands", "0073_holdings_cutoff_boundary",
     ]);
     assert.deepEqual(
       PREVIEW_DATABASE_TARGET_GUARD_POLICY.reviewedMigrationLedger,
       {
-        entryCount: 72,
-        sha256:
-          "sha256:a1d908980b4e073ec5091849de0b2839f22310265ed50f43587eda5b94441e9a",
+        entryCount: 74,
+    sha256: "sha256:b0ae830f48d2a4c1bbe053eb26e25ea289b3215659a50230b4546584f77cdd45",
       },
     );
   });
@@ -156,7 +153,7 @@ describe("Preview database target operational guard", () => {
     assert.equal(applied.length, PREVIEW_DATABASE_TARGET_GUARD_POLICY.reviewedMigrationLedger.entryCount);
     assert.equal(sha256Fingerprint(JSON.stringify(applied)), PREVIEW_DATABASE_TARGET_GUARD_POLICY.reviewedMigrationLedger.sha256);
     assert.deepEqual({ tag: journal.entries.at(-1).tag, ...applied.at(-1) }, PREVIEW_DATABASE_TARGET_GUARD_POLICY.latestReviewedMigration);
-    assert.deepEqual(PREVIEW_DATABASE_TARGET_GUARD_POLICY.allowedPendingMigrations, journal.entries.slice(-4).map(entry => ({tag:entry.tag,...applied[entry.idx]})));
+    assert.deepEqual(PREVIEW_DATABASE_TARGET_GUARD_POLICY.allowedPendingMigrations, journal.entries.slice(-6).map(entry => ({tag:entry.tag,...applied[entry.idx]})));
   });
 
   it("keeps runtime evidence Preview-only, read-only, and access-gated", () => {
@@ -212,7 +209,7 @@ describe("Preview database target operational guard", () => {
     );
     assert.equal(
       publicPreviewDatabaseEvidence(reviewed).migrationLedgerStatus,
-      "reviewed_0071_present",
+      "reviewed_0073_present",
     );
     assert.equal(
       publicPreviewDatabaseEvidence(reviewed).assetPriceCatalogStatus,
@@ -277,7 +274,7 @@ describe("Preview database target operational guard", () => {
       },
       {
         latestReviewedMigration: null,
-        migrationLedgerStatus: "reviewed_0071_not_present",
+        migrationLedgerStatus: "reviewed_0073_not_present",
         assetPriceCatalogStatus: "reviewed_0020_present",
         targetPolicyCatalogStatus: "reviewed_0022_present",
         snapshotOwnershipCatalogStatus: "reviewed_0023_present",
@@ -345,13 +342,13 @@ describe("Preview database target operational guard", () => {
     state.appliedMigrations[47].sha256 = '9cc1fd0c45f7a9e41c7679876042460c89575bf808583b9630e09e8c97868391';
     const before = structuredClone(state);
     assertReviewedPreviewDatabaseState(state);
-    assert.equal(publicPreviewDatabaseEvidence(state).migrationLedgerStatus, 'reviewed_0071_present');
+    assert.equal(publicPreviewDatabaseEvidence(state).migrationLedgerStatus, 'reviewed_0073_present');
     assert.deepEqual(state, before);
     state.appliedMigrations[47].createdAt++;
     assert.throws(() => assertReviewedPreviewDatabaseState(state), /migration ledger/);
   });
 
-  it("rejects an earlier ledger divergence even when migration 0071 is latest", () => {
+  it("rejects an earlier ledger divergence even when migration 0073 is latest", () => {
     const reviewed = reviewedState();
     const diverged = {
       ...reviewed,
@@ -376,8 +373,8 @@ describe("Preview database target operational guard", () => {
           publicPreviewDatabaseEvidence(diverged).assetPriceCatalogStatus,
       },
       {
-        latestReviewedMigration: "0071_contribution_buy_holds",
-        migrationLedgerStatus: "reviewed_0071_not_present",
+        latestReviewedMigration: "0073_holdings_cutoff_boundary",
+        migrationLedgerStatus: "reviewed_0073_not_present",
         assetPriceCatalogStatus: "reviewed_0020_present",
       },
     );

@@ -11,6 +11,7 @@ export function adaptLab(source:Source,evidence:InvestmentLabAnalysisScopeEviden
  const tradeEvidence=labTradePeriod(source.period,source.observedHistory.segments,evidence.nativeTradeEvidence);
  const tradeBlocked=!!tradeEvidence?.blocked.length;
  return {
+ personalHistory:evidence.personalHistory,
  scopeEvidence:{includedAccountCodes:evidence.includedAccountCodes,engineAccount:evidence.engineAccount,policy:evidence.policy,excluded:evidence.fountAdjustment},
  defaultContext:source.defaultContext??null,
  period:tradeBlocked?markInvestmentLabPeriodUnavailable(source.period):source.period,observedHistory:source.observedHistory,tradeEvidence,
@@ -21,7 +22,7 @@ export function adaptLab(source:Source,evidence:InvestmentLabAnalysisScopeEviden
  };}
 export type LabModel=ReturnType<typeof adaptLab>;
 export type LabState='idle'|'loading'|'ready'|'partial'|'blocked'|'invalid'|'unavailable'|'unauthorized';
-export type LabRead={context:BetaContext;state:LabState;message:string;queryKey:string;model:LabModel|null;scopes:Array<{key:string;label:string;detail:string}>;readReceipt?:string;readEpoch?:string;readAt?:string};
+export type LabRead={context:BetaContext;state:LabState;message:string;queryKey:string;model:LabModel|null;personalHistory?:InvestmentLabAnalysisScopeEvidence["personalHistory"];scopes:Array<{key:string;label:string;detail:string}>;readReceipt?:string;readEpoch?:string;readAt?:string};
 const fields=['mode','scope','currency','account','fixture','start','end','run','_betaRead','kodexWeight','basketAnchor'] as const;
 export function labParams(search:URLSearchParams):LabParams{const p:LabParams={};for(const k of fields){const a=search.getAll(k);if(a.length)p[k]=a.length===1?a[0]:a;}return p;}
 export function labKey(p:LabParams){return JSON.stringify(fields.filter(k=>k!=='_betaRead').map(k=>p[k]));}

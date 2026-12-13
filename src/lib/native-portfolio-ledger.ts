@@ -4,8 +4,8 @@ export type NativeFraction = { n: string; d: string };
 export type NativeDateEvidence = { precision: "date_only"; reportedDate: string; timeZone: "Asia/Seoul"; policy: "service_day_midpoint" };
 export type NativeCostLot = { amount: string; currency: Currency; at: string; source: string; remaining: NativeFraction; dateEvidence?: NativeDateEvidence };
 export type NativePosition = { assetId: string; currency: Currency; quantity: string; costLots: NativeCostLot[] | null };
-export type NativeUnsettledTrade = { id: string; assetId: string; type: "buy" | "sell"; at: string };
-export type NativePortfolioState = { version: 1; accountId: string; startedAt: string; at: string; sequence: number; cash: { KRW: string; USD: string }; positions: NativePosition[]; unsettledTrades?: NativeUnsettledTrade[] };
+export type NativeUnsettledTrade = { id: string; assetId: string; type: "buy" | "sell"; at: string; dateEvidence?: NativeDateEvidence };
+export type NativePortfolioState = { version: 1; accountId: string; startedAt: string; at: string; dateEvidence?: NativeDateEvidence; sequence: number; cash: { KRW: string; USD: string }; positions: NativePosition[]; unsettledTrades?: NativeUnsettledTrade[] };
 export type NativeMoney = { amount: string; currency: Currency };
 type EventBase = { id: string; sequence: number; at: string; source: string; dateEvidence?: NativeDateEvidence };
 export type NativeFractionalOrder = { amountKrw: string; reportedFxRate?: string };
@@ -32,12 +32,31 @@ export function validateNativeDateEvidence(at: string, evidence?: NativeDateEvid
   if (evidence.precision !== "date_only" || evidence.timeZone !== "Asia/Seoul" || evidence.policy !== "service_day_midpoint" || at !== nativeDateOnlyAt(evidence.reportedDate)) fail("invalid_trade_date");
 }
 
+/** A broker date represents [07:00 KST, next 07:00). Only its start has
+ * to have arrived. The internal 19:00 midpoint is never an execution time. */
+export function nativeTradeServiceDate(ms: number) {
+  return new Date(ms + 2 * 3600000).toISOString().slice(0, 10);
+}
+/** The earliest instant that a reported broker date might affect. The
+ * midpoint remains the display-independent weighting and ordering value. */
+export function nativeTradeImpactAt(at: string, evidence?: NativeDateEvidence) {
+  if (!evidence) return at;
+  validateNativeDateEvidence(at,evidence);
+  return new Date(Date.parse(at) - 12*3600000).toISOString();
+}
+export function nativeTradeTimeAllowed(at: string, evidence?: NativeDateEvidence, now = Date.now()) {
+  if (!Number.isFinite(now) || !Number.isFinite(Date.parse(at))) return false;
+  if (!evidence) return Date.parse(at) <= now;
+  try { validateNativeDateEvidence(at, evidence); } catch { return false; }
+  return evidence.reportedDate <= nativeTradeServiceDate(now);
+}
+
 /** Instrument currency and actual settlement are separate. Order prices never settle cash. */
 export function resolveNativeTrade(event: NativeTradeInput) {
   if (!isCurrency(event.currency)) fail("invalid_currency");
   const q = quantity(event.quantity, true);
   if (event.memo !== undefined && (typeof event.memo !== "string" || event.memo.length > 300)) fail("invalid_memo");
-  if (event.executionTotal && (event.settlementStatus !== "unconfirmed" || event.executionTotal.currency !== event.currency)) fail("execution_currency_mismatch");
+  if (event.executionTotal && ((!event.settlement && event.settlementStatus !== "unconfirmed") || event.executionTotal.currency !== event.currency)) fail("execution_currency_mismatch");
   const unit = event.executionUnitPrice ?? (event.price !== undefined ? { amount: event.price, currency: event.currency } : undefined);
   if (event.executionUnitPrice && event.price !== undefined && (event.executionUnitPrice.currency !== event.currency || positivePrice(event.price).compare(positivePrice(event.executionUnitPrice.amount)) !== 0)) fail("execution_evidence_conflict");
   if (unit && (!isCurrency(unit.currency) || unit.currency !== event.currency)) fail("execution_currency_mismatch");
@@ -69,13 +88,18 @@ export function resolveNativeTrade(event: NativeTradeInput) {
   if (!event.settlement && !unit) fail("settlement_required");
   const settlement = event.settlement ?? { amount: q.mul(price!).toExactString(), currency: event.currency };
   const total = money(settlement.amount, settlement.currency, true);
-  if (price && settlement.currency === event.currency && q.mul(price).compare(total) !== 0) fail("execution_evidence_conflict");
+  const consideration = event.executionTotal ? positivePrice(event.executionTotal.amount) : price ? q.mul(price) : null;
+  if (price && event.executionTotal && q.mul(price).compare(consideration!) !== 0) fail("execution_evidence_conflict");
+  // A broker may settle the exact execution consideration in minor units.
+  // Compare at that precision only for independently supplied cash evidence.
+  // No computed cash leg replaces the amount the user actually reported.
+  if (consideration && settlement.currency === event.currency && consideration.minor(event.currency,"nearest") !== total.minor(event.currency)) fail("execution_evidence_conflict");
   // A repeating average remains rational. Never invent a USD average for a KRW settlement.
-  const average = settlement.currency === event.currency ? total.div(q) : null;
+  const average = settlement.currency === event.currency ? (consideration ?? total).div(q) : null;
   return { settlement: { amount: total.toExactString(), currency: settlement.currency },
     average: average ? { n: average.n.toString(), d: average.d.toString(), currency: event.currency, source: unit ? "reported_execution" as const : "derived_execution_average" as const } : null,
     executionUnitPrice: unit ?? null, fee: event.fee ?? null, tax: event.tax ?? null,
-    ...(event.fractionalOrder && price ? { calculatedConsideration: { amount: q.mul(price).toExactString(), currency: event.currency } } : {}) };
+    ...(consideration ? { calculatedConsideration: { amount: consideration.toExactString(), currency: event.currency } } : {}) };
 }
 
 export function hasUnsettledTrades(state: NativePortfolioState | null | undefined) { return Boolean(state?.unsettledTrades?.length); }
@@ -95,8 +119,8 @@ export function createNativePortfolioState(input: NativeOpeningInput): { ok: tru
 
 /** Pure single-account reducer. The DB transaction must authorize account/asset/peer ownership,
  * serialize updates, enforce event-id uniqueness and commit both sides of a transfer together. */
-export function applyNativeEvent(state: NativePortfolioState, event: NativeEvent): NativeEventResult {
-  return reduceNativeEvent(state, event, false);
+export function applyNativeEvent(state: NativePortfolioState, event: NativeEvent, confirmedOrder = false): NativeEventResult {
+  return reduceNativeEvent(state, event, false, confirmedOrder);
 }
 
 /** Read projection only. Reuses the same proportional disposal and quantity
@@ -106,13 +130,16 @@ export function projectNativeInvestmentEvent(state: NativePortfolioState, event:
   return reduceNativeEvent(state, event, true);
 }
 
-function reduceNativeEvent(state: NativePortfolioState, event: NativeEvent, investmentOnly: boolean): NativeEventResult {
+function reduceNativeEvent(state: NativePortfolioState, event: NativeEvent, investmentOnly: boolean, confirmedOrder = false): NativeEventResult {
   try {
     validateState(state, investmentOnly);
-    text(event.id, "event_id"); text(event.source, "source"); timestamp(event.at);
-    validateNativeDateEvidence(event.at, event.dateEvidence);
+    text(event.id, "event_id"); text(event.source, "source");
+    if (event.dateEvidence && event.type !== "buy" && event.type !== "sell") fail("invalid_trade_date");
+    timestamp(event.at, event.dateEvidence);
     if (!Number.isSafeInteger(event.sequence) || event.sequence !== state.sequence + 1) fail("event_sequence_mismatch");
-    if (Date.parse(event.at) < Date.parse(state.at)) fail("event_time_order_invalid");
+    const earlier = Date.parse(event.at) < Date.parse(state.at);
+    if (earlier && (!(confirmedOrder || investmentOnly) || !(event.dateEvidence || state.dateEvidence)
+      || nativeTradeServiceDate(Date.parse(event.at)) !== nativeTradeServiceDate(Date.parse(state.at)))) fail("event_time_order_invalid");
     const next = structuredClone(state);
     const cashLegs: NativeCashLeg[] = [];
     let quantityDelta: { assetId: string; quantity: string } | null = null;
@@ -177,7 +204,7 @@ function reduceNativeEvent(state: NativePortfolioState, event: NativeEvent, inve
           if (settlement && gross) { cash(settlement.currency, gross, "trade"); fee(event.fee); fee(event.tax); }
           quantityDelta = { assetId: event.assetId, quantity: amount.mul(-1).toExactString() };
         }
-        if (!settlement) next.unsettledTrades = [...(next.unsettledTrades ?? []), { id: event.id, assetId: event.assetId, type: event.type, at: event.at }];
+        if (!settlement) next.unsettledTrades = [...(next.unsettledTrades ?? []), { id: event.id, assetId: event.assetId, type: event.type, at: event.at, ...(event.dateEvidence ? { dateEvidence: event.dateEvidence } : {}) }];
         break;
       }
       case "exchange": {
@@ -213,7 +240,14 @@ function reduceNativeEvent(state: NativePortfolioState, event: NativeEvent, inve
       }
       default: fail("unsupported_event");
     }
-    next.at = event.at; next.sequence = event.sequence;
+    // A confirmed sequence can put a date-only trade before an exact morning
+    // fill. Keep the state boundary monotone and both original event times intact.
+    if (!earlier) {
+      next.at = event.at;
+      if (event.dateEvidence) next.dateEvidence = event.dateEvidence;
+      else delete next.dateEvidence;
+    }
+    next.sequence = event.sequence;
     validateState(next, investmentOnly);
     return { ok: true, next, cashLegs, quantityDelta, realized, execution };
   } catch (error) { return failure(error); }
@@ -227,9 +261,11 @@ export function nativeCostAmounts(lots: readonly NativeCostLot[] | null): { amou
 function fail(reason: string): never { throw new Error(reason); }
 function failure(error: unknown): { ok: false; reason: string } { return { ok: false, reason: error instanceof Error ? error.message : "invalid_ledger_input" }; }
 function text(value: unknown, name: string) { if (typeof value !== "string" || !value.trim() || value.length > 200) fail(`invalid_${name}`); }
-function timestamp(at: unknown) {
+function timestamp(at: unknown, evidence?: NativeDateEvidence) {
   // Date-only/local timestamps cannot locate an actual cash flow across service boundaries.
-  if (typeof at !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(at) || !Number.isFinite(Date.parse(at)) || Date.parse(at) > Date.now()) fail("invalid_event_time");
+  if (typeof at !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(at)) fail("invalid_event_time");
+  validateNativeDateEvidence(at, evidence);
+  if (!nativeTradeTimeAllowed(at, evidence)) fail("invalid_event_time");
   const day = at.slice(0, 10);
   if (new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day) fail("invalid_event_time");
 }
@@ -265,20 +301,20 @@ function validateLots(lots: NativeCostLot[] | null, asOf: string, positiveQuanti
   for (const lot of lots) {
     if (investmentOnly) { if (!isCurrency(lot.currency) || typeof lot.amount !== "string" || !/^\d+(?:\.\d+)?$/.test(lot.amount) || lot.amount.length > 100 || Decimal.from(lot.amount).compare(0) < 0) fail("invalid_cost_lots"); }
     else money(lot.amount, lot.currency, false);
-    timestamp(lot.at); validateNativeDateEvidence(lot.at, lot.dateEvidence); text(lot.source, "cost_source"); if (Date.parse(lot.at) > Date.parse(asOf)) fail("future_cost_evidence"); fraction(lot.remaining);
+    timestamp(lot.at, lot.dateEvidence); text(lot.source, "cost_source"); if (Date.parse(lot.at) > Date.parse(asOf)) fail("future_cost_evidence"); fraction(lot.remaining);
   }
 }
 function normalizeLots(lots: NativeCostLot[] | null) { return lots === null ? null : lots.map(lot => ({ ...lot, amount: Decimal.from(lot.amount).toExactString(), remaining: encoded(fraction(lot.remaining)) })); }
 function validateState(state: NativePortfolioState, investmentOnly = false) {
   if (!state || state.version !== 1) fail("invalid_state");
-  text(state.accountId, "account_id"); timestamp(state.startedAt); timestamp(state.at);
+  text(state.accountId, "account_id"); timestamp(state.startedAt); timestamp(state.at, state.dateEvidence);
   if (Date.parse(state.startedAt) > Date.parse(state.at) || !Number.isSafeInteger(state.sequence) || state.sequence < 0) fail("invalid_state");
   money(state.cash?.KRW, "KRW", false); money(state.cash?.USD, "USD", false);
   if (state.unsettledTrades !== undefined) {
     if (!Array.isArray(state.unsettledTrades) || state.unsettledTrades.length > 2000) fail("invalid_unsettled_trades");
     const seen = new Set<string>();
     for (const trade of state.unsettledTrades) {
-      text(trade.id, "event_id"); text(trade.assetId, "asset_id"); timestamp(trade.at);
+      text(trade.id, "event_id"); text(trade.assetId, "asset_id"); timestamp(trade.at, trade.dateEvidence);
       if (seen.has(trade.id) || !["buy", "sell"].includes(trade.type) || Date.parse(trade.at) > Date.parse(state.at) || !state.positions?.some(p => p.assetId === trade.assetId)) fail("invalid_unsettled_trades");
       seen.add(trade.id);
     }

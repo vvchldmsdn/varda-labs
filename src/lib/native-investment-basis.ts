@@ -1,9 +1,9 @@
 import { Decimal } from "./money.ts";
-import { projectNativeInvestmentEvent, resolveNativeTrade, type NativeEvent, type NativePortfolioState } from "./native-portfolio-ledger.ts";
+import { nativeTradeImpactAt, projectNativeInvestmentEvent, resolveNativeTrade, type NativeEvent, type NativePortfolioState } from "./native-portfolio-ledger.ts";
 import { convertMoney, costLotsInReportingCurrency, type FxEvidence } from "./currency-valuation.ts";
 
 export type InvestmentEntry = { id: string; accountId: string; recordedAt?: string | Date | null; data: { event: NativeEvent | { type: "opening"; at: string }; state: NativePortfolioState; effect?: unknown } };
-export type InvestmentAccount = { id: string; state: NativePortfolioState | null };
+export type InvestmentAccount = { id: string; state: NativePortfolioState | null; revision?: number };
 export type InvestmentReadBoundary = { asOf?: string; boundary?: "before" | "inclusive" };
 export const INVESTMENT_BASIS = "executed_consideration_excluding_cash_v1";
 
@@ -13,6 +13,13 @@ export function projectInvestmentAccount(account: InvestmentAccount, entries: re
   if (!account.state) return null;
   const until = options.asOf === undefined ? Infinity : Date.parse(options.asOf);
   if (Number.isNaN(until)) throw new Error("investment_invalid_boundary");
+  // Current holdings include every confirmed execution. Only a historical
+  // cutoff inside a broker date needs proof of its intraday order.
+  if (Number.isFinite(until) && entries.some(({accountId,data:{event}}) => {
+    if (accountId !== account.id || event.type === "opening" || !event.dateEvidence) return false;
+    const start = Date.parse(nativeTradeImpactAt(event.at, event.dateEvidence));
+    return until < start + 86400000 && (until > start || options.boundary === "inclusive" && until === start);
+  })) throw new Error("investment_execution_order_unknown");
   const rows = entries.filter(row => row.accountId === account.id && (Date.parse(row.data.event.at) < until || (options.boundary === "inclusive" && Date.parse(row.data.event.at) === until)))
     .toSorted((a, b) => a.data.state.sequence - b.data.state.sequence);
   if (!rows.length && until <= Date.parse(account.state.startedAt)) return null;
@@ -33,8 +40,13 @@ export function projectInvestmentAccount(account: InvestmentAccount, entries: re
     if (!sameQuantities(state, row.data.state)) throw new Error("investment_quantity_mismatch");
     projected.push({ ...row, data: { ...row.data, state, effect: result } });
   }
-  if (options.asOf === undefined && (!sameQuantities(state, account.state) || rows.at(-1)!.data.state.sequence !== account.state.sequence)) throw new Error("investment_state_changed");
-  return { basis: INVESTMENT_BASIS, state, entries: projected, sourceSequence: rows.at(-1)!.data.state.sequence };
+  // Voiding the sole fill leaves the immutable opening at seq 0. Only a
+  // matching revision can advance the current command marker on that state.
+  const openingOnly = options.asOf === undefined && rows.length === 1 && account.revision === account.state.sequence
+    && account.state.at === state.at && account.state.cash.KRW === state.cash.KRW && account.state.cash.USD === state.cash.USD;
+  const sourceSequence = openingOnly ? account.state.sequence : rows.at(-1)!.data.state.sequence;
+  if (options.asOf === undefined && (!sameQuantities(state, account.state) || sourceSequence !== account.state.sequence)) throw new Error("investment_state_changed");
+  return { basis: INVESTMENT_BASIS, state, entries: projected, sourceSequence };
 }
 
 export function investmentEventKey(e: NativeEvent) {

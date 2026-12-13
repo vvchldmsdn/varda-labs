@@ -95,7 +95,7 @@ export default async function TodayPage({ searchParams }: TodayPageProps) {
     tenantContext: resolution.tenantContext,
   });
 
-  const progressPromise = getOwnedLegacySnapshotProgress({ tenantContext: resolution.tenantContext, scope: scopeContext.resolution.scope, serviceDate: resolveSnapshotCycle().snapshotDate });
+  const progressPromise = getOwnedLegacySnapshotProgress({ tenantContext: resolution.tenantContext, scope: scopeContext.resolution.scope, serviceDate: resolveSnapshotCycle().snapshotDate }, true);
   return (
     <Suspense fallback={<TodaySkeleton />}>
       <TodayContent
@@ -121,7 +121,7 @@ async function TodayContent({
   detailQuery: ReturnType<typeof normalizeTodayHoldingDetailQuery>;
 }) {
   const [dashboard, snapshotProgress] = await Promise.all([dashboardPromise, progressPromise]);
-  return <TodayMovement data={dashboard} detailQuery={detailQuery} snapshotProgress={snapshotProgress} />;
+  return <TodayMovement data={dashboard} detailQuery={detailQuery} snapshotProgress={snapshotProgress.today} initialProgress={snapshotProgress} />;
 }
 
 function TodaySkeleton() {

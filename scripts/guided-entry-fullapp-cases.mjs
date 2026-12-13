@@ -1,3 +1,4 @@
+import {confirmOrder} from './lib/confirm-trade-order.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -164,8 +165,11 @@ export async function runGuidedTradeQa({page,check,setIdentity,token,account,ass
       const qty=page.getByLabel('체결 수량',{exact:true});
       const totalMode=page.getByRole('button',{name:beta?'금액 기준':'총 체결금액',exact:true});
       await qty.fill(String(Number(beforeQuantity)+1));
-      await expect(qty).toHaveAttribute('aria-invalid','true');
-      await expect(page.getByRole('alert').filter({hasText:`최대 ${beforeQuantity}주까지`})).toBeVisible();
+      // A past sale can exceed today's quantity. The server checks the dated ledger.
+      const quantityHint=page.getByRole('status').filter({hasText:`현재 수량은 ${beforeQuantity}주예요. 입력한 매도일의 수량과 이후 거래를 저장할 때 확인해요.`});
+      await expect(quantityHint).toBeVisible();
+      await expect(qty).not.toHaveAttribute('aria-invalid','true');
+      await expect(qty).toHaveAttribute('aria-describedby',await quantityHint.getAttribute('id'));
       await qty.fill('0.896567');
       await totalMode.click();
       await page.getByLabel('총 체결금액 · KRW',{exact:true}).fill('123');
@@ -174,7 +178,7 @@ export async function runGuidedTradeQa({page,check,setIdentity,token,account,ass
       await page.reload();await expect(qty).toHaveValue('0.896567');
       await expect(page.getByLabel('총 체결금액 · KRW',{exact:true})).toHaveValue('123');
       await optional.click();await expect(page.getByLabel('메모 · 선택',{exact:true})).toHaveValue('합성 검증 메모');
-      await expect(page.getByLabel('기록 날짜',{exact:true})).toBeVisible();
+      await expect(page.getByLabel('체결일',{exact:true})).toBeVisible();
       await optional.click();await page.evaluate(()=>scrollTo(0,0));
       await capture(page,output,'guided-trade-'+beta,width,height);
       const save=page.getByRole('button',{name:'매도 기록 저장',exact:true});
@@ -183,6 +187,7 @@ export async function runGuidedTradeQa({page,check,setIdentity,token,account,ass
       await save.scrollIntoViewIfNeeded();
       const unobscured=await save.evaluate(button=>{const rect=button.getBoundingClientRect();return rect.top>=0&&rect.bottom<innerHeight-60&&button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.bottom-2));});
       assert.equal(unobscured,true,'save button must stay above mobile navigation');
+      await confirmOrder(page,page,save,async ()=>(await readState()).positions.find(row=>row.assetId===asset).quantity);
       let dropped=false;
       const loseResponse=async route=>{
         if(route.request().method()!=='POST'||dropped||!route.request().postDataJSON()?.mutation)return route.continue();
@@ -214,8 +219,7 @@ export async function runGuidedTradeQa({page,check,setIdentity,token,account,ass
       await expect(qty).toHaveValue(pendingFill.event.quantity);
       await expect(page.getByLabel('시작 잔액에 이미 포함된 거래가 아닙니다.',{exact:true})).not.toBeChecked();
       await page.reload();
-      if(beta) await page.getByRole('dialog',{name:'기록 수정',exact:true}).getByRole('button',{name:'취소',exact:true}).click();
-      else await page.getByRole('button',{name:'새 거래 초안으로 돌아가기',exact:true}).click();
+      await page.getByRole('dialog',{name:'기록 수정',exact:true}).getByRole('button',{name:'취소',exact:true}).click();
       await expect(qty).toHaveValue('0.000002');await expect(page.getByLabel('체결 단가 · KRW',{exact:true})).toHaveValue('2');
       await optional.click();await expect(page.getByLabel('메모 · 선택',{exact:true})).toHaveValue('새 거래 초안');
       await expect(page.getByLabel('정정할 기록',{exact:true})).toHaveCount(0);
@@ -239,6 +243,9 @@ export async function runGuidedTradeQa({page,check,setIdentity,token,account,ass
       await expect(page.getByLabel('총 체결금액 · KRW',{exact:true})).toHaveValue('123');
       assert.deepEqual(await readState(),after,'switching form modes and record types must not mutate the ledger');
 
+      const timing=page.locator('select').filter({has:page.locator('option[value="date_only"]')});
+      if (!await timing.isVisible()) await page.locator('summary').filter({hasText:/거래일·정정|체결 시각 선택/}).click();
+      await timing.selectOption('exact');
       const time=page.getByLabel('기록 시간',{exact:true}),date=page.getByLabel('기록 날짜',{exact:true});
       assert.ok((await time.boundingBox()).width>240,'AM/PM and time control need full width');
       assert.ok((await time.boundingBox()).y>(await date.boundingBox()).y);
@@ -340,6 +347,9 @@ export async function runGuidedRecoveryQa({page,check,admin,owner,url,output}) {
     await dialog.getByLabel('원화 현금 잔액 KRW',{exact:true}).fill('0');
     await dialog.getByLabel('달러 현금 잔액 USD',{exact:true}).fill('0');
     await dialog.getByRole('checkbox',{name:'현재 보유 수량과 현금 잔액을 확인했어요.',exact:true}).check();
+    // The balance existed before the broker's trade day.
+    await dialog.locator('summary').filter({hasText:'거래일·정정'}).click();
+    await dialog.getByLabel('기록 날짜',{exact:true}).fill(new Date(Date.now()-3*86400000).toISOString().slice(0,10));
     await dialog.getByRole('button',{name:'잔액 확인 후 계속',exact:true}).click();
     await expect(dialog.getByLabel('체결 수량',{exact:true})).toBeVisible();
     await dialog.getByLabel('체결 수량',{exact:true}).fill('0.896567');

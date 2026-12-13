@@ -1,7 +1,7 @@
 import type { InvestmentLabAnalysisScopeEvidence } from './investment-lab-analysis-scope.ts';
 import { buildInvestmentLabObservedHistory, type InvestmentLabObservedHistorySegment } from './investment-lab-observed-history-segments.ts';
 import { resolveInvestmentLabPeriodSelection, type InvestmentLabPeriodRequest, type InvestmentLabPeriodSelection } from './investment-lab-period-selection.ts';
-import { listInvestmentLabCompleteSnapshotDates, listInvestmentLabLatestCurrentWriterDates } from './investment-lab-source-segment-authority.ts';
+import { INVESTMENT_LAB_CURRENT_SNAPSHOT_SOURCE, LAB_CUTOFF_SOURCE, listInvestmentLabCompleteSnapshotDates, listInvestmentLabLatestCurrentWriterDates } from './investment-lab-source-segment-authority.ts';
 
 /** These are observed dates to try, never a verified alternative result. */
 export function labTradePeriod(
@@ -44,25 +44,68 @@ export function labTradePeriod(
 }
 
 /** Pick dates from already scoped evidence; the normal loader still decides all financial results. */
-export function nativeLabDefaultWindow(evidence: InvestmentLabAnalysisScopeEvidence, request?: InvestmentLabPeriodRequest) {
+export function nativeLabDefaultWindow(
+  evidence: InvestmentLabAnalysisScopeEvidence,
+  request?: InvestmentLabPeriodRequest,
+  closes: readonly {priceDate: string}[] = [],
+) {
   const { nativeTradeEvidence: trades, snapshotRows, engineAccount } = evidence;
-  if (request || !trades || (!trades.blocked.length && !trades.valued.length)) return null;
+  if (request || (!evidence.requireDailyCoverage && !trades)) return null;
+  const availableServiceDates = listInvestmentLabCompleteSnapshotDates(snapshotRows, engineAccount);
+  const completeEnd = availableServiceDates.at(-1);
+  const latest = snapshotRows.reduce((date, row) => row.snapshotDate > date ? row.snapshotDate : date, '');
+  const trailingGap = evidence.requireDailyCoverage && completeEnd && completeEnd < latest &&
+    snapshotRows.every(row => row.snapshotDate <= completeEnd ||
+      row.source === LAB_CUTOFF_SOURCE || row.source === INVESTMENT_LAB_CURRENT_SNAPSHOT_SOURCE);
   const base = resolveInvestmentLabPeriodSelection({
-    availableServiceDates: listInvestmentLabCompleteSnapshotDates(snapshotRows, engineAccount),
-    defaultServiceDates: listInvestmentLabLatestCurrentWriterDates(snapshotRows, engineAccount),
+    availableServiceDates,
+    defaultServiceDates: listInvestmentLabLatestCurrentWriterDates(
+      trailingGap ? snapshotRows.filter(row => row.snapshotDate <= completeEnd) : snapshotRows, engineAccount),
   });
-  const start = base.selectedStartServiceDate, end = base.selectedEndServiceDate;
+  const start = base.selectedStartServiceDate, end = trailingGap ? latest : base.selectedEndServiceDate;
   if (base.status !== 'current_writer' || !start || !end) return null;
-  if (!trades.blocked.some(row => row.date >= start && row.date <= end) && !trades.valued.some(row => row.date === start)) return null;
   const observations = buildInvestmentLabObservedHistory(snapshotRows.filter(row => row.snapshotDate >= start && row.snapshotDate <= end), engineAccount);
-  const decision = labTradePeriod(base, observations.segments, trades);
-  if (!decision?.candidate) return null;
-  const lastBlockedDate = decision.blocked[decision.blocked.length - 1].date;
+  const segment = observations.segments.at(-1);
+  if (!segment || segment.role !== 'current_writer') return null;
+  const dates = segment.rows.map(row => row.serviceDate);
+  const first = dates[0];
+  let last = dates.at(-1);
+  if (!first || !last || first >= last) return null;
+  const reasons = new Set<LabWindowReason>();
+  if (first !== start || last !== end) reasons.add('snapshot_gap');
+
+  // A trade needs an admitted close on or after its date. That close is
+  // effective on the NEXT service date. Never discard a trade inside a range.
+  if (evidence.requireDailyCoverage && closes.length) {
+    const prices = closes.map(row => row.priceDate).sort();
+    const events = evidence.eventRows.filter(row => row.eventType === 'buy' || row.eventType === 'sell');
+    while (last && last > first) {
+      const through: string = last;
+      const price = prices.findLast(date => date < through);
+      if (!price) return null;
+      const pending = events.find(row => row.eventDate > first && row.eventDate > price && row.eventDate <= through);
+      if (!pending) break;
+      reasons.add('close_pending');
+      last = dates.findLast(date => date < pending.eventDate);
+    }
+  }
+  if (!last || first >= last) return null;
+  const decision = labTradePeriod({ ...base, selectedStartServiceDate: first, selectedEndServiceDate: last },
+    [segment], trades);
+  let selectedStart = first;
+  let lastBlockedDate = last !== end ? end : start;
+  if (decision?.blocked.length) {
+    if (!decision.candidate) return null;
+    selectedStart = decision.candidate.start;
+    lastBlockedDate = decision.blocked[decision.blocked.length - 1].date;
+    for (const row of decision.blocked) if (row.date === lastBlockedDate) reasons.add(row.reason);
+  }
+  if (!reasons.size) return null;
   return {
-    request: { startServiceDate: decision.candidate.start, endServiceDate: decision.candidate.end },
-    context: {
-      originalStart: start, originalEnd: end, lastBlockedDate,
-      reasons: [...new Set(decision.blocked.filter(row => row.date === lastBlockedDate).map(row => row.reason))],
-    },
+    request: { startServiceDate: selectedStart, endServiceDate: last },
+    context: { originalStart: start, originalEnd: end, lastBlockedDate, reasons: [...reasons] },
   };
 }
+
+type LabWindowReason = NonNullable<InvestmentLabAnalysisScopeEvidence['nativeTradeEvidence']>['blocked'][number]['reason']
+  | 'snapshot_gap' | 'close_pending';

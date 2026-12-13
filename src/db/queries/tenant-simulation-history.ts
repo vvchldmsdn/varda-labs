@@ -1,11 +1,13 @@
 import "server-only";
-import {findVerifiedHistoricalWindow} from "@/lib/shared-domain/simulation-verified-window";
+import {simulationHistoryCoverage} from "@/lib/shared-domain/simulation-verified-window";
+import {SIMULATION_MARKET_PERIOD_POLICY, type SimulationMarketSteps} from "@/lib/shared-domain/simulation-research-horizon";
+import {SIMULATION_MARKET_CALENDAR} from "@/lib/shared-domain/simulation-market-calendar";
 import { and, asc, eq, gte, isNotNull, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { readSharedMarketHistory } from "./shared-market-history-cache";
 import { assetPriceSnapshots, fxRates } from "@/db/schema";
 import { planSimulationPeriodPreflightScan } from "@/lib/shared-domain/simulation-period-preflight-plan";
-import { isRiskDate } from "@/lib/portfolio-risk-calendar";
+import { isRiskDate, shiftRiskDate } from "@/lib/portfolio-risk-calendar";
 import type { SimulationResearchUniverseSelection } from "@/lib/simulation-research-universe-preflight";
 import {
   buildPrivateOwnerRawHistory,
@@ -37,11 +39,13 @@ function identityPredicate(instruments: readonly PrivateOwnerRawHistoryInstrumen
   )));
 }
 
-export async function getLatestCommonTenantRawServiceDate({selection}: {
+export async function getLatestCommonTenantRawServiceDate({selection,serviceDate}: {
   selection: SimulationResearchUniverseSelection;
+  serviceDate: string;
 }): Promise<string | null> {
   const instruments = selectedInstruments(selection), modeled = modeledInstruments(instruments);
-  if (!modeled.length) return null;
+  if (!modeled.length || modeled.length > 64 || !isRiskDate(serviceDate)) return null;
+  const lastSourceDate = shiftRiskDate(serviceDate, -1);
   const normalizedMarket = sql<string>`lower(trim(${assetPriceSnapshots.market}))`;
   const normalizedCurrency = sql<string>`upper(trim(${assetPriceSnapshots.currency}))`;
   const normalizedTicker = sql<string>`upper(trim(${assetPriceSnapshots.ticker}))`;
@@ -59,6 +63,8 @@ export async function getLatestCommonTenantRawServiceDate({selection}: {
       providerBindingCount: sql<number>`count(distinct (upper(trim(${assetPriceSnapshots.providerSymbol})) || '|' || upper(trim(${assetPriceSnapshots.providerExchange}))))`,
     }).from(assetPriceSnapshots).where(and(
       identityPredicate(modeled), eq(assetPriceSnapshots.isSample, false),
+      gte(assetPriceSnapshots.priceDate, SIMULATION_MARKET_CALENDAR.sourceDateFrom),
+      lte(assetPriceSnapshots.priceDate, lastSourceDate),
       sql`${assetPriceSnapshots.closePrice} > 0`,
       sql`lower(trim(${assetPriceSnapshots.source})) ~ '^kis($|[_:])'`,
       sql`nullif(trim(${assetPriceSnapshots.providerSymbol}), '') is not null`,
@@ -68,6 +74,7 @@ export async function getLatestCommonTenantRawServiceDate({selection}: {
     modeled.some(row => row.currency === "USD")
       ? db.select({ latestSourceDate: sql<string | null>`max(${fxRates.rateDate})` }).from(fxRates).where(and(
           eq(fxRates.isSample, false), eq(sql<string>`lower(trim(${fxRates.status}))`, "ok"), sql`${fxRates.usdKrw} > 0`,
+          gte(fxRates.rateDate, SIMULATION_MARKET_CALENDAR.sourceDateFrom), lte(fxRates.rateDate, lastSourceDate),
         ))
       : Promise.resolve([{latestSourceDate: null}]),
   ]);
@@ -76,21 +83,29 @@ export async function getLatestCommonTenantRawServiceDate({selection}: {
   });
 }
 
-export async function getReadOnlyTenantRawHistory({selection, endServiceDate, returnStepCount = 90}: {
+export async function getReadOnlyTenantRawHistory({selection, endServiceDate, returnStepCount = SIMULATION_MARKET_PERIOD_POLICY.defaultSteps}: {
   selection: SimulationResearchUniverseSelection;
   endServiceDate: string;
-  returnStepCount?: number;
+  returnStepCount?: SimulationMarketSteps;
 }) {
   const instruments = selectedInstruments(selection), modeled = modeledInstruments(instruments);
+  if (!SIMULATION_MARKET_PERIOD_POLICY.allowedSteps.includes(returnStepCount) || modeled.length > 64) {
+    throw new RangeError("invalid_simulation_market_scan");
+  }
   const plan = planSimulationPeriodPreflightScan({
     candidates: modeled.map(row => ({market: row.market, currency: row.currency, ticker: row.ticker})),
     endServiceDate, returnStepCount,
   });
   // An explicit missing/invalid day never switches to latest or expands the scan.
-  if (!modeled.length || !isRiskDate(endServiceDate) || plan.status !== "queryable" || !plan.queryRange) {
-    return buildPrivateOwnerRawHistory({requireAdjusted:true,sourceDateFrom:plan.queryRange?.sourceDateFrom,requestedEndServiceDate:endServiceDate,returnStepCount,instruments,priceRows:[],fxRows:[]});
+  if (!modeled.length || !isRiskDate(endServiceDate) || plan.status !== "queryable" || !plan.queryRange ||
+    plan.queryRange.sourceDateTo < SIMULATION_MARKET_CALENDAR.sourceDateFrom ||
+    plan.queryRange.sourceDateTo > SIMULATION_MARKET_CALENDAR.sourceDateTo) {
+    const result = buildPrivateOwnerRawHistory({requireAdjusted:true,requireExactFx:returnStepCount!==90,requestedEndServiceDate:endServiceDate,returnStepCount,instruments,priceRows:[],fxRows:[]});
+    return {...result, calendar:"unavailable", common:null, verifiedEndServiceDate:null};
   }
-  const {sourceDateFrom, sourceDateTo} = plan.queryRange;
+  const {sourceDateTo} = plan.queryRange;
+  const sourceDateFrom = plan.queryRange.sourceDateFrom < SIMULATION_MARKET_CALENDAR.sourceDateFrom
+    ? SIMULATION_MARKET_CALENDAR.sourceDateFrom : plan.queryRange.sourceDateFrom;
   const [priceRows, fxRows] = await Promise.all([
     readSharedMarketHistory("instrument-price-history", db.select({
       market: sql<string>`lower(trim(${assetPriceSnapshots.market}))`.as("market"),
@@ -116,7 +131,7 @@ export async function getReadOnlyTenantRawHistory({selection, endServiceDate, re
       eq(fxRates.isSample,false),eq(sql<string>`lower(trim(${fxRates.status}))`,"ok"),
     )).orderBy(asc(fxRates.rateDate))) : Promise.resolve([]),
   ]);
-  const input={requireAdjusted:true,sourceDateFrom,requestedEndServiceDate:endServiceDate,returnStepCount,instruments,priceRows,fxRows};
+  const input={requireAdjusted:true,requireExactFx:returnStepCount!==90,sourceDateFrom,requestedEndServiceDate:endServiceDate,returnStepCount,instruments,priceRows,fxRows};
   const result=buildPrivateOwnerRawHistory(input);
-  return {...result,verifiedEndServiceDate:result.status==='ready'?null:findVerifiedHistoricalWindow(input)};
+  return {...result,...simulationHistoryCoverage(input,result)};
 }

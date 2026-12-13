@@ -1,5 +1,6 @@
 import { allocateBasisPointsByValue, BASIS_POINT_TOTAL } from "./basis-point-allocation.ts";
 import { isRiskDate } from "./portfolio-risk-calendar.ts";
+import { SIMULATION_MARKET_CALENDAR } from "./simulation-market-calendar.ts";
 import type { SimulationOwnerInputCandidate } from "./simulation-owner-input-candidate.ts";
 import type { SimulationOwnerInputPreflightModel } from "./simulation-owner-input-preflight.ts";
 import {
@@ -10,15 +11,19 @@ import {
 } from "./simulation-research-execution-core.ts";
 import {
   SIMULATION_RESEARCH_HORIZON_POLICY,
+  SIMULATION_MARKET_PERIOD_POLICY,
+  type SimulationMarketSteps,
   type SimulationResearchHorizonSelection,
 } from "./simulation-research-horizon.ts";
 import type { SimulationReturnMatrixResult } from "./simulation-return-matrix-types.ts";
 
 export const SIMULATION_OWNER_RESEARCH_EXECUTION_POLICY = Object.freeze({
-  version: "simulation_owner_current_composition_research_v1",
+  version: "simulation_owner_current_composition_research_v2",
+  modelVersion: "stationary_bootstrap_buy_and_hold_v2",
   inputAuthority: "ephemeral_server_derived_current_value_research_only",
   accountAuthority: "resolved_server_tenant_context",
-  sourceReturnStepCount: 90,
+  sourceReturnStepCount: SIMULATION_MARKET_PERIOD_POLICY.defaultSteps,
+  allowedSourceReturnStepCounts: SIMULATION_MARKET_PERIOD_POLICY.allowedSteps,
   defaultEndSelection: "latest_common_qualified_stored_observation",
   explicitEndSelection: "exact_query_date_only",
   historicalPriceBasis: "matrix_policy_explicit",
@@ -102,15 +107,17 @@ export function buildSimulationOwnerResearchExecution(input: {
   inputPreflight: SimulationOwnerInputPreflightModel;
   endSelection: SimulationOwnerExecutionEndSelection;
   horizonSelection: SimulationResearchHorizonSelection;
+  marketSteps?: SimulationMarketSteps;
   matrix: SimulationReturnMatrixResult | null;
   preparedPaths?: PreparedSimulationResearchPaths;
   includeDisplayPaths?: boolean;
 }) {
+  const marketSteps = input.marketSteps === undefined ? SIMULATION_MARKET_PERIOD_POLICY.defaultSteps : input.marketSteps;
   const base = {
     id: `owner-${input.candidate.account}`,
     name: "내 포트폴리오",
     account: input.candidate.account,
-    policy: SIMULATION_OWNER_RESEARCH_EXECUTION_POLICY,
+    policy: Object.freeze({ ...SIMULATION_OWNER_RESEARCH_EXECUTION_POLICY, sourceReturnStepCount: marketSteps }),
     runtimeTrustStatus: "tenant_scoped_read_only_research" as const,
     endSelection: input.endSelection,
     coverage: buildCoverage(input.candidate),
@@ -182,8 +189,14 @@ export function buildSimulationOwnerResearchExecution(input: {
   const expectedKeys = modeledRows.map((row) => row.instrumentKey).sort();
   const matrixEndServiceDate = matrix.requestedServiceDates.at(-1) ?? null;
   if (
-    matrix.matrix.length !==
-      SIMULATION_OWNER_RESEARCH_EXECUTION_POLICY.sourceReturnStepCount ||
+    !SIMULATION_MARKET_PERIOD_POLICY.allowedSteps.includes(marketSteps) ||
+    matrix.matrix.length !== marketSteps ||
+    matrix.requestedServiceDates.length !== marketSteps + 1 ||
+    (input.marketSteps !== undefined && (
+      input.inputPreflight.requestedEndServiceDate !== matrixEndServiceDate ||
+      (matrix.policy.version !== "simulation_return_matrix_calendar_adjusted_v3" &&
+        !(marketSteps===90 && matrix.policy.version==="simulation_return_matrix_calendar_adjusted_v2" && matrix.policy.maxFxCarryDays===3))
+    )) ||
     matrixEndServiceDate !== input.endSelection.endServiceDate ||
     matrixKeys.length !== expectedKeys.length ||
     [...matrixKeys].sort().some((key, index) => key !== expectedKeys[index])
@@ -215,7 +228,8 @@ export function buildSimulationOwnerResearchExecution(input: {
   if (prepared.status !== "ready") {
     return unavailable(base, prepared.reason);
   }
-  if (prepared.assumptions.pathCount !== SIMULATION_OWNER_RESEARCH_EXECUTION_POLICY.pathCount ||
+  if (prepared.matrix !== matrix ||
+    prepared.assumptions.pathCount !== SIMULATION_OWNER_RESEARCH_EXECUTION_POLICY.pathCount ||
     prepared.assumptions.horizon !== input.horizonSelection.horizon ||
     prepared.assumptions.seed !== SIMULATION_OWNER_RESEARCH_EXECUTION_POLICY.seed ||
     prepared.assumptions.expectedBlockLength !== SIMULATION_OWNER_RESEARCH_EXECUTION_POLICY.expectedBlockLength) {
@@ -224,7 +238,7 @@ export function buildSimulationOwnerResearchExecution(input: {
   const execution = executeSimulationResearchPathsFromPrepared({
     prepared,
     scenarioId: `owner-current-${input.candidate.account}`,
-    scenarioVersion: "v1",
+    scenarioVersion: "v2",
     weights,
     samplePathCount:
       SIMULATION_OWNER_RESEARCH_EXECUTION_POLICY.samplePathCount,
@@ -241,6 +255,8 @@ export function buildSimulationOwnerResearchExecution(input: {
       endServiceDate: input.endSelection.endServiceDate,
       endSelectionSource: input.endSelection.source,
       returnStepCount: matrix.matrix.length,
+      inputMatrixHash: prepared.grossGrowth.inputMatrixHash,
+      calendarVersion: input.marketSteps !== undefined ? SIMULATION_MARKET_CALENDAR.version : null,
       firstServiceDate: matrix.requestedServiceDates[0] ?? null,
       lastServiceDate: matrixEndServiceDate,
       priceBasis:
@@ -252,7 +268,7 @@ export function buildSimulationOwnerResearchExecution(input: {
           ? ("not_claimed" as const)
           : ("provider_claimed" as const),
       distributionAdjustment:
-        matrix.policy.priceField === "raw_close_price_only" || matrix.policy.version === "simulation_return_matrix_calendar_adjusted_v2"
+        matrix.policy.priceField === "raw_close_price_only" || matrix.policy.version !== "simulation_return_matrix_v1"
           ? ("not_claimed" as const)
           : ("provider_claimed" as const),
     }),
@@ -359,7 +375,8 @@ function unavailable(
     id: string;
     name: string;
     account: SimulationOwnerInputCandidate["account"];
-    policy: typeof SIMULATION_OWNER_RESEARCH_EXECUTION_POLICY;
+    policy: Omit<typeof SIMULATION_OWNER_RESEARCH_EXECUTION_POLICY, "sourceReturnStepCount"> &
+      { readonly sourceReturnStepCount: SimulationMarketSteps };
     runtimeTrustStatus: "tenant_scoped_read_only_research";
     endSelection: SimulationOwnerExecutionEndSelection;
     coverage: ReturnType<typeof buildCoverage>;

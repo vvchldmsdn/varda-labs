@@ -24,11 +24,18 @@ export async function runReliabilityLimitCases({admin,tenant,report}) {
  const input=state=>({operationId:randomUUID(),accountId:accountIds[0],expectedSequence:state.sequence,event:{type:'buy',at:'2001-01-02T00:00:00Z',assetId:asset,currency:'USD',quantity:'1',settlement:{currency:'USD',amount:'100'},fee:{currency:'USD',amount:'0'},tax:{currency:'USD',amount:'0'}},history:{notInOpening:true,reason:'Synthetic bounds verification'}});
  const before=await ledger.readNativeLedger(context);
  const result=await ledger.writeNativeMutation(context,input(before.accounts.find(a=>a.id===accountIds[0]).state));
- assert.equal(result.reason,'historical_scope_too_large');assert.deepEqual(await ledger.readNativeLedger(context),before);
- report.cases.push({name:'nine-connected-accounts-rejected-before-any-mutation',status:'PASS'});
+ assert.equal(result.status,'created');
+ const after=await ledger.readNativeLedger(context);
+ for (const prior of before.accounts) {
+  const current=after.accounts.find(a=>a.id===prior.id).state;
+  assert.equal(current.sequence,prior.state.sequence+1);
+  assert.equal(current.cash.USD,prior.id===accountIds[0]?'890':prior.state.cash.USD);
+ }
+ assert.equal(after.accounts.find(a=>a.id===accountIds[0]).state.positions[0].quantity,'11');
+ report.cases.push({name:'nine-connected-accounts-replayed-atomically',status:'PASS'});
 
- // Add immutable synthetic records only for the bounded-reader test. The rows
- // exceed the replay cap independently of their amounts; none may be replayed.
+ // Seed a coherent ledger above the former cap. Every deposit must remain
+ // effective after a preceding purchase is inserted automatically.
  const isolatedAccount=randomUUID(),isolatedAsset=randomUUID(),c=await admin.connect();
  try {
   await c.query('BEGIN');await c.query("select set_config('app.trade_reliability_version','0059',true)");
@@ -40,12 +47,23 @@ export async function runReliabilityLimitCases({admin,tenant,report}) {
  const state=(await ledger.readNativeLedger(context,isolatedAccount)).accounts[0].state,bulk=await admin.connect();
  try {
   await bulk.query('BEGIN');await bulk.query("select set_config('app.trade_reliability_version','0059',true)");
-  for(let i=0;i<500;i++) await bulk.query("insert into event_ledger_entries(canonical_owner_user_id,account_id,account,asset_name,before_value,after_value,event_date,event_type,source,native_operation_id,native_sequence,native_data) values($1,$2,'limit-records','Synthetic record limit',$6,$7,'2001-01-12','native_deposit','native_ledger_v1',$3,$4,$5)",[owner,isolatedAccount,randomUUID(),i+1,{event:{type:'deposit',at:'2001-01-12T00:00:00Z',currency:'USD',amount:'1'},state:{...state,sequence:i+1},effect:{cashLegs:[{currency:'USD',delta:'1',kind:'external'}]},request:{synthetic:true}},JSON.stringify({...state,sequence:i}),JSON.stringify({...state,sequence:i+1})]);
+  const at='2001-01-12T00:00:00Z';
+  const rows=Array.from({length:500},(_,i)=>{
+   const id=randomUUID(),sequence=i+1;
+   const event={type:'deposit',at,currency:'USD',amount:'1',sequence,id,source:'user_native_ledger'};
+   return {event,state:{...state,at,sequence,cash:{...state.cash,USD:String(1000+sequence)}},effect:{cashLegs:[{currency:'USD',delta:'1',kind:'external'}]},request:{synthetic:true}};
+  });
+  await bulk.query(`insert into event_ledger_entries(canonical_owner_user_id,account_id,account,asset_name,before_value,after_value,event_date,event_type,source,native_operation_id,native_sequence,native_data)
+   select $1,$2,'limit-records','Synthetic record limit',coalesce(lag(r->>'state') over (order by n),$4),r->>'state','2001-01-12','native_deposit','native_ledger_v1',(r#>>'{event,id}')::uuid,n,r
+   from jsonb_array_elements($3::jsonb) with ordinality x(r,n)`,[owner,isolatedAccount,JSON.stringify(rows),JSON.stringify(state)]);
+  await bulk.query('update accounts set native_state=$1::jsonb where id=$2 and canonical_owner_user_id=$3',[JSON.stringify(rows.at(-1).state),isolatedAccount,owner]);
   await bulk.query('COMMIT');
  } catch(e){await bulk.query('ROLLBACK');throw e;} finally{bulk.release();}
- const oversized=await ledger.readNativeLedger(context);
- const request=input(state);request.accountId=isolatedAccount;request.event.assetId=isolatedAsset;
- const rejected=await ledger.writeNativeMutation(context,request);
- assert.equal(rejected.reason,'historical_scope_too_large');assert.deepEqual(await ledger.readNativeLedger(context),oversized);
+ const request=input({sequence:500});request.accountId=isolatedAccount;request.event.assetId=isolatedAsset;delete request.history;
+ assert.equal((await ledger.writeNativeMutation(context,request)).status,'created');
+ const updated=await ledger.readNativeLedger(context,isolatedAccount);
+ assert.equal(updated.entries.length,502);assert.equal(updated.accounts[0].state.cash.USD,'1400');
+ assert.equal(updated.accounts[0].state.positions[0].quantity,'11');
+ assert.equal((await ledger.writeNativeMutation(context,request)).status,'existing');
  report.cases.push({name:'over-500-records-preserved-with-no-truncated-replay',status:'PASS'});
 }

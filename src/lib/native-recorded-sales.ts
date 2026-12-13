@@ -1,5 +1,6 @@
 import type { NativeStoredAccount, NativeStoredEntry } from "../db/queries/native-portfolio-ledger";
 import { Decimal } from "./money.ts";
+import { nativeTradeTimeAllowed } from "./native-portfolio-ledger.ts";
 import type { NativeGroupSelection } from "./native-group-scope";
 import type { TrackedRealizedTrade } from "./currency-tracked-portfolio";
 
@@ -26,7 +27,7 @@ export function projectNativeRecordedSales(ownerId:string, asOf:string, ledger:{
   const historyComplete = ledger.historyComplete !== false;
   const scopeComplete = ledger.accountsComplete !== false && historyComplete && accounts.length > 0 &&
     (!group || !!selection && [...whole].every(id=>lookup.has(id)) && [...direct].every(id=>accounts.some(a=>a.assets.some(h=>h.id===id)))) &&
-    accounts.every(a=>a.state && Date.parse(a.state.at) <= Date.parse(asOf) && nativeQuantitiesMatch(a) &&
+    accounts.every(a=>a.state && nativeTradeTimeAllowed(a.state.at, a.state.dateEvidence, Date.parse(asOf)) && nativeQuantitiesMatch(a) &&
       !a.state.unsettledTrades?.some(t=>included(a.id,t.assetId)));
   const sales:TrackedRealizedTrade[] = [];
   if (historyComplete) for (const entry of ledger.entries) {

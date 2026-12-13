@@ -3,8 +3,8 @@ import { closeCalendarReferenceDateForAsset } from "./snapshots/market-calendar.
 
 /** Older Korean calendars are partial. Unknown years must not imply an open session. */
 export const SIMULATION_MARKET_CALENDAR = Object.freeze({
-  version: "kr_us_exchange_sessions_2026_v1",
-  sourceDateFrom: "2026-01-01",
+  version: "kr_us_exchange_sessions_2024_2026_v2",
+  sourceDateFrom: "2024-01-01",
   sourceDateTo: "2026-12-31",
 } as const);
 export function simulationExpectedCloseDate(market: string, serviceDate: string): string | null {

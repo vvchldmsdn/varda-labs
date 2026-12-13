@@ -1,5 +1,5 @@
 import { Decimal } from "./money.ts";
-import { hasUnsettledTrades, resolveNativeTrade } from "./native-portfolio-ledger.ts";
+import { hasUnsettledTrades, nativeTradeTimeAllowed, resolveNativeTrade } from "./native-portfolio-ledger.ts";
 import type { TrackedPortfolioEvidence, TrackedValuationFrame, TrackedNativePosition, TrackedTrade } from "./currency-tracked-portfolio.ts";
 import { nativeQuantitiesMatch, projectNativeRecordedSales } from "./native-recorded-sales.ts";
 import type { FxEvidence } from "./currency-valuation.ts";
@@ -28,7 +28,7 @@ export function attachNativeLedgerEvidence(base: TrackedPortfolioEvidence, ledge
   }
   for (const account of ledger.accounts) {
     const state = account.state;
-    if (!state || Date.parse(state.at) > Date.parse(base.asOf)) {
+    if (!state || !nativeTradeTimeAllowed(state.at, state.dateEvidence, Date.parse(base.asOf))) {
       complete = false;
       if (includesCash(account.id)) positions.push({ id: `cash:${account.id}:unknown`, ownerId: base.ownerId, accountId: account.id, kind: "cash", name: `${account.name} · Cash`, observation: null, unsupportedReason: "cash_not_observed" });
       continue;

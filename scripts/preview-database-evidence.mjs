@@ -17,6 +17,7 @@ import {
   readPreviewDatabaseState,
 } from "../src/lib/deployment/preview-database-evidence.ts";
 import { PREVIEW_DATABASE_TARGET_GUARD_POLICY } from "../src/lib/deployment/preview-database-target.ts";
+import { verifyTradeRelease } from './lib/trade-release-evidence.mjs';
 import { verifyPublishedIdentityGuard } from "./migrate-reviewed-archived-identity.mjs";
 import { realizedReviewMigration, verifyRealizedReviewSchema } from "./migrate-broker-realized-statements.mjs";
 import { planPreviewMigrations } from "../src/lib/deployment/preview-migration-plan.ts";
@@ -71,7 +72,7 @@ async function run() {
     allowedPendingMigrations:
       PREVIEW_DATABASE_TARGET_GUARD_POLICY.allowedPendingMigrations,
   });
-  const expectedCatalog = JSON.parse(readFileSync(new URL('./fixtures/preview-release-catalog.json', import.meta.url), 'utf8'));
+  const expectedCatalog = await verifyTradeRelease(query, plan.latestAppliedTag);
   await verifyPublishedIdentityGuard({query: async text => ({rows:await query(text)})}, plan.latestAppliedTag);
   assertPreviewReleaseCatalog(await readPreviewReleaseCatalog(query), expectedCatalog);
   const hasRealizedReviews = localMigrations.slice(0, plan.appliedCount).some(entry => entry.tag === realizedReviewMigration);

@@ -72,7 +72,7 @@ export function TodayDetail({view,context,read,contributorsOnly=false}:{
   <header className={styles.heading}>
    <dl className={styles.primaryMetrics}>
     <Metric label={reviewChange ? "평가액 변동률" : market?.partial ? "시세 비교 종목 변동률" : "총변동률"} value={formatPercent(returnPct,2,true)} size="hero" tone={tone(returnPct)} note={reviewChange ? "오전 7시 마감 평가액 대비" : adjusted ? "시작 평가액 대비 · KRW" : "KRW 기준"} />
-    <Metric label={reviewChange ? "평가액 변동" : "총변동액"} value={money(changeKrw,true)} unit={context.currency} tone={tone(changeKrw)} note={!reviewChange && market?.partial ? "비교 가능한 종목의 소계" : undefined} />
+    <Metric label={reviewChange ? "평가액 변동" : market?.partial || market?.excludedCount ? "비교 종목 소계" : "총변동액"} value={money(changeKrw,true)} unit={context.currency} tone={tone(changeKrw)} note={!reviewChange && market?.partial ? "비교 가능한 종목의 소계" : undefined} />
    </dl>
    <div className={styles.basis}>
     <span>비교 기준</span>

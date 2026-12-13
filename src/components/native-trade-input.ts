@@ -45,9 +45,10 @@ export function tradeInputFromFields(kind: "buy" | "sell", fields: Record<string
     ...(mode === "execution" || mode === "execution_total" ? { settlementStatus: "unconfirmed" as const } : {}),
     ...(fields.memo?.trim() ? { memo: fields.memo.trim() } : {}),
     ...(mode === "execution_total" ? { executionTotal: { amount: amount(fields.executionTotal).toExactString(), currency: unit } } : gross ? { settlement: { amount: gross.toExactString(), currency: cashUnit } } : { price: amount(fields.price).toExactString() }),
-    // For cross-currency settlement the engine can preserve a reported price
-    // without inventing an FX rate or demanding equality across currencies.
-    ...(((mode === "total" || mode === "net") && (cashUnit !== unit || fields.replaces || fractional) || mode === "execution_total" && fields.replaces) && fields.price ? { executionUnitPrice: { amount: amount(fields.price).toExactString(), currency: unit } } : {}),
+    // Retain reported execution evidence when settlement is supplied later.
+    ...(gross && fields.executionInputMode === "execution_total" && fields.executionTotal
+      ? {executionTotal:{amount:amount(fields.executionTotal).toExactString(),currency:unit}} : {}),
+    ...((gross && (fields.executionInputMode !== "execution_total" || fields.replaces) || mode === "execution_total" && fields.replaces) && fields.price ? { executionUnitPrice: { amount: amount(fields.price).toExactString(), currency: unit } } : {}),
     ...(!fractional && fields.orderPrice ? { orderUnitPrice: { amount: amount(fields.orderPrice).toExactString(), currency: unit } } : {}),
     ...(fee ? { fee: { amount: fee.toExactString(), currency: feeUnit } } : {}),
     ...(tax ? { tax: { amount: tax.toExactString(), currency: taxUnit } } : {}),

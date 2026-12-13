@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { SimulationPathDetail, SimulationPathHandle } from "./simulation-path-detail.ts";
+import type { SimulationPathDetail, SimulationPathHandle, SimulationRunEvidence } from "./simulation-path-detail.ts";
 
 export const PATH_DETAIL_LIMITS = Object.freeze({ paths: 1000, assets: 64, factors: 3, horizon: 126, bytes: 96 * 1024 * 1024, entries: 8, perOwner: 2, ttlMs: 10 * 60 * 1000, responseBytes: 512 * 1024 });
 export type PathSnapshot = {
+  runEvidence?: SimulationRunEvidence;
   model: "economic" | "bootstrap"; modelVersion: string; currency: "KRW" | "USD";
   seed: number; horizon: number; pathCount: number; provenance: string; coveragePct: number;
   assets: { key: string; label: string; weightBps: number }[];
@@ -79,6 +80,8 @@ export function inversePathFactor(version: string, key: string, transform: strin
 }
 
 export function projectPath(s: PathSnapshot, executionId: string, pathIndex: number): SimulationPathDetail | null {
+  if (s.runEvidence && (s.runEvidence.marketSteps !== s.history.length || s.runEvidence.horizon !== s.horizon)) return null;
+  const marketPeriod = s.history.length ? { from: s.history[0].from, to: s.history[s.history.length-1].to, steps: s.history.length } : undefined;
   const n = s.horizon + 1;
   const assets = s.assets.map(asset => ({ ...asset, values: [] as number[], returns: [] as (number | null)[] }));
   const portfolio: number[] = [];
@@ -111,5 +114,5 @@ export function projectPath(s: PathSnapshot, executionId: string, pathIndex: num
   });
   let peak = portfolio[0], drawdown = 0;
   for (const value of portfolio) { peak = Math.max(peak, value); drawdown = Math.max(drawdown, 1 - value / peak); }
-  return { executionId, pathIndex, model: s.model, modelVersion: s.modelVersion, currency: s.currency, seed: s.seed, horizon: s.horizon, coveragePct: s.coveragePct, portfolio, finalReturnPct: (portfolio.at(-1)! / portfolio[0] - 1) * 100, maxDrawdownPct: drawdown * 100, assets, factors, draws };
+  return { executionId, pathIndex, ...(marketPeriod && {marketPeriod}), ...(s.runEvidence && {runEvidence:s.runEvidence}), model: s.model, modelVersion: s.modelVersion, currency: s.currency, seed: s.seed, horizon: s.horizon, coveragePct: s.coveragePct, portfolio, finalReturnPct: (portfolio.at(-1)! / portfolio[0] - 1) * 100, maxDrawdownPct: drawdown * 100, assets, factors, draws };
 }
