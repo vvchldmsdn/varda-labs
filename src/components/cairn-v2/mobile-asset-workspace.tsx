@@ -8,6 +8,8 @@ import { useId, useRef, useState, type CSSProperties } from "react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { originalCurrentComposition } from "@/lib/cairn-v2/current-value-presentation";
 import { type BetaContext } from "@/lib/cairn-v2/navigation";
+import { ownedManagementHref } from "@/lib/cairn-v2/owned-management-contract";
+import { targetEditorHref } from "@/lib/cairn-v2/target-editor-contract";
 import { displayReadMoney, type BetaView } from "@/lib/cairn-v2/read-contract";
 import { remainingWorkspaceHref } from "@/lib/cairn-v2/remaining-workspace-contract";
 import { normalizeTradeRecordHint } from "@/lib/trade-record-intent";
@@ -17,7 +19,7 @@ import { useBetaExistingCrudAvailable, useBetaReadFreshness } from "./beta-provi
 import { useMobileTradeEntry } from "./mobile-trade-entry-context";
 import css from "./mobile-asset-workspace.module.css";
 
-type Props = { view: BetaView; context: BetaContext };
+type Props = { view: BetaView; context: BetaContext; onCurrency: (currency: BetaContext["currency"]) => void };
 const tabs = ["holdings", "targets"] as const;
 const percent = (value: number | null) => value === null ? "—" : value.toFixed(1) + "%";
 
@@ -25,7 +27,7 @@ function Price({amount, unit}: {amount: string; unit: string}) {
   return amount.endsWith(unit) ? <>{amount.slice(0, -unit.length)}<small>{unit.trim()}</small></> : <>{amount}</>;
 }
 
-export function MobileAssetWorkspace({ view, context }: Props) {
+export function MobileAssetWorkspace({ view, context, onCurrency }: Props) {
   const { t } = useI18n();
   const canManage = useBetaExistingCrudAvailable(), freshness = useBetaReadFreshness();
   const openTrade = useMobileTradeEntry();
@@ -40,6 +42,8 @@ export function MobileAssetWorkspace({ view, context }: Props) {
   const { rows, state, count } = useHoldingRead({ view, composition, currency: context.currency });
   const partial = state === "partial";
   const hasValues = state === "ready" || partial;
+  const editors = context.mode === "domain" && canManage && state !== "unauthorized" && state !== "loading";
+  const epoch = freshness?.store.pendingEpoch();
   const total = composition?.amount != null ? Number(composition.amount).toLocaleString("ko-KR", {maximumFractionDigits:context.currency === "KRW" ? 0 : 2})
     : source || !hasValues ? "—" : displayReadMoney(view, partial ? view.domain?.knownSubtotalKrw ?? null : view.totalKrw, context.currency);
   const weightLabel = partial ? t("확인된 소계 내 비중", "Weight in confirmed subtotal") : t("현재 비중", "Current weight");
@@ -61,6 +65,16 @@ export function MobileAssetWorkspace({ view, context }: Props) {
         {rows.filter(row=>row.weight!==null && row.weight>0).map(row=><i key={row.key} style={{ flexGrow:row.weight!, background:colors.get(row.key) }}/>)}
       </div>}
     </section>
+    <div className={css.settings}>
+      <div className={css.currency} role="group" aria-label={t("자산 평가액 표시 통화", "Asset display currency")}>
+        {(["KRW","USD"] as const).map(currency => <Button key={currency} type="button" variant="bare"
+          aria-pressed={context.currency===currency} onClick={()=>{if (context.currency!==currency) onCurrency(currency);}}>{currency}</Button>)}
+      </div>
+      {editors && <>
+        <Link prefetch={false} href={ownedManagementHref("groups",context,epoch)}>{t("그룹 관리","Manage groups")}</Link>
+        <Link prefetch={false} href={targetEditorHref(context,epoch)}>{t("목표 편집","Edit targets")}</Link>
+      </>}
+    </div>
     {!hasValues ? <HoldingReadStatus state={state} className={css.status}/> : <>
       <div className={css.toolbar}>
         <div role="tablist" aria-label={t("자산 보기","Asset view")} className={css.tabs} onKeyDown={e=>{
@@ -88,7 +102,9 @@ export function MobileAssetWorkspace({ view, context }: Props) {
             if(e.currentTarget.open) setExpanded(row.key);
             else setExpanded(current=>current===row.key?null:current);
           }}>
-            <summary aria-controls={panelId + "-asset-" + row.key}><i aria-hidden="true" className={css.stone}/><span className={css.rowTitle}><b>{row.name}</b><small>{targetTab ? gap : [row.fullName!==row.name ? row.fullName : row.ticker!==row.name ? row.ticker : null, row.account].filter(Boolean).join(" · ")}</small></span>
+            <summary aria-controls={panelId + "-asset-" + row.key}><i aria-hidden="true" className={css.stone}/><span className={css.rowTitle}><b>{row.name}</b>
+              {targetTab ? <small>{gap}</small> : row.fullName!==row.name ? <small>{row.fullName}</small> : row.ticker && row.ticker!==row.name ? <small>{row.ticker}</small> : null}
+              <small>{row.account || t("계좌 정보 미제공","Account unavailable")}</small></span>
               {targetTab ? <span className={css.targetValues}><span>{percent(row.weight)}</span><b>{percent(target)}</b></span> : <span className={css.rowValue}><strong><Price amount={row.amount} unit={row.unit}/></strong><small>{percent(row.weight)}</small></span>}
               <ChevronDown size={14} aria-hidden="true" className={css.caret}/>
               {targetTab && <span className={css.track} aria-hidden="true">{row.weight !== null && <i style={{width:row.weight + "%"}}/>}{target !== null && <em style={{left:`clamp(1px, ${target}%, calc(100% - 1px))`}}/>}</span>}

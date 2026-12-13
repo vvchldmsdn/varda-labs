@@ -14,7 +14,7 @@ const fields = new Set(['scope', 'account', 'accountId', 'assetId', 'currency', 
   'horizon', 'end', 'start', 'period', 'metric', 'date', 'analysis', 'run', 'kodexWeight', 'basketAnchor', 'q', 'asOfDate',
   'view', 'detail', 'model', 'range', 'selectedDate', 'historyDate', 'historyPeriod', 'historyMetric', 'historySource',
   '_historyDate', '_historyPeriod', '_historyMetric', '_historyScope', '_historyCurrency', '_historyReturn', '_historyDateBasis',
-  '_historyViewPeriod', '_historyViewMetric', '_historyViewScope', '_historyViewCurrency', '_nativeView', '_labDraft']);
+  '_historyViewPeriod', '_historyViewMetric', '_historyViewScope', '_historyViewCurrency', '_nativeView', '_labDraft', '_simDraft', 'recordPeriod', 'marketSteps']);
 export const RECOVERY_FRAGMENT = '#cairn-return=';
 const ledgerPaths = new Set(['/portfolio/ledger', '/beta/portfolio/ledger']);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

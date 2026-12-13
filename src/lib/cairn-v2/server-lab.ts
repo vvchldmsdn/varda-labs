@@ -13,6 +13,6 @@ export async function getBetaLabRead(p:LabParams){
   session:resolveCurrentTenantContext,scopes:getReadOnlyTenantPortfolioAnalysisScopeContext,
   evidence:args=>getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({...args,includeEffectiveNativeTrades:true}),
   research:getReadOnlyTenantInvestmentLabCounterfactualForScope,
- });
+ },p.mode==='domain' && p.run===undefined);
  return {...read,readReceipt,readEpoch,readAt:new Date().toISOString()};
 }

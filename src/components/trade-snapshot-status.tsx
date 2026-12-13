@@ -6,12 +6,12 @@ import { T } from "@/components/i18n/localized-text";
 import { snapshotProgressMessage } from "@/lib/snapshots/progress";
 
 type Result = Awaited<ReturnType<typeof readOwnedSnapshotProgress>>;
-type Props = {initial?:Result; accountId?:string; scope?:string; saved?:boolean | string | null; epoch?:string | null};
-export function TradeSnapshotStatus({accountId,scope="all",saved,epoch,initial}:Props) {
+type Props = {silent?:boolean; initial?:Result; accountId?:string; scope?:string; saved?:boolean | string | null; epoch?:string | null};
+export function TradeSnapshotStatus({accountId,scope="all",saved,epoch,initial,silent}:Props) {
   const key=accountId ? "account:"+accountId : scope;
-  return <Status key={JSON.stringify([key,saved,epoch,initial])} initial={initial} scope={key} saved={!!saved}/>;
+  return <Status key={JSON.stringify([key,saved,epoch,initial])} initial={initial} scope={key} silent={silent} saved={!!saved}/>;
 }
-function Status({scope,saved,initial}:{scope:string;saved:boolean;initial?:Result}) {
+function Status({scope,saved,initial,silent}:{silent?:boolean;scope:string;saved:boolean;initial?:Result}) {
   const router=useRouter();
   const [data,setData]=useState<Result|null>(initial ?? null);
   const [failed,setFailed]=useState(false);
@@ -40,7 +40,7 @@ function Status({scope,saved,initial}:{scope:string;saved:boolean;initial?:Resul
     if(initial) timer=setTimeout(check,3000); else void check();
     return ()=>{controller.abort();clearTimeout(timer);};
   },[scope,router,initial]);
-  if (!saved && (!data || !data.ranges.length)) return null;
+  if (silent || (!saved && (!data || !data.ranges.length))) return null;
   return <div role="status" className="my-2 text-sm leading-5" data-snapshot-status={data?.state}>
     {saved && <strong><T ko="거래 저장 완료" en="Trade saved"/> · </strong>}
     {failed ? <T ko="반영 상태 조회 실패" en="Could not check progress"/> :

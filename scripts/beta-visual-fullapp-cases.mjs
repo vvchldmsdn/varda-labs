@@ -125,6 +125,10 @@ export async function runBetaVisualCases({page,check,url,output}) {
       }
       await expect(contribution.getByRole('button',{name:'계산',exact:true})).toBeEnabled();
       await expect(page.getByRole('button',{name:'실시간 시세 갱신',exact:true})).toBeDisabled();
+      if (mobile) {
+        await expect(home.getByText('시세 갱신 미연결',{exact:true})).toHaveCount(0);
+        await page.getByRole('button',{name:'조회 범위와 메뉴',exact:true}).click();
+      }
       const quoteStatus=page.getByRole('button',{name:'시세 갱신 미연결',exact:true});
       await quoteStatus.click();
       const quoteDetails=page.getByRole('dialog',{name:'시세 갱신',exact:true});
@@ -133,6 +137,7 @@ export async function runBetaVisualCases({page,check,url,output}) {
       await expect(quoteDetails.locator('dd')).toHaveText('—');
       await page.keyboard.press('Escape');
       await expect(quoteStatus).toBeFocused();
+      if (mobile) await page.keyboard.press("Escape");
       await showChart();
       await chartGeometry(page.locator('[data-beta-card="history"] [data-history-plot] svg'));
       await showBalance();

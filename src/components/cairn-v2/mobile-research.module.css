@@ -42,7 +42,9 @@
   .heading{display:block;margin-top:-11px;color:var(--mobile-ink)}
   .canvas{width:calc(100% + 24px);margin-inline:-12px}
   .dock{border-color:var(--mobile-border);box-shadow:var(--mobile-shadow)}.dockStats{grid-template-columns:1fr 1.2fr}.dockStats>span+span{padding-left:15px}
-  .heading h1{margin-left:3px}.tabs{width:100%}.canvas{color:var(--mobile-ink)}.reading>span,.reading button,.legend span,.dockStats small{color:var(--mobile-muted)}
+  .heading h1{margin-left:6px}.tabs{width:calc(100% + 16px);margin-inline:-8px}
+  .heading:not([data-standalone]) + section > [data-research-dock] {width:calc(100% + 24px);margin-inline:-12px}
+  .pastStage{margin-inline:-12px}.canvas{color:var(--mobile-ink)}.reading>span,.reading button,.legend span,.dockStats small{color:var(--mobile-muted)}
   .canvas{min-height:calc(100svh - 237px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));min-height:calc(100dvh - 237px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}
   .dock:active,.legend button:active{transform:scale(.98)}
   :global([data-reduced=true]) .figure path{transition:none}
@@ -102,7 +104,7 @@
 .pastLegend { display:flex; align-items:center; gap:12px; min-height:43px; padding:2px 19px 8px; color:var(--mobile-muted); font:400 12px/1.5 SUIT,sans-serif; }
 .pastLegend span { display:flex; align-items:center; gap:5px; }.pastLegend span::before,.alternative::before { content:""; width:10px; height:2px; border-radius:2px; background:var(--mobile-up); }.pastLegend span+span::before,.alternative::before {background:var(--mobile-down)}
 .pastLegend small { margin-inline-start:auto; font-size:11px; text-align:end; }
-.hero { margin:18px 12px 4px; padding:0; min-height:122px; }
+.hero { margin:11px 12px 4px; padding:0; min-height:122px; }
 .hero .alternative { display:flex; align-items:center; justify-content:center; gap:5px; color:var(--mobile-down); }
 .pastLines { animation:plotReveal 1020ms cubic-bezier(.22,.7,.22,1); }.pastMarkers { animation:showReading 320ms 700ms backwards; }
 @keyframes plotReveal { from{ clip-path:inset(0 100% 0 0) } to {clip-path:inset(0)} } @keyframes showReading { from{opacity:0} }

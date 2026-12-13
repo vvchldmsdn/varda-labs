@@ -51,6 +51,7 @@
 .row>span:nth-child(2) {display:flex;flex-direction:column;gap:4px;min-width:0}
 .row b {font:550 13px/1.35 SUIT,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row>span>small {font:400 11px/1.4 SUIT,sans-serif;color:var(--mobile-muted)}
+.row>span>.account {font-size:13px;overflow-wrap:anywhere}
 .pair {display:grid;grid-template-columns:1fr 1fr;gap:6px;width:92px;text-align:right;font-variant-numeric:tabular-nums}
 .pair strong {font:550 14px/1.4 SUIT,sans-serif}
 .row .pair>span {font:400 13px/1.4 SUIT,sans-serif;color:var(--mobile-muted)}

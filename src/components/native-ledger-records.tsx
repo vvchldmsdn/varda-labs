@@ -172,6 +172,7 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
     timeZone:"Asia/Seoul", hour:"2-digit", minute:"2-digit", hourCycle:"h23",
   }).format(new Date(record.at));
   const amounts = record.amounts.filter(({kind}) => ["execution", "amount", "debit", "credit"].includes(kind));
+  const settlement = record.amounts.find(({kind}) => kind === "settlement");
   const amountLabel = amounts.map(({amount, currency}) => {
     const digits = currency === "USD" ? 2 : 0;
     const rounded = new Intl.NumberFormat(locale, { minimumFractionDigits:record.fractionalOrder ? digits : 0, maximumFractionDigits:digits }).format(amount as `${number}`);
@@ -186,6 +187,7 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
       </span>
       <span className={styles.journalAmount}>
         {amountLabel.length > 0 && <strong>{amountLabel.map((label,index)=><span key={index}>{index > 0 && <span>→ </span>}{label}</span>)}</strong>}
+        {settlement && <span className={styles.cashSummary}>{t("정산 기준금액","Settlement before costs")} {nativeRecordNumber(settlement.amount)} {settlement.currency}</span>}
         {record.quantity && <small>{nativeRecordNumber(record.quantity)} {t("주","shares")}</small>}
         {record.settlementUnconfirmed && <small>{t("현금 정산 미확인","Settlement pending")}</small>}
       </span>

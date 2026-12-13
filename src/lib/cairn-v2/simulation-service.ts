@@ -9,7 +9,7 @@ import type {getReadOnlyTenantSimulationOwnerResearch} from '../../db/queries/si
 export type SimulationRunOptions = Extract<Parameters<typeof getReadOnlyTenantSimulationOwnerResearch>[0], {serviceDate:string}> & {periods:SimulationPeriods};
 type RunResult = (SimulationResearchResult | { execution: null }) & {personalHistory:SimulationPersonalHistory|null};
 export type SimulationPorts=Pick<BetaReadPorts,'session'|'scopes'|'now'> & {research:(options:SimulationRunOptions)=>Promise<RunResult>} & {admission?:'tenant_owned_shared_history'};
-export async function readBetaSimulation(params:Record<string,string|string[]|undefined>,ports:SimulationPorts):Promise<SimulationRead> {
+export async function readBetaSimulation(params:Record<string,string|string[]|undefined>,ports:SimulationPorts,preview=false):Promise<SimulationRead> {
  const context=domainContext(params),result=blankSimulation(context,'unavailable','현재 보유 연구 조회 실패 · 다른 읽기 화면은 독립적으로 유지됩니다');
  const marketSteps=resolveSimulationMarketSteps(params.marketSteps);
  const recordPeriod=RECORD_PERIODS.find(period=>period===(params.recordPeriod??DEFAULT_RECORD_PERIOD));
@@ -25,7 +25,7 @@ export async function readBetaSimulation(params:Record<string,string|string[]|un
   if(marketEnd && marketEnd>result.serviceDate)return {...result,state:'invalid',message:'시장 기준일은 현재 마감일 이전으로 선택해 주세요.'};
   result.periods={marketSteps,marketEnd,horizon,recordPeriod,recordTo:result.serviceDate,
    recordFrom:recordPeriod==='all'?null:shiftRiskDate(result.serviceDate,1-Number(recordPeriod))};
-  if(params.run!=='1')return {...result,state:'idle',message:'조건을 확인한 뒤 연구 실행 · 아직 계산하지 않음'};
+  if(params.run!=='1'&&!preview)return {...result,state:'idle',message:'조건을 확인한 뒤 연구 실행 · 아직 계산하지 않음'};
   // One authorized port call supplies preflight and execution. Shared service uses stored scoped evidence only.
   const research=await ports.research({scope:scopes.resolution.scope,tenantContext:session.tenantContext,serviceDate:result.serviceDate,endServiceDate:params.end,horizon:params.horizon,periods:result.periods,now});
   result.personalHistory=research.personalHistory;

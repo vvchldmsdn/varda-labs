@@ -135,6 +135,9 @@ it('renders transaction types in both languages and retains decimal display with
   assert.match(summary,/≈7\.51 USD/);assert.match(summary,/0\.010709/);
   assert.doesNotMatch(summary,/7\.509835062264|VOO · VOO/);
   assert.match(journal,/7\.509835062264/);
+  const settled=renderToStaticMarkup(createElement(view.NativeRecordItem,{record:{...record,settlementUnconfirmed:false,
+    amounts:[{kind:'settlement',amount:'518000',currency:'KRW'}]},locale:'ko',journal:true}));
+  assert.match(settled.match(/<summary>(.*?)<\/summary>/s)?.[1],/정산 기준금액 518,000 KRW/);
 });
 
 it('hides stale account responses immediately and rejects session changes without leaking old rows',async t=>{

@@ -109,7 +109,7 @@ function AllocationSheet({context,rows,count,state,balance,scopeLabel,unit,onDri
       <div className={s.list} data-beta-panel-scroll="">
         {rows.map((row,index)=><Button key={row.key} variant="bare" type="button" className={s.row} aria-pressed={row.key===selectedKey} onClick={()=>select(row.key===selectedKey?null:row.key)}>
           <i aria-hidden="true" style={{background:mobileAllocationColor(index)}}/>
-          <span><b>{row.name}</b><small>{row.amount}</small></span>
+          <span><b>{row.name}</b><small>{row.amount}</small>{row.account && <small className={s.account}>{row.account}</small>}</span>
           <span className={s.pair}><strong>{valueText(row.weight,true)}{row.weight!==null && <small>%</small>}</strong><span>{valueText(row.target)}{row.target!==null && <small>%</small>}</span></span>
         </Button>)}
         {!rows.length && <HoldingReadStatus state={state} className={s.note}/>}

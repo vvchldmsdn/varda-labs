@@ -6,6 +6,38 @@ import { importUiWithPorts } from "./helpers/import-ui-with-ports.mjs";
 import { accountActionMessageKo, accountTypeLabel } from "../src/lib/i18n/account-management-copy.ts";
 
 describe("holding and account management usability", () => {
+  it("keeps the mobile asset currency, scoped editors and holding identity together", async () => {
+    let canManage = true;
+    const [component] = await importUiWithPorts(["src/components/cairn-v2/mobile-asset-workspace.tsx"], {
+      "next/link": { default: ({href,children})=>createElement("a",{href},children) },
+      "@/components/i18n/locale-provider": { useI18n: ()=>({t:(_,en)=>en}) },
+      "@/components/cairn-v2/beta-provider": { useBetaExistingCrudAvailable: ()=>canManage, useBetaReadFreshness: ()=>null },
+      "@/components/cairn-v2/mobile-trade-entry-context": { useMobileTradeEntry: ()=>null },
+      "@/components/cairn-v2/v16-holding-read": {
+        HoldingReadStatus: ()=>null,
+        useHoldingRead: ()=>({state:"ready",count:1,rows:[{
+          key:"sample",name:"Sample Fund",fullName:"Sample Fund",ticker:"SMP",account:"Retirement",
+          target:100,weight:100,amount:"100 USD",unit:" USD",
+        }]}),
+      },
+    });
+    const context={mode:"domain",currency:"USD",scope:"account:11111111-1111-4111-8111-111111111111"};
+    const render=()=>renderToStaticMarkup(createElement(component.MobileAssetWorkspace,{
+      context,view:{domain:{},totalKrw:null},onCurrency:()=>assert.fail("rendering cannot change the currency"),
+    }));
+    const markup=render();
+    assert.match(markup,/aria-pressed="true"[^>]*>USD</);
+    assert.match(markup,/Retirement/);
+    for (const route of ["groups","targets"]) {
+      const href=markup.match(new RegExp('href="(/beta/portfolio/'+route+'[^"]*)"'))[1];
+      const url=new URL(href.replaceAll("&amp;","&"),"https://test.invalid");
+      assert.equal(url.searchParams.get("scope"),context.scope);
+      assert.equal(url.searchParams.get("currency"),context.currency);
+    }
+    canManage=false;
+    assert.doesNotMatch(render(),/\/beta\/portfolio\/(groups|targets)/);
+  });
+
   it("keeps inactive workbench forms mounted and selects records without submitting", async () => {
     let selected;
     const [component] = await importUiWithPorts(["src/components/cairn-v2/management-workbench.tsx"], {

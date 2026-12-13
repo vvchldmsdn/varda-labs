@@ -455,3 +455,64 @@ for (const voided of [false,true]) it('resolves a restored correction against th
   assert.equal(h.sent.length,0);
   if(voided){await h.submit();assert.equal(h.sent.length,0);}
 });
+
+it('requires both fee and tax evidence to confirm net settlement',()=>{
+  const base={type:'buy',assetId,quantity:'2',currency:'USD',settlement:{amount:'80',currency:'USD'}};
+  const zero={amount:'0',currency:'USD'};
+  for(const missing of [null,undefined]){
+    assert.equal(tradeAdapter.tradeCashAmount({...base,fee:missing,tax:zero}).costsKnown,false);
+    assert.equal(tradeAdapter.tradeCashAmount({...base,fee:zero,tax:missing}).costsKnown,false);
+  }
+  assert.equal(tradeAdapter.tradeCashAmount({...base,fee:zero,tax:zero}).costsKnown,true);
+});
+
+for (const selected of [0,1]) it('identifies the exact original trade when voiding equal quantities, selection '+selected, async t=>{
+  const common={type:'buy',assetId,quantity:'2',currency:'USD'};
+  const trades=[
+    {id:'22222222-2222-4222-8222-222222222222',accountId,event:{...common,price:'30',at:'2026-09-24T10:00:00.000Z',fee:null,tax:null,settlement:{amount:'60',currency:'USD'},
+      dateEvidence:{precision:'date_only',reportedDate:'2026-09-24',timeZone:'Asia/Seoul',policy:'service_day_midpoint'}}},
+    {id:'33333333-3333-4333-8333-333333333333',accountId,event:{...common,executionUnitPrice:{amount:'40',currency:'USD'},at:'2026-09-25T07:16:48.123Z',
+      fee:{amount:'0',currency:'USD'},tax:{amount:'0',currency:'USD'},settlement:{amount:'80',currency:'USD'}}},
+  ];
+  const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',compact:false,trades});
+  const chosen=trades[selected];
+  await h.render().find(e=>typeof e.props?.onEdit==='function').props.onEdit(chosen.id,accountId,false,'void');
+  await h.submit();
+  assert.equal(h.sent.length,0);
+  const summary=h.render().find(e=>e.type==='section' && e.props['aria-live']==='polite' && text(e).includes('Review the trade to delete'));
+  assert.ok(summary);
+  const value=text(summary);
+  assert.match(value,/Executed quantity2 shares/);
+  assert.ok(value.includes(selected ? 'Execution price40 USD':'Execution price30 USD'));
+  assert.ok(value.includes(selected ? '80.00 USD':'60.00 USD'));
+  assert.ok(value.includes(selected ? 'Calculated net debit80 USD':'Calculated net debitUnconfirmed'));
+  if(selected) assert.ok(value.includes(nativeLedgerLocalTime(Date.parse(chosen.event.at)).replace('T',' ')+' · Device time'));
+  else {
+    assert.match(value,/Execution date2026-09-24 · Date only/);
+    assert.doesNotMatch(value,/\d\d:\d\d|Device time/);
+  }
+  await h.submit();
+  assert.equal(h.sent.length,1);
+  assert.equal(h.sent[0].mutation.history.void,true);
+  assert.equal(h.sent[0].mutation.history.replaces,chosen.id);
+  assert.equal(h.sent[0].mutation.event,undefined);
+});
+
+for (const settled of [false,true]) it('reviews reported cash, costs and memo before committing a fractional fill, settled='+settled, async t=>{
+  const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',entrySheet:{current:{acceptsSubmission:()=>true}}});
+  const input=()=>h.render().find(e=>typeof e.props?.edit==='function').props;
+  for(const [key,value] of Object.entries({tradeKind:'fractional',orderAmountKrw:'521000',quantity:'5.031004',price:'77.8453',memo:'Broker note',
+    ...(settled ? {inputMode:'net',settlementCurrency:'KRW',netTotal:'518200',fee:'200',tax:'0'} : {})})) input().edit(key,value);
+  await h.submit();
+  assert.equal(h.sent.length,0);
+  const summary=h.render().find(e=>e.type==='section' && e.props['aria-live']==='polite' && text(e).includes('Settlement and costs'));
+  assert.ok(summary);
+  const rows=elements(summary).filter(e=>e.type==='div').map(text);
+  assert.ok(rows.includes('KRW order amount521,000 KRW'));
+  assert.ok(rows.includes('Executed quantity5.031004 shares'));
+  assert.ok(rows.includes('MemoBroker note'));
+  assert.ok(rows.includes('Settlement before costs'+(settled?'518,000 KRW':'Unconfirmed')));
+  assert.ok(rows.includes('Tax'+(settled?'0 KRW':'Unconfirmed')));
+  assert.ok(rows.includes('Calculated net debit'+(settled?'518,200 KRW':'Unconfirmed')));
+  assert.doesNotMatch(text(summary),/Reported exchange rate/);
+});

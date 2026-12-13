@@ -55,6 +55,15 @@ test("simulation periods survive navigation and reject ambiguity, unauthorized s
   assert.equal(denied.state,"unauthorized");
   assert.equal((await service.readBetaSimulation({...args,run:undefined},ports)).state,"idle");
   assert.equal(calls,0);
+  const direct={mode:"domain",scope:scope.key,currency:"KRW"};
+  const blocked=await service.readBetaSimulation(direct,{...ports,scopes:async()=>({state:"ready",catalog:{scopes:[scope]},resolution:{state:"denied"}})},true);
+  assert.equal(blocked.state,"unauthorized");
+  assert.equal(calls,0);
+  const preview=await service.readBetaSimulation(direct,{...auth,research:async o=>{
+    calls++;assert.equal(o.scope,scope);assert.equal(o.periods.marketSteps,90);assert.equal(o.periods.horizon,63);
+    return {execution:null,personalHistory:null};
+  }},true);
+  assert.equal(calls,1);assert.equal(preview.state,"unavailable");assert.equal(preview.context.run,undefined);
 });
 
 test("market calendar covers historic exceptions and preserves unknown boundaries",()=>{

@@ -35,8 +35,11 @@ export function BetaLab({read}:{read:LabRead}){
  useLayoutEffect(()=>{observed?.(read.readReceipt,read.readEpoch)},[observed,epoch,read.readReceipt,read.readEpoch]);
  const dirty=values.start!==(typeof p.start==='string'?p.start:'')||values.end!==(typeof p.end==='string'?p.end:'');
  const visible=labVisible(read,key,pending,!!freshness?.store.blocked(read.readReceipt,read.readEpoch))?read:blankLab(p,'loading','현재 사용자·범위·기간을 확인하는 중');
- const model=dirty?null:visible.model,c=model?.comparison,ready=!!model&&['full','current_writer','selected'].includes(model.period.status)&&c?.status==='ready';
- const nav=(next:LabParams)=>startTransition(()=>router.push(labHref(context,next,freshness?.store.pendingEpoch()),{scroll:false}));
+ const model=visible.model,c=model?.comparison,ready=!!model&&['full','current_writer','selected'].includes(model.period.status)&&c?.status==='ready';
+ const nav=(next:LabParams)=>startTransition(()=>{
+  if (labKey(next)===key && !search.has('_labDraft')) router.refresh();
+  else router.push(labHref(context,next,freshness?.store.pendingEpoch()),{scroll:false});
+ });
  const shell=blankDomainView(visible.state==='unauthorized'?'unauthorized':visible.state==='loading'?'loading':'ready',visible.message);shell.domain!.scopes=visible.scopes;
  const latest = ready ? c?.rows.at(-1) : undefined;
  const first = ready ? c?.rows[0] : undefined;
@@ -45,32 +48,42 @@ export function BetaLab({read}:{read:LabRead}){
  const scopeLabel=visible.scopes.find(s=>s.key===context.scope)?.label??'현재 조회 범위';
  return <BetaShell workspace="lab" context={context} setContext={next=>startTransition(()=>router.push(labHref(next,{...p,run:undefined},freshness?.store.pendingEpoch()),{scroll:false}))} readView={shell} originalPath="/investment-lab">
  <MobileResearchTabs context={context} screen="past"/>
- <section className={styles.workspace} id="lab-comparison" data-lab-state={dirty?'dirty':visible.state}><ResearchDock>
+ <section className={styles.workspace} id="lab-comparison" data-lab-state={dirty?'dirty':visible.state}><ResearchDock replayDisabled={dirty || !ready}>
   <header className={styles.heading}><h2>KODEX 200을 샀다면?</h2><p>같은 기간 · 같은 매매 금액 · KRW</p></header>
-  <DraftPreservationNotice visible={draftNotPreserved} /><ResearchDisclosure title="비교할 기간" buttonLabel={periodLabel} caption="같은 자금 흐름" conditions><details className={styles.period} open={mobile || !ready || undefined}><summary>비교 기간 변경</summary><CairnForm className={styles.conditions} onSubmit={e=>{e.preventDefault();nav({...p,start:values.start||undefined,end:values.end||undefined,run:'1'})}}>
-   <CairnField>시작일<CairnInput aria-label="과거 비교 시작일" type="date" value={values.start} onChange={e=>setDraft({...values,start:e.target.value})}/></CairnField>
-   <CairnField>종료일<CairnInput aria-label="과거 비교 종료일" type="date" value={values.end} onChange={e=>setDraft({...values,end:e.target.value})}/></CairnField>
+  <DraftPreservationNotice visible={draftNotPreserved} /><ResearchDisclosure completed={ready ? read.readReceipt : visible.state === "loading" ? undefined : null} title="비교할 기간" buttonLabel={periodLabel} caption={dirty && ready ? "이전 조건 · 같은 자금 흐름" : "같은 자금 흐름"} conditions><details className={styles.period} open={mobile || !ready || undefined}><summary>비교 기간 변경</summary><CairnForm className={styles.conditions} onSubmit={e=>{
+    e.preventDefault();
+    const reset = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value")==="reset";
+    nav(reset ? {...p,start:undefined,end:undefined,run:undefined} :
+      {...p,start:values.start||undefined,end:values.end||undefined,run:'1'});
+   }}>
+   <CairnField>시작일<CairnInput aria-label="과거 비교 시작일" type="date" required={!!values.end} max={values.end || undefined} value={values.start} onChange={e=>setDraft({...values,start:e.target.value})}/></CairnField>
+   <CairnField>종료일<CairnInput aria-label="과거 비교 종료일" type="date" required={!!values.start} min={values.start || undefined} value={values.end} onChange={e=>setDraft({...values,end:e.target.value})}/></CairnField>
    <CairnButton variant="primary" className={styles.primary} type="submit" disabled={pending}>{pending?'비교 확인 중…':'과거 비교 실행'}</CairnButton>
-   <CairnButton variant="secondary" type="button" disabled={pending} onClick={()=>{nav({...p,start:undefined,end:undefined,run:undefined})}}>기본 기간 선택</CairnButton>
+   <CairnButton variant="secondary" type="submit" formNoValidate value="reset" disabled={pending}>기본 기간 선택</CairnButton>
   </CairnForm>
+  {mobile && dirty && <p role="status">새 기간을 적용하려면 과거 비교를 실행해 주세요.</p>}
+  {mobile && !dirty && !ready && !['loading','idle'].includes(visible.state) && <p role="alert">{visible.message}</p>}
   <p className={styles.note}>날짜를 비우면 저장 기록 전체와 비교 가능한 최근 구간을 각각 표시해요.</p></details></ResearchDisclosure>
   {!dirty && !model && visible.personalHistory && <PersonalHistoryPanel history={visible.personalHistory}/>}
-  {model?.personalHistory && <PersonalHistoryPanel history={model.personalHistory} comparison={ready ? periodLabel : undefined}
+  {!ready && model?.personalHistory && <PersonalHistoryPanel history={model.personalHistory} comparison={ready ? periodLabel : undefined}
     returns={ready && c?.returns?.status==="ready" ? periodLabel : undefined}/>}
-  {model?.defaultContext && <LabDefaultNote context={model.defaultContext} period={model.period} />}
+  {!ready && model?.defaultContext && <LabDefaultNote context={model.defaultContext} period={model.period} />}
   {!dirty && !ready && !model?.defaultContext && c?.blockers.some(reason =>
     reason === 'flow_schedule_blocked' || reason === 'pending_flows_at_window_end') &&
     <LabScheduleNote explicit={!!p.start} />}
   {(dirty||visible.state!=="ready")&&(visible.state==="loading" ? <ResearchPending message="과거 비교를 불러오고 있어요…" /> :
-    <CairnStatus as="p" role="status" className={styles.status}>{dirty?'새 기간으로 비교해 주세요.':visible.message}</CairnStatus>)}
+    <CairnStatus as="p" role="status" className={styles.status}>{dirty?(ready?'이전 기간의 결과입니다. 새 기간으로 비교해 주세요.':'새 기간으로 비교해 주세요.'):visible.message}</CairnStatus>)}
 
   {!!model?.tradeEvidence?.blocked.length && <LabTradeNotice evidence={model.tradeEvidence} onRun={({start,end})=>nav({...p,start,end,run:'1'})} />}
   {crudAvailable&&!dirty&&visible.state!=='loading'&&visible.state!=='idle'&&!ready&&!model?.tradeEvidence?.blocked.length&&<RecoveryNotice source="current" beta scope={context.scope} reasons={c?.blockers} kind={!model?'retry':undefined} draft={{start:values.start,end:values.end}} />}
-  {crudAvailable && !ready && visible === read && !['loading','unauthorized','invalid'].includes(visible.state) && <HoldingAnalysisRecovery key={`${context.scope}:${read.readReceipt}:${read.readEpoch}`} scope={context.scope} />}
+  {crudAvailable && !dirty && !ready && visible === read && !['loading','unauthorized','invalid','idle'].includes(visible.state) && <HoldingAnalysisRecovery key={`${context.scope}:${read.readReceipt}:${read.readEpoch}`} scope={context.scope} />}
   {model&&<>
    {ready&&c?.rows.length?<LabComparisonResult key={key} rows={c.rows} />:model.observedHistory.segments.length>0?<div className={`${styles.chart} ${styles.observedChart}`} tabIndex={0} role="region" aria-label="분절된 저장 관측 이력"><ObservedHistoryChart segments={model.observedHistory.segments}/></div>:<p className={styles.empty}>전략 비교에 사용할 평가 기록이 부족해요.</p>}
 
    <ResearchDisclosure title="차이와 매매 일정" sheetTitle="두 선택의 기록" caption={latest ? compactMoney(-latest.differenceKrw,true) : "두 선택의 기록"}>
+   {mobile && dirty && ready && <p role="status">이전 기간의 결과 · {periodLabel}</p>}
+   {ready && model.personalHistory && <PersonalHistoryPanel history={model.personalHistory} comparison={periodLabel} returns={c?.returns?.status==="ready" ? periodLabel : undefined}/>}
+   {ready && model.defaultContext && <LabDefaultNote context={model.defaultContext} period={model.period} />}
    {mobile && latest && <div className={research.pastResult}>
      <dl className={research.resultStats}>
        <div><dt>포트 경로</dt><dd>{compactMoney(latest.actualMarketValueKrw)}</dd></div>
@@ -103,7 +116,7 @@ export function BetaLab({read}:{read:LabRead}){
     <details><summary>{model.tradeEvidence?.blocked.length?'상태·출처 상세':'원본 상태·출처 상세'}</summary><pre>{JSON.stringify({scopeEvidence:model.scopeEvidence,period:model.period,scenario:c?.scenario,coverage:c?.coverage,source:c?.sourceAuthority,blockers:c?.blockers,observed:model.observedHistory,funding:model.funding,fount:model.fount,returns:c?.returns},null,2)}</pre></details>
    </details></ResearchDisclosure>
   </>}
-  <ActionGroup label="다른 관점으로 살펴보기"><Link href={betaReadHref(betaHref("/beta/simulation",context),freshness?.store.pendingEpoch())}><ActionContent title="여러 시장 경로도 살펴볼까요?" description="현재 구성의 가상 시뮬레이션" /></Link></ActionGroup>
+  <ActionGroup label="다른 관점으로 살펴보기"><Link prefetch={false} href={betaReadHref(betaHref("/beta/simulation",context),freshness?.store.pendingEpoch())}><ActionContent title="여러 시장 경로도 살펴볼까요?" description="현재 구성의 가상 시뮬레이션" /></Link></ActionGroup>
  </ResearchDock></section></BetaShell>;
 }
 

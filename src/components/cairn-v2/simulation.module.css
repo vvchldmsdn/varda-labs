@@ -16,7 +16,7 @@
  .workspace .result{order:-1}
 }
 @media(max-width:699px) {
- .workspace { padding-top:16px; }
+ .workspace { padding-top:8px; }
  .conditions { display:grid; grid-template-columns:minmax(0,1fr); gap:20px; }
  .conditions label { min-width:0; max-width:none; }
  .conditions button { width:100%; }

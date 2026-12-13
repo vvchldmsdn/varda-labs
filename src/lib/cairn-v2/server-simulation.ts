@@ -20,10 +20,13 @@ export async function getBetaSimulationRead(params:Record<string,string|string[]
   }
   return result;
  }};
+ // A first page view can draw stored evidence without creating a path handle.
+ const preview=expectedBinding===undefined && params.mode==='domain' && params.run===undefined;
  const read=await readBetaSimulation(params,{...common,admission:'tenant_owned_shared_history',research:async options=>{
-  const enabled=sharedExecutionOwnerEnabled(process.env,options.tenantContext.ownerUserId);
+  const enabled=!preview && sharedExecutionOwnerEnabled(process.env,options.tenantContext.ownerUserId);
   const research=await getReadOnlyBetaTenantSimulationResearch(options,enabled);
   if(!research.execution || research.execution.status!=='ready')return research;
+  if(preview)return research;
   if(!enabled)return {...research,pathDetailNotice:'disabled'};
   try {
    const {periods}=options;
@@ -34,7 +37,7 @@ export async function getBetaSimulationRead(params:Record<string,string|string[]
    const registration=await registerTenantSimulationPath(options.tenantContext,snapshot);
    return {...research,pathDetail:registration.handle,pathDetailNotice:registration.notice};
   } catch {return {...research,pathDetailNotice:'storage'};}
- }});
+ }},preview);
  // No shared/global result cache. Receipt binds this authorized request and its exact public result.
  return {...read,readReceipt,readEpoch,displayBinding,resultIdentity:read.model?createHash('sha256').update(JSON.stringify([readReceipt,readEpoch,displayBinding,read.context,read.periods,read.personalHistory?.revision,read.model])).digest('hex'):undefined};
 }

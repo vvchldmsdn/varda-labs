@@ -64,7 +64,7 @@ export function tradeCashAmount(event: NativeTradeInput) {
   const currency = resolved.settlement.currency;
   const costs = Decimal.from(event.fee?.currency === currency ? event.fee.amount : "0").add(event.tax?.currency === currency ? event.tax.amount : "0");
   const separateCosts = [event.fee,event.tax].flatMap(cost => cost && cost.currency !== currency ? [cost] : []);
-  return { separateCosts, gross: resolved.settlement, cash: { amount: (event.type === "buy" ? gross.add(costs) : gross.sub(costs)).toExactString(), currency: resolved.settlement.currency }, costsKnown: event.fee !== undefined && event.tax !== undefined };
+  return { separateCosts, gross: resolved.settlement, cash: { amount: (event.type === "buy" ? gross.add(costs) : gross.sub(costs)).toExactString(), currency: resolved.settlement.currency }, costsKnown: resolved.fee !== null && resolved.tax !== null };
 }
 
 export function tradeConsideration(event: NativeTradeInput) {

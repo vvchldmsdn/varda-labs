@@ -29,7 +29,7 @@ import { fixtureNotice, fixtureScopes } from "@/lib/cairn-v2/fixtures";
 import { BetaDialog, type ExpansionOrigin } from "./beta-dialog";
 import { useBetaPreferences, useBetaReadFreshness, useBetaExistingCrudAvailable } from "./beta-provider";
 import { BrandLogo } from "@/components/brand-logo";
-import { V16QuoteProvider } from "./v16-refresh";
+import { V16QuoteProvider, V16WealthRefresh } from "./v16-refresh";
 import { V16Navigation } from "./v16-navigation";
 import { MobileWorkspaceHeader, MobileWorkspaceNavigation, type MobileDestination } from "./mobile-workspace-navigation";
 import { MobileTradeEntryContext } from "./mobile-trade-entry-context";
@@ -137,16 +137,18 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
   const identity = JSON.stringify([pathname,context.mode,context.scope,context.currency]);
   const showingTrade = trade?.identity === identity;
   const openTrade = (origin: HTMLElement, hint?: TradeRecordHint) => setTrade({origin, hint, identity});
+  const [savedTrade,setSavedTrade]=useState<{identity:string;epoch:string} | null>(null);
   const refreshTrade = () => {
     setTrade(null);
     const url = new URL(window.location.href);
     if (url.pathname !== pathname || url.searchParams.get("mode") !== "domain" || (url.searchParams.get("scope") ?? "all") !== context.scope) return;
     const epoch = crypto.randomUUID();
+    if (!workspace) setSavedTrade({identity,epoch});
     freshness?.store.begin(epoch);
     router.replace(betaReadHref(url.pathname + url.search + url.hash,epoch),{scroll:false});
   };
   const openMobileMenu = (trigger: HTMLButtonElement) => setPopover({kind:"menu",origin:{trigger,rect:trigger.getBoundingClientRect()}});
-  const mobileHeader = <MobileWorkspaceHeader homeHref={mobileHrefs.home} dark={dark} onTheme={toggle} onMenu={openMobileMenu} expanded={popover?.kind === "menu"} mobile={isMobile}/>;
+  const mobileHeader = <MobileWorkspaceHeader dark={dark} onTheme={toggle} onMenu={openMobileMenu} expanded={popover?.kind === "menu"} mobile={isMobile}/>;
   const shell = <div ref={rootRef} className={`${mobile.root} ${styles.scope} ${tokens.scope} ${v28 || isMobile ? v16.frame : [styles.shell, styles.workspaceShell, homeNavigation.shell, homeDesign.shell, controls.workspaceFrame].join(" ")}`} data-home-theme={dark ? "dark" : "light"} data-mobile-v38="" data-mobile-workspace={mobileWorkspace} data-beta-workspace={workspace} data-home-dashboard={!workspace || undefined} data-v28-research={research || undefined} data-reduced={reduceEffects} data-read-mode={context.mode ?? "demo"} data-beta-root>
     {!v28 && <aside className={styles.navigation} data-mobile-replaced="" aria-label="목적별 내비게이션">
       <Link prefetch={context.mode === "domain" ? false : undefined} className={styles.brand} href={readHref(betaHref("/beta", context))}><BrandLogo /></Link>
@@ -191,8 +193,9 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
         <summary>{presentation?.menuLabel ?? '작업 메뉴'}<span aria-hidden>⌄</span></summary>
         <nav aria-label={presentation?.menuLabel ?? '작업 메뉴'}>{subnav.map(sub => sub.beta && sub.href ? <Link key={sub.label} prefetch={false} href={readHref(sub.href)} aria-current={currentLink(sub.href)} onClick={e=>{const menu=e.currentTarget.closest('details');menu?.removeAttribute('open');menu?.querySelector('summary')?.focus({preventScroll:true});}}>{sub.label}</Link> : 'note' in sub ? <span key={sub.label}>{sub.label}</span> : <a key={sub.label} href={sub.href}>{sub.label} ↗</a>)}</nav>
       </details>}
-      {context.mode==="domain" && scopes.some(s=>s.key===context.scope) && (!workspace || workspace==="history" || workspace==="holdings") &&
+      {context.mode==="domain" && scopes.some(s=>s.key===context.scope) && (workspace==="history" || workspace==="holdings") &&
         <TradeSnapshotStatus scope={context.scope} epoch={pathname}/>}
+      {!workspace && savedTrade?.identity===identity && <TradeSnapshotStatus scope={context.scope} epoch={savedTrade.epoch} silent/>}
       <MobileTradeEntryContext.Provider value={existingCrudAvailable ? openTrade : null}><ScopePickerContext.Provider value={scopes.length > 0 ? openScope : null}>{children}</ScopePickerContext.Provider></MobileTradeEntryContext.Provider>
       <div data-mobile-replaced="utilities" className={v28 ? v16.utilities : `${styles.homeUtilities} ${existingCrudAvailable ? styles.crudUtilities : ""}`}>
       {v28 && <CairnButton variant="bare" type="button" className={v16.mobileSettings} aria-haspopup="dialog" aria-expanded={!!settingsOrigin} onClick={e=>openSettings(e.currentTarget)}><T ko="화면 설정" en="Display settings"/></CairnButton>}
@@ -210,6 +213,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
       onClosed={()=>setTrade(null)} onSaved={refreshTrade}/>}
     {popover?.kind === "menu" && <BetaDialog v16 homeMotion label="조회 범위와 메뉴" origin={popover.origin} onClosed={()=>setPopover(null)}>
       <div className={mobile.tools}>
+        {!workspace && <V16WealthRefresh/>}
         <CairnButton type="button" variant="secondary" onClick={()=>setPopover({kind:"scope",origin:popover.origin})}><span>조회 범위</span><strong>{selectedScope.label} · {context.currency}</strong></CairnButton>
         <CairnButton type="button" variant="secondary" onClick={()=>setPopover({kind:"settings",origin:popover.origin})}>화면 설정</CairnButton>
         {workspace && <nav aria-label="관련 작업">{subnav.map(sub=>sub.href ? <Link key={sub.label} prefetch={false} href={sub.beta ? readHref(sub.href) : sub.href} onClick={()=>setPopover(null)}>{sub.label}</Link> : null)}</nav>}

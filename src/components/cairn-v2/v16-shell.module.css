@@ -115,11 +115,9 @@
 @media(max-width:760px) {
   .frame:is([data-home-dashboard],[data-v28-research]) {
     --v16-rise:#8c5947;--v16-fall:#456d86;--home-chart-line:#a46c58;--home-chart-grid:var(--v16-line);
-    background:radial-gradient(ellipse 110% 430px at 42% 90px,#a6becd48,transparent 85%),radial-gradient(ellipse 90% 290px at 110% 430px,#dab09d29,transparent 85%),var(--v16-canvas);
   }
   .frame[data-home-theme=dark],:global(body:has(#cairn-theme-init[data-dark=true])) .frame:not([data-beta-ready],[data-beta-loading]) {
     --v16-rise:#e0ac97;--v16-fall:#a8c6d8;--home-chart-line:#e0ac97;
-    background:radial-gradient(ellipse 110% 480px at 38% 100px,#38566b70,transparent 88%),radial-gradient(ellipse 90% 300px at 110% 440px,#8969551a,transparent 85%),var(--v16-canvas);
   }
   .main {max-width:590px;margin:auto;padding:calc(14px + env(safe-area-inset-top,0px)) 20px calc(100px + env(safe-area-inset-bottom,0px))}
   .rail {

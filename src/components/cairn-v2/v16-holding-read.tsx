@@ -22,20 +22,22 @@ function holdings(view: BetaView, currency: BetaCurrency, composition: CurrentIn
   const observations = source?.kind === "tracked"
     ? new Map(source.evidence.current.positions.map(row => [row.id, row]))
     : null;
+  const scopeLabels = new Map(view.domain?.scopes?.map(scope => [scope.key, scope.label]));
   if (source)
     return (composition?.positions ?? []).map((row, index) => {
       const legacy = source.kind === "legacy" ? source.data.holdings[index] : null;
       const position = observations?.get(row.key);
+      const accountId = legacy?.accountId ?? position?.accountId ?? null;
       const observed = position?.observation;
       const time = compositionPriceTime(row);
       return {
         key: row.key,
         assetId: legacy?.id ?? position?.id ?? null,
-        accountId: legacy?.accountId ?? position?.accountId ?? null,
+        accountId,
         name: instrumentLabel(row),
         fullName: row.name,
         ticker: row.ticker ?? "",
-        account: row.account,
+        account: (accountId && scopeLabels.get("account:" + accountId)) || row.account,
         market: row.market,
         weight: row.displayWeightPct,
         target: targetMap.get(row.key) ?? null,

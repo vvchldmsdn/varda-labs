@@ -10,10 +10,22 @@
 .desktopList strong { display:block; overflow-wrap:anywhere; font-size:16px; font-weight:500; line-height:1.5; }
 .desktopList small { display:block; font-size:12px; color:var(--cairn-v2-muted); margin-top:5px; line-height:1.5; overflow-wrap:anywhere; }
 .note { font-size:12px; color:var(--cairn-v2-muted); line-height:1.6; margin-top:18px!important; }
-.detail { min-width:0; padding:28px; border-radius:24px; background:var(--cairn-ui-surface); }
+.detail { min-width:0; padding:28px; border-radius:28px; background:var(--mobile-glass,var(--cairn-ui-surface)); border:1px solid var(--mobile-border,var(--cairn-v2-line)); box-shadow:var(--mobile-shadow,none); }
 .detail > [hidden] { display:none!important; }
 .mobileSelect { display:none; }
 .layout :is(button,select):focus-visible { outline:2px solid var(--cairn-v2-brand); outline-offset:3px; }
 @media(max-width:820px) { .layout { grid-template-columns:minmax(0,1fr); gap:16px; } .list { position:static; } .desktopList { display:none; } .mobileSelect { display:grid; gap:10px; font-size:13px; color:var(--cairn-v2-muted); } .mobileSelect select { min-height:56px; width:100%; min-width:0; max-width:100%; background:var(--cairn-ui-paper); color:var(--cairn-v2-ink); border:1px solid var(--cairn-v2-line); border-radius:14px; padding:12px 16px; font:inherit; font-size:16px; } .detail { padding:24px 20px; } .note { margin:10px 0!important; } .detail > section { scroll-margin-top:20px; } }
 @media(prefers-reduced-motion:reduce) { .layout .desktopList button { transition:none; } }
 :global([data-reduced=true]) .layout .desktopList button { transition:none; }
+@media(max-width:760px) {
+ .layout .mobileSelect select {min-height:48px;background:var(--mobile-control);border-radius:17px;font:500 16px/1.45 SUIT,sans-serif}
+ .layout .mobileSelect option,.layout .mobileSelect optgroup {background:var(--mobile-solid);color:var(--mobile-ink)}
+ .layout .note,.layout .mobileSelect {font-size:14px;color:var(--mobile-muted)}
+ .detail label:has(input[type=checkbox]) {min-height:44px;align-content:center}
+ .detail :is(input,select,button) {scroll-margin-block:18px max(100px,calc(env(safe-area-inset-bottom) + 88px))}
+}
+@media(max-width:360px) {.detail {padding:18px 16px}}
+@media(prefers-reduced-motion:no-preference) {
+ :global([data-reduced=false]) .detail > section:not([hidden]) {animation:content-in .22s cubic-bezier(.2,.75,.25,1)}
+}
+@keyframes content-in {from{opacity:.35;transform:translateY(-4px)}}

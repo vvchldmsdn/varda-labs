@@ -93,7 +93,7 @@ export function MobileHome({ view, currency, composition, context, amount, unit,
                 <strong>{amount}</strong>{balance && <small>{unit}</small>}<V16RefreshStones/></Button>
               {(partial || !balance) && <small className={s.warning}>{partial ? t("확인된 평가 소계","Confirmed subtotal") : state === "empty" ? t("보유 종목 없음","No holdings") : t("평가액 확인 전","Valuation unavailable")}</small>}
               <HomeToday view={view} currency={currency} onMobileDetail={button=>open("today",button)}/>
-              <div className={s.refresh}><V16WealthRefresh/></div>
+              <div className={s.refresh}><V16WealthRefresh activeOnly/></div>
             </div>
           </section>
           <section id={prefix+"-history"} inert={slide!==1} aria-hidden={slide!==1} className={s.graph} data-beta-card="history">{history}</section>

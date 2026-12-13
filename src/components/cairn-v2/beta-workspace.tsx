@@ -29,7 +29,8 @@ export function BetaWorkspace({ kind, initialContext, read }: { kind: "history" 
   return <BetaShell context={context} setContext={setContext} readView={view} workspace={kind} originalPath={kind === "history" ? "/history" : "/portfolio/structure"}>
     <div className={styles.workspacePaper}>{fixtureJournal ? <><FixtureRecordJournal/>
       <details className={assets.more}><summary>{t("평가액 이력","Valuation history")}</summary>{detail}</details></>
-      : mobile && kind === "structure" ? <><MobileAssetWorkspace key={JSON.stringify([context.mode,context.scope,context.currency])} view={view} context={context}/>
+      : mobile && kind === "structure" ? <><MobileAssetWorkspace key={JSON.stringify([context.mode,context.scope,context.fixture])} view={view} context={context}
+          onCurrency={currency=>setContext({...context,currency})}/>
         <details className={assets.more}><summary>{t("포트 구조 상세","Portfolio structure details")}</summary>{detail}</details></>
       : detail}</div>
   </BetaShell>;

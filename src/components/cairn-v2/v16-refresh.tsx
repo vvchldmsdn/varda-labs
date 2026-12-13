@@ -56,7 +56,7 @@ export function formatQuoteTime(value: string | null) {
   return value && Number.isFinite(Date.parse(value)) ? kst.format(new Date(value)) + " KST" : "—";
 }
 
-export function V16WealthRefresh() {
+export function V16WealthRefresh({ activeOnly=false }: {activeOnly?:boolean} = {}) {
   const { live, asOf } = useContext(QuoteContext);
   const [origin, setOrigin] = useState<ExpansionOrigin | null>(null);
   const { t } = useI18n();
@@ -65,6 +65,7 @@ export function V16WealthRefresh() {
   const fx = progress?.items.find(item => item.label === "USD/KRW");
   const quotes = progress?.items.filter(item => item !== fx) ?? [];
   const completed = quotes.filter(item => item.state === "ready").length;
+  if (activeOnly && !origin && (!live || live.displayState==="idle")) return null;
   return <>
     <CairnButton variant="bare" className={css.quoteStatus} type="button" aria-haspopup="dialog" onClick={e =>
       setOrigin({ trigger: e.currentTarget, rect: e.currentTarget.getBoundingClientRect() })}>

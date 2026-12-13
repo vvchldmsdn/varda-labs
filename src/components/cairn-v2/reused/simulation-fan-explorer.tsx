@@ -245,7 +245,7 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
                 </g>);
             })}
             <line x1={left} x2={right} y1={geometry.y(100)} y2={geometry.y(100)} stroke="var(--faint)" strokeDasharray="4 5"/>
-            <g key={`${execution.id}-${mode}`} className={styles.fanReveal}>
+            <g data-path-lines key={`${execution.id}-${mode}`} className={styles.fanReveal}>
             {detailed ? <>
               <defs><linearGradient id={bandGradient} x1="0" y1="0" x2="0" y2="1">
                 <stop stopColor="var(--negative)" stopOpacity=".04"/><stop offset=".48" stopColor="var(--negative)" stopOpacity=".2"/><stop offset="1" stopColor="var(--negative)" stopOpacity=".04"/>
@@ -273,7 +273,7 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
                 ? "현재"
                 : `${Math.round(execution.assumptions.horizon * ratio)}단계`}</>
               </text>))}
-            {band ? (<g pointerEvents="none">
+            {band ? (<g data-path-markers pointerEvents="none">
                 <line x1={activeX} x2={activeX} y1={top} y2={bottom} stroke="var(--line)" strokeDasharray="3 4"/>
                 {detailed ? <>
                   <line x1={activeX} x2={activeX} y1={geometry.y(band.p10)} y2={geometry.y(band.p90)} stroke="var(--negative)" strokeWidth="2" strokeOpacity=".22"/>
@@ -334,7 +334,7 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
         aria-label={t("시뮬레이션 그래프 가로로 확대","Expand simulation chart in landscape")} aria-haspopup="dialog" aria-expanded={!!expansion}
         onClick={event => openExpansion(event.currentTarget, false)}><Expand size={19}/><span>{t("확대","Expand")}</span></CairnButton></div>
       <div ref={inlineChart} style={expansion ? { height: expansion.height } : undefined}>{!expansion && figure}</div>
-      {pathCount > 0 && <CairnButton variant="bare" className={landscape.preview} type="button" data-selected={selected} aria-haspopup="dialog" aria-expanded={!!expansion}
+      {pathCount > 0 && (!mobileReading || pathDetail || pathDetailNotice) && <CairnButton variant="bare" className={landscape.preview} type="button" data-selected={selected} aria-haspopup="dialog" aria-expanded={!!expansion}
         onClick={event => openExpansion(event.currentTarget, true)}>
         <small>{selected ? pointLabel : t("한 경로의 그 순간","A moment on one path")}</small>
         <strong>{selected ? simulationReturnLabel(pathPoint.indexValue) : t("시점별 종목 정보","Holdings at a point in time")}</strong>

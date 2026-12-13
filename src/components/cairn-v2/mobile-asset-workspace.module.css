@@ -12,7 +12,7 @@ div:has(> .workspace){margin-block-start:20px}
 .heading{margin-bottom:24px}
 .heading h1{font:400 28px/1.2 Jua,SUIT,sans-serif;letter-spacing:-.035em;margin:0}
 .heading span,.columns,.key,.overview>span,.sort,.rowTitle small,.rowValue small,.detail dt,.detail p,.status{color:var(--asset-muted)}
-.heading span,.columns,.key,.detail dt,.rowTitle small,.rowValue small,.detail p{font-size:12px}
+.heading span,.columns,.key,.detail dt,.rowTitle small,.rowValue small,.detail p{font-size:14px}
 .heading span,.columns>span,.detail dt{min-width:0;overflow-wrap:anywhere}
 .columns>span:last-child{text-align:end}
 .overview{padding-bottom:24px}
@@ -21,6 +21,14 @@ div:has(> .workspace){margin-block-start:20px}
 .overview small{font:400 14px/1.4 var(--asset-font);margin-left:5px;color:var(--asset-muted)}
 .strip{gap:3px;height:15px;margin-top:22px;align-items:stretch}
 .strip i{flex-basis:0;min-width:3px;border-radius:8px 7px 8px 6px}
+.settings,.currency{display:flex;align-items:center;min-width:0}
+.settings{flex-wrap:wrap;gap:7px;margin-bottom:19px}
+.currency{gap:2px;margin-right:auto;padding:2px;border-radius:18px;background:var(--asset-control)}
+.settings a,.currency button{min-height:44px;display:inline-flex;align-items:center;justify-content:center;padding:9px 13px;border:1px solid var(--asset-rule);border-radius:18px;background:transparent;color:var(--asset-muted);font:500 14px/1.5 var(--asset-font);text-decoration:none;transition:background-color .2s,color .2s,transform .18s cubic-bezier(.22,.8,.25,1)}
+.currency button{padding-inline:12px;border:0;border-radius:16px;font-weight:600;cursor:pointer}
+.currency button[aria-pressed=true]{background:var(--asset-active);color:inherit}
+.settings :is(a,button):focus-visible{outline:2px solid var(--mobile-down,#50778c);outline-offset:3px}
+.settings :is(a,button):active{transform:scale(.97)}
 .toolbar{margin-bottom:13px;flex-wrap:wrap}
 .tabs{display:inline-flex;gap:4px;padding:3px;background:var(--asset-control);border-radius:22px}
 .tabs button,.sort select[data-cairn-control],.empty button{font:600 14px/1.4 var(--asset-font);min-height:44px;cursor:pointer;color:inherit;border:0;background:transparent}
@@ -50,7 +58,19 @@ label.search[data-cairn-field]{display:flex;align-items:center;background:var(--
 .key{gap:5px;justify-content:flex-end;margin:12px 15px}.key i{width:14px;height:4px;background:#8c9bb8;border-radius:4px}.key span{width:2px;height:11px;background:currentColor;margin-left:10px}
 .empty{display:grid;min-height:260px;place-content:center;justify-items:center}.empty i{width:48px;height:36px;border-radius:52% 47% 45% 44%;background:#9baacc;opacity:.45;transform:rotate(-8deg)}.empty p{margin:19px 0 8px}.empty button{text-decoration:underline}
 @media(max-width:350px){.tabs button{min-width:60px;padding-inline:16px}.overview>strong{font-size:34px}.columns{padding-inline:12px}.row{margin-inline:12px}.row summary{column-gap:6px}.rowValue strong{font-size:14px}.rowValue strong small{display:block}.targetValues,.targetColumns{grid-template-columns:43px 43px;gap:5px}.targetValues,.detail dd{font-size:13px}.detail dl{grid-template-columns:minmax(0,1.3fr) repeat(2,minmax(0,1fr))}}
-@media(prefers-reduced-motion:reduce){.workspace *{animation:none!important;transition:none!important}}
+@media(max-width:400px){
+  .settings{gap:6px}
+  .settings a{flex:1;padding-inline:10px}
+  .currency{flex-basis:100%;background:transparent}
+  .currency button{padding-inline:16px}
+  .rowValue{max-width:112px;white-space:normal}
+  .rowValue strong{overflow-wrap:anywhere}
+  .detail dl{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .detail dl>div:first-child{grid-column:1/-1}
+  .detail dd{font-size:15px}
+}
+@media(prefers-reduced-motion:reduce){.workspace *{animation:none!important;transition:none!important}.settings :is(a,button):active{transform:none}}
 :global([data-reduced=true]) .workspace *{animation:none!important;transition:none!important}
+:global([data-reduced=true]) .settings :is(a,button):active{transform:none}
 
 @media(min-width:761px){.workspace{padding-top:30px}}

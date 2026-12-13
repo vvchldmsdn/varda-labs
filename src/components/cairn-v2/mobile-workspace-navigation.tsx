@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/cairn-ui";
 
-import { Menu, Moon, Plus, Sun } from "lucide-react";
+import { Moon, Plus, Sun } from "lucide-react";
 import { RecoveryJourneyLink as Link } from "@/components/recovery/recovery-return";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { V16QuoteButton } from "./v16-refresh";
@@ -21,13 +21,12 @@ const destinationGlyph = {
   assets: <path d="M19.5 7V5.5a2 2 0 0 0-2-2h-12a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1H5.5a1.5 1.5 0 0 1 0-3M20.5 11h-5a2.5 2.5 0 0 0 0 5h5M16 13.5h.01"/>,
 };
 
-export function MobileWorkspaceHeader({ homeHref, dark, onTheme, onMenu, expanded, mobile }: { mobile: boolean;
-  homeHref: string; dark: boolean; onTheme: () => void; onMenu: (trigger: HTMLButtonElement) => void; expanded: boolean;
+export function MobileWorkspaceHeader({ dark, onTheme, onMenu, expanded, mobile }: { mobile: boolean;
+  dark: boolean; onTheme: () => void; onMenu: (trigger: HTMLButtonElement) => void; expanded: boolean;
 }) {
   const {t} = useI18n();
   return <header className={css.header}>
-    <Link prefetch={false} className={css.wordmark} href={homeHref} data-home-focus-anchor={mobile || undefined} aria-label={t("Cairn Labs 홈", "Cairn Labs Home")}>cairn labs</Link>
-    <Button variant="bare" type="button" className={css.menuButton} aria-label={t("조회 범위와 메뉴", "Scope and menu")} aria-haspopup="dialog" aria-expanded={expanded} onClick={event => onMenu(event.currentTarget)}><Menu size={15} aria-hidden/></Button>
+    <Button variant="bare" type="button" className={css.wordmark} data-home-focus-anchor={mobile || undefined} title={t("조회 범위와 메뉴", "Scope and menu")} aria-label={t("조회 범위와 메뉴", "Scope and menu")} aria-haspopup="dialog" aria-expanded={expanded} onClick={event => onMenu(event.currentTarget)}>cairn labs</Button>
     <Button variant="bare" type="button" className={css.theme} aria-label={dark ? t("라이트 모드로 전환","Use light mode") : t("다크 모드로 전환","Use dark mode")} aria-pressed={dark} onClick={onTheme}>{dark ? <Sun size={17} aria-hidden/> : <Moon size={17} aria-hidden/>}</Button>
     <V16QuoteButton/>
   </header>;

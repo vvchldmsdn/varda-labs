@@ -53,8 +53,8 @@ function FixedValuationSummary({ fixed }: { fixed: NonNullable<SimulationFixedVa
 }
 
 /** One result composition for the home dialog and the dedicated research page. */
-export default function SimulationResultDetail({ read, context, fixed, heading = true }: {
-  read: SimulationRead; context: BetaContext; fixed: SimulationFixedValuation; heading?: boolean;
+export default function SimulationResultDetail({ read, context, fixed, heading = true, dirty = false }: {
+  read: SimulationRead; context: BetaContext; fixed: SimulationFixedValuation; heading?: boolean; dirty?: boolean;
 }) {
   const mobile = useV38Mobile();
   const { t } = useI18n();
@@ -102,8 +102,9 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
     data-home-simulation-state={read.state} data-result-identity={read.resultIdentity}>
     {heading && <DetailHeader title="시뮬레이션" description={scopeLabel + " · KRW"} />}
 
-    <SimulationPeriodSummary read={read} />
-    {fixed && <>
+    {!compact && <SimulationPeriodSummary read={read} />}
+    {compact && fixed && <p className={styles.variableHeading}>{instrumentLabel(fixed.instrument)} {formatNumber(fixed.fixedKrw,{maximumFractionDigits:0})}{t("원 고정 · 그래프는 변동 종목 기준", " KRW fixed · variable holdings chart")}</p>}
+    {!compact && fixed && <>
       <FixedValuationSummary fixed={fixed} />
       <h3 className={styles.variableHeading}>{t("변동 종목만 반영한 지표와 경로", "Metrics and paths for variable holdings only")}</h3>
     </>}
@@ -124,6 +125,9 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
     </section>
 
     <ResearchDisclosure enabled={!heading} title="결과와 계산 가정" sheetTitle="경로를 읽는 방법" caption={"손실 경로 " + formatPercent(terminal.lossProbabilityPct,1)}>
+    {compact && dirty && <p role="status">{t("이전 조건의 결과입니다.", "Results for the previous settings.")}</p>}
+    {compact && <SimulationPeriodSummary read={read} />}
+    {compact && fixed && <FixedValuationSummary fixed={fixed} />}
     {compact && fixed && <h3 className={styles.variableHeading}>{t("변동 종목만 반영한 지표와 경로", "Metrics and paths for variable holdings only")}</h3>}
     {compact && <dl className={research.resultStats}>
       <div><dt>종료 수익률 중앙값</dt><dd>{formatPercent(terminal.p50ReturnPct,2,true)}</dd></div>

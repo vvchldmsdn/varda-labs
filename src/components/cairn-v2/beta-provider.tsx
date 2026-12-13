@@ -8,7 +8,9 @@ import { useV38Mobile } from "./use-v38-mobile";
 import type { HistoryPeriod } from "@/lib/cairn-v2/read-presentation";
 import { BetaLoadingScreen } from "./beta-loading-screen";
 
+type ResearchTabs = Partial<Record<"past" | "future", { scope:string; currency:string; query:string }>>;
 type Preferences = {
+  researchTabs: ResearchTabs; setResearchTabs: (tabs: ResearchTabs) => void;
   metric: "value" | "return"; setMetric: (value: "value" | "return") => void;
   period: HistoryPeriod; setPeriod: (value: HistoryPeriod) => void;
   selected: string; setSelected: (value: string) => void;
@@ -36,6 +38,7 @@ function maskDomainRoots(masked: boolean) {
 export function useBetaReadFreshness() { return useContext(BetaReadFreshness); }
 export function BetaProvider({ children, existingCrudAvailable = false }: { children: ReactNode; existingCrudAvailable?: boolean }) {
   const router = useRouter();
+  const [researchTabs, setResearchTabs] = useState<ResearchTabs>({});
   const [store] = useState(createBetaReadFreshness);
   const [epoch, setEpoch] = useState(0);
   const accessPending = useRef(false);
@@ -131,7 +134,7 @@ export function BetaProvider({ children, existingCrudAvailable = false }: { chil
   const [structureView, setStructureView] = useState<"ring" | "map">("ring");
   const [reduceEffects, setReduceEffects] = useReducedEffects();
   const [historyDate, setHistoryDate] = useState<string | null>(null);
-  return <BetaExistingCrud.Provider value={existingCrudAvailable}><BetaReadFreshness.Provider value={{epoch,store,observed}}><BetaPreferences.Provider value={{ metric, setMetric, period, setPeriod, selected, setSelected, structureView, setStructureView, reduceEffects, setReduceEffects, historyDate, setHistoryDate }}>{children}<BetaLoadingScreen checkingAccess /></BetaPreferences.Provider></BetaReadFreshness.Provider></BetaExistingCrud.Provider>;
+  return <BetaExistingCrud.Provider value={existingCrudAvailable}><BetaReadFreshness.Provider value={{epoch,store,observed}}><BetaPreferences.Provider value={{ researchTabs, setResearchTabs, metric, setMetric, period, setPeriod, selected, setSelected, structureView, setStructureView, reduceEffects, setReduceEffects, historyDate, setHistoryDate }}>{children}<BetaLoadingScreen checkingAccess /></BetaPreferences.Provider></BetaReadFreshness.Provider></BetaExistingCrud.Provider>;
 }
 export function useBetaPreferences() {
   const value = useContext(BetaPreferences);

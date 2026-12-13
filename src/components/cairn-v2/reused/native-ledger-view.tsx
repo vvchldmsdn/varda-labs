@@ -8,10 +8,10 @@ import { Button as CairnButton, Checkbox as CairnCheckbox, Field as CairnField, 
 
 import Link from "next/link";
 import { OnboardingInstrumentSearch as InstrumentSearch } from "./onboarding-instrument-search";
-import { hasUnsettledTrades, nativeDateOnlyAt, nativeTradeServiceDate, nativeTradeTimeAllowed, resolveNativeTrade, type NativeDateEvidence } from "../../../lib/native-portfolio-ledger";
+import { hasUnsettledTrades, nativeDateOnlyAt, nativeTradeServiceDate, nativeTradeTimeAllowed, resolveNativeTrade, type NativeDateEvidence, type NativeTradeInput } from "../../../lib/native-portfolio-ledger";
 import { NativeLedgerTimestamp } from "./native-ledger-timestamp";
 import { NativeTradeFields } from "./native-trade-fields";
-import { tradeInputFromFields } from "./native-trade-input";
+import { tradeCashAmount, tradeInputFromFields } from "./native-trade-input";
 import { fieldsAfterLedgerSave, resolveTradeRecordSelection, tradePhotoImportHref } from "../../../lib/trade-record-intent";
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 
@@ -146,7 +146,7 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
   const [recordLookupBusy, setRecordLookupBusy] = useState(false);
   const [original, setOriginal] = useState<{ sessionKey: string; accountId: string; id: string; event: RecordedTrade } | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [entryReview, setEntryReview] = useState<{ side:"buy"|"sell"; name:string; quantity:string; at:string; price?:string; total:{amount:string; currency:Currency}|null } | null>(null);
+  const [entryReview, setEntryReview] = useState<NativeTradeInput | null>(null);
   const fieldFocus = useRef<HTMLElement | null>(null);
   const inputScroll = useRef(0);
   const originalLookup = useRef<AbortController | null>(null);
@@ -180,17 +180,17 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
   const originalDate = originalTrade && (originalTrade.dateEvidence?.reportedDate ?? nativeTradeServiceDate(Date.parse(originalTrade.at)));
   const proposedDate = dateOnlyTrade ? fields.tradeDate : Number.isFinite(Date.parse(fields.at)) ? nativeTradeServiceDate(Date.parse(fields.at)) : "";
   const affectedFrom = originalDate && (voiding || !proposedDate || originalDate < proposedDate) ? originalDate : proposedDate;
-  let reviewAmount: {amount:string;currency:Currency} | null = null;
+  let correctionReview: NativeTradeInput | null = null;
   let changes: ReturnType<typeof tradeCorrectionChanges> | null = null;
   if (voiding && originalTrade) {
+    correctionReview = originalTrade;
     changes = [{ ko:"유효 기록", en:"Effective record", before:originalTrade.quantity + " " + t("주","shares"), after:t("무효화","Voided") }];
   } else if (editing && originalTrade && (kind === "buy" || kind === "sell")) {
     try {
       const dateEvidence = dateOnlyTrade ? { precision: "date_only", reportedDate: fields.tradeDate, timeZone: "Asia/Seoul", policy: "service_day_midpoint" } as const : undefined;
       const at = new Date(dateEvidence ? nativeDateOnlyAt(fields.tradeDate) : fields.at).toISOString();
       const candidate = { ...tradeInputFromFields(kind, fields, unit, originalTrade.assetId), at, dateEvidence };
-      const evidence = resolveNativeTrade(candidate);
-      reviewAmount = evidence.calculatedConsideration ?? evidence.settlement;
+      correctionReview = candidate;
       changes = tradeCorrectionChanges(originalTrade, candidate);
       if (fields.afterEventId) {
         const preceding = issue?.preceding?.find(row => row.id === fields.afterEventId);
@@ -460,9 +460,7 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
       const operation=pending.current??{sessionKey:data.sessionKey,mutation:buildNativeLedgerMutation({account,kind,fields:orderedFields,lots,operationId:crypto.randomUUID(),newAssetId:crypto.randomUUID(),confirmed,nowMs:nativeLedgerNow(clock.current)})};
       const proposed = operation.mutation.event;
       if (entrySheet && !editing && !uncertain && !entryReview && (proposed?.type === "buy" || proposed?.type === "sell")) {
-        const evidence = resolveNativeTrade(proposed);
-        setEntryReview({side:proposed.type,name:fields.assetId === "new" ? fields.name || fields.ticker : instrumentLabel(asset ?? {}),quantity:proposed.quantity,price:proposed.executionUnitPrice?.amount ?? proposed.price,
-          at:dateOnlyTrade ? fields.tradeDate + " · KST" : fields.at?.replace("T"," "), total:evidence.calculatedConsideration ?? evidence.settlement});
+        setEntryReview(proposed);
         focusReview("[data-entry-review]");
         return;
       }
@@ -563,9 +561,19 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
     ? label("체결 시각 · 기기 시간", "Execution · device time", "at", "datetime-local")
     : label("거래 날짜·시각", "Trade date and time", "at", "datetime-local");
   const executionDateHelp = <p className={styles.tradeHelp}>{t("체결이 완료된 뒤, 증권사 내역에 표시된 체결일을 입력해 주세요.", "Use the date of the completed execution shown by your broker.")}</p>;
-  const fractionalReview = fractional && fields.orderAmountKrw && <><div><dt>{t("원화 주문금액", "KRW order amount")}</dt><dd>{nativeRecordNumber(fields.orderAmountKrw)} KRW</dd></div>
-    {unit === "USD" && fields.reportedFxRate && <div><dt>{t("실제 적용환율", "Reported exchange rate")}</dt><dd>{nativeRecordNumber(fields.reportedFxRate)} KRW/USD</dd></div>}
-  </>;
+  // A reloaded or rebased deletion can retain stale draft fields. Identify the
+  // actual, currently selected ledger event on both steps of the confirmation.
+  const deletionDate = voiding && originalTrade ? originalTrade.dateEvidence
+    ? originalTrade.dateEvidence.reportedDate + t(" · 날짜만 확인"," · Date only")
+    : nativeLedgerLocalTime(Date.parse(originalTrade.at)).replace("T"," ") + t(" · 기기 시간"," · Device time")
+    : null;
+  const reviewTrade = entryReview ?? (reviewOpen ? correctionReview : null);
+  const summary = reviewTrade && renderTradeSummary(
+    reviewTrade,
+    fields.assetId === "new" ? fields.name || fields.ticker : instrumentLabel(asset ?? {}),
+    deletionDate ?? (dateOnlyTrade ? fields.tradeDate + " · KST" : fields.at?.replace("T"," ") + t(" · 기기 시간"," · Device time")),
+    entryReview ? "create" : voiding ? "void" : "edit", t,
+  );
   const accountCash = account?.state ? <details hidden={photoOpen || editing || !!entrySheet && !cashUnconfirmed} open={compact || kind === "buy" || kind === "sell" ? undefined : true} className={styles.cashDetails}><summary>{t("계좌 현금", "Account cash")}{cashUnconfirmed ? <span>{t("정산 미확인", "Settlement pending")}</span> : null}</summary>{cashUnconfirmed ? <CairnStatus as="p" role="status" className={styles.note}>{t("체결금액은 반영됐어요. 정산 통화와 금액을 확인하기 전까지 KRW·USD 현금은 모두 미확인이에요.", "Execution consideration is recorded. Both KRW and USD cash remain unconfirmed until settlement currency and amount are known.")} {data?.trades?.some(row => row.accountId === account.id && (row.event.type === "buy" || row.event.type === "sell") && row.event.settlementStatus === "unconfirmed" && (!compact || row.event.assetId === fields.assetId)) ? <CairnButton variant="secondary" type="button" className={styles.secondary} onClick={completeSettlement}>{t("정산 보완", "Complete settlement")}</CairnButton> : <span>{t("과거 거래에서 정산을 보완할 수 있어요.", "Complete settlement in the earlier trade record.")}</span>}</CairnStatus> : null}<div className={styles.cash}>{(["KRW", "USD"] as const).map(value => <span key={value}>{t("현금", "Cash")} · {value}<strong>{cashUnconfirmed ? t("정산 미확인", "Settlement unconfirmed") : formatMoney(Number(account.state!.cash[value]), value, locale === "en" ? "en-US" : "ko-KR")}</strong></span>)}</div></details> : null;
   const holdingChoice = account?.state && (!photoOpen && (!compact || (!initialSelection.assetId && !newInstrument)) && ["buy", "sell", "split", "cost_basis"].includes(kind) ? <CairnField error={requiredErrors.includes("assetId") ? t("종목을 선택해 주세요.", "Choose a holding.") : undefined}>{t("종목", "Holding")}<CairnSelect name="assetId" required aria-invalid={requiredErrors.includes("assetId") || undefined} disabled={editing} className="cairn-form-select" value={fields.assetId ?? ""} onChange={event => edit("assetId", event.target.value)}><option value="">{t("선택하세요", "Choose a holding")}</option>{account.assets.filter(row => kind === "buy" || kind === "sell" || account.state!.positions.some(p => p.assetId === row.id && Decimal.from(p.quantity).compare(0) > 0 && (kind !== "cost_basis" || p.costLots === null))).map(row => <option key={row.id} value={row.id}>{instrumentLabel(row)} · {row.currency}</option>)}{kind === "buy" ? <option value="new">{t("새 종목 추가", "Add a new instrument")}</option> : null}</CairnSelect></CairnField> : null);
   const holdingIdentity = entrySheet && tradeKind && initialSelection.assetId && asset && !photoOpen && <div className={styles.editIdentity}><span>{t("종목", "Holding")}</span><strong>{instrumentLabel(asset)}</strong><small>{asset.currency}</small></div>;
@@ -616,7 +624,8 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
       <CairnFieldset hidden={editing && reviewOpen || !!entryReview} className={styles.entryFields} disabled={recordLookupBusy || busy || uncertain || blocked}>
       {voiding ? <>
         <p className={styles.recordNote}>{t("원본을 보존하고 이 거래만 계산에서 제외해요. 이후 매도 수량이나 현금이 부족하면 전체 변경을 취소해요.", "The original stays on file. This trade will be excluded from calculations only if all later balances remain valid.")}</p>
-        <p>{originalDate} · {fields.quantity} {t("주","shares")} {fields.price && " × " + fields.price + " " + unit}</p>
+        {originalTrade && <p>{instrumentLabel(asset ?? {})} · {deletionDate} · {originalTrade.quantity} {t("주","shares")}
+          {(originalTrade.executionUnitPrice || originalTrade.price) && " × " + (originalTrade.executionUnitPrice?.amount ?? originalTrade.price) + " " + originalTrade.currency}</p>}
         {label("삭제 이유","Reason for deletion","reason")}
       </> : inSheet && (kind === "buy" || kind === "sell") ? <>
         <p className={styles.recordNote}>{t("선택한 기록을 수정해요. 저장하면 이후 거래의 잔액도 다시 계산해요.","Saving this correction recalculates the balances of later trades.")}</p>
@@ -679,26 +688,9 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
           {issue.preceding.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}
         </CairnSelect></CairnField>}
       </CairnFieldset>
-      {entryReview && <section className={styles.reviewSummary} aria-live="polite">
-        <h3 tabIndex={-1} data-entry-review>{t("기록 내용 확인","Review trade")}</h3>
-        <div className={styles.reviewIdentity}>
-          <span data-side={entryReview.side}>{entryReview.side === "buy" ? t("매수","Buy") : t("매도","Sell")}</span>
-          <strong>{entryReview.name}</strong>
-          {fractional && <small className={styles.fractionalBadge}>{t("소수점", "Fractional")}</small>}
-        </div>
-        {fractional && <p className={styles.note}>{t("계산한 체결금액", "Calculated consideration")}</p>}
-        {entryReview.total && <strong>{nativeRecordNumber(entryReview.total.amount, entryReview.total.currency === "USD" ? 2 : 0)} <small>{entryReview.total.currency}</small></strong>}
-        <dl><div><dt>{t("수량","Quantity")}</dt><dd>{nativeRecordNumber(entryReview.quantity)} {t("주","shares")}</dd></div>
-          <div><dt>{t("체결일","Execution date")}</dt><dd>{entryReview.at}</dd></div>
-          {fractionalReview}
-          {entryReview.price && <div><dt>{t("체결 단가","Execution price")}</dt><dd>{nativeRecordNumber(entryReview.price)} {unit}</dd></div>}</dl>
-      </section>}
-      {editing && reviewOpen && <><div className={styles.reviewSummary}><p>{kind === "buy" ? t("매수","Buy") : t("매도","Sell")} · {instrumentLabel(asset ?? {})}</p>
-        {reviewAmount && <strong>{nativeRecordNumber(reviewAmount.amount)} <small>{reviewAmount.currency}</small></strong>}
-        <dl><div><dt>{t("수량","Quantity")}</dt><dd>{fields.quantity} {t("주","shares")}</dd></div>
-        {fields.price && <div><dt>{t("체결 단가","Execution price")}</dt><dd>{fields.price} {unit}</dd></div>}
-        <div><dt>{t("체결일","Execution date")}</dt><dd>{dateOnlyTrade ? fields.tradeDate + " · KST" : fields.at?.replace("T"," ")}</dd></div>{fractionalReview}</dl></div>
-        <section className={styles.changes} aria-live="polite"><h3 data-review-heading tabIndex={-1}>{t("수정 전 → 수정 후","Before → After")}</h3>
+      {summary}
+      {editing && reviewOpen && <>
+        <section className={styles.changes} aria-live="polite"><h3 data-review-heading={!summary || undefined} tabIndex={-1}>{t("수정 전 → 수정 후","Before → After")}</h3>
         <dl>{changes?.map(row => <div key={row.en}><dt>{t(row.ko,row.en)}</dt><dd><del>{row.before}</del> → <strong>{row.after}</strong></dd></div>)}</dl>
         <p>{affectedFrom} {t("서비스일부터 보유 수량·현금·원가와 평가를 다시 계산해요.","Subsequent holdings, cash, costs and valuations will be recalculated.")}</p>
       </section></>}
@@ -709,3 +701,51 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
 }
 
 function positionFor(account: Account, assetId: string) { return account.state?.positions.find(row => row.assetId === assetId); }
+
+// Use only the validated ledger event. An unconfirmed cost is not an explicit zero.
+function renderTradeSummary(trade: NativeTradeInput, name: string, date: string, intent: "create" | "edit" | "void", t: (ko: string, en: string) => string) {
+  const resolved = resolveNativeTrade(trade);
+  const cash = tradeCashAmount(trade);
+  const total = resolved.calculatedConsideration ?? resolved.settlement;
+  const order = trade.fractionalOrder;
+  const money = (value?: { amount: string; currency: Currency } | null) => value
+    ? nativeRecordNumber(value.amount) + " " + value.currency
+    : t("미확인", "Unconfirmed");
+  const amountLabel = trade.executionTotal ? t("입력한 체결금액", "Reported consideration")
+    : resolved.calculatedConsideration ? t("계산한 체결금액", "Calculated consideration")
+    : t("정산 기준금액", "Settlement before costs");
+  return <section className={styles.reviewSummary} aria-live="polite">
+    <h3 tabIndex={-1} data-entry-review={intent === "create" || undefined} data-review-heading={intent !== "create" || undefined}>
+      {intent === "create" ? t("기록 내용 확인","Review trade") : intent === "void" ? t("삭제할 거래를 확인해 주세요","Review the trade to delete") : t("수정할 내용을 확인해 주세요","Review changes")}
+    </h3>
+    <div className={styles.reviewIdentity}>
+      <span data-side={trade.type}>{trade.type === "buy" ? t("매수","Buy") : t("매도","Sell")}</span>
+      {order && <small className={styles.fractionalBadge}>{t("소수점", "Fractional")}</small>}
+      <strong>{name}</strong>
+    </div>
+    <p className={styles.note}>{amountLabel} · {t("수수료·세금 제외","Excluding fees and taxes")}</p>
+    {total && <strong>{nativeRecordNumber(total.amount, total.currency === "USD" ? 2 : 0)} <small>{total.currency}</small></strong>}
+    <div className={styles.reviewGroup}>
+      <h4>{t("주문과 체결","Order and execution")}</h4>
+      <dl>
+        {order && <div><dt>{t("원화 주문금액","KRW order amount")}</dt><dd>{nativeRecordNumber(order.amountKrw)} KRW</dd></div>}
+        <div><dt>{t("실제 체결수량","Executed quantity")}</dt><dd>{nativeRecordNumber(trade.quantity)} {t("주","shares")}</dd></div>
+        {resolved.executionUnitPrice && <div><dt>{t("체결 단가","Execution price")}</dt><dd>{money(resolved.executionUnitPrice)}</dd></div>}
+        {order?.reportedFxRate && <div><dt>{t("실제 적용환율","Reported exchange rate")}</dt><dd>{nativeRecordNumber(order.reportedFxRate)} KRW/USD</dd></div>}
+        <div><dt>{t("체결일","Execution date")}</dt><dd>{date}</dd></div>
+      </dl>
+    </div>
+    <div className={styles.reviewGroup}>
+      <h4>{t("현금 증빙과 비용","Settlement and costs")}</h4>
+      <dl>
+        <div><dt>{t("정산 기준금액","Settlement before costs")}</dt><dd>{money(cash?.gross)}</dd></div>
+        <div><dt>{t("수수료","Fee")}</dt><dd>{money(trade.fee)}</dd></div>
+        <div><dt>{t("세금","Tax")}</dt><dd>{money(trade.tax)}</dd></div>
+        <div><dt>{trade.type === "buy" ? t("계산한 순출금액","Calculated net debit") : t("계산한 순입금액","Calculated net credit")}</dt>
+          <dd>{money(cash?.costsKnown ? cash.cash : null)}</dd></div>
+      </dl>
+      {!!cash?.separateCosts.length && <p>{t("다른 통화로 낸 비용은 위 순입출금액과 별도예요.","Costs paid in another currency are separate from this cash amount.")}</p>}
+    </div>
+    <div className={styles.reviewGroup}><h4>{t("메모","Memo")}</h4><p>{trade.memo || t("없음","None")}</p></div>
+  </section>;
+}

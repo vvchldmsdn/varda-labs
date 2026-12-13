@@ -43,10 +43,10 @@
 @media(max-width:1100px){.form{grid-template-columns:minmax(0,1fr) 230px;gap:24px}.total{padding-left:18px}.columns,.row{column-gap:14px}}
 @media(max-width:820px){
  .form{display:block;max-width:680px}
- .total{position:sticky;top:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 14px;border-left:0;border-block:1px solid var(--cairn-v2-line);padding:12px 0;margin:0 0 18px;background:var(--cairn-v2-paper)}
- .totalValue{display:flex;align-items:baseline;gap:10px;min-width:0}
+ .total{position:sticky;top:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 14px;border:1px solid var(--mobile-border,var(--cairn-v2-line));border-radius:17px;padding:12px;margin:0 0 18px;background:var(--mobile-solid,var(--cairn-v2-paper));box-shadow:var(--mobile-shadow,none)}
+ .totalValue{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;min-width:0}
  .totalValue>span{flex:none;font-size:11px}
- .totalValue strong{font-size:28px;margin:0}
+ .totalValue strong{font-size:28px;margin:0;white-space:normal;overflow-wrap:anywhere}
  .totalStatus{grid-column:1/-1;grid-row:2}
  .form .rule{margin:2px 0 0;font-size:11px}
  .form .feedback{margin:2px 0 0;font-size:11px}
@@ -56,8 +56,13 @@
  .editorHeading{margin:0 0 8px}
  .columns,.row{grid-template-columns:minmax(0,1fr) 104px;column-gap:14px}
  .row,.weight input[data-cairn-control]{scroll-margin-top:190px}
- .identity label{font-size:15px}
- .weight input[data-cairn-control]{font-size:22px}
+ .identity label{font-size:16px}
+ .form .identity p,.identity small,.columns,.totalValue>span{font-size:14px}
+ .weight input[data-cairn-control]{font-size:16px;min-height:46px;padding:9px;border-radius:13px;background:var(--mobile-control,var(--cairn-v2-paper))}
  .form .remove{font-size:11px}
 }
-@media(max-width:420px){.total{column-gap:8px}.totalValue{gap:7px}.totalValue strong{font-size:25px}.totalValue>span{line-height:1.4}.form .save{font-size:14px;padding-inline:12px}.columns,.row{grid-template-columns:minmax(0,1fr) 96px;column-gap:12px}.identity p{font-size:11px}.rowDetails{gap:8px}}
+@media(max-width:820px) and (max-height:500px){
+ .total{position:static}
+ .row,.weight input[data-cairn-control]{scroll-margin-top:16px}
+}
+@media(max-width:420px){.total{column-gap:8px}.totalValue{gap:4px 7px}.totalValue strong{font-size:25px}.totalValue>span{line-height:1.4}.form .save{font-size:14px;padding-inline:12px}.columns,.row{grid-template-columns:minmax(0,1fr) 96px;column-gap:12px}.rowDetails{gap:8px}}

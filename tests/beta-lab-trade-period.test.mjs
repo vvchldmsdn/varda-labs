@@ -38,7 +38,7 @@ test('the comparison notice shows the affected publicly named trade, an explicit
   ], {
     'next/navigation': { usePathname: () => '/beta/investment-lab', useSearchParams: () => query, useRouter: () => ({ push() { throw Error('render navigated'); } }) },
     'next/link': { default: () => null },
-    '@/components/cairn-v2/beta-provider': { useBetaReadFreshness: () => null, useBetaExistingCrudAvailable: () => false, useBetaPreferences: () => ({ reduceEffects: true }) },
+    '@/components/cairn-v2/beta-provider': { useBetaReadFreshness: () => null, useBetaExistingCrudAvailable: () => false, useBetaPreferences: () => ({ reduceEffects: true, researchTabs: {} }) },
     '@/components/cairn-v2/beta-shell': { BetaShell: ({ children }) => children },
     '@/components/holding-analysis-recovery': { HoldingAnalysisRecovery: () => null },
     '@/components/recovery/recovery-notice': { RecoveryNotice: () => null },
@@ -174,5 +174,13 @@ test('default scoped read runs the original model once on verified observations;
   assert.equal(legacy.state, 'ready');
   assert.equal(legacy.model.defaultContext, null);
   assert.equal(legacy.model.comparison.summary.startServiceDate, dates[0]);
+  const preview = await service.readBetaLab(simple, ports, true);
+  assert.equal(runs,5);
+  assert.equal(preview.state,'ready');
+  assert.deepEqual(preview.model.comparison.rows,adjusted.model.comparison.rows);
+  assert.equal(preview.queryKey,(await service.readBetaLab(simple,ports)).queryKey);
+  const denied=await service.readBetaLab(simple,{...ports,session:async()=>({ok:false,failure:{httpStatus:401}})},true);
+  assert.equal(denied.state,'unauthorized');
+  assert.equal(runs,5);
   assert.equal(nativeLabDefaultWindow(evidence, {startServiceDate:dates[0]}), null, 'even an invalid explicit request is not rewritten');
 });

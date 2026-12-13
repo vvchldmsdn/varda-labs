@@ -7,13 +7,21 @@ import { useI18n } from "@/components/i18n/locale-provider";
 import { useBetaPreferences } from "./beta-provider";
 import styles from "./research-sheet.module.css";
 
-export function ResearchSheet({ title, trigger, onClosed, children }: {
-  title: string; trigger: HTMLElement; onClosed: () => void; children: ReactNode;
+export function ResearchSheet({ title, trigger, onClosed, children, completed }: {
+  title: string; completed?: string | null; trigger: HTMLElement; onClosed: () => void; children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const requestClose = useRef<() => void>(() => {});
   const finish = useRef(onClosed);
+  // A background refresh on focus also has a new receipt. Only dismiss a submitted sheet.
+  const submitted = useRef<{ receipt: string | null | undefined } | null>(null);
+  useLayoutEffect(() => {
+    if (completed === null) submitted.current = null;
+    if (!submitted.current || !completed || completed === submitted.current.receipt) return;
+    submitted.current = null;
+    requestClose.current();
+  }, [completed]);
   const { reduceEffects } = useBetaPreferences();
   const { t } = useI18n();
   const titleId = useId();
@@ -80,7 +88,8 @@ export function ResearchSheet({ title, trigger, onClosed, children }: {
   }, [trigger, reduceEffects]);
 
   return <dialog ref={dialog} aria-labelledby={titleId} className={styles.sheet}
-    onSubmit={() => requestClose.current()}
+    onSubmitCapture={() => { submitted.current = { receipt: completed }; }}
+    onChangeCapture={() => { submitted.current = null; }}
     onCancel={event => { event.preventDefault(); requestClose.current(); }}
     onClick={event => {
       if (event.target !== event.currentTarget) return;
