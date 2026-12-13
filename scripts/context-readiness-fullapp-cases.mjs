@@ -127,7 +127,9 @@ export async function runContextReadinessCases({ page, check, admin, setIdentity
     await expect(details.getByRole('button', { name: '과거 가격 준비', exact: true })).toHaveCount(0);
     await capture('readiness-price-conflict', details);
     await page.goto(url + '/beta/simulation?' + new URLSearchParams({ mode: 'domain', scope: `account:${conflictAccount}`, currency: 'KRW', end: serviceDate, run: '1' }));
-    const notice = page.locator('[data-recovery-kind="market_review"]');
+    const notice = page.locator('[data-simulation-state] [data-recovery-kind="market_review"]:visible');
+    await expect(notice).toHaveCount(1);
+    await expect(notice).toHaveAccessibleName('해결 방법');
     await expect(notice).toBeVisible(); await expect(notice.getByRole('button')).toHaveCount(1);
     await expect(notice).not.toContainText('입력을 유지한 채 돌아올');
     await notice.getByText('확인이 필요한 이유', { exact: true }).click();
