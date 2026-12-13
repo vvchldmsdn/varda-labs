@@ -9,6 +9,9 @@ import { importWithPorts } from "./helpers/import-with-ports.mjs";
 import { importUiWithPorts } from "./helpers/import-ui-with-ports.mjs";
 import { SIMULATION_PATH_BINDING_HEADER } from "../src/lib/simulation-path-detail.ts";
 import { inspectSimulationStep, readSelectedSimulationPath } from "../src/lib/simulation-point-inspection.ts";
+import { packBootstrapSelection, projectBootstrapSelection } from "../src/lib/cairn-v2/selected-bootstrap-path.ts";
+import { pagePathReader } from "../src/lib/cairn-v2/page-path-reader.ts";
+import { createHash } from "node:crypto";
 
 function fixture() {
   return {
@@ -59,6 +62,109 @@ test("V38 step detail distinguishes weighted contribution, cumulative return, st
   assert.ok(Math.abs(point.factors[0].value - 1440) < 1e-8);
   assert.equal(inspectSimulationStep(detail, 3), null);
   assert.equal(inspectSimulationStep({ ...detail, assets: [{...detail.assets[0], values: [0, 0, 0]}] }, 2).assets[0].returnPct, null);
+});
+
+test("modeled KRW values, weights and interval returns use only the included starting value", () => {
+  const store = new SimulationPathDetailStore();
+  const {detail} = store.read("A", store.register("A", fixture()), 0);
+  const point = inspectSimulationStep(detail, 1, 1_000_000);
+  assert.equal(point.valueKrw, 1_020_000);
+  assert.deepEqual(point.assets.map(a=>Math.round(a.valueKrw)), [660000,360000]);
+  assert.deepEqual(point.assets.map(a=>Math.round(a.returnPct)), [10,-10]);
+  assert.ok(Math.abs(point.assets[0].weightPct - 100 * 66 / 102) < 1e-9);
+  assert.equal(inspectSimulationStep(detail, 0, 1_000_000).assets[1].stepReturnPct, null);
+  for (const basis of [undefined, null, 0, Infinity]) assert.equal(inspectSimulationStep(detail, 2, basis).valueKrw, null);
+  assert.equal(inspectSimulationStep({...detail,currency:"USD"}, 2, 1_000_000).assets[0].valueKrw, null);
+});
+
+test("transient beta selection reproduces stored draws and values, checks receipt, session, scope, revision and TTL", async()=>{
+  const matrix=readyOwnerMatrix(), weights=ownerWeights([7000,2900,100]);
+  const prepared=prepareSimulationResearchPaths({matrix,seed:42,expectedBlockLength:5,horizon:63,pathCount:1000});
+  const execution={...executeSimulationResearchPathsFromPrepared({prepared,scenarioId:"example",scenarioVersion:"1",weights,samplePathCount:12,includeDisplayPaths:true}),
+    executionWeights:weights, instruments:weights.map(w=>({...w,name:w.ticker})),coverage:{modeledCurrentValuePct:80},
+    source:{returnStepCount:90,inputMatrixHash:prepared.grossGrowth.inputMatrixHash,
+      firstServiceDate:matrix.requestedServiceDates[0],lastServiceDate:matrix.requestedServiceDates.at(-1)}};
+  const evidence={revision:null,recordFrom:null,recordTo:"2026-12-13",marketSteps:90,horizon:63};
+  const packed=packBootstrapSelection(execution,prepared,evidence);
+  assert.ok(packed.length < 200000);
+  const store=new SimulationPathDetailStore(), handle=store.register("owner",bootstrapPathSnapshot(execution,prepared,evidence));
+  const line=p=>execution.displayPaths.values.slice(p*64,(p+1)*64);
+  for(const index of [0,141,999]){
+    const detail=projectBootstrapSelection(packed,handle.executionId,index,line(index));
+    assert.deepEqual(detail,store.read("owner",handle,index).detail);
+    for (let step=0;step<=63;step++) {
+      const point=inspectSimulationStep(detail,step,1_000_000);
+      assert.ok(Math.abs(point.assets.reduce((sum,a)=>sum+a.valueKrw,0)-point.valueKrw)<1e-6);
+      assert.ok(Math.abs(point.assets.reduce((sum,a)=>sum+a.weightPct,0)-100)<1e-9);
+      if(!step) assert.deepEqual(point.assets.map(a=>Math.round(a.valueKrw)), [700000,290000,10000]);
+    }
+  }
+  assert.equal(projectBootstrapSelection(packed,"run",141,line(0)),null);
+  assert.equal(projectBootstrapSelection(packed,"run",1000,line(0)),null);
+  assert.equal(packBootstrapSelection(execution,prepared,{...evidence,horizon:126}),null);
+  const scope={kind:"all",key:"all",label:"test"};
+  let ok=true,revision="r1",owner="A",calls=0;
+  const [port]=await importWithPorts(["src/lib/cairn-v2/server-path-selection.ts"],{
+    "@/lib/auth/current-tenant-context":{resolveCurrentTenantContext:()=>({ok,tenantContext:{ownerUserId:owner}})},
+    "@/lib/cairn-v2/server-access":{requireBetaFixtureAccess:()=>{}},
+    "@/db/queries/portfolio-analysis-scopes":{getReadOnlyTenantPortfolioAnalysisScopeContext:()=>({state:"ready",catalog:{scopes:[scope]},resolution:{state:"resolved",scope}})},
+    "@/lib/cairn-v2/display-session":{displayBindingForScopes:tenant=>tenant.ownerUserId},
+    "@/db/queries/investment-lab":{readResearchRevision:()=>revision},
+  });
+  const selection={packed,readReceipt:"run",issuedAt:Date.now(),displayBinding:"A",scope:"all",revisionHash:createHash("sha256").update(revision).digest("hex")};
+  const read=(p,l)=>{calls++;return port.readPagePath(selection,p,l)};
+  const reader=pagePathReader(read,"run",execution.displayPaths);
+  const abort=new AbortController(),signal=new AbortController().signal;
+  const stale=reader(0,abort.signal);abort.abort();
+  await assert.rejects(stale,{name:"AbortError"});
+  assert.equal((await reader(141,signal)).pathIndex,141);
+  assert.equal((await reader(141,signal)).executionId,"run");
+  assert.equal(calls,1);
+  await assert.rejects(pagePathReader(read,"other",execution.displayPaths)(141,signal),/execution_mismatch/);
+  assert.equal((await port.readPagePath({...selection,issuedAt:0},0,line(0))).error,"execution_expired");
+  assert.equal((await port.readPagePath({...selection,scope:"other"},0,line(0))).error,"not_found");
+  revision="r2";assert.equal((await read(0,line(0))).error,"execution_mismatch");
+  await assert.rejects(reader(142,signal), /execution_mismatch/);
+  await assert.rejects(reader(141,signal), /execution_mismatch/);
+  owner="B";assert.equal((await read(0,line(0))).error,"not_found");
+  ok=false;assert.equal((await read(0,line(0))).error,"authentication_required");
+});
+
+test("holding exclusions remain partial even at a rounded 100 percent coverage",async()=>{
+  const [adapter]=await importWithPorts(["src/lib/cairn-v2/simulation-adapter.ts"],{});
+  const state=(instruments,gaps=0)=>adapter.ownerSimulationState({
+    candidate:{summary:{fountExcludedHoldingCount:0,fountExcludedValuationGapCount:gaps}},
+    execution:{status:"ready",coverage:{omittedWeightBps:0},instruments},
+  }).state;
+  const included={executionRole:"modeled",currentValueKrw:999999};
+  assert.equal(state([included]),"ready");
+  assert.equal(state([included],1),"partial");
+  assert.equal(state([included,{executionRole:"omitted_zero_weight",currentValueKrw:1}]),"partial");
+});
+
+test("the reader drops intermediate taps while a different line is still in flight", async()=>{
+  const requested=[];
+  let release;
+  const started = new Promise(resolve=>{release=resolve;});
+  const reader=pagePathReader(async path=>{
+    requested.push(path);
+    if(path===0)await started;
+    return {detail:{executionId:"trace",pathIndex:path,model:"bootstrap",currency:"KRW",horizon:1,portfolio:[100,101]}};
+  },"trace",{horizon:1,pathCount:3,values:[100,101,100,101,100,101]});
+  const a=new AbortController(),b=new AbortController(),c=new AbortController();
+  const delay=()=>new Promise(resolve=>setTimeout(resolve,155));
+  const first=assert.rejects(reader(0,a.signal));
+  await delay();
+  a.abort();
+  const middle=assert.rejects(reader(1,b.signal));
+  await delay();
+  b.abort();
+  const last=reader(2,c.signal);
+  await delay();
+  release();
+  await Promise.all([first,middle]);
+  assert.equal((await last).pathIndex,2);
+  assert.deepEqual(requested,[0,2]);
 });
 
 test("selected path client binds owner receipt, execution, model, display currency and real path identity", async () => {
@@ -135,7 +241,7 @@ test("beta issues only the handle for an admitted run, preserving the chart when
       assert.equal(options.tenantContext.ownerUserId, owner); assert.equal(keep, enabled); runs++;
       return {execution, inputPreflight, preparedPaths: keep ? retained : undefined};
     } },
-    "@/lib/simulation-path-snapshot": { bootstrapPathSnapshot: (chart, draws) => {
+    "@/lib/simulation-path-snapshot": { bootstrapPathInputs: () => { throw Error("no page selection requested"); }, bootstrapPathSnapshot: (chart, draws) => {
       snapshots++; assert.equal(chart, execution); assert.equal(draws, retained); return snapshot;
     } },
     "@/lib/server/simulation-path-details": { registerTenantSimulationPath: (tenant, saved) => {

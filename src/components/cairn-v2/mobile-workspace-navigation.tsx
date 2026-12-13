@@ -3,7 +3,7 @@
 import { Button } from "@/components/cairn-ui";
 
 import { Moon, Plus, Sun } from "lucide-react";
-import { RecoveryJourneyLink as Link } from "@/components/recovery/recovery-return";
+import { BetaNavigationLink as Link } from "./beta-navigation-link";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { V16QuoteButton } from "./v16-refresh";
 import css from "./mobile-workspace.module.css";

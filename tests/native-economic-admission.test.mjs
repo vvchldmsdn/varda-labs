@@ -10,7 +10,7 @@ function fixture() {
   const evidence = { ownerId: "owner", reporting: "KRW", asOf: at, ledgerComplete: true, trades: [], history: [], cashFlows: [], maxPriceAgeMs: 0, maxFxAgeMs: 0,
     current: { at, source: "native_ledger", scopeComplete: true, positions: [position("us-1", "USD", "us", "VOO", 1, 100), position("us-2", "USD", "us", "VOO", 1, 100), position("kr", "KRW", "korea", "069500", 3, 40000), position("cash-usd", "USD", "cash", null, 0, 1, "cash"), position("cash-krw", "KRW", "cash", null, 0, 1, "cash")] },
     fx: [{ base: "USD", quote: "KRW", rate: "1300", observedAt: at, fetchedAt: at, source: "dated_fx", kind: "spot" }] };
-  const instruments = [{ instrumentKey: "us:USD:VOO", currentValueKrw: 260000, weightBps: 6842 }, { instrumentKey: "korea:KRW:069500", currentValueKrw: 120000, weightBps: 3158 }];
+  const instruments = [{ instrumentKey: "us|USD|VOO", currentValueKrw: 260000, weightBps: 6842 }, { instrumentKey: "korea|KRW|069500", currentValueKrw: 120000, weightBps: 3158 }];
   return { evidence, research: { inputPreflight: { instruments }, execution: { executionWeights: instruments.map(({ instrumentKey, weightBps }) => ({ instrumentKey, weightBps })) } } };
 }
 
@@ -47,4 +47,22 @@ it("blocks incomplete ledgers, mixed owners and absent dated FX before economic 
   assert.equal(admitNativeKrwEconomic(evidence, research).ready, false);
   ({ evidence, research } = fixture()); evidence.fx = [];
   assert.equal(admitNativeKrwEconomic(evidence, research).reason, "native_valuation_incomplete");
+});
+
+it("admits the actual shared candidate across fractional accounts without forgiving a one-won mismatch", async () => {
+  const { buildPortfolioStructure } = await import("../src/lib/portfolio-structure.ts");
+  const { buildSimulationOwnerInputCandidate } = await import("../src/lib/shared-domain/simulation-owner-input-candidate.ts");
+  const { evidence } = fixture();
+  for (const quantities of [[0.01],[0.01,0.04],[0.04,0.01]]) {
+    const assets = quantities.map((quantity,i) => ({ id: "fraction-"+i, name:"VOO", account:i?"isa":"brokerage",
+      ticker:"VOO",market:"us",currency:"USD",quantity,currentPrice:212.23,priceSource:"kis" }));
+    evidence.current.positions = assets.map(asset => position(asset.id, "USD", "us", "VOO", asset.quantity, asset.currentPrice));
+    const portfolio=buildPortfolioStructure({ assets, groups:[], liveQuotes:[], usdKrwRate:1300, selectedAccount:"all" });
+    const {instruments}=buildSimulationOwnerInputCandidate({ scopeKey:"all",portfolio });
+    assert.deepEqual(instruments.map(row=>row.currentValueKrw),[quantities.length===1 ? 2758.99 : 13794.95]);
+    const research={inputPreflight:{instruments},execution:{executionWeights:instruments}};
+    assert.equal(admitNativeKrwEconomic(evidence,research).ready,true);
+    research.inputPreflight.instruments=[{...instruments[0],currentValueKrw:instruments[0].currentValueKrw+1}];
+    assert.equal(admitNativeKrwEconomic(evidence,research).ready,false);
+  }
 });

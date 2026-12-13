@@ -15,7 +15,7 @@ import { readBetaDomain } from "./read-service";
 import { displayBindingForScopes } from "./display-session";
 export async function getBetaDomainRead(
   params: Record<string, string | string[] | undefined>,
-  options: { includeHeatmap?: boolean; includeCurrentValue?: boolean; historyWindow?: "recent" } = {},
+  options: { allocationOnly?: boolean; includeHeatmap?: boolean; includeCurrentValue?: boolean; historyWindow?: "recent" } = {},
 ) {
   let displayBinding: string | undefined;
   const initialTargetReads = createBetaInitialTargetReadPorts();
@@ -26,10 +26,11 @@ export async function getBetaDomainRead(
       if (scopes.state === "ready") displayBinding = displayBindingForScopes(args.tenantContext, scopes.catalog);
       return scopes;
     },
-    dashboard: args => getPortfolioDashboard({ ...args, includeInvestmentReturn: true }),
+    dashboard: args => getPortfolioDashboard({ ...args, includeInvestmentReturn: !options.allocationOnly }),
     structure: initialTargetReads.structure,
     targets: initialTargetReads.targets,
-    contribution: getBetaAdditionalContributionPreview,
+    // Allocation shows target drift, but never submits the home order preview.
+    contribution: options.allocationOnly ? undefined : getBetaAdditionalContributionPreview,
     legacyPolicy: (args) =>
       args.scope.kind === "account"
         ? getReadOnlyTenantApprovedTargetPolicy({
@@ -40,14 +41,16 @@ export async function getBetaDomainRead(
     history: async (args) => {
       const [history, recoveredReturn] = await Promise.all([
         getBetaHistoryRead({ ...args, historyWindow: options.historyWindow, includeReviewedPositions: options.includeHeatmap }),
-        args.scope.kind === "account"
+        !options.allocationOnly && args.scope.kind === "account"
           ? readRecoveredReturnCurve(args.tenantContext, args.scope.accountId, true)
           : Promise.resolve(null),
       ]);
       return { ...history, recoveredReturn };
     },
     ...(options.includeHeatmap ? { heatmap: getBetaHeatmapRead } : {}),
-    ...(options.includeCurrentValue ? { currentValue: readOriginalCurrentValue } : {}),
+    currentValue: options.includeCurrentValue
+      ? args => readOriginalCurrentValue({ ...args, currentOnly: options.allocationOnly })
+      : undefined,
   });
   return {
     ...read,

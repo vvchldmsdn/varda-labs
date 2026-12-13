@@ -20,6 +20,27 @@
   box-sizing:border-box;
 }
 .brand {display:flex;align-items:center;min-height:44px}
+.progress {
+  position:fixed;
+  inset:0 0 auto;
+  height:3px;
+  z-index:1000;
+  overflow:hidden;
+  pointer-events:none;
+  background:#8499b320;
+}
+.progress span {position:absolute;clip-path:inset(50%);white-space:nowrap}
+.progress::after {
+  content:"";
+  display:block;
+  height:100%;
+  background:linear-gradient(90deg,#7b98ba,#b3a3c4,#d79171);
+}
+.research {margin-top:12px}
+.research strong {font:400 23px/32px Jua,SUIT,sans-serif}
+.research>div {display:flex;max-width:500px;margin:12px auto 0}
+.research span {flex:1;text-align:center;font:600 14px/44px SUIT,sans-serif}
+.research span[data-active=true] {background:var(--mobile-selected,var(--v16-control));border-radius:24px}
 .status {margin:18px 0;color:var(--v16-muted);font-size:13px;line-height:1.5}
 .skeleton {display:grid;gap:18px}
 .intro {display:grid;gap:12px}
@@ -65,6 +86,8 @@
   .chart {min-height:clamp(150px,36dvh,300px)}
 }
 @media (prefers-reduced-motion:no-preference) {
+  :global(body:not(:has([data-reduced=true]))) .progress::after {animation:travel 1.3s ease-in-out infinite;width:45%;border-radius:4px}
   :global(body:not(:has([data-reduced=true]))) .loading .intro {animation:breathe 1.8s ease-in-out 200ms infinite alternate}
 }
+@keyframes travel {from {transform:translateX(-100%)} to {transform:translateX(225%)}}
 @keyframes breathe {from {opacity:.66} to {opacity:1}}

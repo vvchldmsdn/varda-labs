@@ -21,14 +21,24 @@ function sinceStart(values: number[], step: number) {
 }
 
 /** A projection of one retained draw. Asset values are contributions to the index, never unit prices. */
-export function inspectSimulationStep(detail: SimulationPathDetail, step: number) {
+export function inspectSimulationStep(detail: SimulationPathDetail, step: number, modeledCurrentValueKrw?: number) {
   if (!Number.isInteger(step) || step < 0 || step > detail.horizon) return null;
+  const nav = detail.portfolio[step];
+  const krw = (index: number) => {
+    if (detail.currency !== "KRW" || modeledCurrentValueKrw == null || !Number.isFinite(modeledCurrentValueKrw) ||
+        modeledCurrentValueKrw <= 0 || !Number.isFinite(detail.portfolio[0]) ||
+        Math.abs(detail.portfolio[0] - 100) > 1e-10 || index < 0) return null;
+    const amount = modeledCurrentValueKrw * (index / 100);
+    return Number.isFinite(amount) ? amount : null;
+  };
   return {
-    portfolioIndex: detail.portfolio[step], returnPct: sinceStart(detail.portfolio, step),
+    portfolioIndex: nav, valueKrw: krw(nav), returnPct: sinceStart(detail.portfolio, step),
     draw: detail.model === "bootstrap" ? detail.draws.find(draw => draw.step === step) : undefined,
     factors: detail.model === "economic" ? detail.factors.map(factor => ({ ...factor, value: factor.values[step] })) : [],
     assets: detail.assets.map(asset => ({
       key: asset.key, label: asset.label, contribution: asset.values[step], startContribution: asset.values[0],
+      valueKrw: krw(asset.values[step]), startValueKrw: krw(asset.values[0]),
+      weightPct: nav > 0 ? asset.values[step] / nav * 100 : null,
       returnPct: sinceStart(asset.values, step), stepReturnPct: asset.returns[step] == null ? null : asset.returns[step] * 100,
     })),
   };

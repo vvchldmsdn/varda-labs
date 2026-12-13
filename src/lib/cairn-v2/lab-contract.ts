@@ -1,11 +1,11 @@
 import type {InvestmentLabAnalysisScopeEvidence} from '../investment-lab-analysis-scope';
-import type {getReadOnlyTenantInvestmentLabCounterfactualForScope} from '../../db/queries/investment-lab';
+import type {getReadOnlyTenantInvestmentLabKodexForScope} from '../../db/queries/investment-lab';
 import {markInvestmentLabPeriodUnavailable,resolveInvestmentLabPeriodSelection} from '../investment-lab-period-selection';
 import {labTradePeriod} from '../investment-lab-native-period';
 import {domainContext,domainQueryValid} from './read-service';
 import {betaReadHref,type BetaContext} from './navigation';
 export type LabParams=Record<string,string|string[]|undefined>;
-type Source=Awaited<ReturnType<typeof getReadOnlyTenantInvestmentLabCounterfactualForScope>>;
+type Source=Awaited<ReturnType<typeof getReadOnlyTenantInvestmentLabKodexForScope>>;
 export function adaptLab(source:Source,evidence:InvestmentLabAnalysisScopeEvidence){
  const m=source.model,r=m.returnEstimate,f=source.fundingPreflight;
  const tradeEvidence=labTradePeriod(source.period,source.observedHistory.segments,evidence.nativeTradeEvidence);
@@ -22,7 +22,7 @@ export function adaptLab(source:Source,evidence:InvestmentLabAnalysisScopeEviden
  };}
 export type LabModel=ReturnType<typeof adaptLab>;
 export type LabState='idle'|'loading'|'ready'|'partial'|'blocked'|'invalid'|'unavailable'|'unauthorized';
-export type LabRead={context:BetaContext;state:LabState;message:string;queryKey:string;model:LabModel|null;personalHistory?:InvestmentLabAnalysisScopeEvidence["personalHistory"];scopes:Array<{key:string;label:string;detail:string}>;readReceipt?:string;readEpoch?:string;readAt?:string};
+export type LabRead={context:BetaContext;state:LabState;message:string;queryKey:string;model:LabModel|null;personalHistory?:InvestmentLabAnalysisScopeEvidence["personalHistory"];scopes:Array<{key:string;label:string;detail:string}>;readReceipt?:string;readEpoch?:string;displayBinding?:string;readAt?:string};
 const fields=['mode','scope','currency','account','fixture','start','end','run','_betaRead','kodexWeight','basketAnchor'] as const;
 export function labParams(search:URLSearchParams):LabParams{const p:LabParams={};for(const k of fields){const a=search.getAll(k);if(a.length)p[k]=a.length===1?a[0]:a;}return p;}
 export function labKey(p:LabParams){return JSON.stringify(fields.filter(k=>k!=='_betaRead').map(k=>p[k]));}

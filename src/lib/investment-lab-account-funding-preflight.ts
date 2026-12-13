@@ -128,12 +128,47 @@ export function buildInvestmentLabAllAccountFundingPreflight(input: Readonly<{
     ),
   );
   const aggregateScenarios = scenarioRecord((scenarioId) => {
-    const composed = input.composition.scenarios[scenarioId];
-    if (composed.status === "ready") return readyResolution();
-    if (composed.status === "not_requested") return notRequestedResolution();
-    return unavailableResolution("account_composition_unavailable");
+    return aggregateFunding(input.composition.scenarios[scenarioId]);
   });
   return preflight("all", rows, aggregateScenarios);
+}
+
+function aggregateFunding(composed: InvestmentLabAccountComposition["scenarios"]["actual"]) {
+  if (composed.status === "ready") return readyResolution();
+  if (composed.status === "not_requested") return notRequestedResolution();
+  return unavailableResolution("account_composition_unavailable");
+}
+
+function primaryFunding(model: InvestmentLabCounterfactualReadModel) {
+  return {
+    actual: model.observedPath.status === "ready"
+      ? readyResolution()
+      : unavailableResolution("observed_path_unavailable"),
+    kodex200: model.status === "ready"
+      ? readyResolution()
+      : unavailableResolution("upstream_scenario_unavailable"),
+  };
+}
+
+export function primaryFundingPreflight(input:
+  | { account: NamedPortfolioAccount; model: InvestmentLabCounterfactualReadModel }
+  | { account: "all"; namedModels: InvestmentLabNamedModels;
+      scenarios: Pick<InvestmentLabAccountComposition["scenarios"], "actual" | "kodex200"> }
+) {
+  const accountRows = input.account === "all"
+    ? NAMED_PORTFOLIO_ACCOUNTS.map(account => ({
+        account, scenarios: primaryFunding(input.namedModels[account]),
+      }))
+    : [{account: input.account, scenarios: primaryFunding(input.model)}];
+  return {
+    policy: INVESTMENT_LAB_ACCOUNT_FUNDING_POLICY,
+    accountScope: input.account,
+    accountRows,
+    aggregateScenarios: input.account === "all" ? {
+      actual: aggregateFunding(input.scenarios.actual),
+      kodex200: aggregateFunding(input.scenarios.kodex200),
+    } : accountRows[0].scenarios,
+  };
 }
 
 function accountRow(
@@ -144,16 +179,12 @@ function accountRow(
   anchorCurrentWeightMonthly: InvestmentLabAnchorScheduledRebalanceScenario,
   anchorEqualWeightMonthly: InvestmentLabAnchorScheduledRebalanceScenario,
 ): InvestmentLabFundingAccountRow {
+  const primary = primaryFunding(model);
   const scenarios = scenarioRecord((scenarioId) => {
     switch (scenarioId) {
       case "actual":
-        return model.observedPath.status === "ready"
-          ? readyResolution()
-          : unavailableResolution("observed_path_unavailable");
       case "kodex200":
-        return model.status === "ready"
-          ? readyResolution()
-          : unavailableResolution("upstream_scenario_unavailable");
+        return primary[scenarioId];
       case "voo":
         return model.vooComparison?.status === "ready"
           ? readyResolution()

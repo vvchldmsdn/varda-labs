@@ -69,6 +69,7 @@ export function domainContext(params: Params): BetaContext {
     ...(params.window !== undefined ? { window: params.window } : {}),
     ...(params.recordPeriod !== undefined ? { recordPeriod: params.recordPeriod } : {}),
     ...(params.marketSteps !== undefined ? { marketSteps: params.marketSteps } : {}),
+    ...(params.model !== undefined ? { model: params.model } : {}),
     ...(params.horizon !== undefined ? { horizon: params.horizon } : {}),
     ...(params.end !== undefined ? { end: params.end } : {}),
     ...(params.run !== undefined ? { run: params.run } : {}),
@@ -91,6 +92,7 @@ export function domainQueryContext(query: string) {
     "window",
     "recordPeriod",
     "marketSteps",
+    "model",
     "horizon",
     "end",
     "run",
@@ -183,122 +185,130 @@ export async function readBetaDomain(params: Params, ports: BetaReadPorts): Prom
             return unavailableHeatmap(args.scope.key);
           })
       : null;
+    const acceptedContext = {
+      ...context,
+      scope: args.scope.key,
+      currency: context.currency as BetaCurrency,
+    };
+    // The order preview needs the admitted structure and policy, never the chart.
+    // Keep both basis checks around the preview while independent reads finish.
+    const structurePromise = ports.structure(args);
+    const planningPromise = structurePromise.then(async structure => {
+      const input = parseContributionInput(params.cashAmountKrw);
+      const before = (await targetPromise).value;
+      let targets = before
+        ? adaptTargets(before, acceptedContext, serviceDate, structure)
+        : unavailableTargets();
+      let contribution = initialContribution(acceptedContext, input);
+      const saleSelection = parseSaleExclusionKeys(params.excludeSell);
+      const minimum = parseMinimumBuyPct(params.minBuyPct);
+      const selectionRows =
+        before?.status === "ready"
+          ? before.rows
+              .filter((row) => row.currentValueKrw !== null && row.currentValueKrw > 0)
+              .map((row) => ({
+                key: row.accountId + ":" + row.assetId,
+                label: row.assetName,
+                detail: [row.accountName, row.ticker, row.market, row.currency]
+                  .filter(Boolean)
+                  .join(" · "),
+              }))
+          : [];
+      const pnlSigns: Record<string, ContributionPnlSign> = {};
+      const validSigns = params.pnl === undefined || (typeof params.pnl === "string" && params.pnl.split(",").every(entry => {
+        const [key, sign, extra] = entry.split("=");
+        if (extra !== undefined || (sign !== "gain" && sign !== "loss" && sign !== "flat" && sign !== "nonnegative") || Object.hasOwn(pnlSigns, key) || !selectionRows.some(row => row.key === key)) return false;
+        pnlSigns[key] = sign;
+        return true;
+      }));
+      if (!validSigns) contribution = { ...contribution, state: "invalid", message: "손익 선택을 확인해 주세요.", blockers: ["invalid_pnl_sign"] };
+      const validSaleSelection =
+        saleSelection.ok &&
+        saleSelection.keys.every((key) =>
+          before?.rows.some((row) => row.accountId + ":" + row.assetId === key),
+        );
+      if (!validSaleSelection)
+        contribution = {
+          ...contribution,
+          state: "invalid",
+          message:
+            "매도 제외 선택이 현재 범위와 일치하지 않습니다. 선택을 확인해 다시 계산해 주세요.",
+          blockers: ["invalid_sale_exclusions"],
+        };
+      if (!minimum.ok) contribution = {
+        ...contribution, state:"invalid", message:"최소 매수비율은 0~100%에서 소수 둘째 자리까지 입력해 주세요.", blockers:["invalid_minimum_buy_pct"],
+      };
+      if (
+        validSigns && minimum.ok &&
+        validSaleSelection &&
+        saleSelection.ok &&
+        input.state === "ready" &&
+        input.amount !== null &&
+        context.currency === "KRW" &&
+        before &&
+        ports.targets &&
+        ports.contribution
+      ) {
+        try {
+          const legacyNeeded =
+            before.policyValidation.status === "missing" && args.scope.kind === "account";
+          const legacyBefore =
+            legacyNeeded && ports.legacyPolicy ? await ports.legacyPolicy(args) : null;
+          const preview = await ports.contribution({
+            ...args,
+            ...(params.pnl ? { pnlSigns } : {}),
+            cashAmountKrw: input.amount,
+            ...(minimum.value !== undefined ? { minimumBuyPct:minimum.value } : {}),
+            now,
+            ...(saleSelection.ok && saleSelection.keys.length
+              ? { excludedSellKeys: saleSelection.keys }
+              : {}),
+          });
+          const [after, legacyAfter] = await Promise.all([
+            ports.targets(args),
+            legacyNeeded && ports.legacyPolicy ? ports.legacyPolicy(args) : null,
+          ]);
+          contribution = adaptContribution({
+            preview,
+            before,
+            after,
+            legacyBefore,
+            legacyAfter,
+            targets,
+            context: acceptedContext,
+            serviceDate,
+            input,
+          });
+          if (contribution.blockers.includes("planning_basis_changed"))
+            targets = unavailableTargets("조회 중 정책·평가 근거 변경 · 새 조회 필요");
+        } catch {
+          contribution = {
+            ...contribution,
+            state: "unavailable",
+            message: "추가 투자 조회 실패 · 기존 평가 읽기는 유지합니다",
+          };
+        }
+      }
+      return { targets, contribution: { ...contribution, selectionRows,
+        orderOptions: before?.status === "ready" ? buildContributionOrderOptions(before) : [],
+      } };
+    });
     const results = await Promise.allSettled([
       dashboardPromise,
-      ports.structure(args),
+      structurePromise,
       ports.history({ ...args, currency: context.currency }),
+      planningPromise,
     ]);
     if (results.some((r) => r.status !== "fulfilled"))
       return failed("unavailable", "읽기 조회 실패 · 예시로 대체하지 않음");
     const dashboard = (results[0] as PromiseFulfilledResult<DashboardData>).value;
     const structure = (results[1] as PromiseFulfilledResult<PortfolioStructureResult>).value;
     const history = (results[2] as PromiseFulfilledResult<BetaHistoryRead>).value;
-    const acceptedContext = {
-      ...context,
-      scope: args.scope.key,
-      currency: context.currency as BetaCurrency,
-    };
     const view = adaptBetaRead({ dashboard, structure, history, context: acceptedContext });
-    const input = parseContributionInput(params.cashAmountKrw);
-    const before = (await targetPromise).value;
-    let targets = before
-      ? adaptTargets(before, acceptedContext, serviceDate, structure)
-      : unavailableTargets();
-    let contribution = initialContribution(acceptedContext, input);
-    const saleSelection = parseSaleExclusionKeys(params.excludeSell);
-    const minimum = parseMinimumBuyPct(params.minBuyPct);
-    const selectionRows =
-      before?.status === "ready"
-        ? before.rows
-            .filter((row) => row.currentValueKrw !== null && row.currentValueKrw > 0)
-            .map((row) => ({
-              key: row.accountId + ":" + row.assetId,
-              label: row.assetName,
-              detail: [row.accountName, row.ticker, row.market, row.currency]
-                .filter(Boolean)
-                .join(" · "),
-            }))
-        : [];
-    const pnlSigns: Record<string, ContributionPnlSign> = {};
-    const validSigns = params.pnl === undefined || (typeof params.pnl === "string" && params.pnl.split(",").every(entry => {
-      const [key, sign, extra] = entry.split("=");
-      if (extra !== undefined || (sign !== "gain" && sign !== "loss" && sign !== "flat" && sign !== "nonnegative") || Object.hasOwn(pnlSigns, key) || !selectionRows.some(row => row.key === key)) return false;
-      pnlSigns[key] = sign;
-      return true;
-    }));
-    if (!validSigns) contribution = { ...contribution, state: "invalid", message: "손익 선택을 확인해 주세요.", blockers: ["invalid_pnl_sign"] };
-    const validSaleSelection =
-      saleSelection.ok &&
-      saleSelection.keys.every((key) =>
-        before?.rows.some((row) => row.accountId + ":" + row.assetId === key),
-      );
-    if (!validSaleSelection)
-      contribution = {
-        ...contribution,
-        state: "invalid",
-        message:
-          "매도 제외 선택이 현재 범위와 일치하지 않습니다. 선택을 확인해 다시 계산해 주세요.",
-        blockers: ["invalid_sale_exclusions"],
-      };
-    if (!minimum.ok) contribution = {
-      ...contribution, state:"invalid", message:"최소 매수비율은 0~100%에서 소수 둘째 자리까지 입력해 주세요.", blockers:["invalid_minimum_buy_pct"],
-    };
-    if (
-      validSigns && minimum.ok &&
-      validSaleSelection &&
-      saleSelection.ok &&
-      input.state === "ready" &&
-      input.amount !== null &&
-      context.currency === "KRW" &&
-      before &&
-      ports.targets &&
-      ports.contribution
-    ) {
-      try {
-        const legacyNeeded =
-          before.policyValidation.status === "missing" && args.scope.kind === "account";
-        const legacyBefore =
-          legacyNeeded && ports.legacyPolicy ? await ports.legacyPolicy(args) : null;
-        const preview = await ports.contribution({
-          ...args,
-          ...(params.pnl ? { pnlSigns } : {}),
-          cashAmountKrw: input.amount,
-          ...(minimum.value !== undefined ? { minimumBuyPct:minimum.value } : {}),
-          now,
-          ...(saleSelection.ok && saleSelection.keys.length
-            ? { excludedSellKeys: saleSelection.keys }
-            : {}),
-        });
-        const after = await ports.targets(args);
-        const legacyAfter =
-          legacyNeeded && ports.legacyPolicy ? await ports.legacyPolicy(args) : null;
-        contribution = adaptContribution({
-          preview,
-          before,
-          after,
-          legacyBefore,
-          legacyAfter,
-          targets,
-          context: acceptedContext,
-          serviceDate,
-          input,
-        });
-        if (contribution.blockers.includes("planning_basis_changed"))
-          targets = unavailableTargets("조회 중 정책·평가 근거 변경 · 새 조회 필요");
-      } catch {
-        contribution = {
-          ...contribution,
-          state: "unavailable",
-          message: "추가 투자 조회 실패 · 기존 평가 읽기는 유지합니다",
-        };
-      }
-    }
     view.domain = {
       ...view.domain!,
       ...(currentValuePromise ? {currentValuePresentation:alignCurrentValueWithReview(await currentValuePromise, view.domain?.accountHistoryReview)} : {}),
-      planning: { targets, contribution: { ...contribution, selectionRows,
-        orderOptions: before?.status === "ready" ? buildContributionOrderOptions(before) : [],
-      } },
+      planning: await planningPromise,
     };
     const review = view.domain.accountHistoryReview;
     const reviewedCurrentMovement = projectReviewedCurrentMovement(view);

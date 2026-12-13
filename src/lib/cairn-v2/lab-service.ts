@@ -1,8 +1,8 @@
 import type {getReadOnlyTenantInvestmentLabAnalysisScopeEvidence} from '../../db/queries/investment-lab-scope-evidence';
-import type {getReadOnlyTenantInvestmentLabCounterfactualForScope} from '../../db/queries/investment-lab';
+import type {getReadOnlyTenantInvestmentLabKodexForScope} from '../../db/queries/investment-lab';
 import type {BetaReadPorts} from './read-service';
 import {adaptLab,blankLab,labPeriodRequest,validLabParams,type LabParams,type LabRead} from './lab-contract';
-export type LabPorts=Pick<BetaReadPorts,'session'|'scopes'> & {evidence:typeof getReadOnlyTenantInvestmentLabAnalysisScopeEvidence;research:typeof getReadOnlyTenantInvestmentLabCounterfactualForScope};
+export type LabPorts=Pick<BetaReadPorts,'session'|'scopes'> & {evidence:typeof getReadOnlyTenantInvestmentLabAnalysisScopeEvidence;research:typeof getReadOnlyTenantInvestmentLabKodexForScope};
 export async function readBetaLab(p:LabParams,ports:LabPorts,preview=false):Promise<LabRead>{const base=blankLab(p,'unavailable','과거 비교 조회 실패 · 다른 읽기는 유지됩니다');
  if(!validLabParams(p))return {...base,state:'invalid',message:'기간·실행 조건 오류 · 양쪽 날짜, 중복·형식·순서를 확인하세요'};
  try{const session=await ports.session();if(!session.ok)return {...base,state:session.failure.httpStatus===401||session.failure.httpStatus===403?'unauthorized':'unavailable',message:'사용자 확인 전 · 금융 자료를 조회하지 않았습니다'};
@@ -11,8 +11,7 @@ export async function readBetaLab(p:LabParams,ports:LabPorts,preview=false):Prom
  if(scopes.resolution.state!=='resolved')return {...base,state:'unauthorized',message:'허용되지 않은 범위 · 전체 범위로 대체하지 않습니다'};
  if(p.run!=='1'&&!preview)return {...base,state:'idle',message:'기간을 확인하고 과거 비교 실행 · 아직 연구하지 않았습니다'};
  const args={scope:scopes.resolution.scope,tenantContext:session.tenantContext};
- // One scope evidence promise and one existing orchestrator supply readiness and result together.
- // Auxiliary comparisons inside the original loader still run; no separate readiness call.
+ // A single evidence read backs both the comparison and the personal-history fallback.
  const evidencePromise=ports.evidence({...args,period:labPeriodRequest(p)});
  const [evidence,source]=await Promise.all([evidencePromise,
    ports.research({...args,evidencePromise,request:labPeriodRequest(p)}).catch(()=>null)]);

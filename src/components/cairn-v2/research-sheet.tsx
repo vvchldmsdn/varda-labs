@@ -90,7 +90,11 @@ export function ResearchSheet({ title, trigger, onClosed, children, completed }:
   return <dialog ref={dialog} aria-labelledby={titleId} className={styles.sheet}
     onSubmitCapture={() => { submitted.current = { receipt: completed }; }}
     onChangeCapture={() => { submitted.current = null; }}
-    onCancel={event => { event.preventDefault(); requestClose.current(); }}
+    onCancel={event => {
+      if (event.target !== event.currentTarget) return;
+      event.preventDefault();
+      requestClose.current();
+    }}
     onClick={event => {
       if (event.target !== event.currentTarget) return;
       const box = event.currentTarget.getBoundingClientRect();

@@ -129,7 +129,7 @@ test('beta requests the investment return once from the dashboard for the admitt
   const { holding, position } = twoPurchaseHolding();
   const investmentReturn = investmentHoldingReturn([holding], { positions: [position] });
   const calls = [];
-  let separateBasisReads = 0;
+  let separateBasisReads = 0, recoveredReads = 0;
   const unused = () => assert.fail('unexpected read');
   const [{ getBetaDomainRead }] = await importWithPorts(['src/lib/cairn-v2/server-read.ts'], {
     '@/lib/auth/current-tenant-context': { resolveCurrentTenantContext: async () => ({ ok: true, tenantContext }) },
@@ -148,7 +148,7 @@ test('beta requests the investment return once from the dashboard for the admitt
         totalValueKrw: holding.valueKrw, holdingRows: [{ ...holding, currentValueKrw: holding.valueKrw, currentWeightPct: 100 }] }),
     }) },
     '@/lib/cairn-v2/history-read': { getBetaHistoryRead: async () => ({ selectedScope: accountScope, readStatus: 'ready', portfolioRows: [] }) },
-    '@/db/queries/period-return-recovery': { readRecoveredReturnCurve: async () => null },
+    '@/db/queries/period-return-recovery': { readRecoveredReturnCurve: async () => { recoveredReads++; return null; } },
     '@/lib/cairn-v2/server-current-value': { readOriginalCurrentValue: unused },
     '@/lib/cairn-v2/heatmap-read': { getBetaHeatmapRead: unused },
     '@/lib/cairn-v2/target-plan-contribution': { getBetaAdditionalContributionPreview: unused },
@@ -166,6 +166,10 @@ test('beta requests the investment return once from the dashboard for the admitt
   assert.equal(read.context.scope, accountScope.key);
   assert.equal(read.view.domain.investmentReturn, investmentReturn);
   assert.equal(investmentReturn.costKrw, 6_825_000);
+  assert.equal(recoveredReads, 1);
+  await getBetaDomainRead({mode:'domain',scope:accountScope.key,currency:'KRW',cashAmountKrw:'1000000'}, {allocationOnly:true,historyWindow:'recent'});
+  assert.equal(calls[1].includeInvestmentReturn,false);
+  assert.equal(recoveredReads, 1);
   assert.equal(investmentReturn.pnlKrw, -2_925_000);
   assert.ok(Math.abs(investmentReturn.returnPct - (-42.8571428571)) < 0.000001);
 });
@@ -428,4 +432,21 @@ test('the independent beta structure page opts into the same current presentatio
   });
   await page.default({searchParams:Promise.resolve({mode:'domain',scope:'all',currency:'KRW'})});
   assert.deepEqual(options,{includeCurrentValue:true});
+});
+
+test('home policy and preview can finish while history is pending, with both basis checks',async()=>{
+  const order=[];
+  let release;
+  const baseline=ports(undefined);
+  const history=new Promise(resolve=>{release=resolve});
+  const request=readBetaDomain({mode:'domain',cashAmountKrw:'1000000'},{
+    ...baseline,history:()=>history,
+    targets:async args=>{order.push('policy');return {scope:args.scope,serviceDate:args.serviceDate,rows:[],status:'ready',approvedPolicy:{policy:null},policyValidation:{status:'missing'}};},
+    contribution:async()=>{order.push('preview');return {};},
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  const beforeHistory=[...order];
+  release(await baseline.history());
+  await request;
+  assert.deepEqual(beforeHistory,['policy','preview','policy']);
 });

@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { importUiWithPorts } from './helpers/import-ui-with-ports.mjs';
 import { labTradePeriod, nativeLabDefaultWindow } from '../src/lib/investment-lab-native-period.ts';
-import { loadInvestmentLabCounterfactualReadModel } from '../src/lib/investment-lab-counterfactual-read-loader.ts';
+import { loadInvestmentLabCounterfactualReadModel, loadInvestmentLabKodexComparison } from '../src/lib/investment-lab-counterfactual-read-loader.ts';
 
 const scope = { kind: 'account', key: 'account:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', accountCode: 'brokerage' };
 const params = { mode: 'domain', currency: 'KRW', scope: scope.key, run: '1', start: '2026-01-05', end: '2026-01-08' };
@@ -46,7 +46,7 @@ test('the comparison notice shows the affected publicly named trade, an explicit
     'src/components/cairn-v2/beta-lab.tsx', 'src/lib/cairn-v2/lab-contract.ts',
   ], {
     'next/navigation': { usePathname: () => '/beta/investment-lab', useSearchParams: () => query, useRouter: () => ({ push() { throw Error('render navigated'); } }) },
-    'next/link': { default: () => null },
+    'next/link': { default: () => null, useLinkStatus: () => ({pending:false}) },
     '@/components/cairn-v2/beta-provider': { useBetaReadFreshness: () => null, useBetaExistingCrudAvailable: () => false, useBetaPreferences: () => ({ reduceEffects: true, researchTabs: {} }) },
     '@/components/cairn-v2/beta-shell': { BetaShell: ({ children }) => children },
     '@/components/holding-analysis-recovery': { HoldingAnalysisRecovery: () => null },
@@ -58,6 +58,7 @@ test('the comparison notice shows the affected publicly named trade, an explicit
   const read = {
     state: 'blocked', message: 'fixture', scopes: [], queryKey: labKey(params),
     model: { period: { ...period, status: 'unavailable', reason: 'range_evidence_incomplete' }, tradeEvidence,
+      personalHistory: {points:[{date: dates[0], components:[{account:'brokerage', valueKrw:5000}]}]},
       observedHistory: { status: 'ready', segments, coverage: { admittedDateCount: dates.length, skippedDateCount: 0 } },
       scopeEvidence: { includedAccountCodes: ['brokerage'] }, fount: {}, funding: null,
       comparison: { status: 'blocked', rows: [], summary: null, returns: null, blockers: [], scenario: {}, coverage: {} } },
@@ -68,6 +69,9 @@ test('the comparison notice shows the affected publicly named trade, an explicit
   assert.equal(html.match(/<time dateTime="2026-01-06"/gi)?.length, 1);
   assert.match(html, /2026-01-07 ~ 2026-01-08 비교 실행/);
   assert.match(html, /저장 출처별 실제 평가액 관측 경로/);
+  assert.match(html, /저장된 평가 기록 · 1일/);
+  assert.match(html, /관측·가격·자금 근거/);
+  assert.doesNotMatch(html, /저장된 계좌별 평가와 수익률|비교일별 근거 표|<pre>/);
   assert.doesNotMatch(html, /KODEX 200 가상 경로 · KRW|실제 기말 평가 · KRW/);
 });
 
@@ -132,13 +136,13 @@ test('default scoped read runs the original model once on verified observations;
   const [query, service] = await importUiWithPorts(['src/db/queries/investment-lab.ts', 'src/lib/cairn-v2/lab-service.ts'], {
     '@/db/client': {db: {}},
     '@/lib/investment-lab-counterfactual-read-loader': {
-      loadInvestmentLabCounterfactualReadModel: (repository, ...args) => {
+      loadInvestmentLabCounterfactualReadModel,
+      loadInvestmentLabKodexComparison: (repository, ...args) => {
         runs++;
         // Scoped events, snapshots and financial calculations are the real code.
-        return loadInvestmentLabCounterfactualReadModel({
+        return loadInvestmentLabKodexComparison({
           ...repository,
           loadScenarioCloses: async () => admittedPrices ? ['2026-01-02', ...dates].map(price) : [],
-          loadVooCloses: async () => [], loadFxRows: async () => [],
         }, ...args);
       },
     },
@@ -149,7 +153,7 @@ test('default scoped read runs the original model once on verified observations;
     session: async () => ({ok:true,tenantContext:{ownerUserId:'synthetic'}}),
     scopes: async () => ({state:'ready',resolution:{state:'resolved',scope},catalog:{scopes:[scope]}}),
     evidence: async () => evidence,
-    research: query.getReadOnlyTenantInvestmentLabCounterfactualForScope,
+    research: query.getReadOnlyTenantInvestmentLabKodexForScope,
   };
   const simple = {mode:'domain',scope:scope.key,currency:'KRW'};
   assert.equal((await service.readBetaLab(simple, ports)).state, 'idle');
@@ -192,4 +196,55 @@ test('default scoped read runs the original model once on verified observations;
   assert.equal(denied.state,'unauthorized');
   assert.equal(runs,5);
   assert.equal(nativeLabDefaultWindow(evidence, {startServiceDate:dates[0]}), null, 'even an invalid explicit request is not rewritten');
+});
+
+test('beta uses only the requested study and matches the full study for both ready and blocked accounts', async () => {
+  const [{adaptLab}] = await importUiWithPorts(['src/lib/cairn-v2/lab-contract.ts'], {});
+  const days = Array.from({length: 12}, (_, i) => new Date(Date.UTC(2026, 0, 5 + i)).toISOString().slice(0, 10));
+  const request = {startServiceDate:days[0], endServiceDate:days.at(-1)};
+  const accounts = ['brokerage', 'isa', 'irp'];
+  const snapshots = days.flatMap(snapshotDate => accounts.map(account => ({
+    snapshotDate, account, totalMarketValue: account === 'brokerage' ? 5000 : 1000, cashValue: 0, usdKrw: 1300,
+    source: 'varda_manual_daily_snapshot', ruleVersion: 'varda-manual-daily-snapshot-v1',
+  })));
+  const prices = ['2026-01-04', ...days].map(priceDate => ({priceDate, closePrice: 100, adjustedClosePrice: 100, source: 'fixture'}));
+  const sell = {account:'isa', eventDate:days[2], eventType:'sell', sequence:1, amountKrw:2000,
+    quantityDelta:-20, price:100, assetCurrency:'KRW', fxRate:null, isCorrection:false};
+  const forbidden = () => assert.fail('unrequested auxiliary read');
+  for (const [account, events, marks, status, saleFunding] of [
+    ['all', [], snapshots, 'ready'],
+    ['all', [sell], snapshots, 'blocked'],
+    ['brokerage', [], snapshots, 'ready'],
+    ['brokerage', [], [...snapshots, snapshots[3]], 'blocked'],
+    ['brokerage', [{...sell,account:'brokerage'}], snapshots, 'blocked', {
+      eventAccounts: ['small'], values: new Map([['small', new Map(days.map(day=>[day,1000]))]]),
+    }],
+  ]) {
+    const repository = {
+      saleFunding,
+      loadEvents: async () => events,
+      loadSnapshots: async () => marks,
+      loadScenarioCloses: async () => prices,
+      loadFountRuntimeEvidence: async () => ({status:'not_applicable'}),
+      loadVooCloses: async () => prices, loadFxRows: async () => [],
+      loadAnchorPositionRows: async () => [], loadAnchorPriceRows: async () => [],
+    };
+    const full = await loadInvestmentLabCounterfactualReadModel(repository, request, undefined, undefined, account);
+    const compact = await loadInvestmentLabKodexComparison({
+      ...repository, loadVooCloses: forbidden, loadFxRows: forbidden,
+      loadAnchorPositionRows: forbidden, loadAnchorPriceRows: forbidden, loadApprovedTargetPolicyContext: forbidden,
+    }, request, account);
+    const evidence = {engineAccount:account, includedAccountCodes:accounts};
+    assert.equal(compact.model.status, status);
+    assert.deepEqual(adaptLab(compact, evidence), adaptLab(full, evidence));
+    assert.equal(compact.rollingComparison, undefined);
+    if (status === 'ready') {
+      assert.equal(full.rollingComparison.candidateWindowCount, 3);
+      assert.equal(compact.model.rows.at(-1).scenarioMarketValueKrw, account === 'all' ? 7000 : 5000);
+    } else {
+      assert.equal(compact.model.summary, null);
+      assert.deepEqual(compact.model.rows, []);
+      if (events.length) assert.ok(compact.model.blockers.includes('account_composition_incomplete'));
+    }
+  }
 });

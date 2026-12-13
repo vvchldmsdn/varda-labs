@@ -1,8 +1,19 @@
 .surface { composes: surface from "./theme-surface.module.css"; }
-.mobileReading { margin:6px 12px 4px; min-height:137px; text-align:center; display:grid; place-content:center; gap:4px; color:var(--mobile-ink); }
+.hint { text-align:center; margin:4px 14px 12px; font-size:12px; color:var(--muted); line-height:1.5; }
+.inlinePoint { max-width:680px; margin:12px auto 22px; padding:18px 20px; border-radius:26px; border:1px solid var(--line); background:var(--mobile-glass,var(--wash)); }
+.surface[data-mobile-reading=true] .inlinePoint { margin:10px 12px 18px; padding:16px; }
+.surface[data-mobile-reading=true] .stageFan [data-fan-path-controls] { padding:0 12px; justify-content:center; }
+.surface[data-mobile-reading=true] .stageFan [data-fan-path-controls] label { display:flex; flex-direction:row; align-items:center; gap:8px; white-space:nowrap; width:auto; }
+.surface[data-mobile-reading=true] .stageFan [data-fan-path-controls] input { width:76px; min-width:76px; flex:none; }
+@media(max-width:410px) { .surface[data-mobile-reading=true] [data-fan-path-controls] > span:last-child { display:none; } }
+.mobileReading { margin:6px 12px 4px; min-height:116px; text-align:center; display:grid; place-content:center; gap:4px; color:var(--mobile-ink); }
 .mobileReading strong { font:400 48px/1.08 Jua,SUIT,sans-serif; letter-spacing:-.045em; }
 .mobileReading small,.mobileReading span { font:500 13px/1.5 SUIT,sans-serif; color:var(--mobile-muted); }
-.surface[data-mobile-reading=true] .fanPlot { height:clamp(200px,27dvh,330px);min-height:200px; }
+.surface[data-mobile-reading=true] .fanPlot {
+  /* Leave room for both model buttons, the result sheet and bottom navigation. */
+  min-height:158px;
+  height:clamp(158px,calc(100dvh - 655px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)),min(27dvh,330px));
+}
 .surface[data-mobile-reading=true] .fanControls {order:1;gap:6px;margin:6px 0}
 .surface[data-mobile-reading=true] .scrubberRow,.surface[data-mobile-reading=true] [data-fan-path-controls]{order:2}
 .surface figure { margin:0; min-width:0; }

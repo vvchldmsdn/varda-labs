@@ -2,9 +2,10 @@
 
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { useI18n } from "@/components/i18n/locale-provider";
-import { RecoveryJourneyLink } from "@/components/recovery/recovery-return";
+import { BetaNavigationLink as Link } from "./beta-navigation-link";
 import { betaHref, betaReadHref, type BetaContext } from "@/lib/cairn-v2/navigation";
 import { useBetaPreferences, useBetaReadFreshness } from "./beta-provider";
+import { useResearchNavigation } from "./use-research-navigation";
 import styles from "./mobile-research.module.css";
 
 type Screen = "allocation" | "past" | "future";
@@ -15,7 +16,7 @@ export function MobileResearchTabs({ context, screen, standalone = false }: {
   context: BetaContext; screen: Screen; standalone?: boolean;
 }) {
   const { t } = useI18n();
-  const { reduceEffects, researchTabs, setResearchTabs } = useBetaPreferences();
+  const { reduceEffects } = useBetaPreferences();
   const nav = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const transition = pendingTab;
@@ -31,33 +32,11 @@ export function MobileResearchTabs({ context, screen, standalone = false }: {
     return () => { slide?.cancel(); pan?.cancel(); };
   }, [screen,reduceEffects]);
   const epoch = useBetaReadFreshness()?.store.pendingEpoch();
-  const base = { mode: "domain" as const, scope: context.scope, currency: context.currency, fixture: context.fixture };
-  const pastQuery = new URLSearchParams({ mode: base.mode, scope: base.scope, currency: base.currency });
-  // Keep only inputs in the current Beta layout. Never replay a run or reuse results.
-  function tabHref(screen: "past" | "future", href: string) {
-    const saved = researchTabs[screen];
-    return context.mode === "domain" && saved?.scope === base.scope && saved.currency === base.currency
-      && saved.query ? href + "&" + saved.query : href;
-  }
-  function rememberInputs() {
-    if (screen === "allocation" || context.mode !== "domain") return;
-    const source = new URLSearchParams(location.search);
-    if (source.get("mode") !== "domain" || (source.get("scope") ?? "all") !== base.scope ||
-        (source.get("currency") ?? "KRW") !== base.currency) return;
-    const fields = screen === "past" ? ["start","end","_labDraft"] :
-      ["end","recordPeriod","marketSteps","horizon","_simDraft"];
-    const query = new URLSearchParams();
-    for (const field of fields) {
-      const values = source.getAll(field);
-      if (values.length > 1 || values[0]?.length > 1000) return;
-      if (values.length) query.set(field, values[0]);
-    }
-    setResearchTabs({ ...researchTabs, [screen]: { scope:base.scope, currency:base.currency, query:query.toString() } });
-  }
+  const {past, future, rememberInputs} = useResearchNavigation(context);
   const destinations = [
     { id: "allocation", label: t("포트 분석", "Portfolio"), href: betaHref("/beta/investment-lab/portfolio", context) },
-    { id: "past", label: t("과거 비교", "Past comparison"), href: tabHref("past", "/beta/investment-lab?" + pastQuery) },
-    { id: "future", label: t("미래 경로", "Future paths"), href: tabHref("future", betaHref("/beta/simulation", base)) },
+    { id: "past", label: t("과거 비교", "Past comparison"), href: past },
+    { id: "future", label: t("미래 경로", "Future paths"), href: future },
   ];
   return <header className={styles.heading} data-standalone={standalone || undefined}>
     <div className={styles.headingRow}><h1>{t("투자 랩", "Investment lab")}</h1>{context.mode !== "domain" && <small>{t("예시", "Example")}</small>}</div>
@@ -73,10 +52,10 @@ export function MobileResearchTabs({ context, screen, standalone = false }: {
         event.preventDefault();
         links[next]?.click();
       }}>
-      {destinations.map(item => <RecoveryJourneyLink key={item.id} prefetch={false}
+      {destinations.map(item => <Link key={item.id} prefetch={false}
         href={betaReadHref(item.href, epoch)} onClick={event => { if (screen === item.id) event.preventDefault(); else if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { rememberInputs(); pendingTab = { from:screen, to:item.id, focus:event.detail === 0 }; } }} aria-current={screen === item.id ? "page" : undefined}>
         {item.label}
-      </RecoveryJourneyLink>)}
+      </Link>)}
       <i aria-hidden="true" />
     </nav>
   </header>;

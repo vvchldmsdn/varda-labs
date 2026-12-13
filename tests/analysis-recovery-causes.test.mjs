@@ -80,7 +80,7 @@ test('a failed recalculation after a successful simulation still exposes retry w
     simulation: { horizon: 63, paths: [], summary: { bands: [], terminal: { lossProbabilityPct: 0 } } },
     metadata: { sources: [], bases: [] } };
   const [{ CurrencyResearchView }] = await importUiWithPorts(['src/components/currency-research-view.tsx'], {
-    'next/link': { default: () => null },
+    'next/link': { default: () => null, useLinkStatus: () => ({ pending: false }) },
     react: { useState: initial => [[result, false, failed][stateIndex++] ?? initial, () => {}], useMemo: fn => fn(), useEffect() {} },
     'next/navigation': { useRouter: () => ({ replace: href => navigation.push(href), refresh() {} }) },
     '@/components/i18n/locale-provider': i18n,
@@ -132,7 +132,7 @@ test('native planner and beta simulation deliver the causes to recovery while pr
       useMemo: compute => compute(),
     },
     'next/navigation': { useRouter: () => ({}), usePathname: () => '/beta/additional-contribution', useSearchParams: () => new URLSearchParams({ ...context, amount: '321.50', fundingCurrency: 'USD', useCash: '1' }) },
-    'next/link': { default: () => null },
+    'next/link': { default: () => null, useLinkStatus: () => ({ pending: false }) },
     '@/components/i18n/locale-provider': i18n,
     '@/components/recovery/recovery-notice': { RecoveryNotice: Notice },
     '@/components/cairn-v2/beta-provider': { useBetaExistingCrudAvailable: () => true, useBetaReadFreshness: () => null, useBetaPreferences: () => ({ reduceEffects: true }) },

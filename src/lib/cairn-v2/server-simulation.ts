@@ -9,7 +9,17 @@ import {displayBindingForScopes} from './display-session';
 import {sharedExecutionOwnerEnabled} from '@/lib/simulation-execution-availability';
 import {bootstrapPathSnapshot} from '@/lib/simulation-path-snapshot';
 import {registerTenantSimulationPath} from '@/lib/server/simulation-path-details';
-export async function getBetaSimulationRead(params:Record<string,string|string[]|undefined>,expectedBinding?:string) {
+import {packBootstrapSelection} from './selected-bootstrap-path';
+import type {PagePathSelection} from './server-path-selection';
+type Params = Record<string,string|string[]|undefined>;
+export async function getBetaSimulationRead(params:Params,expectedBinding?:string) {
+ return (await loadSimulation(params,false,expectedBinding)).read;
+}
+export async function getBetaSimulationPage(params:Params){
+ return loadSimulation(params,true);
+}
+async function loadSimulation(params:Params,pageSelection:boolean,expectedBinding?:string) {
+ let selection:PagePathSelection|undefined;
  const readReceipt=randomUUID(),readEpoch=canonicalBetaReadEpoch(params._betaRead);
  let displayBinding:string|undefined;
  const common={session:resolveCurrentTenantContext,scopes:async(args:Parameters<typeof getReadOnlyTenantPortfolioAnalysisScopeContext>[0])=>{
@@ -22,22 +32,42 @@ export async function getBetaSimulationRead(params:Record<string,string|string[]
  }};
  // A first page view can draw stored evidence without creating a path handle.
  const preview=expectedBinding===undefined && params.mode==='domain' && params.run===undefined;
- const read=await readBetaSimulation(params,{...common,admission:'tenant_owned_shared_history',research:async options=>{
+ const read=await readBetaSimulation(params,{...common,admission:'tenant_owned_shared_history',
+ economic:async options=>{
+  const {readBetaEconomicSimulation}=await import('./server-economic-simulation');
+  return readBetaEconomicSimulation(options,preview);
+ },
+ research:async options=>{
   const enabled=!preview && sharedExecutionOwnerEnabled(process.env,options.tenantContext.ownerUserId);
-  const research=await getReadOnlyBetaTenantSimulationResearch(options,enabled);
+  const research=await getReadOnlyBetaTenantSimulationResearch(options,enabled || pageSelection);
   if(!research.execution || research.execution.status!=='ready')return research;
-  if(preview)return research;
-  if(!enabled)return {...research,pathDetailNotice:'disabled'};
-  try {
-   const {periods}=options;
-   const snapshot=bootstrapPathSnapshot(research.execution,research.preparedPaths,{
-    revision:research.personalHistory?.revision??null,recordFrom:periods.recordFrom,recordTo:periods.recordTo,
-    marketSteps:periods.marketSteps,horizon:periods.horizon,
-   });
-   const registration=await registerTenantSimulationPath(options.tenantContext,snapshot);
-   return {...research,pathDetail:registration.handle,pathDetailNotice:registration.notice};
-  } catch {return {...research,pathDetailNotice:'storage'};}
+  const {periods}=options;
+  const evidence={
+   revision:research.personalHistory?.revision??null,recordFrom:periods.recordFrom,recordTo:periods.recordTo,
+   marketSteps:periods.marketSteps,horizon:periods.horizon,
+  };
+  let detail: Pick<import('./simulation-adapter').SimulationResearchResult,'pathDetail'|'pathDetailNotice'> =
+    preview ? {} : {pathDetailNotice:'disabled'};
+  if(enabled){
+   try {
+    const snapshot=bootstrapPathSnapshot(research.execution,research.preparedPaths,evidence);
+    const registration=await registerTenantSimulationPath(options.tenantContext,snapshot);
+    detail={pathDetail:registration.handle,pathDetailNotice:registration.notice};
+   } catch {detail={pathDetailNotice:'storage'};}
+   await research.verifyAfterStorage?.();
+  }
+  if(pageSelection && !detail.pathDetail && displayBinding && research.revisionHash){
+   try {
+    const packed=packBootstrapSelection(research.execution,research.preparedPaths,evidence);
+    if(packed) selection={packed,readReceipt,displayBinding,scope:options.scope.key,
+      revisionHash:research.revisionHash,issuedAt:Date.now()};
+    else detail.pathDetailNotice='selection_unavailable';
+   } catch {detail.pathDetailNotice='selection_unavailable';}
+  }
+  return {...research,...detail};
  }},preview);
  // No shared/global result cache. Receipt binds this authorized request and its exact public result.
- return {...read,readReceipt,readEpoch,displayBinding,resultIdentity:read.model?createHash('sha256').update(JSON.stringify([readReceipt,readEpoch,displayBinding,read.context,read.periods,read.personalHistory?.revision,read.model])).digest('hex'):undefined};
+ const model=read.economic??read.model;
+ const resultIdentity=model?createHash('sha256').update(JSON.stringify([readReceipt,readEpoch,displayBinding,read.context,read.periods,read.personalHistory?.revision,model])).digest('hex'):undefined;
+ return {read:{...read,readReceipt,readEpoch,displayBinding,resultIdentity},selection};
 }

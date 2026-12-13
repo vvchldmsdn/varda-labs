@@ -2,15 +2,16 @@
 import { HoldingAnalysisRecovery } from "@/components/holding-analysis-recovery";
 import { RecoveryNotice } from '@/components/recovery/recovery-notice';
 import { simulationRecoveryReasons } from '@/lib/cairn-v2/simulation-recovery';
-import { Button as CairnButton, Field as CairnField, Form as CairnForm, Input as CairnInput, Select as CairnSelect } from "@/components/cairn-ui";
+import { Button as CairnButton, ChoiceGroup, Field as CairnField, Form as CairnForm, Input as CairnInput, Select as CairnSelect } from "@/components/cairn-ui";
 
 
-import { useLayoutEffect, useState, useTransition } from "react";
+import { useLayoutEffect, useMemo, useState, useTransition, type ReactNode } from "react";
+import { unpackSimulationChart } from "@/lib/cairn-v2/simulation-chart-transfer";
 import { useNavigationDraft } from "@/components/recovery/use-navigation-draft";
 import { DraftPreservationNotice } from "@/components/recovery/draft-preservation-notice";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/components/i18n/locale-provider";
-import { betaHref } from '@/lib/cairn-v2/navigation';
+import { betaHref, type BetaContext } from '@/lib/cairn-v2/navigation';
 import { BetaShell } from "./beta-shell";
 import { MobileResearchTabs } from "./mobile-research-tabs";
 import { ResearchDisclosure, ResearchDock, ResearchPending } from "./research-disclosure";
@@ -18,21 +19,28 @@ import { useV38Mobile } from "./use-v38-mobile";
 import { useBetaContext } from "./use-beta-context";
 import { useBetaReadFreshness, useBetaExistingCrudAvailable } from "./beta-provider";
 import { blankDomainView } from "@/lib/cairn-v2/read-contract";
-import { blankSimulation, simulationKey, DEFAULT_RECORD_PERIOD, RECORD_PERIODS, SIMULATION_MARKET_PERIOD_POLICY, SIMULATION_RESEARCH_HORIZON_POLICY, type SimulationRead } from "@/lib/cairn-v2/simulation-contract";
+import { betaSimulationModel, blankSimulation, simulationKey, DEFAULT_RECORD_PERIOD, ECONOMIC_MARKET_STEPS, RECORD_PERIODS, SIMULATION_MARKET_PERIOD_POLICY, SIMULATION_RESEARCH_HORIZON_POLICY, type SimulationRead } from "@/lib/cairn-v2/simulation-contract";
 import { simulationFixedValuation } from "@/lib/cairn-v2/simulation-fixed-valuation";
 import { EmptyState } from "./ui/molecules";
 import SimulationResultDetail from "./simulation-result-detail";
+import { EconomicSimulationResult } from "./economic-simulation-result";
 import { SimulationPeriodSummary } from "./simulation-period-summary";
 import styles from "./simulation.module.css";
 
-export function BetaSimulation({ read }: { read: SimulationRead }) {
+export function BetaSimulation({ read: payload, chart, economicEvidence, inspectPathAction }: {
+  read: SimulationRead; chart?: Uint32Array; economicEvidence?: ReactNode;
+  inspectPathAction?: import("@/lib/simulation-path-detail").InspectSimulationPath;
+}) {
+  const read = useMemo(() => unpackSimulationChart(payload, chart), [payload, chart]);
   const { t } = useI18n();
   const [context, setContext] = useBetaContext(read.context);
   const freshness = useBetaReadFreshness();
   const router = useRouter();
   const crudAvailable = useBetaExistingCrudAvailable();
   const mobile = useV38Mobile();
-  const [settingsOpen, setSettingsOpen] = useState(read.model?.execution.status !== "ready");
+  const selected = betaSimulationModel(context.model);
+  const economic = selected === "economic";
+  const [settingsOpen, setSettingsOpen] = useState((read.economic?.result.status ?? read.model?.execution.status) !== "ready");
   const [running, startRun] = useTransition();
   const key = simulationKey(context);
   const draftKey = simulationKey({...context,run:undefined});
@@ -46,7 +54,11 @@ export function BetaSimulation({ read }: { read: SimulationRead }) {
       if (drafts.length!==1 || drafts[0].length>1000) return null;
       try {
         const d=JSON.parse(drafts[0]);
-        if (d.key!==draftKey || !RECORD_PERIODS.includes(d.recordPeriod) ||
+        // A fast second selection still sees the previous committed URL. Keep
+        // its draft only while the next model for that same scope is pending.
+        const switching = read.context.scope === context.scope && read.context.model !== context.model &&
+          d.key === simulationKey({...read.context,run:undefined});
+        if ((!switching && d.key!==draftKey) || !RECORD_PERIODS.includes(d.recordPeriod) ||
           !SIMULATION_MARKET_PERIOD_POLICY.allowedSteps.some(s=>String(s)===d.marketSteps) ||
           !SIMULATION_RESEARCH_HORIZON_POLICY.allowedHorizons.some(h=>String(h)===d.horizon) ||
           typeof d.end!=="string" || (d.end!=="" && !/^\d{4}-\d{2}-\d{2}$/.test(d.end))) return null;
@@ -60,36 +72,63 @@ export function BetaSimulation({ read }: { read: SimulationRead }) {
   const periodLabel = t(`시장 ${marketSteps}개 · 미래 ${horizonLabel}단계`, `${marketSteps} returns · ${horizonLabel} steps`);
   const observed = freshness?.observed;
   const epoch = freshness?.epoch;
-  useLayoutEffect(() => { observed?.(read.readReceipt, read.readEpoch); }, [read.readReceipt, read.readEpoch, observed, epoch]);
+  useLayoutEffect(() => { observed?.(read.readReceipt, read.readEpoch, read.displayBinding); }, [read.readReceipt, read.readEpoch, read.displayBinding, observed, epoch]);
   const visible = running || key !== simulationKey(read.context) || freshness?.store.blocked(read.readReceipt, read.readEpoch)
     ? blankSimulation(context, "loading", "연구 결과를 준비하고 있습니다.")
     : read;
   const shell = blankDomainView(visible.state === "ready" || visible.state === "partial" ? visible.state : visible.state === "unauthorized" ? "unauthorized" : "loading", visible.message);
-  shell.domain!.scopes = read.scopes;
-  const fixed = simulationFixedValuation(visible);
-  const hasResult = visible.model?.execution.status === "ready" || fixed?.kind === "fixed-only";
+  shell.domain!.scopes = visible.scopes;
+  const fixed = selected === "bootstrap" ? simulationFixedValuation(visible) : null;
+  const hasPaths = economic ? visible.economic?.result.status === "ready" : selected === "bootstrap" && visible.model?.execution.status === "ready";
+  const hasResult = hasPaths || fixed?.kind === "fixed-only";
+  const blocker = visible.economicBlocker;
+  const unsupported = blocker === "usd_economic_policy_unvalidated"
+    ? t("경제지표 경로는 원화 기준으로만 계산할 수 있습니다.", "Economic paths are calibrated for KRW only.")
+    : blocker === "economic_market_period"
+    ? t("경제모형은 과거 시장 수익률 90개를 사용합니다. 선택한 시장 기간은 변경하지 않았습니다.", "Economic paths require 90 returns. Your selected market period is unchanged.")
+    : blocker === "native_cash_component_not_supported"
+    ? t("현금 잔액을 포함한 경제모형은 지원하지 않습니다.", "The economic model does not support a cash balance.")
+    : blocker === "native_valuation_incomplete"
+    ? t("계좌의 원화 평가 근거가 부족해 경제지표 경로를 계산할 수 없습니다.", "The account lacks the complete KRW valuation required for economic paths.")
+    : t("계좌의 보유 종목이나 비중이 경제모형의 입력과 일치하지 않습니다.", "Account holdings or weights do not match the economic model inputs.");
+  const showRecovery = !hasResult && crudAvailable && !blocker && (!visible.economic || visible.economic.recoveryReasons.length > 0);
+
+  // A model or scope change starts a preview, never another storage request.
+  // Keep unsubmitted settings separate from the applied query in both history entries.
+  function preview(next: BetaContext) {
+    const target = { ...next, run: undefined };
+    if (!dirty || target.mode !== "domain" || target.scope !== context.scope) return setContext(target);
+    const draft = { ...edited, key: simulationKey(target) };
+    if (target.marketSteps !== context.marketSteps) draft.marketSteps = String(target.marketSteps);
+    setContext(target, { simulationDraft: JSON.stringify(draft) });
+  }
 
   const endField = <CairnField>{t("시장 기준일 · 선택", "Market end date · optional")}
           <CairnInput disabled={visible.state === "loading"} type="date" name="end" max={read.serviceDate??undefined}
-            defaultValue={edited.end} />
+            value={edited.end} onChange={event => setEdited({...edited, key, end:event.currentTarget.value})} />
         </CairnField>;
 
-  return <BetaShell context={context} setContext={next => {
-    setContext({ ...next, run: undefined });
-  }}
+  return <BetaShell context={context} setContext={preview}
     readView={shell} workspace="simulation" originalPath="/simulation">
     <MobileResearchTabs context={context} screen="future" />
-    <section className={styles.workspace} data-simulation-state={visible.state} data-result-identity={visible.resultIdentity}><ResearchDock replayDisabled={dirty || visible.model?.execution.status!=="ready"}>
-      <p className={styles.intro}>{t("현재 구성을 유지한 가상 경로 · KRW 기준", "Hypothetical paths based on current holdings · KRW")}</p>
+    <section className={styles.workspace} data-simulation-state={visible.state} data-simulation-model={selected} data-result-identity={visible.resultIdentity}><ResearchDock replayDisabled={dirty || !hasPaths}>
+      <div className={styles.model}>
+        <ChoiceGroup appearance="segmented" label={t("계산 모형", "Simulation model")} data-simulation-model-selector>
+          {(["bootstrap", "economic"] as const).map(model => <CairnButton variant="bare" type="button" key={model}
+            aria-pressed={selected === model} onClick={() => { if (model !== selected) preview({ ...context, model }); }}>
+            {model === "bootstrap" ? t("과거 수익률 경로", "Historical paths") : t("경제지표 경로", "Economic paths")}
+          </CairnButton>)}
+        </ChoiceGroup>
+        <p className={styles.intro}>{economic
+          ? t("경제모형 · 환율과 미국 금리 변화 반영 · KRW", "Economic model · FX and US yields · KRW")
+          : selected ? t("과거 수익률을 다시 뽑아 만든 가상 경로 · KRW", "Resampled historical returns · KRW")
+          : t("계산 모형을 하나 선택해 주세요.", "Select one simulation model.")}</p>
+      </div>
       <DraftPreservationNotice visible={notPreserved} />
       <ResearchDisclosure completed={hasResult ? read.readReceipt : visible.state === "loading" ? undefined : null} title={t("시뮬레이션 조건", "Simulation settings")} buttonLabel={periodLabel} caption={t("개인 기록", "Personal records")+" · "+recordLabel(recordPeriod)} conditions>
       <details className={styles.settings} open={mobile || settingsOpen} onToggle={event => { if (!mobile) setSettingsOpen(event.currentTarget.open); }}>
       <summary>{t("계산 조건", "Settings")}<span>{recordLabel(recordPeriod)} · {periodLabel}</span></summary>
       <CairnForm key={key} className={styles.conditions} aria-label="연구 조건" aria-describedby="simulation-condition-help"
-        onChange={event => {
-          const inputs = new FormData(event.currentTarget);
-          setEdited({key, recordPeriod:String(inputs.get("recordPeriod")), marketSteps:String(inputs.get("marketSteps")), horizon: String(inputs.get("horizon")), end: String(inputs.get("end") || "")});
-        }}
         onSubmit={event => {
           event.preventDefault();
           const data = new FormData(event.currentTarget);
@@ -97,40 +136,53 @@ export function BetaSimulation({ read }: { read: SimulationRead }) {
           startRun(() => { if (simulationKey(next) === key) router.refresh(); else setContext(next); });
         }}>
         <CairnField>{t("실제 기록 조회 기간", "Personal record period")}
-          <CairnSelect disabled={visible.state === "loading"} name="recordPeriod" defaultValue={recordPeriod}>
+          <CairnSelect disabled={visible.state === "loading"} name="recordPeriod" value={recordPeriod} onChange={event => setEdited({...edited, key, recordPeriod:event.currentTarget.value})}>
             {RECORD_PERIODS.map(period => <option key={period} value={period}>{recordLabel(period)}</option>)}
           </CairnSelect>
         </CairnField>
         <CairnField>{t("과거 시장 입력 기간", "Market input period")}
-          <CairnSelect disabled={visible.state === "loading"} name="marketSteps" defaultValue={marketSteps}>
-            {SIMULATION_MARKET_PERIOD_POLICY.allowedSteps.map(steps => <option key={steps} value={steps}>{t(`수익률 ${steps}개`, `${steps} returns`)}</option>)}
+          <CairnSelect disabled={visible.state === "loading"} name="marketSteps" value={marketSteps} onChange={event => setEdited({...edited, key, marketSteps:event.currentTarget.value})}>
+            {SIMULATION_MARKET_PERIOD_POLICY.allowedSteps.map(steps => <option key={steps} value={steps}
+              disabled={economic && steps !== ECONOMIC_MARKET_STEPS && String(steps) !== marketSteps}>
+              {t(`수익률 ${steps}개`, `${steps} returns`)}{economic && steps !== ECONOMIC_MARKET_STEPS && t(" · 과거 경로 전용", " · Historical only")}
+            </option>)}
           </CairnSelect>
         </CairnField>
         <CairnField>{t("미래 생성 기간", "Future horizon")}
           <CairnSelect disabled={visible.state === "loading"} name="horizon"
-            defaultValue={String(horizonLabel)}>
+            value={String(horizonLabel)} onChange={event => setEdited({...edited, key, horizon:event.currentTarget.value})}>
             {SIMULATION_RESEARCH_HORIZON_POLICY.allowedHorizons.map(horizon =>
               <option key={horizon} value={horizon}>{t(`${horizon}단계`, `${horizon} steps`)}</option>)}
           </CairnSelect>
         </CairnField>
         {endField}
         {dirty && <p role="status">{t("새 조건을 적용하려면 다시 실행해 주세요.", "Run to apply the new settings.")}</p>}
-        <CairnButton variant="primary" type="submit" disabled={visible.state === "loading" || visible.state === "unauthorized"}>{running ? t("계산 중…", "Running…") : t("시뮬레이션 실행", "Run simulation")}</CairnButton>
-        {!hasResult && !["idle","loading"].includes(visible.state) && <p role="alert">{visible.message}</p>}
-        {hasResult && visible.model?.execution.status==="ready" && !context.run && <p>{t("시점별 종목 정보는 시뮬레이션을 실행한 뒤 확인할 수 있어요.", "Run the simulation to inspect holdings at a point in time.")}</p>}
-        <p id="simulation-condition-help">{t("개인 기록은 비교용입니다. 시장 기준일을 비우면 최근 공통 자료를 사용해요. 기존 90개 모형은 최대 3일 전 저장 환율을 허용하고, 장기 모형은 해당 날짜의 환율을 요구해요. 수익률 252개는 약 1년치이며 실제 날짜는 휴장일에 따라 달라집니다.", "Personal records are for reference. Leave the market end date blank to use the latest common data. 252 returns span roughly a year, depending on trading holidays.")}</p>
+        <CairnButton variant="primary" type="submit" disabled={!selected || visible.state === "loading" || visible.state === "unauthorized" || (economic && (context.currency !== "KRW" || marketSteps !== String(ECONOMIC_MARKET_STEPS)))}>{running ? t("계산 중…", "Running…") : t("시뮬레이션 실행", "Run simulation")}</CairnButton>
+        {!hasResult && (mobile || !blocker) && !["idle","loading"].includes(visible.state) && <p role="alert">{blocker ? unsupported : visible.message}</p>}
+        {economic && hasPaths && !context.run && <p>{t("시점별 종목 정보는 시뮬레이션을 실행한 뒤 확인할 수 있어요.", "Run the simulation to inspect holdings at a point in time.")}</p>}
+        <p id="simulation-condition-help">{economic
+          ? t("개인 기록은 비교용입니다. 시장 수익률 90개 중 환율·금리와 겹치는 관측이 45개 이상 필요합니다. 기준일을 비우면 최근 공통 가격과 현재 경제 상태를 사용합니다.",
+            "Personal records are for reference. At least 45 of 90 returns must align with FX and yields. Leave the date blank to use the latest common prices and current economic state.")
+          : t("개인 기록은 비교용입니다. 시장 기준일을 비우면 최근 공통 자료를 사용해요. 기존 90개 모형은 최대 3일 전 저장 환율을 허용하고, 장기 모형은 해당 날짜의 환율을 요구해요. 수익률 252개는 약 1년치이며 실제 날짜는 휴장일에 따라 달라집니다.", "Personal records are for reference. Leave the market end date blank to use the latest common data. 252 returns span roughly a year, depending on trading holidays.")}</p>
       </CairnForm>
       </details></ResearchDisclosure>
-      {dirty && hasResult && <p role="status">{t("이전 조건의 결과입니다.", "Previous result.")} {recordLabel(applied.recordPeriod)} · {t("시장", "Market")} {applied.marketSteps} · {t("미래", "Future")} {applied.horizon}</p>}
-      {!hasResult && visible.periods && <SimulationPeriodSummary read={visible} />}
-      {hasResult ? <div className={styles.result}><SimulationResultDetail read={visible} context={context} fixed={fixed} heading={false} dirty={dirty} /></div> :
+      {dirty && hasResult && <p role="status" className={styles.previous}>{t("이전 조건의 결과입니다.", "Previous result.")} {recordLabel(applied.recordPeriod)} · {t("시장", "Market")} {applied.marketSteps} · {t("미래", "Future")} {applied.horizon} · {applied.end || t("최근 공통일", "Latest common date")}</p>}
+      {!economic && !hasResult && visible.periods && <SimulationPeriodSummary read={visible} />}
+      {blocker ? <div role="status" className={styles.blocked}>
+        <p>{unsupported}</p>
+        {blocker === "usd_economic_policy_unvalidated" && <CairnButton type="button" onClick={() => preview({ ...context, currency: "KRW" })}>{t("KRW로 전환", "Switch to KRW")}</CairnButton>}
+        {blocker === "economic_market_period" && <CairnButton type="button" onClick={() => preview({ ...context, marketSteps: String(ECONOMIC_MARKET_STEPS) })}>{t("수익률 90개로 전환", "Use 90 returns")}</CairnButton>}
+      </div> :
+        economic && visible.economic ? <div className={styles.result}><EconomicSimulationResult read={visible} evidence={economicEvidence} dirty={dirty} /></div> :
+        hasResult ? <div className={styles.result}><SimulationResultDetail read={visible} context={context} fixed={fixed} heading={false} dirty={dirty}
+          inspectPathAction={visible === read ? inspectPathAction : undefined} /></div> :
         visible.state === "idle" ? <p role="status">{t("계산 조건을 열고 시뮬레이션을 실행해 주세요.", "Open settings to run the simulation.")}</p> :
         visible.state === "loading" ? <ResearchPending message="시뮬레이션 결과를 불러오고 있어요…" /> :
         <EmptyState title="연구를 완료할 수 없어요"
           description={visible.model?.historyRecovery?t("요청한 기준일에서 공통 자료가 부족합니다. 기준일은 바꾸지 않았습니다.","The requested end date has insufficient common data and was kept unchanged."):visible.message}
           action={visible.model?.historyRecovery?<a href={betaHref('/beta/simulation',{...context,end:visible.model.historyRecovery.verifiedEndServiceDate,run:'1'})}>검증된 {visible.model.historyRecovery.verifiedEndServiceDate} 기준으로 보기 ↗</a>:undefined} />}
-      {!hasResult && crudAvailable && visible === read && !['loading','unauthorized','invalid','idle'].includes(visible.state) && <HoldingAnalysisRecovery key={`${context.scope}:${read.readReceipt}:${read.readEpoch}`} scope={context.scope} />}
-      {!hasResult && crudAvailable && ['unavailable','partial','blocked'].includes(visible.state) && <RecoveryNotice beta source="current" scope={context.scope} reasons={simulationRecoveryReasons(visible.model)} kind={!visible.model ? 'retry' : undefined} />}
+      {showRecovery && visible === read && !['loading','unauthorized','invalid','idle'].includes(visible.state) && <HoldingAnalysisRecovery key={`${context.scope}:${read.readReceipt}:${read.readEpoch}`} scope={context.scope} />}
+      {showRecovery && ['unavailable','partial','blocked'].includes(visible.state) && <RecoveryNotice beta source="current" scope={context.scope} reasons={visible.economic?.recoveryReasons ?? simulationRecoveryReasons(visible.model)} kind={!visible.model && !visible.economic ? 'retry' : undefined} />}
     </ResearchDock></section>
   </BetaShell>;
 }

@@ -49,7 +49,7 @@ export function resolveFrontendChoice(input: FrontendChoiceRequest): FrontendCho
   if (!input || !Object.hasOwn(routes,input.feature) || !['beta','original'].includes(input.current)) return unavailable('unsupported','이 기능의 화면 전환은 지원하지 않습니다');
   const context=input.context, route=routes[input.feature];
   if (!context || !['KRW','USD'].includes(context.currency) || ['returnUrl','redirect','next','url','action','mutation','ownerUserId','token'].some(key=>context[key as keyof FrontendChoiceContext]!==undefined)) return unavailable('invalid','허용되지 않은 이동 조건 · 외부 주소나 작업 요청을 전달하지 않습니다');
-  const notes: string[]=['기존 화면은 표시 통화 query를 지원하지 않습니다. 원본 통화·분석 기준을 유지합니다.'];
+  const notes: string[]=input.feature==='simulation'?[]:['기존 화면은 표시 통화 query를 지원하지 않습니다. 원본 통화·분석 기준을 유지합니다.'];
   if(context._betaRead!==undefined)notes.push('읽기 세대는 새 화면 링크에만 유지하며 로그인이나 권한 증거로 사용하지 않습니다.');
   const demo=input.current==='beta' && context.mode!=='domain';
   let scope: string;
@@ -82,7 +82,14 @@ export function resolveFrontendChoice(input: FrontendChoiceRequest): FrontendCho
     if (context.horizon!==undefined && (typeof context.horizon!=='string'||!['63','126'].includes(context.horizon))) return unavailable('invalid','지원되는 관측 기간을 확인해 주세요');
     if (typeof context.horizon==='string') {oldQuery.set('horizon',context.horizon);betaQuery.set('horizon',context.horizon)}
     if (!copyDate(context.end,'end',oldQuery,betaQuery)) return unavailable('invalid','연구 기준일 형식이 올바르지 않습니다');
-    notes.push('기존 시뮬레이션 화면은 진입 시 여러 연구를 읽고 계산합니다. 새 화면은 조건 확인 후 명시적으로 실행합니다.');
+    const model = context.model ?? (input.current === 'beta' ? 'bootstrap' : 'economic');
+    if (model !== 'bootstrap' && model !== 'economic') return unavailable('invalid','계산 모형을 하나만 선택해 주세요');
+    if (input.current === 'beta' && context.marketSteps !== undefined && context.marketSteps !== '90')
+      return unavailable('selection-required','기존 화면으로 전환하려면 시장 기간을 수익률 90개로 변경해 주세요.');
+    oldQuery.set('currency', context.currency);
+    oldQuery.set('model',model);
+    betaQuery.set('model',model);
+    notes.push('기존 화면은 시장 수익률 90개로 계산합니다. 새 화면으로 전환하면 저장 없이 미리 봅니다.');
   }
   if (input.feature==='lab') {
     if ((context.start===undefined)!==(context.end===undefined) || !copyDate(context.start,'start',oldQuery,betaQuery) || !copyDate(context.end,'end',oldQuery,betaQuery) || (typeof context.start==='string'&&typeof context.end==='string'&&context.start>context.end)) return unavailable('invalid','과거 비교 시작일과 종료일을 함께 확인해 주세요');

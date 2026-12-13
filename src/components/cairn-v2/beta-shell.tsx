@@ -7,7 +7,7 @@ import homeNavigation from "@/components/home/home-navigation.module.css";
 import homeDesign from "./home-shell.module.css";
 import { Button as CairnButton, Checkbox as CairnCheckbox, Field as CairnField, Input as CairnInput, PageTitle as CairnPageTitle, Select as CairnSelect, SectionTitle as CairnSectionTitle, Status as CairnStatus } from "@/components/cairn-ui";
 
-import { RecoveryJourneyLink as Link } from '@/components/recovery/recovery-return';
+import { BetaNavigationLink as Link } from "./beta-navigation-link";
 import { labHref } from "@/lib/cairn-v2/lab-contract";
 import {remainingWorkspaceHref} from "@/lib/cairn-v2/remaining-workspace-contract";
 import {targetEditorHref} from '@/lib/cairn-v2/target-editor-contract';
@@ -27,6 +27,7 @@ import { retryReadNeeded } from "@/lib/cairn-v2/read-display";
 import type { BetaView } from "@/lib/cairn-v2/read-contract";
 import { fixtureNotice, fixtureScopes } from "@/lib/cairn-v2/fixtures";
 import { BetaDialog, type ExpansionOrigin } from "./beta-dialog";
+import { useResearchNavigation } from "./use-research-navigation";
 import { useBetaPreferences, useBetaReadFreshness, useBetaExistingCrudAvailable } from "./beta-provider";
 import { BrandLogo } from "@/components/brand-logo";
 import { V16QuoteProvider, V16WealthRefresh } from "./v16-refresh";
@@ -85,16 +86,17 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
   const { reduceEffects, setReduceEffects } = useBetaPreferences();
   const scopes = context.mode === "domain" ? readView?.domain?.scopes ?? [] : fixtureScopes;
   const selectedScope = scopes.find((s) => s.key === context.scope) ?? { label: "범위 확인 전" };
+  const researchNav = useResearchNavigation(context);
   const subnav = workspace === "plans" ? [
     {label:"저장된 투자계획",href:remainingWorkspaceHref("plans",context),beta:true},
     {label:"추가 투자 계산",href:betaHref("/beta",context)+"#beta-contribution",beta:true},
     {label:"목표비중 관리",href:targetEditorHref(context),beta:true},
   ] : (workspace === "analysis" || workspace === "simulation" || workspace === "etfs" || workspace === "lab") ? [
-    {label:"과거 비교",href:"/beta/investment-lab?"+new URLSearchParams({mode:"domain",scope:context.scope,currency:context.currency}),beta:true},
+    {label:"과거 비교",href:researchNav.past,beta:true},
     {label:"ETF 구성",href:"/beta/etfs?"+new URLSearchParams({mode:"domain",scope:context.scope,currency:context.currency}),beta:true},
     {label:"위험·분산",href:betaHref("/beta/analysis",{...context,analysis:"risk"}),beta:true},
     {label:"집중·통화",href:betaHref("/beta/analysis",{...context,analysis:"holdings"}),beta:true},
-    {label:"현재 보유 연구",href:betaHref("/beta/simulation",{...context,run:undefined}),beta:true},
+    {label:"미래 경로",href:researchNav.future,beta:true},
   ] : workspace === "history" || workspace === "ledger" ? [
     ...(context.mode === "domain" && existingCrudAvailable ? [{label:"거래 기록",href:remainingWorkspaceHref("ledger",context),beta:true}] : []),
     { label: "히스토리", href: betaHref("/beta/history", context), beta: true },
@@ -177,7 +179,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
         readHref(purposeHref(item))}))}
         dark={dark} toggleTheme={toggle} onDetail={onHomeDetail} onHoldings={onHomeHoldings} scope={openScope} settings={openSettings}
         scopeLabel={selectedScope.label} currency={context.currency} scopeOpen={!!scopeOrigin} settingsOpen={!!settingsOrigin} tradeHref={tradeHref} onTrade={tradeHref ? openTrade : undefined}
-        labHref={context.mode === "domain" ? readHref(labHref(context, {})) : originalHref("/investment-lab", context)}
+        labHref={context.mode === "domain" ? readHref(researchNav.past) : originalHref("/investment-lab", context)}
         researchTitle={research ? workspace === "lab" ? "투자 랩" : "현재 보유 연구" : undefined} />}
       {!workspace && readView?.domain && (readView.domain.valueState !== "ready" || readUnavailable) && <CairnStatus as="p" role="status" data-read-state={readView.domain.state} className={styles.readStatus}>{readUnavailable ? "일부 자료를 불러오지 못했어요. 다시 조회해 주세요." : readView.domain.message}</CairnStatus>}
       {readUnavailable && <CairnButton variant="bare" className={styles.continueLink} type="button" onClick={() => router.refresh()}>조회 다시 시도</CairnButton>}
@@ -187,7 +189,11 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
       </CairnButton>}
       {research && <nav data-mobile-replaced="" className={v16.researchSections} aria-label="투자 랩 메뉴">
         {subnav.filter(sub => sub.beta && sub.href).map(sub => <Link key={sub.label} prefetch={false} href={readHref(sub.href!)}
-          aria-current={currentLink(sub.href!)}>{sub.label}</Link>)}
+          onClick={event => {
+            if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+            if (currentLink(sub.href!)) event.preventDefault();
+            else researchNav.rememberInputs();
+          }} aria-current={currentLink(sub.href!)}>{sub.label}</Link>)}
       </nav>}
       {workspace && !research && <details data-mobile-replaced="" className={controls.mobileMenu}>
         <summary>{presentation?.menuLabel ?? '작업 메뉴'}<span aria-hidden>⌄</span></summary>

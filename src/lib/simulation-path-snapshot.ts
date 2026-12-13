@@ -25,7 +25,7 @@ export function economicPathSnapshot(result: ReturnType<typeof buildSimulationOw
   };
 }
 
-export function bootstrapPathSnapshot(execution: SimulationOwnerResearchExecutionResult, prepared: PreparedSimulationResearchPaths | undefined, runEvidence?: SimulationRunEvidence): PathSnapshot | null {
+export function bootstrapPathInputs(execution: SimulationOwnerResearchExecutionResult, prepared: PreparedSimulationResearchPaths | undefined, runEvidence?: SimulationRunEvidence) {
   if (execution.status !== "ready" || !execution.displayPaths || prepared?.status !== "ready") return null;
   const { pathCount, horizon } = prepared.assumptions;
   if (runEvidence && (runEvidence.marketSteps !== prepared.matrix.matrix.length || runEvidence.horizon !== horizon ||
@@ -39,6 +39,22 @@ export function bootstrapPathSnapshot(execution: SimulationOwnerResearchExecutio
   const weights = new Map(execution.executionWeights.map(row => [row.instrumentKey, row]));
   if (keys.some(key => !weights.has(key))) return null;
   const names = new Map(execution.instruments.map(row => [row.instrumentKey, row.name]));
+  const history = prepared.matrix.matrix.map(row => ({ from: row.previousServiceDate, to: row.serviceDate, returns: keys.map(key => row.cells.find(cell => cell.instrumentKey === key)?.value ?? NaN) }));
+  if (history.some(row => row.returns.some(value => !Number.isFinite(value) || value <= -1))) return null;
+  return {
+    ...(runEvidence && {runEvidence}),
+    model: "bootstrap" as const, modelVersion: execution.policy?.modelVersion ?? "stationary_bootstrap_buy_and_hold_v1", currency: "KRW" as const,
+    seed: prepared.assumptions.seed, horizon, pathCount, coveragePct: execution.coverage.modeledCurrentValuePct,
+    assets: keys.map(key => ({ key, label: names.get(key) ?? weights.get(key)!.ticker, weightBps: weights.get(key)!.weightBps })),
+    history,
+  };
+}
+
+export function bootstrapPathSnapshot(execution: SimulationOwnerResearchExecutionResult, prepared: PreparedSimulationResearchPaths | undefined, runEvidence?: SimulationRunEvidence): PathSnapshot | null {
+  const input = bootstrapPathInputs(execution, prepared, runEvidence);
+  if (!input || !execution.displayPaths || prepared?.status !== "ready") return null;
+  const { pathCount, horizon } = input;
+  const keys = prepared.grossGrowth.instrumentKeys;
   const growth = new Float64Array(pathCount * (horizon + 1) * keys.length);
   const drawRows = new Int32Array(pathCount * (horizon + 1)).fill(-1);
   const blockStarts = new Uint8Array(drawRows.length);
@@ -50,13 +66,9 @@ export function bootstrapPathSnapshot(execution: SimulationOwnerResearchExecutio
     drawRows[row] = point.sourceRowIndex ?? -1;
   }
   for (const path of prepared.drawPlan.paths) for (const draw of path.draws) blockStarts[path.pathIndex * (horizon + 1) + draw.stepIndex + 1] = Number(draw.blockStart);
-  const history = prepared.matrix.matrix.map(row => ({ from: row.previousServiceDate, to: row.serviceDate, returns: keys.map(key => row.cells.find(cell => cell.instrumentKey === key)?.value ?? NaN) }));
   return {
-    ...(runEvidence && {runEvidence}),
-    model: "bootstrap", modelVersion: execution.policy?.modelVersion ?? "stationary_bootstrap_buy_and_hold_v1", currency: "KRW", seed: prepared.assumptions.seed, horizon, pathCount,
+    ...input,
     provenance: JSON.stringify({ input: prepared.grossGrowth.inputMatrixHash, draw: prepared.grossGrowth.drawPlanHash, account: execution.account, source: execution.source, assumptions: prepared.assumptions }),
-    coveragePct: execution.coverage.modeledCurrentValuePct,
-    assets: keys.map(key => ({ key, label: names.get(key) ?? weights.get(key)!.ticker, weightBps: weights.get(key)!.weightBps })),
-    growth, chart: Float64Array.from(execution.displayPaths.values), factors: [], states: new Float64Array(), drawRows, blockStarts, history,
+    growth, chart: Float64Array.from(execution.displayPaths.values), factors: [], states: new Float64Array(), drawRows, blockStarts,
   };
 }

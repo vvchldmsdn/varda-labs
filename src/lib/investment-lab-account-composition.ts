@@ -56,6 +56,75 @@ export function notApplicableInvestmentLabAccountComposition(): InvestmentLabAcc
   });
 }
 
+// The actual and KODEX paths must reconcile the same named accounts on
+// both screens, even when the other scenarios were not requested.
+export function composeInvestmentLabPrimaryAccounts(input: Readonly<{
+  pooledModel: InvestmentLabCounterfactualReadModel;
+  namedModels: InvestmentLabNamedModels;
+}>) {
+  const observed = composeInvestmentLabObservedPath(
+    input.pooledModel,
+    input.namedModels,
+  );
+  const actualReturn =
+    observed.status === "ready"
+      ? observed.value.returnEstimate
+      : input.pooledModel.observedPath.returnEstimate;
+  const main = composeInvestmentLabMainModel(
+    input.pooledModel,
+    input.namedModels,
+  );
+  const scenarios = {actual: resolution(observed), kodex200: resolution(main)};
+  if (observed.status !== "ready") {
+    return {
+      scenarios, actualReturn,
+      model: blockInvestmentLabPooledModel(input.pooledModel, observed.blockers),
+    };
+  }
+
+  const mainReady = main.status === "ready";
+  const mainRows = main.status === "ready" ? main.value : ([] as const);
+  const mainReturnEstimate = mainReady
+    ? composeInvestmentLabMainReturnEstimate(
+        input.pooledModel,
+        input.namedModels,
+        actualReturn,
+      )
+    : null;
+  const mainBlockers =
+    main.status === "ready" ? ([] as const) : main.blockers;
+
+  return {
+    scenarios, actualReturn,
+    model: Object.freeze({
+      ...input.pooledModel,
+      status: mainReady ? ("ready" as const) : ("blocked" as const),
+      observedPath: observed.value,
+      summary: mainReady
+        ? summarizeInvestmentLabCompositionRows(mainRows)
+        : null,
+      returnEstimate: mainReturnEstimate,
+      rows: mainRows,
+      coverage: composeInvestmentLabMainCoverage(
+        input.pooledModel,
+        input.namedModels,
+        mainRows,
+        observed.value.rows.length,
+      ),
+      blockers: mainReady
+        ? ([] as const)
+        : (Object.freeze([
+            ...new Set([
+              ...input.pooledModel.blockers,
+              mainBlockers.includes("named_account_model_unavailable")
+                ? "account_composition_incomplete"
+                : "account_composition_mismatch",
+            ]),
+          ]) as InvestmentLabCounterfactualReadModel["blockers"]),
+    }),
+  };
+}
+
 export function composeInvestmentLabAllAccounts(input: Readonly<{
   pooledModel: InvestmentLabCounterfactualReadModel;
   namedModels: InvestmentLabNamedModels;
@@ -75,18 +144,8 @@ export function composeInvestmentLabAllAccounts(input: Readonly<{
   anchorEqualWeightMonthlyScenario: InvestmentLabAnchorScheduledRebalanceScenario;
   composition: InvestmentLabAccountComposition;
 }> {
-  const observed = composeInvestmentLabObservedPath(
-    input.pooledModel,
-    input.namedModels,
-  );
-  const actualReturn =
-    observed.status === "ready"
-      ? observed.value.returnEstimate
-      : input.pooledModel.observedPath.returnEstimate;
-  const main = composeInvestmentLabMainModel(
-    input.pooledModel,
-    input.namedModels,
-  );
+  const primary = composeInvestmentLabPrimaryAccounts(input);
+  const { actualReturn } = primary;
   const voo = composeInvestmentLabVoo(
     input.pooledModel,
     input.namedModels,
@@ -133,8 +192,7 @@ export function composeInvestmentLabAllAccounts(input: Readonly<{
     });
 
   const scenarios = Object.freeze({
-    actual: resolution(observed),
-    kodex200: resolution(main),
+    ...primary.scenarios,
     voo: resolution(voo),
     zero_return: resolution(cash),
     fixed_mix: resolution(fixedMix),
@@ -148,7 +206,7 @@ export function composeInvestmentLabAllAccounts(input: Readonly<{
     (scenario) => scenario.status !== "not_requested",
   );
   const status =
-    observed.status !== "ready"
+    primary.scenarios.actual.status !== "ready"
       ? "unavailable"
       : required.some((scenario) => scenario.status === "unavailable")
         ? "partial"
@@ -159,12 +217,9 @@ export function composeInvestmentLabAllAccounts(input: Readonly<{
     scenarios,
   });
 
-  if (observed.status !== "ready") {
+  if (primary.scenarios.actual.status !== "ready") {
     return Object.freeze({
-      model: blockInvestmentLabPooledModel(
-        input.pooledModel,
-        observed.blockers,
-      ),
+      model: primary.model,
       anchorBasketScenario:
         anchor.status === "ready"
           ? anchor.value
@@ -191,28 +246,9 @@ export function composeInvestmentLabAllAccounts(input: Readonly<{
     });
   }
 
-  const mainReady = main.status === "ready";
-  const mainRows = main.status === "ready" ? main.value : ([] as const);
-  const mainReturnEstimate = mainReady
-    ? composeInvestmentLabMainReturnEstimate(
-        input.pooledModel,
-        input.namedModels,
-        actualReturn,
-      )
-    : null;
-  const mainBlockers =
-    main.status === "ready" ? ([] as const) : main.blockers;
-
   return Object.freeze({
     model: Object.freeze({
-      ...input.pooledModel,
-      status: mainReady ? ("ready" as const) : ("blocked" as const),
-      observedPath: observed.value,
-      summary: mainReady
-        ? summarizeInvestmentLabCompositionRows(mainRows)
-        : null,
-      returnEstimate: mainReturnEstimate,
-      rows: mainRows,
+      ...primary.model,
       vooComparison:
         voo.status === "ready"
           ? voo.value
@@ -247,22 +283,6 @@ export function composeInvestmentLabAllAccounts(input: Readonly<{
         voo.status === "ready"
           ? input.pooledModel.contributionExperimentScenarios
           : Object.freeze([]),
-      coverage: composeInvestmentLabMainCoverage(
-        input.pooledModel,
-        input.namedModels,
-        mainRows,
-        observed.value.rows.length,
-      ),
-      blockers: mainReady
-        ? ([] as const)
-        : (Object.freeze([
-            ...new Set([
-              ...input.pooledModel.blockers,
-              mainBlockers.includes("named_account_model_unavailable")
-                ? "account_composition_incomplete"
-                : "account_composition_mismatch",
-            ]),
-          ]) as InvestmentLabCounterfactualReadModel["blockers"]),
     }),
     anchorBasketScenario:
       anchor.status === "ready"

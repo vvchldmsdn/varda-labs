@@ -15,6 +15,7 @@ import {
 } from "@/db/schema";
 import {
   loadInvestmentLabCounterfactualReadModel,
+  loadInvestmentLabKodexComparison,
   type InvestmentLabCounterfactualReadRepository,
 } from "@/lib/investment-lab-counterfactual-read-loader";
 import type { InvestmentLabPeriodRequest } from "@/lib/investment-lab-period-selection";
@@ -741,6 +742,33 @@ export async function getReadOnlyTenantInvestmentLabCounterfactualForScope({
     requestedAnchorDate,
     evidence.engineAccount,
   );
+  return withScopeComparison(result, evidence, scope);
+}
+
+export async function getReadOnlyTenantInvestmentLabKodexForScope({
+  evidencePromise,
+  request,
+  scope,
+  tenantContext,
+}: {
+  evidencePromise: Promise<InvestmentLabAnalysisScopeEvidence>;
+  request?: InvestmentLabPeriodRequest;
+  scope: PortfolioAnalysisScope;
+  tenantContext: TenantContext;
+}) {
+  const evidence = await evidencePromise;
+  const result = await loadInvestmentLabKodexComparison(
+    createTenantInvestmentLabScopeRepository(tenantContext, evidence),
+    request,
+    evidence.engineAccount,
+  );
+  return withScopeComparison(result, evidence, scope);
+}
+
+function withScopeComparison<T extends Pick<
+  Awaited<ReturnType<typeof loadInvestmentLabCounterfactualReadModel>>,
+  "period" | "defaultContext" | "fountScopeAdjustment"
+>>(result: T, evidence: InvestmentLabAnalysisScopeEvidence, scope: PortfolioAnalysisScope) {
   const fountScopeAdjustment =
     evidence.fountAdjustment.status === "applied"
       ? Object.freeze({
@@ -810,6 +838,8 @@ export async function readResearchRevision({scope,tenantContext}:{
   const {runTenantReadTransaction}=await import("@/db/tenant-transaction-context");
   const [rows]=await runTenantReadTransaction(tenantContext.ownerUserId, tx=>[tx.query(`
     select a.id,a.native_state->>'sequence' as sequence,a.is_active,
+      (select g.updated_at from portfolio_groups g
+        where g.id=$4::uuid and g.canonical_owner_user_id=$1::uuid) as group_updated_at,
       (select max(r.marker_sequence) from native_ledger_revisions r
         where r.account_id=a.id and r.canonical_owner_user_id=a.canonical_owner_user_id) as revision,
       (select h.evidence_hash from account_history_reviews h where h.account_id=a.id and

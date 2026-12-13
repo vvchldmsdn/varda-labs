@@ -28,7 +28,11 @@ export function adaptOwnerResearch(read:SimulationResearchResult) {
 }
 export function ownerSimulationState(model:OwnerSimulationModel):Pick<SimulationRead,'state'|'message'> {
  const e=model.execution,p=model.candidate;
- if(e.status==='ready')return e.coverage.omittedWeightBps>0||p.summary.fountExcludedHoldingCount>0?{state:'partial',message:'포함 종목의 부분 연구 · 제외 보유를 포함한 전체 결과가 아닙니다'}:{state:'ready',message:'현재 보유 연구 · KRW 기준 가격 수익 · 미래 예측 아님'};
+ if(e.status==='ready'){
+  const partial=e.coverage.omittedWeightBps>0 || p.summary.fountExcludedHoldingCount>0 ||
+   p.summary.fountExcludedValuationGapCount>0 || e.instruments?.some(row=>row.currentValueKrw>0 && row.executionRole!=='modeled');
+  return partial?{state:'partial',message:'포함 종목의 부분 연구 · 제외 보유를 포함한 전체 결과가 아닙니다'}:{state:'ready',message:'현재 보유 연구 · KRW 기준 가격 수익 · 미래 예측 아님'};
+ }
  if(p.blockers.includes('empty_positive_portfolio')&&!p.summary.valuationGapCount)return {state:'empty',message:'연구할 양의 현재 보유가 없습니다'};
  const issues=p.instruments.flatMap(r=>Array.isArray(r.provenance.issues)?r.provenance.issues:[]);
  if(issues.includes('private_single_tenant_scope_not_established'))return {state:'unsupported',message:'단일 활성 소유자와 요청자 일치 조건 미충족 · 권한 거절과 별개의 연구 지원 제한'};

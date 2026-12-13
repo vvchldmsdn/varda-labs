@@ -13,7 +13,9 @@ import { buildSimulationOwnerInputCandidate } from "../src/lib/shared-domain/sim
 import { buildSimulationOwnerInputPreflightModel } from "../src/lib/shared-domain/simulation-owner-input-preflight.ts";
 import { resolveSimulationResearchHorizon } from "../src/lib/shared-domain/simulation-research-horizon.ts";
 import { bootstrapPathSnapshot } from "../src/lib/simulation-path-snapshot.ts";
+import { packBootstrapSelection, projectBootstrapSelection } from "../src/lib/cairn-v2/selected-bootstrap-path.ts";
 import { packExecution, decodePath } from "../src/lib/simulation-execution-codec.ts";
+import { ownerWeights, readyOwnerMatrix } from "./support/simulation-owner-ready-matrix.mjs";
 
 const scope = {kind:"all", key:"all", label:"Synthetic"};
 const tenantContext = {ownerUserId:"test-owner"};
@@ -73,6 +75,111 @@ test("market calendar covers historic exceptions and preserves unknown boundarie
   assert.equal(simulationExpectedCloseDate("us","2025-01-10"),"2025-01-08");
   assert.equal(simulationExpectedCloseDate("korea","2023-11-21"),null);
   assert.equal(simulationExpectedCloseDate("us","2027-01-04"),null);
+});
+
+test("beta model selection keeps account and periods, rejects ambiguous requests and never substitutes another model", async()=>{
+  const requested={...args,scope:"account:demo",model:"economic",currency:"KRW",marketSteps:"90",end};
+  const historical={...requested,model:"bootstrap"};
+  assert.notEqual(contract.simulationKey(requested),contract.simulationKey(historical));
+  assert.equal(contract.simulationKey({...requested,model:undefined}),contract.simulationKey(historical));
+  const [read]=await importWithPorts(["src/lib/cairn-v2/read-service.ts"],{});
+  const query=new URL(urls.betaHref("/beta/simulation",requested),"https://example.test").search;
+  assert.equal(contract.simulationKey(read.domainQueryContext(query)),contract.simulationKey(requested));
+  assert.deepEqual(new URL(urls.originalHref("/simulation",requested),"https://example.test").searchParams.getAll("model"),["economic"]);
+  let calls=0, sessions=0;
+  const ports={...auth,session:()=>{sessions++;return auth.session();},
+    research:()=>{calls++;throw Error("unexpected bootstrap");}, economic:()=>{calls++;throw Error("unexpected economic");}};
+  for(const model of ["","unknown",["bootstrap","economic"],["economic","economic"]])
+    assert.equal((await service.readBetaSimulation({...args,model},ports)).state,"invalid");
+  assert.equal(sessions,0);
+  const unsupported=await service.readBetaSimulation({...args,model:"economic"},ports);
+  assert.equal(unsupported.economicBlocker,"economic_market_period");
+  assert.equal(unsupported.context.marketSteps,args.marketSteps);
+  const usd=await service.readBetaSimulation({...args,marketSteps:"90",model:"economic",currency:"USD"},ports);
+  assert.equal(usd.economicBlocker,"usd_economic_policy_unvalidated");
+  assert.equal(usd.context.currency,"USD");
+  const denied=await service.readBetaSimulation(requested,{...ports,scopes:async()=>({state:"ready",catalog:{scopes:[scope]},resolution:{state:"denied"}})});
+  assert.equal(denied.state,"unauthorized");
+  assert.equal(calls,0);
+});
+
+test("beta economic paths use admitted owner inputs once, no storage on preview, and discard stale or missing evidence", async()=>{
+  const matrix=readyOwnerMatrix(), weights=ownerWeights([5000,2500,2500]);
+  const cutoff=matrix.requestedServiceDates.at(-1);
+  const params={...args,model:"economic",marketSteps:"90",end:cutoff};
+  const factorRows=matrix.requestedServiceDates.flatMap((date,i)=>[
+    ["usdkrw",1300+Math.sin(i/5)*6],["us_10y_yield",4+Math.sin(i/7)*0.08],["us_10y2y_curve",0.2+Math.cos(i/9)*0.04],
+  ].map(([factorKey,value])=>({factorKey,value,factorDate:date,periodEndDate:date,releaseDate:date})));
+  let duringStorage=false,reads=0,writes=0,bootstrap=0,revision=0,changed=false,missing=false,allowed=true;
+  const [economic]=await importWithPorts(["src/lib/cairn-v2/server-economic-simulation.ts"],{
+    "@/db/queries/currency-tracked-portfolio":{getTrackedCurrencyEvidence:()=>{throw Error("unexpected native lookup");}},
+    "@/db/queries/native-portfolio-ledger":{requiresNativePortfolioSurface:async()=>false},
+    "@/db/queries/investment-lab":{readResearchRevision:async()=>changed?++revision:revision},
+    "@/lib/cairn-v2/simulation-shared-research":{readSimulationPersonalHistory:async()=>null,readSimulationMarketResearch:async (options,flags)=>{
+      reads++;assert.equal(options.tenantContext,tenantContext);assert.equal(options.scope,scope);
+      assert.equal(flags.economicBaseline,true);assert.equal(options.endServiceDate,cutoff);
+      return {inputPreflight:{summary:{fountExcludedHoldingCount:0,fountExcludedValuationGapCount:0}},
+        execution:{account:"all",status:"ready",instruments:weights,coverage:{modeledCurrentValuePct:100,omittedWeightBps:0}},
+        parametricFactorInput:{matrix,weights,horizon:options.periods.horizon}};
+    }},
+    "@/db/queries/simulation-regime-evidence":{loadSimulationFactorRows:async date=>{assert.equal(date,cutoff);return missing?[]:factorRows;}},
+    "@/lib/simulation-execution-availability":{sharedExecutionOwnerEnabled:()=>allowed},
+    "@/lib/server/simulation-path-details":{registerTenantSimulationPath:async(tenant,snapshot)=>{
+      writes++;if(duringStorage)revision++;assert.equal(tenant,tenantContext);assert.equal(snapshot.model,"economic");
+      assert.equal(snapshot.horizon,63);assert.equal(snapshot.currency,"KRW");return {handle:{model:"economic"}};
+    }},
+  });
+  const run=(preview=false)=>service.readBetaSimulation({...params,run:preview?undefined:"1"},{
+    ...auth,research:()=>{bootstrap++;throw Error("unexpected bootstrap");},
+    economic:options=>economic.readBetaEconomicSimulation(options,preview),
+  },preview);
+  const first=await run(true);
+  assert.equal(first.state,"ready");assert.equal(first.model,null);assert.equal(reads,1);assert.equal(writes,0);
+  assert.equal(first.economic.result.source.stateAsOfServiceDate,cutoff);
+  assert.equal(first.economic.result.displayPaths.pathCount,1000);
+  assert.equal(Object.hasOwn(first.economic.result,"prepared"),false);
+  const saved=await run();assert.equal(saved.economic.pathDetail.model,"economic");assert.equal(writes,1);
+  duringStorage=true;
+  const crossed=await run();assert.equal(writes,2);assert.equal(crossed.economic,undefined);assert.match(crossed.message,/원장이 변경/);
+  duringStorage=false;allowed=false;
+  assert.equal((await run()).economic.pathDetailNotice,"disabled");
+  allowed=true;missing=true;
+  const unavailable=await run();
+  assert.equal(unavailable.state,"unavailable");assert.equal(unavailable.model,null);
+  assert.equal(unavailable.economic.result.reason,"current_factor_state_missing");
+  changed=true;
+  const stale=await run();assert.equal(stale.economic,undefined);assert.match(stale.message,/원장이 변경/);
+  assert.equal(bootstrap,0);assert.equal(writes,2);
+});
+
+test("beta model controls switch either way without replaying a run or showing the previous chart", async()=>{
+  const previous={...args,currency:"KRW",marketSteps:"90",end,model:"bootstrap"};
+  let context=previous;
+  const [{BetaSimulation}]=await importUiWithPorts(["src/components/cairn-v2/beta-simulation.tsx"],{
+    react:{useLayoutEffect(){},useState:value=>[value,()=>{}],useTransition:()=>[false,fn=>fn()],
+      useSyncExternalStore:(_sub,_read,server)=>server(),useMemo:fn=>fn()},
+    "next/navigation":{useRouter:()=>({}),usePathname:()=>"/beta/simulation",useSearchParams:()=>new URLSearchParams(context)},
+    "next/link":{default:()=>null,useLinkStatus:()=>({pending:false})},
+    "@/components/i18n/locale-provider":{useI18n:()=>({t:ko=>ko})},
+    "@/components/cairn-v2/beta-provider":{useBetaExistingCrudAvailable:()=>false,useBetaReadFreshness:()=>null,useBetaPreferences:()=>({})},
+    "@/components/cairn-v2/beta-shell":{BetaShell:()=>null},
+    "@/components/cairn-v2/use-beta-context":{useBetaContext:()=>[context,next=>{context=next;}]},
+    "@/components/cairn-v2/use-v38-mobile":{useV38Mobile:()=>true},
+    "@/components/holding-analysis-recovery":{HoldingAnalysisRecovery:()=>null},
+    "@/components/recovery/recovery-notice":{RecoveryNotice:()=>null},
+    "@/components/cairn-v2/simulation-result-detail":{default:()=>null},
+  });
+  const nodes=value=>Array.isArray(value)?value.flatMap(nodes):value?.props?[value,...nodes(value.props.children)]:[];
+  const screen=()=>nodes(BetaSimulation({read:{context:previous,scopes:[],state:"ready",resultIdentity:"old",model:{execution:{status:"ready"}}}}));
+  const button=label=>screen().find(node=>node.type==="button"&&node.props.children===label).props;
+  assert.equal(button("과거 수익률 경로")["aria-pressed"],true);
+  button("경제지표 경로").onClick();
+  assert.deepEqual(context,{...previous,model:"economic",run:undefined});
+  assert.equal(button("경제지표 경로")["aria-pressed"],true);
+  assert.ok(screen().some(node=>node.props["data-simulation-state"]==="loading"));
+  assert.ok(!screen().some(node=>node.props["data-result-identity"]==="old"));
+  button("과거 수익률 경로").onClick();
+  assert.deepEqual(context,{...previous,run:undefined});
 });
 
 test("PGlite adjusted history, independent user records, exact engine rows and retained path evidence agree",async()=>{
@@ -144,6 +251,8 @@ test("PGlite adjusted history, independent user records, exact engine rows and r
     const packed=packExecution("owner",makeSnapshot({}));
     assert.notEqual(packed.binding,packExecution("owner",makeSnapshot({revision:"rev-2"})).binding);
     const detail=decodePath({...packed,executionId:packed.id},0,packed.common,packed.chunks[0]);
+    const selection=packBootstrapSelection(captured.execution,captured.preparedPaths,evidence);
+    assert.deepEqual(projectBootstrapSelection(selection,packed.id,0,captured.execution.displayPaths.values.slice(0,127)),detail);
     assert.deepEqual(detail.marketPeriod,{from:dates.at(-253),to:end,steps:252});
     assert.deepEqual(detail.runEvidence,evidence);
     assert.equal(detail.seed,second.model.execution.assumptions.seed);
@@ -151,6 +260,10 @@ test("PGlite adjusted history, independent user records, exact engine rows and r
     assert.equal(detail.draws.length,126);
     assert.ok(detail.draws.every(draw=>draw.from>=detail.marketPeriod.from && draw.to<=end));
     const longer=await service.readBetaSimulation({...args,marketSteps:"504",end},ports);
+    const longSelection=packBootstrapSelection(captured.execution,captured.preparedPaths,{...evidence,marketSteps:504,horizon:63});
+    const lastPath=projectBootstrapSelection(longSelection,"long",999,captured.execution.displayPaths.values.slice(-64));
+    assert.equal(lastPath.marketPeriod.steps,504);
+    assert.equal(lastPath.draws.length,63);
     assert.equal(longer.model.execution.source.returnStepCount,504);
     assert.equal(longer.model.execution.source.firstServiceDate,dates.at(-505));
     assert.notEqual(longer.model.execution.source.inputMatrixHash,first.model.execution.source.inputMatrixHash);
@@ -177,4 +290,39 @@ test("PGlite adjusted history, independent user records, exact engine rows and r
     const markup=renderToStaticMarkup(createElement(ui.SimulationPeriodSummary,{read:partial}));
     for(const text of ["AAA","9,000,000","—","확정 조정 종가 부족","해당 날짜의 원·달러 환율 부족","252개 요청","63단계 요청","경로 미생성"]) assert.ok(markup.includes(text),text);
   } finally {await pg.close();}
+});
+
+test("the page transports all 1,000 paths losslessly and keeps exceptional values on the original transport",async()=>{
+  const {packSimulationChart,unpackSimulationChart}=await import("../src/lib/cairn-v2/simulation-chart-transfer.ts");
+  const values=Array.from({length:127000},(_,i)=>Number((100+12*Math.sin(i/37)).toPrecision(7)));
+  const displayPaths={pathCount:1000,horizon:126,values};
+  for(const read of [{model:{execution:{displayPaths}}},{economic:{result:{displayPaths}}}]){
+    const payload=packSimulationChart(read);
+    assert.equal(payload.chart.byteLength,508000);
+    assert.ok(payload.chart.byteLength < JSON.stringify(values).length/2);
+    assert.deepEqual(unpackSimulationChart(payload.read,payload.chart),read);
+    assert.equal(values.length,127000);
+  }
+  for(const value of [0.0000001,-3,10000,1.23456789]){
+    const read={model:{execution:{displayPaths:{values:[value]}}}};
+    assert.equal(packSimulationChart(read).read,read);
+    assert.equal(packSimulationChart(read).chart,undefined);
+  }
+});
+
+test("home navigation avoids a redundant redirect, preserves invalid/duplicate input and keeps model selection on simulation only",async()=>{
+  const [{betaHref},{defaultHomeContributionHref},{resolveFrontendChoice}]=await importWithPorts([
+    "src/lib/cairn-v2/navigation.ts","src/lib/cairn-v2/home-read.ts","src/lib/cairn-v2/frontend-choice.ts"],{});
+  const context={mode:"domain",scope:"all",currency:"USD",fixture:"standard",model:"economic"};
+  const home=ctx=>new URL(betaHref("/beta",ctx),"https://example.test").searchParams;
+  assert.equal(defaultHomeContributionHref(Object.fromEntries(home(context))),null);
+  assert.equal(home(context).get("cashAmountKrw"),"1000000");
+  assert.deepEqual(home({...context,cashAmountKrw:["", "broken"]}).getAll("cashAmountKrw"),["","broken"]);
+  assert.equal(home(context).has("model"),false);
+  const choice=ctx=>resolveFrontendChoice({feature:"simulation",current:"beta",context:ctx,admittedScopeKeys:["all"]});
+  const original=new URL(choice({...context,model:"bootstrap"}).originalHref,"https://example.test");
+  assert.equal(original.searchParams.get("model"),"bootstrap");
+  assert.equal(original.searchParams.get("currency"),"USD");
+  assert.equal(choice({...context,marketSteps:"504"}).originalHref,null);
+  assert.equal(choice({...context,model:["bootstrap","economic"]}).originalHref,null);
 });

@@ -7,10 +7,11 @@ import { RecoveryNotice } from '@/components/recovery/recovery-notice';
 import { useI18n } from '@/components/i18n/locale-provider';
 import { Button as CairnButton, Field as CairnField, Form as CairnForm, Input as CairnInput, Status as CairnStatus } from "@/components/cairn-ui";
 
-import Link from 'next/link';
+import {BetaNavigationLink as Link} from './beta-navigation-link';
+import {useResearchNavigation} from './use-research-navigation';
 import { ActionGroup, ActionContent } from '@/components/cairn-ui';
-import { betaHref, betaReadHref } from '@/lib/cairn-v2/navigation';
-import {useLayoutEffect,useTransition} from 'react';
+import { betaReadHref } from '@/lib/cairn-v2/navigation';
+import {useLayoutEffect,useRef,useState,useTransition,type ReactNode} from 'react';
 import {useRouter,useSearchParams} from 'next/navigation';
 import {BetaShell} from './beta-shell';
 import {MobileResearchTabs} from './mobile-research-tabs';
@@ -29,10 +30,11 @@ export function BetaLab({read}:{read:LabRead}){
  const mobile=useV38Mobile();
  const router=useRouter(),search=useSearchParams(),freshness=useBetaReadFreshness(),p=labParams(new URLSearchParams(search.toString())),context=labContext(p),key=labKey(p);
  const [pending,startTransition]=useTransition();
+ const researchNav=useResearchNavigation(context);
  const initial:LabPeriodDraft={version:1,scope:context.scope,currency:context.currency,baseStart:typeof p.start==='string'?p.start:'',baseEnd:typeof p.end==='string'?p.end:'',start:typeof p.start==='string'?p.start:'',end:typeof p.end==='string'?p.end:''};
  const [values,setDraft,draftNotPreserved]=useNavigationDraft({initial,path:'/beta/investment-lab',scope:context.scope,read:query=>readLabPeriodDraft(query.getAll('_labDraft'),initial),write:value=>({_labDraft:JSON.stringify(value)})});
  const observed=freshness?.observed,epoch=freshness?.epoch;
- useLayoutEffect(()=>{observed?.(read.readReceipt,read.readEpoch)},[observed,epoch,read.readReceipt,read.readEpoch]);
+ useLayoutEffect(()=>{observed?.(read.readReceipt,read.readEpoch,read.displayBinding)},[observed,epoch,read.readReceipt,read.readEpoch,read.displayBinding]);
  const dirty=values.start!==(typeof p.start==='string'?p.start:'')||values.end!==(typeof p.end==='string'?p.end:'');
  const visible=labVisible(read,key,pending,!!freshness?.store.blocked(read.readReceipt,read.readEpoch))?read:blankLab(p,'loading','현재 사용자·범위·기간을 확인하는 중');
  const model=visible.model,c=model?.comparison,ready=!!model&&['full','current_writer','selected'].includes(model.period.status)&&c?.status==='ready';
@@ -108,7 +110,7 @@ export function BetaLab({read}:{read:LabRead}){
    {!!model.tradeEvidence?.valued.reported_execution_krw && <p className={styles.note}>거래 {model.tradeEvidence.valued.reported_execution_krw}건은 기록된 원화 체결가 기준입니다.</p>}
    <p className={styles.note}>가격 기준 {c?.scenario.priceBasis==='kis_raw_close'?'KIS 원종가 · 총수익 아님':c?.scenario.priceBasis==='provider_adjusted_close'?'제공자 조정종가 · 배당·비용 별도 미관측':'근거 없음'} · 현금 제외 투자경로 · 수수료·세금·주문 실행 가능성 미평가.</p>
    {!!c&&(c.coverage.pendingAtEndRows>0||c.coverage.delayedExecutionRows>0)&&<p className={styles.caution}>지연 실행 {c.coverage.delayedExecutionRows}건 · 기간 말 보류 {c.coverage.pendingAtEndRows}건 · 비교일과 가격 관측일은 근거 표에서 구분합니다.</p>}
-   <details className={styles.evidence}><summary>관측·가격·자금 근거</summary>
+   <LabDetails className={styles.evidence} summary="관측·가격·자금 근거">{() => <>
     {ready && c?.returns?.blockers.some(reason => reason === 'cash_evidence_unavailable') &&
       <LabCashNote />}
     {!!model.tradeEvidence?.valued.recorded_krw && <p>원화 거래금액이 기록된 매매 {model.tradeEvidence.valued.recorded_krw}건</p>}
@@ -116,10 +118,12 @@ export function BetaLab({read}:{read:LabRead}){
     <p>관측 상태 {model.observedHistory.status} · {model.tradeEvidence?.blocked.length?'비교 상태':'원본 비교 상태'} {c?.status} · 기간 상태 {model.period.status} · 제외 조정 {model.fount.status}</p>
     <div className={styles.tableScroll} tabIndex={0} role="region" aria-label="비교일별 근거 표"><table><thead><tr><th>비교일</th><th>가격 관측일</th><th>실제 KRW</th><th>가상 KRW</th><th>차액 KRW</th><th>가격 유지 일수</th><th>체결 대기</th></tr></thead><tbody>{(ready?c?.rows:[])?.map(r=><tr key={r.serviceDate}><td>{r.serviceDate}</td><td>{r.valuationPriceDate}</td><td>{labNumber(r.actualMarketValueKrw)}</td><td>{labNumber(r.scenarioMarketValueKrw)}</td><td>{labNumber(r.differenceKrw)}</td><td>{r.valuationCarryDays}</td><td>{r.hasPendingExecution?'있음':'없음'}</td></tr>)}</tbody></table></div>
     <p>수익률은 차액과 다릅니다. 원본 추정 수익률 상태 {c?.returns?.status??'근거 없음'} · 계산 단위 비율(1 = 100%): 실제 {labNumber(ready?c?.returns?.actualReturn:null)}, 가상 {labNumber(ready?c?.returns?.scenarioReturn:null)}.</p>
-    <details><summary>{model.tradeEvidence?.blocked.length?'상태·출처 상세':'원본 상태·출처 상세'}</summary><pre>{JSON.stringify({scopeEvidence:model.scopeEvidence,period:model.period,scenario:c?.scenario,coverage:c?.coverage,source:c?.sourceAuthority,blockers:c?.blockers,observed:model.observedHistory,funding:model.funding,fount:model.fount,returns:c?.returns},null,2)}</pre></details>
-   </details></ResearchDisclosure>
+    <LabDetails summary={model.tradeEvidence?.blocked.length?'상태·출처 상세':'원본 상태·출처 상세'}>{() =>
+     <pre>{JSON.stringify({scopeEvidence:model.scopeEvidence,period:model.period,scenario:c?.scenario,coverage:c?.coverage,source:c?.sourceAuthority,blockers:c?.blockers,observed:model.observedHistory,funding:model.funding,fount:model.fount,returns:c?.returns},null,2)}</pre>}
+    </LabDetails>
+   </>}</LabDetails></ResearchDisclosure>
   </>}
-  <ActionGroup label="다른 관점으로 살펴보기"><Link prefetch={false} href={betaReadHref(betaHref("/beta/simulation",context),freshness?.store.pendingEpoch())}><ActionContent title="여러 시장 경로도 살펴볼까요?" description="현재 구성의 가상 시뮬레이션" /></Link></ActionGroup>
+  <ActionGroup label="다른 관점으로 살펴보기"><Link prefetch={false} href={betaReadHref(researchNav.future,freshness?.store.pendingEpoch())} onClick={researchNav.rememberInputs}><ActionContent title="여러 시장 경로도 살펴볼까요?" description="현재 구성의 가상 시뮬레이션" /></Link></ActionGroup>
  </ResearchDock></section></BetaShell>;
 }
 
@@ -192,19 +196,35 @@ function tradeReasonLabel(reason: NonNullable<LabModel['tradeEvidence']>['blocke
  return labels[reason];
 }
 
+// Keep an opened table mounted so closing and reopening retains row disclosure
+// and scroll state. Always render from the current read, never a saved element.
+function LabDetails({className,summary,children}:{
+ className?:string;summary:ReactNode;children:()=>ReactNode;
+}) {
+ const details=useRef<HTMLDetailsElement>(null);
+ const [visited,setVisited]=useState(false);
+ useLayoutEffect(()=>{
+   // The native summary can be opened before hydration.
+   if(details.current?.open) setVisited(true);
+ },[]);
+ return <details ref={details} className={className} onToggle={event=>{
+   if(event.currentTarget.open) setVisited(true);
+ }}>
+   <summary>{summary}</summary>
+   {visited && children()}
+ </details>;
+}
+
 function PersonalHistoryPanel({history,comparison,returns}:{
  history:import("@/lib/investment-lab-personal-history").PersonalHistory;comparison?:string;returns?:string;
 }) {
  const points=history.points.filter(p=>p.components.length);
- const performance=points.filter(p=>p.components.some(c=>c.returnPct!==null));
- const daily=points.filter(p=>p.components.some(c=>c.dailyReturnPct!==null));
  const span=(items:typeof points)=>items.length ? [items[0].date,items.at(-1)!.date].join(" ~ ")+" · "+items.length+"일" : "근거 없음";
- return <details className={styles.period}>
-   <summary>저장된 평가 기록 · {points.length}일</summary>
+ return <LabDetails className={styles.period} summary={<>저장된 평가 기록 · {points.length}일</>}>{() => <>
    <p>현금 제외 · 원화 · 오전 7시 마감일 기준</p>
    <p>계좌별 평가액 {span(points)}</p>
-   <p>저장 누적 수익률 {span(performance)}</p>
-   <p>저장 일간 수익률 {span(daily)}</p>
+   <p>저장 누적 수익률 {span(points.filter(p=>p.components.some(c=>c.returnPct!==null)))}</p>
+   <p>저장 일간 수익률 {span(points.filter(p=>p.components.some(c=>c.dailyReturnPct!==null)))}</p>
    <p>수익률 재계산 {returns ?? "거래·평가 근거 확인 필요"}</p>
    <p>전략 비교 {comparison ?? "비교 근거 부족"}</p>
    {history.excludedDays>0 && <p>전체 합계 보류 {history.excludedDays}일 · {history.reasons.join(" / ")}</p>}
@@ -221,5 +241,5 @@ function PersonalHistoryPanel({history,comparison,returns}:{
         </details>)}</td>
        </tr>)}</tbody></table>
    </div>
- </details>;
+ </>}</LabDetails>;
 }

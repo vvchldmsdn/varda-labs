@@ -53,8 +53,9 @@ function FixedValuationSummary({ fixed }: { fixed: NonNullable<SimulationFixedVa
 }
 
 /** One result composition for the home dialog and the dedicated research page. */
-export default function SimulationResultDetail({ read, context, fixed, heading = true, dirty = false }: {
+export default function SimulationResultDetail({ read, context, fixed, heading = true, dirty = false, inspectPathAction }: {
   read: SimulationRead; context: BetaContext; fixed: SimulationFixedValuation; heading?: boolean; dirty?: boolean;
+  inspectPathAction?: import("@/lib/simulation-path-detail").InspectSimulationPath;
 }) {
   const mobile = useV38Mobile();
   const { t } = useI18n();
@@ -80,7 +81,8 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
     ...context, currency: "KRW",
     ...(execution.source?.lastServiceDate ? { end: execution.source.lastServiceDate } : {}),
     horizon: String(chart.assumptions.horizon),
-  }) + "&model=bootstrap";
+    model: "bootstrap",
+  });
 
   const sourceInformation = <>
     {model.priceFrontier&&<Status role="note" className={styles.priceEvidence} data-price-frontier={model.priceFrontier.status}>
@@ -121,6 +123,9 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
 
     <section className={styles.chartSection} aria-label={fixed ? t("변동 종목 경로", "Variable holdings paths") : "전체 계산 경로"}>
       <SimulationFanExplorer key={read.resultIdentity} execution={chart} large initialMode={compact ? "band" : "paths"}
+        inspectPathAction={inspectPathAction} receipt={read.readReceipt}
+        modeledCurrentValueKrw={execution.coverage.modeledCurrentValueKrw}
+        fixedHolding={fixed ? { label: instrumentLabel(fixed.instrument), valueKrw: fixed.fixedKrw } : undefined}
         mobileReading={compact} pathDetail={model.pathDetail} pathDetailNotice={model.pathDetailNotice} />
     </section>
 
@@ -177,6 +182,7 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
         </table>
       </div>
       {model.candidate.summary.fountExcludedHoldingCount > 0 && <p>FOUNT 보유 {model.candidate.summary.fountExcludedHoldingCount}개는 연구 정책상 제외했습니다.</p>}
+      {model.candidate.summary.fountExcludedValuationGapCount > 0 && <p>평가 근거가 부족한 FOUNT 보유 {model.candidate.summary.fountExcludedValuationGapCount}개는 제외했습니다.</p>}
     </details>
 
     <details className={styles.disclosure}>
@@ -186,7 +192,7 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
           <dd>{t("선택한 기준일은 수익률 관측에만 적용합니다. 각 경로의 시작과 종료에 현재 수동 평가액을 같은 금액으로 더하고, 합산 시작액 기준으로 수익률을 계산합니다.",
             "The selected date applies only to return observations. Each path starts and ends with the same manual valuation added. Returns use the combined starting value.")}</dd></div>}
         <div><dt>{t("모형 버전", "Model version")}</dt><dd>{execution.policy?.modelVersion} · seed {chart.assumptions.seed}</dd><dd>{execution.source?.calendarVersion}</dd></div>
-        <div><dt>경로 계산</dt><dd>과거 수익률을 평균 {chart.assumptions.expectedBlockLength}단계 블록으로 재표본 추출</dd><dd>초기 비중 유지 · 중간 리밸런싱 없음</dd></div>
+        <div><dt>경로 계산</dt><dd>과거 수익률을 평균 {chart.assumptions.expectedBlockLength}단계 블록으로 재표본 추출</dd><dd>초기 비중으로 시작 · 중간 리밸런싱 없음</dd></div>
         <div><dt>분포 읽기</dt><dd>P50은 시점별 중앙값이며 특정 경로 하나가 아닙니다. P10–P90는 모형 안의 80% 구간입니다.</dd></div>
         <div><dt>계산 범위</dt><dd>{model.candidate.historicalPriceBasis === 'provider_adjusted_close' ? 'KRW 기준 제공사 조정 종가와 날짜별 환율을 사용합니다. 배당 재투자 총수익, 비용·세금은 보장하지 않습니다.' : 'KRW 기준 원가격 수익률입니다. 배당·분할 조정 총수익, 비용·세금은 반영하지 않았습니다.'}</dd></div>
       </dl>

@@ -8,6 +8,6 @@ export default async function PortfolioResearchPage({ searchParams }: {
 }) {
   await requireBetaFixtureAccess();
   const params = await prepareBetaPageParams(await searchParams, "/beta/investment-lab/portfolio");
-  const read = params.mode !== undefined ? await getBetaDomainRead(params, { includeCurrentValue: true, historyWindow: "recent" }) : undefined;
+  const read = params.mode !== undefined ? await getBetaDomainRead(params, { allocationOnly: true, includeCurrentValue: true, historyWindow: "recent" }) : undefined;
   return <MobilePortfolioResearch initialContext={read?.context ?? normalizeBetaContext(params)} read={read} />;
 }

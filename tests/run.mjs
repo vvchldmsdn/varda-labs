@@ -159,6 +159,7 @@ import "./investment-lab-native-events.test.mjs";
 import "./beta-lab-trade-period.test.mjs";
 import "./simulation-fixed-valuation.test.mjs";
 import "./simulation-periods.test.mjs";
+import "./holding-analysis-recovery-freshness.test.mjs";
 import "./investment-lab-personal-history.test.mjs";
 import "./investment-lab-reviewed-comparison.test.mjs";
 import "./investment-lab-cutoff.test.mjs";

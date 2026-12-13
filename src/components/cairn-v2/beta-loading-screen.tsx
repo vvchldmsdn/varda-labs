@@ -13,6 +13,9 @@ const rowKeys = ["first", "second", "third"] as const;
 export function BetaLoadingScreen({ checkingAccess = false }: { checkingAccess?: boolean }) {
   const pathname = usePathname();
   const home = !pathname || pathname === "/beta";
+  const research = pathname === "/beta/simulation" ? "future"
+    : pathname === "/beta/investment-lab" ? "past"
+    : pathname === "/beta/investment-lab/portfolio" ? "allocation" : null;
   const list = /^\/beta\/(history|portfolio\/(?!structure))/.test(pathname ?? "");
 
   return <div
@@ -22,10 +25,23 @@ export function BetaLoadingScreen({ checkingAccess = false }: { checkingAccess?:
     data-checking-access={checkingAccess || undefined}
     data-loading-layout={home ? "home" : list ? "list" : "chart"}
   >
+    <div className={styles.progress} aria-hidden="true" />
     <div className={styles.content}>
       <div className={styles.brand}><BrandLogo /></div>
+      {research && !checkingAccess && <div className={styles.research} aria-hidden="true">
+        <strong><T ko="투자 랩" en="Investment lab" /></strong>
+        <div>
+          <span data-active={research === "allocation"}><T ko="포트 분석" en="Portfolio" /></span>
+          <span data-active={research === "past"}><T ko="과거 비교" en="Past comparison" /></span>
+          <span data-active={research === "future"}><T ko="미래 경로" en="Future paths" /></span>
+        </div>
+      </div>}
       <p className={styles.status} role="status">{checkingAccess
         ? <T ko="접속을 확인하고 있어요" en="Checking your session" />
+        : home ? <T ko="홈을 불러오고 있어요" en="Loading home" />
+        : research === "allocation" ? <T ko="보유 비중을 확인하고 있어요" en="Loading holdings" />
+        : research === "past" ? <T ko="과거 기록을 불러오고 있어요" en="Loading history" />
+        : research === "future" ? <T ko="미래 경로를 준비하고 있어요" en="Preparing simulation" />
         : <T ko="화면을 불러오고 있어요" en="Loading your screen" />}</p>
       <div className={styles.skeleton} aria-busy="true">
         <div className={styles.intro} aria-hidden="true"><i /><i /><i /></div>

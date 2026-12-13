@@ -216,6 +216,20 @@ export function buildSimulationOwnerInputCandidate(
   });
 }
 
+// Values are already projected per account. Align their decimal exponents before
+// adding duplicate instruments so account order cannot change the KRW amount.
+export function sumSimulationHoldingValues(values: readonly number[]) {
+  if (values.length === 1) return values[0];
+  const parts = values.map(value => {
+    const [mantissa, exponent = "0"] = value.toString().split("e");
+    const [whole, fraction = ""] = mantissa.split(".");
+    return { coefficient: BigInt(whole + fraction), exponent: Number(exponent) - fraction.length };
+  });
+  const exponent = parts.reduce((min, part) => Math.min(min, part.exponent), 0);
+  const total = parts.reduce((sum, part) => sum + part.coefficient * BigInt(10) ** BigInt(part.exponent - exponent), BigInt(0));
+  return Number(String(total) + "e" + exponent);
+}
+
 function aggregateOwnerHoldings(rows: readonly PortfolioStructureHoldingRow[]) {
   const byKey = new Map<
     string,
@@ -227,7 +241,7 @@ function aggregateOwnerHoldings(rows: readonly PortfolioStructureHoldingRow[]) {
       classification: PortfolioHoldingClassification;
       names: Set<string>;
       accounts: Set<string>;
-      currentValueKrw: number;
+      values: number[];
     }
   >();
   const identityGaps: OwnerIdentityGap[] = [];
@@ -251,11 +265,11 @@ function aggregateOwnerHoldings(rows: readonly PortfolioStructureHoldingRow[]) {
       ...identity,
       names: new Set<string>(),
       accounts: new Set<string>(),
-      currentValueKrw: 0,
+      values: [] as number[],
     };
     aggregate.names.add(row.name.trim() || identity.ticker);
     aggregate.accounts.add(row.account);
-    aggregate.currentValueKrw += row.currentValueKrw;
+    aggregate.values.push(row.currentValueKrw);
     byKey.set(identity.instrumentKey, aggregate);
   }
 
@@ -275,7 +289,7 @@ function aggregateOwnerHoldings(rows: readonly PortfolioStructureHoldingRow[]) {
             name: [...row.names].sort().join(" / "),
             accounts: Object.freeze([...row.accounts].sort()),
             classification: row.classification,
-            currentValueKrw: row.currentValueKrw,
+            currentValueKrw: sumSimulationHoldingValues(row.values),
           }),
         ),
     ),

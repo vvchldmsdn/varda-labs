@@ -8,6 +8,7 @@ import {
 } from "./investment-lab-counterfactual-read-model.ts";
 import {
   composeInvestmentLabAllAccounts,
+  composeInvestmentLabPrimaryAccounts,
   notApplicableInvestmentLabAccountComposition,
   type InvestmentLabAccountComposition,
 } from "./investment-lab-account-composition.ts";
@@ -56,6 +57,7 @@ import {
 } from "./portfolio-account-scope.ts";
 import {
   buildInvestmentLabAllAccountFundingPreflight,
+  primaryFundingPreflight,
   buildInvestmentLabNamedAccountFundingPreflight,
   type InvestmentLabAccountFundingPreflight,
 } from "./investment-lab-account-funding-preflight.ts";
@@ -81,28 +83,13 @@ export interface InvestmentLabCounterfactualReadRepository
   ): Promise<InvestmentLabApprovedTargetPolicyContext>;
 }
 
-export async function loadInvestmentLabCounterfactualReadModel(
+async function prepareComparison(
   repository: InvestmentLabCounterfactualReadRepository,
-  request?: InvestmentLabPeriodRequest,
+  request: InvestmentLabPeriodRequest | undefined,
+  account: PortfolioAccountScope,
+  primaryOnly: boolean,
   fixedMixSelection?: InvestmentLabFixedMixSelection,
-  requestedAnchorDate?: string | null,
-  account: PortfolioAccountScope = "all",
-): Promise<Readonly<{
-  model: InvestmentLabCounterfactualReadModel;
-  period: InvestmentLabPeriodSelection;
-  defaultContext?: NonNullable<ReturnType<typeof nativeLabDefaultWindow>>["context"] | null;
-  rollingComparison: InvestmentLabRollingComparison;
-  anchorBasketScenario: InvestmentLabAnchorBasketScenario;
-  anchorValueWeightScenario: InvestmentLabAnchorValueWeightScenario;
-  anchorCurrentWeightMonthlyScenario: InvestmentLabAnchorScheduledRebalanceScenario;
-  anchorEqualWeightMonthlyScenario: InvestmentLabAnchorScheduledRebalanceScenario;
-  approvedTargetWeightScenario: InvestmentLabApprovedTargetWeightScenario;
-  preperiodOptimizer: InvestmentLabPreperiodOptimizer;
-  fountScopeAdjustment: InvestmentLabFountRuntimeScope;
-  accountComposition: InvestmentLabAccountComposition;
-  fundingPreflight: InvestmentLabAccountFundingPreflight;
-  observedHistory: InvestmentLabObservedHistory;
-}>> {
+) {
   const [
     eventRows,
     snapshotRows,
@@ -115,9 +102,9 @@ export async function loadInvestmentLabCounterfactualReadModel(
       repository.loadEvents(),
       repository.loadSnapshots(),
       repository.loadScenarioCloses(),
-      repository.loadVooCloses(),
-      repository.loadFxRows(),
-      loadApprovedTargetPolicyContexts(repository, account),
+      primaryOnly ? [] : repository.loadVooCloses(),
+      primaryOnly ? [] : repository.loadFxRows(),
+      primaryOnly ? undefined : loadApprovedTargetPolicyContexts(repository, account),
     ]);
 
   const input = Object.freeze({
@@ -192,12 +179,106 @@ export async function loadInvestmentLabCounterfactualReadModel(
     fountScope.source,
     {
       account,
+      primaryOnly,
       saleFunding: repository.saleFunding,
       fixedMixSelection,
       fountScopeAdjustmentStatus: fountScope.scope.status,
       preperiodEvidence,
     },
   );
+  const buildNamedModels = () => Object.freeze(
+    Object.fromEntries(
+      NAMED_PORTFOLIO_ACCOUNTS.map((namedAccount) => [
+        namedAccount,
+        buildInvestmentLabCounterfactualReadModel(fountScope.source, {
+          account: namedAccount,
+          primaryOnly,
+          fixedMixSelection,
+          fountScopeAdjustmentStatus:
+            namedAccount === "irp"
+              ? fountScope.scope.status
+              : "not_applicable",
+          preperiodEvidence,
+        }),
+      ]),
+    ) as Record<NamedPortfolioAccount, InvestmentLabCounterfactualReadModel>,
+  );
+  return {
+    window, period, observedHistory, pooledModel, buildNamedModels,
+    fountScope, anchorFountScope, fxRows, targetPolicyContexts,
+  };
+}
+
+function comparisonPeriod(period: InvestmentLabPeriodSelection, model: InvestmentLabCounterfactualReadModel) {
+  let resolvedPeriod = period;
+  if (period.status === "selected") {
+    const complete =
+      model.observedPath.status === "ready" &&
+      model.observedPath.summary.startServiceDate ===
+        period.selectedStartServiceDate &&
+      model.observedPath.summary.endServiceDate === period.selectedEndServiceDate;
+    resolvedPeriod = complete
+      ? period
+      : markInvestmentLabPeriodUnavailable(period);
+  }
+  return resolvedPeriod;
+}
+
+// The beta comparison shows actual and KODEX only. Keep the same period,
+// evidence, sale checks and account reconciliation as the full research read.
+export async function loadInvestmentLabKodexComparison(
+  repository: InvestmentLabCounterfactualReadRepository,
+  request: InvestmentLabPeriodRequest | undefined,
+  account: PortfolioAccountScope,
+) {
+  const {window, period, observedHistory, pooledModel, buildNamedModels, fountScope} =
+    await prepareComparison(repository, request, account, true);
+  let model = pooledModel;
+  let fundingPreflight;
+  if (account === "all") {
+    const namedModels = buildNamedModels();
+    const primary = composeInvestmentLabPrimaryAccounts({pooledModel, namedModels});
+    model = primary.model;
+    fundingPreflight = primaryFundingPreflight({account, namedModels, scenarios: primary.scenarios});
+  } else {
+    fundingPreflight = primaryFundingPreflight({account, model});
+  }
+  return Object.freeze({
+    model,
+    period: comparisonPeriod(period, model),
+    defaultContext: window?.context ?? null,
+    observedHistory,
+    fundingPreflight,
+    fountScopeAdjustment: fountScope.scope,
+  });
+}
+
+export async function loadInvestmentLabCounterfactualReadModel(
+  repository: InvestmentLabCounterfactualReadRepository,
+  request?: InvestmentLabPeriodRequest,
+  fixedMixSelection?: InvestmentLabFixedMixSelection,
+  requestedAnchorDate?: string | null,
+  account: PortfolioAccountScope = "all",
+): Promise<Readonly<{
+  model: InvestmentLabCounterfactualReadModel;
+  period: InvestmentLabPeriodSelection;
+  defaultContext?: NonNullable<ReturnType<typeof nativeLabDefaultWindow>>["context"] | null;
+  rollingComparison: InvestmentLabRollingComparison;
+  anchorBasketScenario: InvestmentLabAnchorBasketScenario;
+  anchorValueWeightScenario: InvestmentLabAnchorValueWeightScenario;
+  anchorCurrentWeightMonthlyScenario: InvestmentLabAnchorScheduledRebalanceScenario;
+  anchorEqualWeightMonthlyScenario: InvestmentLabAnchorScheduledRebalanceScenario;
+  approvedTargetWeightScenario: InvestmentLabApprovedTargetWeightScenario;
+  preperiodOptimizer: InvestmentLabPreperiodOptimizer;
+  fountScopeAdjustment: InvestmentLabFountRuntimeScope;
+  accountComposition: InvestmentLabAccountComposition;
+  fundingPreflight: InvestmentLabAccountFundingPreflight;
+  observedHistory: InvestmentLabObservedHistory;
+}>> {
+  const {
+    window, period, observedHistory, pooledModel, buildNamedModels,
+    fountScope, anchorFountScope, fxRows, targetPolicyContexts,
+  } = await prepareComparison(repository, request, account, false, fixedMixSelection);
   const cachedAnchorRepository = cacheAnchorRepository(repository);
   let model = pooledModel;
   let accountComposition = notApplicableInvestmentLabAccountComposition();
@@ -210,22 +291,7 @@ export async function loadInvestmentLabCounterfactualReadModel(
   let fundingPreflight: InvestmentLabAccountFundingPreflight;
 
   if (account === "all") {
-    const namedModels = Object.freeze(
-      Object.fromEntries(
-        NAMED_PORTFOLIO_ACCOUNTS.map((namedAccount) => [
-          namedAccount,
-          buildInvestmentLabCounterfactualReadModel(fountScope.source, {
-            account: namedAccount,
-            fixedMixSelection,
-            fountScopeAdjustmentStatus:
-              namedAccount === "irp"
-                ? fountScope.scope.status
-                : "not_applicable",
-            preperiodEvidence,
-          }),
-        ]),
-      ) as Record<NamedPortfolioAccount, InvestmentLabCounterfactualReadModel>,
-    );
+    const namedModels = buildNamedModels();
     const [pooledAnchorScenarios, ...namedAnchorScenarioValues] =
       await Promise.all([
         loadInvestmentLabAnchorScenarios({
@@ -252,7 +318,7 @@ export async function loadInvestmentLabCounterfactualReadModel(
                 : Object.freeze({ status: "not_applicable" }),
             includePreperiodOptimizer: false,
             approvedTargetPolicyContext:
-              targetPolicyContexts[namedAccount] ?? null,
+              targetPolicyContexts?.[namedAccount] ?? null,
           }),
         ),
       ]);
@@ -356,7 +422,7 @@ export async function loadInvestmentLabCounterfactualReadModel(
       fxRows,
       requestedAnchorDate,
       fountScopeAdjustment: anchorFountScope,
-      approvedTargetPolicyContext: targetPolicyContexts[account] ?? null,
+      approvedTargetPolicyContext: targetPolicyContexts?.[account] ?? null,
     });
     anchorBasketScenario = anchorScenarios.equalWeight;
     anchorValueWeightScenario = anchorScenarios.valueWeight;
@@ -376,17 +442,6 @@ export async function loadInvestmentLabCounterfactualReadModel(
       anchorEqualWeightMonthlyScenario,
     });
   }
-  let resolvedPeriod = period;
-  if (period.status === "selected") {
-    const complete =
-      model.observedPath.status === "ready" &&
-      model.observedPath.summary.startServiceDate ===
-        period.selectedStartServiceDate &&
-      model.observedPath.summary.endServiceDate === period.selectedEndServiceDate;
-    resolvedPeriod = complete
-      ? period
-      : markInvestmentLabPeriodUnavailable(period);
-  }
   const rollingComparison = buildInvestmentLabRollingComparison({
     account,
     source: fountScope.source,
@@ -400,7 +455,7 @@ export async function loadInvestmentLabCounterfactualReadModel(
     model,
     rollingComparison,
     ...(window ? { defaultContext: window.context } : {}),
-    period: resolvedPeriod,
+    period: comparisonPeriod(period, model),
     anchorBasketScenario,
     anchorValueWeightScenario,
     anchorCurrentWeightMonthlyScenario,

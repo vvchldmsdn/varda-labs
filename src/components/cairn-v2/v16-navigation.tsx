@@ -4,7 +4,7 @@ import { Button as CairnButton } from "@/components/cairn-ui";
 import { Fragment } from "react";
 
 import { Banknote, ChartNoAxesCombined, ChevronDown, Clock3, FlaskConical, Grid2X2, Info, Landmark, Leaf, Moon, Sun, Wallet } from "lucide-react";
-import { RecoveryJourneyLink as Link } from "@/components/recovery/recovery-return";
+import { BetaNavigationLink as Link } from "./beta-navigation-link";
 import { CairnMark } from "@/components/brand-logo";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { purposeDestinations } from "@/lib/cairn-v2/navigation";

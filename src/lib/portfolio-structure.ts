@@ -4,6 +4,7 @@ import {
   sumBy,
   toNumber,
 } from "./portfolio-math.ts";
+import { Decimal } from "./money.ts";
 
 export type PortfolioStructureAccount = "all" | "brokerage" | "isa" | "irp";
 export type PortfolioStructureIdentityScope =
@@ -323,7 +324,8 @@ function buildHoldingCandidate({
   }
 
   const fractionalKrwValue = toNumber(asset.fractionalKrwValue) ?? 0;
-  const currentValueKrw = quantity * currentPrice * fx.rate + fractionalKrwValue;
+  // Project a holding once after exact multiplication, matching native KRW valuation.
+  const currentValueKrw = Decimal.from(quantity).mul(currentPrice).mul(fx.rate).add(fractionalKrwValue).toNumber();
   const rawAssetTargetPct = toNumber(asset.targetWeight);
   const groupTargetPct = toNumber(group?.targetWeight);
   const memberAllocationRatioPct = toNumber(member?.allocationRatio);

@@ -7,7 +7,7 @@ import { buildSimulationOwnerEconomicValidation } from "@/lib/simulation-owner-e
 
 // Request-scoped owner input only; neither provider calls nor global private caches.
 export async function getReadOnlyTenantSimulationOwnerEconomicResearch(options: {
-  ownerResearchPromise: Promise<ReadOnlyTenantSimulationOwnerResearchResult>;
+  ownerResearchPromise: Promise<Pick<ReadOnlyTenantSimulationOwnerResearchResult, "execution" | "parametricFactorInput">>;
   stateAsOfServiceDate: string;
   includeDisplayPaths?: boolean;
 }) {

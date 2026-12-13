@@ -131,7 +131,7 @@ it("opts in only at the beta server entrance and leaves the original page and pe
     }},
     "@/lib/auth/current-tenant-context":{resolveCurrentTenantContext:()=>{}},
     "@/db/queries/portfolio-analysis-scopes":{getReadOnlyTenantPortfolioAnalysisScopeContext:()=>{}},
-    "@/db/queries/investment-lab":{getReadOnlyTenantInvestmentLabCounterfactualForScope:()=>{}},
+    "@/db/queries/investment-lab":{getReadOnlyTenantInvestmentLabKodexForScope:()=>{}},
     "@/lib/cairn-v2/lab-service":{readBetaLab:(_p,ports)=>ports.evidence(args)},
   });
   const previous=await original.getReadOnlyTenantInvestmentLabAnalysisScopeEvidence(args);

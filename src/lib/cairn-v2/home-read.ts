@@ -1,4 +1,4 @@
-import {betaReadHref} from './navigation';
+import {betaReadHref, DEFAULT_HOME_CONTRIBUTION} from './navigation';
 import type {DomainRead} from './read-contract';
 import type { SimulationRead } from './simulation-contract';
 type Params=Record<string,string|string[]|undefined>;
@@ -8,7 +8,7 @@ export function defaultHomeContributionHref(params:Params):string|null {
  if(params.mode!=='domain'||params.cashAmountKrw!==undefined)return null;
  const query=new URLSearchParams();
  for(const [key,raw] of Object.entries(params))if(raw!==undefined)for(const value of Array.isArray(raw)?raw:[raw])query.append(key,value);
- query.set('cashAmountKrw','1000000');
+ query.set('cashAmountKrw',DEFAULT_HOME_CONTRIBUTION);
  return betaReadHref('/beta?'+query);
 }
 export async function readBetaHome(params:Params,ports:{domain:(params:Params,options:{includeHeatmap:boolean;includeCurrentValue:boolean;historyWindow:"recent"})=>Promise<DomainRead>;simulation?:(params:Params)=>Promise<SimulationRead>}){

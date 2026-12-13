@@ -186,6 +186,7 @@ export function buildInvestmentLabCounterfactualReadModel(
   input: InvestmentLabCounterfactualReadInput,
   options: Readonly<{
     account?: PortfolioAccountScope;
+    primaryOnly?: boolean;
     saleFunding?: LabSaleFunding;
     fixedMixSelection?: InvestmentLabFixedMixSelection;
     fountScopeAdjustmentStatus?: "not_applicable" | "applied" | "blocked";
@@ -243,54 +244,75 @@ export function buildInvestmentLabCounterfactualReadModel(
     );
   }
 
-  const vooEvidence = resolveInvestmentLabVooEvidence({
-    account,
-    serviceDates: actual.rows.map((row) => row.serviceDate),
-    priceRows: input.vooCloseRows,
-    snapshotRows: input.snapshotRows,
-    fxRows: input.fxRows,
-    boundaryFlows: events,
-  });
-  const vooReadiness = vooEvidence.readiness;
-  const vooComparison = buildInvestmentLabVooComparison({
-    account,
-    actualPath: actual.rows,
-    boundaryFlows: events,
-    evidence: vooEvidence,
-    snapshotRows: input.snapshotRows,
-    eventRows: flowResolution.sourceRows,
-  });
-  const vooPath = buildInvestmentLabVooPath({
-    actualPath: actual.rows,
-    evidence: vooEvidence,
-  });
-  const cashComparison = buildInvestmentLabCashComparison({
-    actualPath: actual.rows,
-    boundaryFlows: events,
-    actualReturnEstimate: observedPath.returnEstimate,
-  });
-  const vooOnlyContributionScenarios =
-    buildInvestmentLabContributionScenarioEvidence({
-      kodexRows: [],
-      kodexPriceBasis: closeEvidence.priceBasis,
-      vooComparison,
-      vooValuations: vooEvidence.valuations,
+  // Build the other studies only for the full research read, once the
+  // outcome of the KODEX path (including pending trades) is known.
+  function secondaryScenarios(
+    path?: Extract<ReturnType<typeof buildInvestmentLabCounterfactualPath>, {status: "ready"}>,
+    returnEstimate: InvestmentLabReturnEstimate | null = null,
+  ) {
+    if (options.primaryOnly) return {
+      vooReadiness: null, vooComparison: null, cashComparison: null,
+      fixedMixScenario: null, fixedMixComparison: null,
+      preperiodMinVolatility: unavailableInvestmentLabPreperiodMinVolatility(["not_requested"]),
+      contributionExperimentScenarios: [] as const,
+    };
+    const vooEvidence = resolveInvestmentLabVooEvidence({
+      account,
+      serviceDates: actual.rows.map((row) => row.serviceDate),
+      priceRows: input.vooCloseRows,
+      snapshotRows: input.snapshotRows,
+      fxRows: input.fxRows,
+      boundaryFlows: events,
     });
-  const preperiodEvidence = options.preperiodEvidence ?? input;
-  const preperiodWithoutKodexPath = buildInvestmentLabPreperiodMinVolatility({
-    observedStartServiceDate: actual.rows[0].serviceDate,
-    actualPath: actual.rows,
-    kodexPath: unavailableComponentPath(),
-    vooPath,
-    kodexReturnEvidence: null,
-    vooReturnEvidence:
-      vooComparison.status === "ready"
-        ? vooComparison.returnEstimate
+    const vooReadiness = vooEvidence.readiness;
+    const vooComparison = buildInvestmentLabVooComparison({
+      account,
+      actualPath: actual.rows,
+      boundaryFlows: events,
+      evidence: vooEvidence,
+      snapshotRows: input.snapshotRows,
+      eventRows: flowResolution.sourceRows,
+    });
+    const vooPath = buildInvestmentLabVooPath({
+      actualPath: actual.rows,
+      evidence: vooEvidence,
+    });
+    const cashComparison = buildInvestmentLabCashComparison({
+      actualPath: actual.rows,
+      boundaryFlows: events,
+      actualReturnEstimate: observedPath.returnEstimate,
+    });
+    const mix = {
+      actualPath: actual.rows,
+      kodexPath: path ?? unavailableComponentPath(),
+      vooPath,
+      kodexReturnEvidence: returnEstimate,
+      vooReturnEvidence: vooComparison.status === "ready" ? vooComparison.returnEstimate : null,
+    };
+    const preperiodEvidence = options.preperiodEvidence ?? input;
+    return {
+      vooReadiness,
+      vooComparison,
+      cashComparison,
+      fixedMixScenario: options.fixedMixSelection
+        ? buildInvestmentLabFixedMixScenario({...mix, selection: options.fixedMixSelection})
         : null,
-    kodexPriceRows: preperiodEvidence.closeRows,
-    vooPriceRows: preperiodEvidence.vooCloseRows,
-    fxRows: preperiodEvidence.fxRows,
-  });
+      fixedMixComparison: buildInvestmentLabFixedMixComparison(mix),
+      preperiodMinVolatility: buildInvestmentLabPreperiodMinVolatility({
+        ...mix,
+        observedStartServiceDate: actual.rows[0].serviceDate,
+        kodexPriceRows: preperiodEvidence.closeRows,
+        vooPriceRows: preperiodEvidence.vooCloseRows,
+        fxRows: preperiodEvidence.fxRows,
+      }),
+      contributionExperimentScenarios: buildInvestmentLabContributionScenarioEvidence({
+        kodexRows: path?.rows ?? [],
+        kodexPriceBasis: closeEvidence.priceBasis,
+        vooComparison,
+        vooValuations: vooEvidence.valuations,
+      }),
+    };
+  }
 
   if (kodexBlockers.size > 0) {
     return blockedReadModel(
@@ -299,24 +321,7 @@ export function buildInvestmentLabCounterfactualReadModel(
       sourceAuthority,
       account,
       observedPath,
-      {
-        vooReadiness,
-        vooComparison,
-        cashComparison,
-        fixedMixScenario: unavailableFixedMixScenario(
-          options.fixedMixSelection,
-          actual.rows,
-          vooEvidence,
-          vooComparison,
-        ),
-        fixedMixComparison: unavailableFixedMixComparison(
-          actual.rows,
-          vooEvidence,
-          vooComparison,
-        ),
-        preperiodMinVolatility: preperiodWithoutKodexPath,
-        contributionExperimentScenarios: vooOnlyContributionScenarios,
-      },
+      secondaryScenarios(),
     );
   }
 
@@ -354,24 +359,7 @@ export function buildInvestmentLabCounterfactualReadModel(
       sourceAuthority,
       account,
       observedPath,
-      {
-        vooReadiness,
-        vooComparison,
-        cashComparison,
-        fixedMixScenario: unavailableFixedMixScenario(
-          options.fixedMixSelection,
-          actual.rows,
-          vooEvidence,
-          vooComparison,
-        ),
-        fixedMixComparison: unavailableFixedMixComparison(
-          actual.rows,
-          vooEvidence,
-          vooComparison,
-        ),
-        preperiodMinVolatility: preperiodWithoutKodexPath,
-        contributionExperimentScenarios: vooOnlyContributionScenarios,
-      },
+      secondaryScenarios(),
     );
   }
 
@@ -391,24 +379,7 @@ export function buildInvestmentLabCounterfactualReadModel(
       sourceAuthority,
       account,
       observedPath,
-      {
-        vooReadiness,
-        vooComparison,
-        cashComparison,
-        fixedMixScenario: unavailableFixedMixScenario(
-          options.fixedMixSelection,
-          actual.rows,
-          vooEvidence,
-          vooComparison,
-        ),
-        fixedMixComparison: unavailableFixedMixComparison(
-          actual.rows,
-          vooEvidence,
-          vooComparison,
-        ),
-        preperiodMinVolatility: preperiodWithoutKodexPath,
-        contributionExperimentScenarios: vooOnlyContributionScenarios,
-      },
+      secondaryScenarios(),
     );
   }
   if (path.pendingAtEnd.flowCount > 0) {
@@ -423,24 +394,7 @@ export function buildInvestmentLabCounterfactualReadModel(
       sourceAuthority,
       account,
       observedPath,
-      {
-        vooReadiness,
-        vooComparison,
-        cashComparison,
-        fixedMixScenario: unavailableFixedMixScenario(
-          options.fixedMixSelection,
-          actual.rows,
-          vooEvidence,
-          vooComparison,
-        ),
-        fixedMixComparison: unavailableFixedMixComparison(
-          actual.rows,
-          vooEvidence,
-          vooComparison,
-        ),
-        preperiodMinVolatility: preperiodWithoutKodexPath,
-        contributionExperimentScenarios: vooOnlyContributionScenarios,
-      },
+      secondaryScenarios(),
     );
   }
 
@@ -470,51 +424,6 @@ export function buildInvestmentLabCounterfactualReadModel(
     snapshotRows: input.snapshotRows,
     eventRows: flowResolution.sourceRows,
   });
-  const fixedMixComparison = buildInvestmentLabFixedMixComparison({
-    actualPath: actual.rows,
-    kodexPath: path,
-    vooPath,
-    kodexReturnEvidence: returnEstimate,
-    vooReturnEvidence:
-      vooComparison.status === "ready"
-        ? vooComparison.returnEstimate
-        : null,
-  });
-  const fixedMixScenario = options.fixedMixSelection
-    ? buildInvestmentLabFixedMixScenario({
-        selection: options.fixedMixSelection,
-        actualPath: actual.rows,
-        kodexPath: path,
-        vooPath,
-        kodexReturnEvidence: returnEstimate,
-        vooReturnEvidence:
-          vooComparison.status === "ready"
-            ? vooComparison.returnEstimate
-            : null,
-      })
-    : null;
-  const preperiodMinVolatility = buildInvestmentLabPreperiodMinVolatility({
-    observedStartServiceDate: actual.rows[0].serviceDate,
-    actualPath: actual.rows,
-    kodexPath: path,
-    vooPath,
-    kodexReturnEvidence: returnEstimate,
-    vooReturnEvidence:
-      vooComparison.status === "ready"
-        ? vooComparison.returnEstimate
-        : null,
-    kodexPriceRows: preperiodEvidence.closeRows,
-    vooPriceRows: preperiodEvidence.vooCloseRows,
-    fxRows: preperiodEvidence.fxRows,
-  });
-  const contributionExperimentScenarios =
-    buildInvestmentLabContributionScenarioEvidence({
-      kodexRows: path.rows,
-      kodexPriceBasis: closeEvidence.priceBasis,
-      vooComparison,
-      vooValuations: vooEvidence.valuations,
-    });
-
   return Object.freeze({
     status: "ready",
     observedPath,
@@ -528,13 +437,7 @@ export function buildInvestmentLabCounterfactualReadModel(
       comparisonDateCount: rows.length,
     }),
     returnEstimate,
-    vooReadiness,
-    vooComparison,
-    cashComparison,
-    fixedMixScenario,
-    fixedMixComparison,
-    preperiodMinVolatility,
-    contributionExperimentScenarios,
+    ...secondaryScenarios(path, returnEstimate),
     sourceAuthority,
     rows,
     coverage: Object.freeze({
@@ -887,68 +790,11 @@ function blockedReadModel(
   });
 }
 
-function unavailableFixedMixScenario(
-  selection: InvestmentLabFixedMixSelection | undefined,
-  actualPath: readonly Readonly<{
-    serviceDate: string;
-    totalMarketValueKrw: number;
-  }>[],
-  vooEvidence: ReturnType<typeof resolveInvestmentLabVooEvidence>,
-  vooComparison: InvestmentLabVooComparison,
-) {
-  if (!selection) return null;
-  return buildInvestmentLabFixedMixScenario({
-    selection,
-    actualPath,
-    kodexPath: Object.freeze({
-      status: "unavailable",
-      rows: [] as const,
-      appliedFlows: [] as const,
-    }),
-    vooPath: buildInvestmentLabVooPath({
-      actualPath,
-      evidence: vooEvidence,
-    }),
-    kodexReturnEvidence: null,
-    vooReturnEvidence:
-      vooComparison.status === "ready"
-        ? vooComparison.returnEstimate
-        : null,
-  });
-}
-
 function unavailableComponentPath() {
   return Object.freeze({
     status: "unavailable",
     rows: [] as const,
     appliedFlows: [] as const,
-  });
-}
-
-function unavailableFixedMixComparison(
-  actualPath: readonly Readonly<{
-    serviceDate: string;
-    totalMarketValueKrw: number;
-  }>[],
-  vooEvidence: ReturnType<typeof resolveInvestmentLabVooEvidence>,
-  vooComparison: InvestmentLabVooComparison,
-) {
-  return buildInvestmentLabFixedMixComparison({
-    actualPath,
-    kodexPath: Object.freeze({
-      status: "unavailable",
-      rows: [] as const,
-      appliedFlows: [] as const,
-    }),
-    vooPath: buildInvestmentLabVooPath({
-      actualPath,
-      evidence: vooEvidence,
-    }),
-    kodexReturnEvidence: null,
-    vooReturnEvidence:
-      vooComparison.status === "ready"
-        ? vooComparison.returnEstimate
-        : null,
   });
 }
 
