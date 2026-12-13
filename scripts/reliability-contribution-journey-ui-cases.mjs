@@ -74,7 +74,13 @@ export async function runContributionJourneyUiCases({page,check,admin,owner,acco
       const {serverNow}=await (await ledgerRead).json();
       const at=await page.evaluate(now=>{
         const date=new Date(now);
-        return new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,-1);
+        // Playwright checks the exact string. Let the browser normalize .090
+        // to .09 and omit zero seconds without rounding the execution time.
+        const input=document.createElement('input');
+        input.type='datetime-local';
+        input.step='0.001';
+        input.valueAsNumber=date.getTime()-date.getTimezoneOffset()*60000;
+        return input.value;
       },serverNow);
       await page.locator('summary').filter({hasText:'초 단위 시각 확인·수정'}).click();
       const timestamp=page.locator('input[name="at"][type="datetime-local"]');
