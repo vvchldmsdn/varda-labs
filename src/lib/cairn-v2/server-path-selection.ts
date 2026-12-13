@@ -8,8 +8,10 @@ import type { InspectSimulationPath } from '../simulation-path-detail';
 import { displayBindingForScopes } from './display-session';
 import { requireBetaFixtureAccess } from './server-access';
 import { projectBootstrapSelection } from './selected-bootstrap-path';
+import { projectEconomicSelection } from './selected-economic-path';
 
 export type PagePathSelection = {
+  model: 'bootstrap' | 'economic';
   packed: string; readReceipt: string; displayBinding: string;
   scope: string; revisionHash: string; issuedAt: number;
 };
@@ -31,8 +33,9 @@ export async function readPagePath(selection: PagePathSelection, path: number, l
         displayBindingForScopes(tenantContext, owned.catalog) !== selection.displayBinding) return {error: 'not_found'};
     const revision = await readResearchRevision({tenantContext, scope: owned.resolution.scope});
     if (createHash('sha256').update(revision).digest('hex') !== selection.revisionHash) return {error: 'execution_mismatch'};
-    const detail = projectBootstrapSelection(selection.packed, selection.readReceipt, path, line);
-    return detail ? { detail } : {error: 'execution_mismatch'};
+    const project = selection.model === 'economic' ? projectEconomicSelection : projectBootstrapSelection;
+    const detail = project(selection.packed, selection.readReceipt, path, line);
+    return detail && detail.model === selection.model ? { detail } : {error: 'execution_mismatch'};
   } catch {
     return {error: 'detail_unavailable'};
   }

@@ -10,6 +10,7 @@ import {sharedExecutionOwnerEnabled} from '@/lib/simulation-execution-availabili
 import {bootstrapPathSnapshot} from '@/lib/simulation-path-snapshot';
 import {registerTenantSimulationPath} from '@/lib/server/simulation-path-details';
 import {packBootstrapSelection} from './selected-bootstrap-path';
+import {bootstrapAssetComparison,economicAssetComparison,type SimulationAssetComparison} from './simulation-asset-comparison';
 import type {PagePathSelection} from './server-path-selection';
 type Params = Record<string,string|string[]|undefined>;
 export async function getBetaSimulationRead(params:Params,expectedBinding?:string) {
@@ -20,6 +21,7 @@ export async function getBetaSimulationPage(params:Params){
 }
 async function loadSimulation(params:Params,pageSelection:boolean,expectedBinding?:string) {
  let selection:PagePathSelection|undefined;
+ let comparison:SimulationAssetComparison|undefined;
  const readReceipt=randomUUID(),readEpoch=canonicalBetaReadEpoch(params._betaRead);
  let displayBinding:string|undefined;
  const common={session:resolveCurrentTenantContext,scopes:async(args:Parameters<typeof getReadOnlyTenantPortfolioAnalysisScopeContext>[0])=>{
@@ -35,7 +37,12 @@ async function loadSimulation(params:Params,pageSelection:boolean,expectedBindin
  const read=await readBetaSimulation(params,{...common,admission:'tenant_owned_shared_history',
  economic:async options=>{
   const {readBetaEconomicSimulation}=await import('./server-economic-simulation');
-  return readBetaEconomicSimulation(options,preview);
+  return readBetaEconomicSimulation(options,preview,pageSelection ? (packed,revisionHash)=>{
+   if(displayBinding) selection={model:'economic',packed,readReceipt,displayBinding,scope:options.scope.key,
+    revisionHash,issuedAt:Date.now()};
+  } : undefined, pageSelection ? (result,storedId)=>{
+   if(storedId || selection) comparison=economicAssetComparison(result,storedId??readReceipt);
+  } : undefined);
  },
  research:async options=>{
   const enabled=!preview && sharedExecutionOwnerEnabled(process.env,options.tenantContext.ownerUserId);
@@ -59,15 +66,21 @@ async function loadSimulation(params:Params,pageSelection:boolean,expectedBindin
   if(pageSelection && !detail.pathDetail && displayBinding && research.revisionHash){
    try {
     const packed=packBootstrapSelection(research.execution,research.preparedPaths,evidence);
-    if(packed) selection={packed,readReceipt,displayBinding,scope:options.scope.key,
+    if(packed) selection={model:'bootstrap',packed,readReceipt,displayBinding,scope:options.scope.key,
       revisionHash:research.revisionHash,issuedAt:Date.now()};
     else detail.pathDetailNotice='selection_unavailable';
    } catch {detail.pathDetailNotice='selection_unavailable';}
+  }
+  if(pageSelection && (detail.pathDetail || selection)){
+   comparison=bootstrapAssetComparison(research.preparedPaths,detail.pathDetail?.executionId??readReceipt,research.fxRatios);
   }
   return {...research,...detail};
  }},preview);
  // No shared/global result cache. Receipt binds this authorized request and its exact public result.
  const model=read.economic??read.model;
  const resultIdentity=model?createHash('sha256').update(JSON.stringify([readReceipt,readEpoch,displayBinding,read.context,read.periods,read.personalHistory?.revision,model])).digest('hex'):undefined;
- return {read:{...read,readReceipt,readEpoch,displayBinding,resultIdentity},selection};
+ // Only the selected page receives aggregates. API, home and server action
+ // payloads retain their existing boundaries.
+ const assetComparison=model && (read.state==='ready' || read.state==='partial') ? comparison : undefined;
+ return {read:{...read,readReceipt,readEpoch,displayBinding,resultIdentity,...(assetComparison && {assetComparison})},selection};
 }

@@ -60,6 +60,7 @@ export async function readSimulationMarketResearch(options: SimulationRunOptions
   : undefined);
  const execution=buildSimulationOwnerResearchExecution({candidate,inputPreflight,endSelection,horizonSelection,marketSteps:options.periods.marketSteps,matrix,includeDisplayPaths:!economicBaseline,get preparedPaths(){return prepared();}});
  return Object.freeze({inputPreflight,execution,preparedPaths:execution.status==='ready'?prepared():undefined,
+ fxRatios:retainPathDetail && execution.status==='ready'?history?.fxRatios:undefined,
  // Both models use the same price view, date ceiling, FX and approved weights.
  // The admitted matrix stays server-side and is never part of the public adapter.
  parametricFactorInput:economicBaseline && execution.status==='ready' && matrix?.status==='ready'

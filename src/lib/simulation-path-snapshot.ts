@@ -5,7 +5,7 @@ import { PATH_DETAIL_LIMITS, type PathSnapshot } from "./simulation-path-detail-
 import type { SimulationRunEvidence } from "./simulation-path-detail.ts";
 
 /** Adapters only copy states produced by this very render's engine execution. */
-export function economicPathSnapshot(result: ReturnType<typeof buildSimulationOwnerEconomicResearch>, baseline: SimulationOwnerResearchExecutionResult): PathSnapshot | null {
+export function economicPathInputs(result: ReturnType<typeof buildSimulationOwnerEconomicResearch>, baseline: SimulationOwnerResearchExecutionResult) {
   if (result.status !== "ready" || !result.displayPaths || !result.prepared) return null;
   const p = result.prepared;
   const weights = new Map(result.executionWeights.map(row => [row.instrumentKey, row]));
@@ -16,11 +16,20 @@ export function economicPathSnapshot(result: ReturnType<typeof buildSimulationOw
     return { key, label: evidence?.label ?? key, unit: key === "usdkrw" ? "KRW / USD" : key === "us_10y_yield" ? "%" : "pp", transform: key === "usdkrw" ? "log_level" : "level", observationDate: evidence?.factorDate ?? "", source: evidence?.source ?? "" };
   });
   return {
-    model: "economic", modelVersion: p.modelVersion, currency: "KRW", seed: p.seed, horizon: p.horizon, pathCount: p.pathCount,
-    provenance: JSON.stringify({ source: result.source, provenance: result.provenance, account: result.account }),
+    model: "economic" as const, modelVersion: p.modelVersion, currency: "KRW" as const, seed: p.seed, horizon: p.horizon, pathCount: p.pathCount,
     coveragePct: baseline.coverage.modeledCurrentValuePct,
     assets: p.assetKeys.map(key => ({ key, label: names.get(key) ?? weights.get(key)!.ticker, weightBps: weights.get(key)!.weightBps })),
-    growth: p.assetGrowth, chart: Float64Array.from(result.displayPaths.values), factors, states: p.factorStates,
+    factors,
+  };
+}
+
+export function economicPathSnapshot(result: ReturnType<typeof buildSimulationOwnerEconomicResearch>, baseline: SimulationOwnerResearchExecutionResult): PathSnapshot | null {
+  const input = economicPathInputs(result, baseline);
+  if (!input || result.status !== "ready" || !result.displayPaths) return null;
+  return {
+    ...input,
+    provenance: JSON.stringify({ source: result.source, provenance: result.provenance, account: result.account }),
+    growth: result.prepared.assetGrowth, chart: Float64Array.from(result.displayPaths.values), states: result.prepared.factorStates,
     drawRows: new Int32Array(), blockStarts: new Uint8Array(), history: [],
   };
 }

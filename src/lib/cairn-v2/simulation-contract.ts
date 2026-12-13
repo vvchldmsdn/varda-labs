@@ -29,6 +29,8 @@ export type EconomicSimulationRead = Pick<OwnerSimulationModel, 'priceFrontier' 
 };
 export type EconomicBlocker = Exclude<ReturnType<typeof admitNativeKrwEconomic>['reason'], null> | 'economic_market_period';
 export type SimulationState='idle'|'loading'|'ready'|'partial'|'empty'|'unsupported'|'invalid'|'unavailable'|'unauthorized';
-export type SimulationRead={context:BetaContext;state:SimulationState;message:string;model:OwnerSimulationModel|null;economic?:EconomicSimulationRead;economicBlocker?:EconomicBlocker;scopes:{key:string;label:string;detail:string}[];serviceDate:string|null;generatedAt:string|null;periods?:SimulationPeriods;personalHistory?:SimulationPersonalHistory|null;resultIdentity?:string;readReceipt?:string;readEpoch?:string;displayBinding?:string;policy?:typeof SIMULATION_OWNER_RESEARCH_EXECUTION_POLICY};
+export type SimulationRead={
+ assetComparison?:import('./simulation-asset-comparison').SimulationAssetComparison;
+ context:BetaContext;state:SimulationState;message:string;model:OwnerSimulationModel|null;economic?:EconomicSimulationRead;economicBlocker?:EconomicBlocker;scopes:{key:string;label:string;detail:string}[];serviceDate:string|null;generatedAt:string|null;periods?:SimulationPeriods;personalHistory?:SimulationPersonalHistory|null;resultIdentity?:string;readReceipt?:string;readEpoch?:string;displayBinding?:string;policy?:typeof SIMULATION_OWNER_RESEARCH_EXECUTION_POLICY};
 export const simulationKey=(c:BetaContext)=>JSON.stringify([c.mode,c.scope,c.currency,c.recordPeriod??DEFAULT_RECORD_PERIOD,c.marketSteps??String(SIMULATION_MARKET_PERIOD_POLICY.defaultSteps),c.horizon??String(SIMULATION_RESEARCH_HORIZON_POLICY.defaultHorizon),c.end??null,c.run??null,c.model??'bootstrap']);
 export function blankSimulation(context:BetaContext,state:SimulationState,message:string):SimulationRead{return {context,state,message,model:null,scopes:[],serviceDate:null,generatedAt:null};}

@@ -12,8 +12,9 @@ import { formatNumber, formatPercent } from "./ui/format";
 import { Metric, MetricGroup } from "./ui/molecules";
 import styles from "./simulation-result.module.css";
 
-export function EconomicSimulationResult({ read, evidence, dirty }: {
+export function EconomicSimulationResult({ read, evidence, dirty, inspectPathAction }: {
   read: SimulationRead; evidence?: ReactNode; dirty: boolean;
+  inspectPathAction?: import("@/lib/simulation-path-detail").InspectSimulationPath;
 }) {
   const { t } = useI18n();
   const mobile = useV38Mobile();
@@ -45,6 +46,7 @@ export function EconomicSimulationResult({ read, evidence, dirty }: {
       <section className={styles.chartSection} aria-label={t("경제지표 경로 차트", "Economic paths chart")}>
         <SimulationFanExplorer key={read.resultIdentity} execution={{ ...result, id: read.resultIdentity, name: t("경제지표 경로", "Economic paths") }}
           large initialMode={mobile ? "band" : "paths"} mobileReading={mobile === true}
+          inspectPathAction={inspectPathAction} receipt={read.readReceipt} pathModel="economic" assetComparison={read.assetComparison}
           modeledCurrentValueKrw={economic.coverage.modeledCurrentValueKrw}
           pathDetail={economic.pathDetail} pathDetailNotice={economic.pathDetailNotice} />
       </section>

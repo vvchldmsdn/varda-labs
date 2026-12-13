@@ -14,6 +14,7 @@ import { buildSimulationOwnerInputPreflightModel } from "../src/lib/shared-domai
 import { resolveSimulationResearchHorizon } from "../src/lib/shared-domain/simulation-research-horizon.ts";
 import { bootstrapPathSnapshot } from "../src/lib/simulation-path-snapshot.ts";
 import { packBootstrapSelection, projectBootstrapSelection } from "../src/lib/cairn-v2/selected-bootstrap-path.ts";
+import { projectEconomicSelection } from "../src/lib/cairn-v2/selected-economic-path.ts";
 import { packExecution, decodePath } from "../src/lib/simulation-execution-codec.ts";
 import { ownerWeights, readyOwnerMatrix } from "./support/simulation-owner-ready-matrix.mjs";
 
@@ -73,8 +74,12 @@ test("market calendar covers historic exceptions and preserves unknown boundarie
   assert.equal(simulationExpectedCloseDate("korea","2025-01-31"),"2025-01-24");
   assert.equal(simulationExpectedCloseDate("korea","2025-06-04"),"2025-06-02");
   assert.equal(simulationExpectedCloseDate("us","2025-01-10"),"2025-01-08");
-  assert.equal(simulationExpectedCloseDate("korea","2023-11-21"),null);
-  assert.equal(simulationExpectedCloseDate("us","2027-01-04"),null);
+  assert.equal(simulationExpectedCloseDate("korea","2023-11-21"),"2023-11-20");
+  assert.equal(simulationExpectedCloseDate("us","2027-01-04"),"2026-12-31");
+  assert.equal(simulationExpectedCloseDate("korea","2027-07-20"),"2027-07-16");
+  assert.equal(simulationExpectedCloseDate("us","2018-12-06"),"2018-12-04");
+  assert.equal(simulationExpectedCloseDate("korea","2014-11-21"),null);
+  assert.equal(simulationExpectedCloseDate("us","2028-01-04"),null);
 });
 
 test("beta model selection keeps account and periods, rejects ambiguous requests and never substitutes another model", async()=>{
@@ -129,20 +134,31 @@ test("beta economic paths use admitted owner inputs once, no storage on preview,
       assert.equal(snapshot.horizon,63);assert.equal(snapshot.currency,"KRW");return {handle:{model:"economic"}};
     }},
   });
-  const run=(preview=false)=>service.readBetaSimulation({...params,run:preview?undefined:"1"},{
+  const packets=[];
+  const run=(preview=false,onSelection)=>service.readBetaSimulation({...params,run:preview?undefined:"1"},{
     ...auth,research:()=>{bootstrap++;throw Error("unexpected bootstrap");},
-    economic:options=>economic.readBetaEconomicSimulation(options,preview),
+    economic:options=>economic.readBetaEconomicSimulation(options,preview,onSelection),
   },preview);
-  const first=await run(true);
+  const first=await run(true,(packed,hash)=>packets.push({packed,hash}));
   assert.equal(first.state,"ready");assert.equal(first.model,null);assert.equal(reads,1);assert.equal(writes,0);
   assert.equal(first.economic.result.source.stateAsOfServiceDate,cutoff);
   assert.equal(first.economic.result.displayPaths.pathCount,1000);
   assert.equal(Object.hasOwn(first.economic.result,"prepared"),false);
-  const saved=await run();assert.equal(saved.economic.pathDetail.model,"economic");assert.equal(writes,1);
+  assert.equal(packets.length,1);
+  assert.equal(JSON.stringify(first).includes(packets[0].packed),false);
+  assert.equal(packets[0].hash.length,64);
+  const line=first.economic.result.displayPaths.values.slice(64,128);
+  assert.equal(projectEconomicSelection(packets[0].packed,"preview",1,line).factors.length,3);
+  const saved=await run(false,()=>packets.push(null));assert.equal(saved.economic.pathDetail.model,"economic");assert.equal(writes,1);
+  assert.equal(packets.length,1);
   duringStorage=true;
   const crossed=await run();assert.equal(writes,2);assert.equal(crossed.economic,undefined);assert.match(crossed.message,/원장이 변경/);
   duringStorage=false;allowed=false;
   assert.equal((await run()).economic.pathDetailNotice,"disabled");
+  const withoutStore=await run(false,(packed,hash)=>packets.push({packed,hash}));
+  assert.equal(withoutStore.economic.pathDetail,undefined);
+  assert.equal(packets.length,2);
+  assert.equal(projectEconomicSelection(packets[1].packed,"new",1,line).model,"economic");
   allowed=true;missing=true;
   const unavailable=await run();
   assert.equal(unavailable.state,"unavailable");assert.equal(unavailable.model,null);

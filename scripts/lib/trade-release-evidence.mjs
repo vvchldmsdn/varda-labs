@@ -6,6 +6,8 @@ const cutoff = '0073_holdings_cutoff_boundary';
 // Derive the expected schema from the verified applied frontier, never the
 // database's own constraint text. Preflight can still be on an older release.
 export async function verifyTradeRelease(query, tag) {
+  // The private research schema has no authority to change the trade catalog.
+  if (tag === "0074_forecast_research") tag = cutoff;
   const catalog = JSON.parse(readFileSync(new URL('../fixtures/preview-release-catalog.json', import.meta.url), 'utf8'));
   if (tag !== commands && tag !== cutoff) return catalog;
   const expected = [[commands, 'apply_native_trade_revision(uuid,uuid,jsonb,jsonb)', true]];

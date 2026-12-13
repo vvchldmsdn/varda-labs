@@ -30,6 +30,10 @@
     {
       "schedule": "15 5 * * *",
       "path": "/api/cron/market-history/run"
+    },
+    {
+      "schedule": "30 6 * * *",
+      "path": "/api/cron/forecast"
     }
   ]
 }

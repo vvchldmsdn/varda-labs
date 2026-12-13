@@ -50,8 +50,8 @@ export const economicCalculationGuide = {
         en: "The mean direction is separate from uncertainty. Similar history does not lock future movements to the same direction.",
       },
       detail: {
-        ko: "최근 관측을 더 반영한 공분산으로 환율·금리의 동반 움직임을 학습하고 큰 충격도 나올 수 있는 Student-t 분포를 사용합니다. 민감도·공분산은 고정하고 각 경로의 누적 경제 상태에 따라 다음 변화의 평균만 매 단계 다시 구합니다. 각 종목에는 요인으로 설명하지 못한 상관된 잔차 움직임도 더합니다. 기존 과거 구간 재표본 추출과는 별도 모형입니다.",
-        en: "A recency-weighted covariance captures joint factor movements, with Student-t shocks allowing heavier tails. Sensitivities and covariances stay fixed; only the mean next change is recalculated each step from the path's accumulated economic state. Correlated residual movements add what factors do not explain. This is separate from the existing historical-block resampling model.",
+        ko: "각 단계에서 환율·금리·금리차의 평균 변화를 다시 계산합니다. 세 지표의 동반 움직임을 반영해 자유도 7의 다변량 t 분포에서 공통 충격을 뽑습니다. 각 종목의 원화 로그수익률에는 이 지표들로 설명되지 않는 움직임도 더합니다. 이 부분은 종목 간 상관을 반영한 정규분포에서 뽑습니다. 종목별 민감도와 공분산은 경로를 만드는 동안 고정됩니다.",
+        en: "At each step the model updates the mean changes in FX, yield and spread, then draws joint shocks from a multivariate t distribution with 7 degrees of freedom. Each asset’s KRW log return also includes a residual drawn from a correlated normal distribution across assets. Sensitivities and covariances stay fixed throughout the simulation.",
       },
     },
     {

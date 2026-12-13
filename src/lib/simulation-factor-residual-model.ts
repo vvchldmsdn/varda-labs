@@ -379,9 +379,9 @@ export function solveCholesky(lower: readonly (readonly number[])[], values: rea
   return result;
 }
 
-export function createStandardNormal(nextRandom: () => number) {
-  let spare: number | null = null;
-  return () => {
+export function createStandardNormal(nextRandom: () => number, initialSpare: number | null = null) {
+  let spare = initialSpare;
+  function nextNormal(): number {
     if (spare !== null) {
       const value = spare;
       spare = null;
@@ -395,7 +395,8 @@ export function createStandardNormal(nextRandom: () => number) {
     const angle = 2 * Math.PI * second;
     spare = magnitude * Math.sin(angle);
     return magnitude * Math.cos(angle);
-  };
+  }
+  return Object.assign(nextNormal, { checkpoint: () => spare });
 }
 
 export function correlatedNormal(

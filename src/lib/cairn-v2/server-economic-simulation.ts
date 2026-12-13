@@ -1,4 +1,5 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
 
 import { getTrackedCurrencyEvidence } from '@/db/queries/currency-tracked-portfolio';
 import { readResearchRevision } from '@/db/queries/investment-lab';
@@ -13,12 +14,15 @@ import type { EconomicSimulationRead } from './simulation-contract';
 import { simulationRecoveryReasons } from './simulation-recovery';
 import type { SimulationRunOptions, SimulationPorts } from './simulation-service';
 import { readSimulationMarketResearch, readSimulationPersonalHistory } from './simulation-shared-research';
+import { packEconomicSelection } from './selected-economic-path';
 
 // This port runs only after beta admission, including the owned scope, KRW and
 // 90-return checks. The existing economic engine requires an admitted owner
 // baseline. Keep its chart, private matrix and per-holding paths server-side.
 export async function readBetaEconomicSimulation(
   options: SimulationRunOptions, preview: boolean,
+  onSelection?: (packed: string, revisionHash: string) => void,
+  onComparison?: (result: import('../simulation-owner-economic-research').ReadySimulationOwnerEconomicResearch, storedId?: string) => void,
 ): ReturnType<NonNullable<SimulationPorts['economic']>> {
   const { scope, tenantContext, serviceDate, periods } = options;
   const before = await readResearchRevision(options);
@@ -40,6 +44,7 @@ export async function readBetaEconomicSimulation(
   }
   const result = await getReadOnlyTenantSimulationOwnerEconomicResearch({
     ownerResearchPromise, stateAsOfServiceDate: periods.marketEnd ?? serviceDate, includeDisplayPaths: true,
+    retainReplay: !!onSelection,
   });
   if (before !== await readResearchRevision(options)) throw new Error('lab_revision_changed');
 
@@ -67,6 +72,16 @@ export async function readBetaEconomicSimulation(
       if (before !== await readResearchRevision(options)) throw new Error('lab_revision_changed');
     }
   }
+  if (onSelection && !economic.pathDetail) {
+    try {
+      const packed = packEconomicSelection(result, owner.execution);
+      if (packed) onSelection(packed, createHash('sha256').update(String(before)).digest('hex'));
+      else economic.pathDetailNotice = 'selection_unavailable';
+    } catch {
+      economic.pathDetailNotice = 'selection_unavailable';
+    }
+  }
+  onComparison?.(result, economic.pathDetail?.executionId);
   const partial = economic.excludedFount > 0 || coverage.omittedWeightBps > 0 ||
     instruments.some(row => row.currentValueKrw > 0 && row.executionRole !== 'modeled');
   return {

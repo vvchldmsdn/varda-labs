@@ -159,7 +159,6 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
         {dirty && <p role="status">{t("새 조건을 적용하려면 다시 실행해 주세요.", "Run to apply the new settings.")}</p>}
         <CairnButton variant="primary" type="submit" disabled={!selected || visible.state === "loading" || visible.state === "unauthorized" || (economic && (context.currency !== "KRW" || marketSteps !== String(ECONOMIC_MARKET_STEPS)))}>{running ? t("계산 중…", "Running…") : t("시뮬레이션 실행", "Run simulation")}</CairnButton>
         {!hasResult && (mobile || !blocker) && !["idle","loading"].includes(visible.state) && <p role="alert">{blocker ? unsupported : visible.message}</p>}
-        {economic && hasPaths && !context.run && <p>{t("시점별 종목 정보는 시뮬레이션을 실행한 뒤 확인할 수 있어요.", "Run the simulation to inspect holdings at a point in time.")}</p>}
         <p id="simulation-condition-help">{economic
           ? t("개인 기록은 비교용입니다. 시장 수익률 90개 중 환율·금리와 겹치는 관측이 45개 이상 필요합니다. 기준일을 비우면 최근 공통 가격과 현재 경제 상태를 사용합니다.",
             "Personal records are for reference. At least 45 of 90 returns must align with FX and yields. Leave the date blank to use the latest common prices and current economic state.")
@@ -173,7 +172,8 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
         {blocker === "usd_economic_policy_unvalidated" && <CairnButton type="button" onClick={() => preview({ ...context, currency: "KRW" })}>{t("KRW로 전환", "Switch to KRW")}</CairnButton>}
         {blocker === "economic_market_period" && <CairnButton type="button" onClick={() => preview({ ...context, marketSteps: String(ECONOMIC_MARKET_STEPS) })}>{t("수익률 90개로 전환", "Use 90 returns")}</CairnButton>}
       </div> :
-        economic && visible.economic ? <div className={styles.result}><EconomicSimulationResult read={visible} evidence={economicEvidence} dirty={dirty} /></div> :
+        economic && visible.economic ? <div className={styles.result}><EconomicSimulationResult read={visible} evidence={economicEvidence} dirty={dirty}
+          inspectPathAction={visible === read ? inspectPathAction : undefined} /></div> :
         hasResult ? <div className={styles.result}><SimulationResultDetail read={visible} context={context} fixed={fixed} heading={false} dirty={dirty}
           inspectPathAction={visible === read ? inspectPathAction : undefined} /></div> :
         visible.state === "idle" ? <p role="status">{t("계산 조건을 열고 시뮬레이션을 실행해 주세요.", "Open settings to run the simulation.")}</p> :

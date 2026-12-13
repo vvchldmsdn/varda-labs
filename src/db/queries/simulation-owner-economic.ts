@@ -10,6 +10,7 @@ export async function getReadOnlyTenantSimulationOwnerEconomicResearch(options: 
   ownerResearchPromise: Promise<Pick<ReadOnlyTenantSimulationOwnerResearchResult, "execution" | "parametricFactorInput">>;
   stateAsOfServiceDate: string;
   includeDisplayPaths?: boolean;
+  retainReplay?: boolean;
 }) {
   const owner = await options.ownerResearchPromise;
   const input = owner.parametricFactorInput;
@@ -23,6 +24,7 @@ export async function getReadOnlyTenantSimulationOwnerEconomicResearch(options: 
     stateAsOfServiceDate: options.stateAsOfServiceDate,
     factorRows,
     includeDisplayPaths: options.includeDisplayPaths ?? false,
+    retainReplay: options.retainReplay,
   });
 }
 

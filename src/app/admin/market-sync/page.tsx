@@ -1,4 +1,5 @@
 import { localizedMetadata } from "@/lib/i18n/server";
+import { isActivityAdmin } from "@/lib/auth/member-activity-identity";
 import { SecondaryPageHeader } from "@/components/secondary-page-header";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -22,7 +23,7 @@ export async function generateMetadata() {
 }
 
 export default async function AdminMarketSyncPage() {
-  const status = await getAdminMarketSyncStatus();
+  const [status, admin] = await Promise.all([getAdminMarketSyncStatus(), isActivityAdmin()]);
 
   return (
     <main className="varda-secondary-page min-h-screen bg-[var(--paper)] text-[var(--ink)]">
@@ -46,6 +47,7 @@ export default async function AdminMarketSyncPage() {
               <NavLink href="/">Dashboard</NavLink>
               <NavLink href="/market">Market Context</NavLink>
               <NavLink href="/history">History</NavLink>
+              {admin && <NavLink href="/admin/forecast">예측 검증</NavLink>}
             </nav>
           </div>
 

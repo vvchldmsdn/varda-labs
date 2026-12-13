@@ -11,8 +11,8 @@ import { SimulationPriceEvidence } from '@/components/simulation/simulation-pric
 const currentHoldingsGuide = {
   ...economicCalculationGuide,
   intro: {
-    ko: "현재 보유 비중을 유지하고, 환율과 미국 금리가 변할 때의 가상 경로를 계산합니다.",
-    en: "Simulate your current allocation as exchange rates and US yields change.",
+    ko: "계산에 포함된 종목의 현재 비중으로 시작해 중간 매매 없이 보유합니다. 환율과 미국 금리가 변하면 종목별 평가액과 비중도 달라집니다.",
+    en: "Start with the current weights of included holdings and hold without trading. Values and weights can change as exchange rates and US yields move.",
   },
   steps: economicCalculationGuide.steps.filter(step => step.id === "evidence" || step.id === "state-and-paths"),
   notes: economicCalculationGuide.notes.slice(0, 2),
@@ -26,7 +26,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     if (!selection) return {error: 'detail_unavailable'};
     return readPagePath(selection, path, line);
   }
-  return <BetaSimulation {...packSimulationChart(read)} inspectPathAction={selection && read.model?.execution.status === 'ready' ? inspectPath : undefined} economicEvidence={read.economic && <>
+  const ready = selection?.model === 'economic' ? read.economic?.result.status === 'ready' : read.model?.execution.status === 'ready';
+  return <BetaSimulation {...packSimulationChart(read)} inspectPathAction={selection && ready ? inspectPath : undefined} economicEvidence={read.economic && <>
     <SimulationPriceEvidence frontier={read.economic.priceFrontier} latest={read.periods?.marketEnd === null} />
     <EconomicDataEvidence result={read.economic.result} />
     <CalculationGuideDialog guide={currentHoldingsGuide}

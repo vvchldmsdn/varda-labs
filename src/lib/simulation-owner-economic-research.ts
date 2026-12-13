@@ -48,10 +48,13 @@ export type SimulationOwnerEconomicResearchInput = Readonly<{
   horizon: number | null;
   factorRows: readonly SimulationRegimeFactorObservation[];
   ownerExecutionReady: boolean;
+  /** Internal sensitivity study only. No URL or form input binds this seed. */
+  researchSeed?: number;
   /** Caller supplies the current service date for current-state research, or the
    * training cutoff for retrospective validation. Omitted means matrix end. */
   stateAsOfServiceDate?: string;
   includeDisplayPaths?: boolean;
+  retainReplay?: boolean;
 }>;
 export type SimulationOwnerEconomicResearchResult = ReturnType<typeof buildSimulationOwnerEconomicResearch>;
 export type ReadySimulationOwnerEconomicResearch = Extract<SimulationOwnerEconomicResearchResult, { status: "ready" }>;
@@ -134,8 +137,8 @@ export function buildSimulationOwnerEconomicResearch(input: SimulationOwnerEcono
   if (aligned.length < policy.minimumObservationCount) return unavailable(base, "insufficient_factor_overlap", source, factorSources);
   const model = simulateEconomicStateModel({
     assetKeys: matrix.instruments.map((row) => row.instrumentKey), observations: aligned,
-    initialFactorState: initial.state, horizon: input.horizon, pathCount: policy.pathCount, seed: policy.seed,
-  });
+    initialFactorState: initial.state, horizon: input.horizon, pathCount: policy.pathCount, seed: input.researchSeed ?? policy.seed,
+  }, input.retainReplay);
   if (model.status !== "ready") return unavailable(base, model.reason, source, factorSources);
   const evaluated = evaluateEconomicStatePaths({ prepared: model.prepared, weights: input.weights.map((row) => row.weightBps / 10_000) });
   if (evaluated.status !== "ready") return unavailable(base, "path_summary_unavailable", source, factorSources);
@@ -145,7 +148,7 @@ export function buildSimulationOwnerEconomicResearch(input: SimulationOwnerEcono
   return Object.freeze({
     ...base, status: "ready" as const, reason: null,
     assumptions: Object.freeze({
-      horizon: input.horizon, pathCount: policy.pathCount, seed: policy.seed,
+      horizon: input.horizon, pathCount: policy.pathCount, seed: input.researchSeed ?? policy.seed,
       studentTDegreesOfFreedom: SIMULATION_ECONOMIC_STATE_MODEL_POLICY.studentTDegreesOfFreedom,
       ewmaDecay: SIMULATION_ECONOMIC_STATE_MODEL_POLICY.ewmaDecay,
       maximumLocalBlend: SIMULATION_ECONOMIC_STATE_MODEL_POLICY.maximumLocalBlend,
@@ -157,7 +160,7 @@ export function buildSimulationOwnerEconomicResearch(input: SimulationOwnerEcono
     prepared: model.prepared,
     executionWeights: Object.freeze(input.weights.map((row) => Object.freeze({ ...row }))),
     source, factorSources, currentFactors, factorBands: model.factorBands, diagnostics: model.diagnostics,
-    provenance: economicProvenance(source, factorSources),
+    provenance: {...economicProvenance(source, factorSources), seed: input.researchSeed ?? policy.seed},
     remediation: null,
     exposures: Object.freeze(model.exposures.map((row, index) => Object.freeze({
       instrumentKey: row.assetKey, ticker: matrix.instruments[index].ticker,

@@ -72,12 +72,13 @@ test('trade release verifies both migration boundaries and refuses leaked trigge
     const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8'));
     for (const {tag,idx} of journal.entries) {
       await db.exec(readFileSync('drizzle/' + tag + '.sql','utf8'));
-      if (idx < 71 || idx > 73) continue;
+      if (idx < 71 || idx > 74) continue;
       await verifyPublishedIdentityGuard(db, tag);
       const catalog = await verifyTradeRelease(query, tag);
       assertPreviewReleaseCatalog(await readPreviewReleaseCatalog(query),catalog);
     }
     await db.exec('grant execute on function enqueue_holdings_snapshot_revision() to public');
     await assert.rejects(verifyTradeRelease(query,'0073_holdings_cutoff_boundary'), /trade_function_mismatch/);
+    await assert.rejects(verifyTradeRelease(query,'0074_forecast_research'), /trade_function_mismatch/);
   } finally { await db.close(); }
 });

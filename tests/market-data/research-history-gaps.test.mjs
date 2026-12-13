@@ -46,7 +46,8 @@ test('bounded history recovery uses 505 local close dates and respects owned hol
   try {
     const query=async(sql,params)=>(await pg.query(sql,params)).rows;
     const plan=()=>planner.researchHistoryGaps(query,serviceDate);
-    await assert.rejects(planner.researchHistoryGaps(query,'2027-01-02'),/research_calendar_unavailable/);
+    await assert.rejects(planner.researchHistoryGaps(query,'2028-01-02'),/research_calendar_unavailable/);
+    assert.ok(planner.researchSessions('us',serviceDate,true).length>2400);
     const dates=planner.researchSessions('us',serviceDate);
     assert.equal(dates.length,505);
     assert.equal(dates.at(-1),'2026-12-11');
@@ -71,6 +72,7 @@ test('bounded history recovery uses 505 local close dates and respects owned hol
     await query(`insert into asset_price_snapshots select distinct market,currency,ticker,d,
       'kis_overseas_dailyprice:NAS',ticker,'NAS',false,100,100 from assets cross join unnest($1::date[]) d`,[dates.slice(-91)]);
     const gaps=await plan();
+    assert.deepEqual(await planner.researchHistoryGaps(query,serviceDate,false,true),gaps);
     assert.deepEqual(gaps.map(row=>row.ticker),['X']);
     assert.equal(gaps[0].endDate,dates.at(-92));
     const [job]=normalizeCollectionJobs(gaps);

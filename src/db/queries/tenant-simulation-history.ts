@@ -1,4 +1,5 @@
 import "server-only";
+import { historicalFxRatios } from "@/lib/cairn-v2/simulation-asset-comparison";
 import {simulationHistoryCoverage} from "@/lib/shared-domain/simulation-verified-window";
 import {SIMULATION_MARKET_PERIOD_POLICY, type SimulationMarketSteps} from "@/lib/shared-domain/simulation-research-horizon";
 import {SIMULATION_MARKET_CALENDAR} from "@/lib/shared-domain/simulation-market-calendar";
@@ -103,7 +104,7 @@ export async function getReadOnlyTenantRawHistory({selection, endServiceDate, re
     plan.queryRange.sourceDateTo < SIMULATION_MARKET_CALENDAR.sourceDateFrom ||
     plan.queryRange.sourceDateTo > SIMULATION_MARKET_CALENDAR.sourceDateTo) {
     const result = buildPrivateOwnerRawHistory({requireAdjusted:true,requireExactFx:returnStepCount!==90,requestedEndServiceDate:endServiceDate,returnStepCount,instruments,priceRows:[],fxRows:[]});
-    return {...result, calendar:"unavailable", common:null, verifiedEndServiceDate:null};
+    return {...result, calendar:"unavailable", common:null, verifiedEndServiceDate:null, fxRatios:undefined};
   }
   const {sourceDateTo} = plan.queryRange;
   const sourceDateFrom = plan.queryRange.sourceDateFrom < SIMULATION_MARKET_CALENDAR.sourceDateFrom
@@ -136,5 +137,5 @@ export async function getReadOnlyTenantRawHistory({selection, endServiceDate, re
   ]);
   const input={requireAdjusted:true,requireExactFx:returnStepCount!==90,sourceDateFrom,requestedEndServiceDate:endServiceDate,returnStepCount,instruments,priceRows,fxRows};
   const result=buildPrivateOwnerRawHistory(input);
-  return {...result,...simulationHistoryCoverage(input,result)};
+  return {...result,...simulationHistoryCoverage(input,result),fxRatios:historicalFxRatios(result.matrix,fxRows)};
 }

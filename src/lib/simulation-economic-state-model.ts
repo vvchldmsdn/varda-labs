@@ -65,7 +65,24 @@ export type ReadyPreparedEconomicStatePaths = Readonly<{
   seed: number;
   assetGrowth: Float64Array;
   factorStates: Float64Array;
+  replay?: EconomicPathReplay;
 }>;
+
+type EconomicFit = {
+  initialFactorState: EconomicFactorState;
+  conditioning: ReturnType<typeof prepareConditioning>;
+  factorLower: number[][];
+  residualLower: number[][];
+  intercepts: number[];
+  betas: number[][];
+};
+
+// The normal generator can carry the other Box–Muller variate into the next
+// path. A seed or a fixed number of draws alone does not identify that path.
+export type EconomicPathReplay = {
+  fit: EconomicFit;
+  checkpoints: readonly (readonly [number, number | null])[];
+};
 
 export type EconomicStateModelInput = Readonly<{
   assetKeys: readonly string[];
@@ -78,7 +95,7 @@ export type EconomicStateModelInput = Readonly<{
 export type EconomicStateModelResult = ReturnType<typeof simulateEconomicStateModel>;
 export type ReadyEconomicStateModel = Extract<EconomicStateModelResult, { status: "ready" }>;
 
-export function simulateEconomicStateModel(input: EconomicStateModelInput) {
+export function simulateEconomicStateModel(input: EconomicStateModelInput, retainReplay = false) {
   const policy = SIMULATION_ECONOMIC_STATE_MODEL_POLICY;
   const assetCount = input.assetKeys.length;
   if (
@@ -131,44 +148,32 @@ export function simulateEconomicStateModel(input: EconomicStateModelInput) {
   const pathStride = input.horizon + 1;
   const assetGrowth = new Float64Array(input.pathCount * pathStride * assetCount);
   const factorStates = new Float64Array(input.pathCount * pathStride * 3);
-  const nextNormal = createStandardNormal(createMulberry32(input.seed));
+  const random = createMulberry32(input.seed);
+  const nextNormal = createStandardNormal(random);
+  const fit: EconomicFit = {
+    initialFactorState: input.initialFactorState, conditioning, intercepts, betas,
+    factorLower: factorCholesky.lower, residualLower: residualCholesky.lower,
+  };
+  const checkpoints: [number, number | null][] = [];
   let extrapolatedStepCount = 0;
   let blendSum = 0;
   let minimumEffectiveSampleSize = Number.POSITIVE_INFINITY;
+  function observe(condition: ReturnType<typeof conditionalMean>) {
+    if (condition.supportDistance > policy.supportDistanceScale) extrapolatedStepCount += 1;
+    blendSum += condition.localBlend;
+    minimumEffectiveSampleSize = Math.min(minimumEffectiveSampleSize, condition.effectiveSampleSize);
+  }
   for (let pathIndex = 0; pathIndex < input.pathCount; pathIndex += 1) {
-    const state: number[] = [...input.initialFactorState];
-    const growth = new Array<number>(assetCount).fill(1);
-    assetGrowth.set(growth, pathIndex * pathStride * assetCount);
-    factorStates.set(state, pathIndex * pathStride * 3);
-    for (let step = 1; step <= input.horizon; step += 1) {
-      const condition = conditionalMean(conditioning, state);
-      if (condition.supportDistance > policy.supportDistanceScale) extrapolatedStepCount += 1;
-      blendSum += condition.localBlend;
-      minimumEffectiveSampleSize = Math.min(minimumEffectiveSampleSize, condition.effectiveSampleSize);
-      const normal = correlatedNormal(factorCholesky.lower, nextNormal);
-      let chiSquare = 0;
-      for (let draw = 0; draw < policy.studentTDegreesOfFreedom; draw += 1) chiSquare += nextNormal() ** 2;
-      if (!Number.isFinite(chiSquare) || chiSquare <= 0) return blocked("simulation_nonfinite");
-      const scale = Math.sqrt((policy.studentTDegreesOfFreedom - 2) / chiSquare);
-      const change = normal.map((value, i) => condition.mean[i] + value * scale);
-      const residual = correlatedNormal(residualCholesky.lower, nextNormal);
-      for (let factor = 0; factor < 3; factor += 1) state[factor] += change[factor];
-      if (!state.every(Number.isFinite) || !Number.isFinite(Math.exp(state[0])) || Math.exp(state[0]) <= 0) {
-        return blocked("simulation_nonfinite");
-      }
-      for (let asset = 0; asset < assetCount; asset += 1) {
-        growth[asset] *= Math.exp(intercepts[asset] + dot(betas[asset], change) + residual[asset]);
-        if (!Number.isFinite(growth[asset]) || growth[asset] <= 0) return blocked("simulation_nonfinite");
-      }
-      const point = pathIndex * pathStride + step;
-      assetGrowth.set(growth, point * assetCount);
-      factorStates.set(state, point * 3);
+    if (retainReplay) checkpoints.push([random.checkpoint(), nextNormal.checkpoint()]);
+    if (!drawEconomicPath(fit, nextNormal, input.horizon, assetGrowth, factorStates, pathIndex * pathStride, observe)) {
+      return blocked("simulation_nonfinite");
     }
   }
   const prepared: ReadyPreparedEconomicStatePaths = Object.freeze({
     status: "ready", modelVersion: policy.version,
     assetKeys: Object.freeze([...input.assetKeys]), factorKeys: policy.factorKeys,
     horizon: input.horizon, pathCount: input.pathCount, seed: input.seed, assetGrowth, factorStates,
+    ...(retainReplay && { replay: { fit, checkpoints } }),
   });
   const exposures = input.assetKeys.map((assetKey, i) => {
     const variance = assetCovariance[i][i];
@@ -202,6 +207,52 @@ export function simulateEconomicStateModel(input: EconomicStateModelInput) {
       residualCovariance: Object.freeze(residualCovariance.map((row) => Object.freeze(row))),
     }),
   });
+}
+
+function drawEconomicPath(
+  fit: EconomicFit, nextNormal: () => number, horizon: number, assetGrowth: Float64Array,
+  factorStates: Float64Array, start: number, observe?: (condition: ReturnType<typeof conditionalMean>) => void,
+) {
+  const { conditioning, intercepts, betas } = fit;
+  const policy = SIMULATION_ECONOMIC_STATE_MODEL_POLICY;
+  const state: number[] = [...fit.initialFactorState];
+  const assetCount = intercepts.length;
+  const growth = new Array<number>(assetCount).fill(1);
+  assetGrowth.set(growth, start * assetCount);
+  factorStates.set(state, start * 3);
+  for (let step = 1; step <= horizon; step += 1) {
+    const condition = conditionalMean(conditioning, state);
+    observe?.(condition);
+    const normal = correlatedNormal(fit.factorLower, nextNormal);
+    let chiSquare = 0;
+    for (let draw = 0; draw < policy.studentTDegreesOfFreedom; draw += 1) chiSquare += nextNormal() ** 2;
+    if (!Number.isFinite(chiSquare) || chiSquare <= 0) return false;
+    const scale = Math.sqrt((policy.studentTDegreesOfFreedom - 2) / chiSquare);
+    const change = normal.map((value, i) => condition.mean[i] + value * scale);
+    const residual = correlatedNormal(fit.residualLower, nextNormal);
+    for (let factor = 0; factor < 3; factor += 1) state[factor] += change[factor];
+    if (!state.every(Number.isFinite) || !Number.isFinite(Math.exp(state[0])) || Math.exp(state[0]) <= 0) return false;
+    for (let asset = 0; asset < assetCount; asset += 1) {
+      growth[asset] *= Math.exp(intercepts[asset] + dot(betas[asset], change) + residual[asset]);
+      if (!Number.isFinite(growth[asset]) || growth[asset] <= 0) return false;
+    }
+    assetGrowth.set(growth, (start + step) * assetCount);
+    factorStates.set(state, (start + step) * 3);
+  }
+  return true;
+}
+
+export function replayEconomicPath(replay: EconomicPathReplay, path: number, horizon: number) {
+  const checkpoint = replay.checkpoints[path];
+  const count = replay.fit.intercepts.length;
+  const policy = SIMULATION_ECONOMIC_STATE_MODEL_POLICY;
+  if (!checkpoint || !Number.isInteger(path) || path < 0 || path >= policy.maximumPathCount ||
+      !Number.isInteger(horizon) || horizon < 1 || horizon > policy.maximumHorizon ||
+      count < 1 || count > policy.maximumAssetCount) return null;
+  const nextNormal = createStandardNormal(createMulberry32(checkpoint[0]), checkpoint[1]);
+  const growth = new Float64Array((horizon + 1) * count);
+  const states = new Float64Array((horizon + 1) * 3);
+  return drawEconomicPath(replay.fit, nextNormal, horizon, growth, states, 0) ? { growth, states } : null;
 }
 
 /** Evaluate a candidate by reweighting the exact same cumulative asset paths. */
@@ -253,7 +304,7 @@ function prepareConditioning(rows: readonly EconomicStateObservation[], ewma: re
     const sd = Math.sqrt(values.reduce((s, v) => s + (v - mean) ** 2, 0) / (values.length - 1));
     return mad > 1e-12 ? mad : Math.max(sd, Math.max(1, Math.abs(center)) * 1e-8);
   });
-  return { rows, ewma, globalMean, centers, scales,
+  return { changes: rows.map(row => row.factorChanges), ewma, globalMean, centers, scales,
     states: rows.map((row) => row.previousFactorState.map((v, j) => (v - centers[j]) / scales[j])),
   };
 }
@@ -271,7 +322,7 @@ function conditionalMean(model: ReturnType<typeof prepareConditioning>, state: r
   for (let i = 0; i < weights.length; i += 1) {
     const weight = weights[i] / total;
     sumSquares += weight ** 2;
-    for (let j = 0; j < 3; j += 1) localMean[j] += weight * model.rows[i].factorChanges[j];
+    for (let j = 0; j < 3; j += 1) localMean[j] += weight * model.changes[i][j];
   }
   const effectiveSampleSize = 1 / sumSquares;
   const supportDistance = Math.sqrt(minimumDistanceSquared);

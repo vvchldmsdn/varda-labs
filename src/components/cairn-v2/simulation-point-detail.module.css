@@ -31,6 +31,10 @@
 .asset dl > div { display: flex; justify-content: space-between; gap: 8px; }
 .asset dt { color: var(--muted); }
 .asset dd { text-align: end; }
+.comparison { border-top: 1px solid var(--line); padding: 12px 0 2px; overflow-wrap: anywhere; }
+.comparison h5 { margin: 0 0 12px; font: inherit; font-size: 13px; font-weight: 600; line-height: 1.5; }
+.comparison dl > div { flex-wrap: wrap; }
+.comparison dd { margin-inline-start: auto; }
 .basis { padding-top: 10px; }
 .basis summary, .status button { min-height: 44px; padding: 13px 0; cursor: pointer; color: var(--muted); font-size: 13px; }
 .basis p { margin: 4px 0 12px; }

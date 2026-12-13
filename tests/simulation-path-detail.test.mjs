@@ -11,6 +11,11 @@ import { SIMULATION_PATH_BINDING_HEADER } from "../src/lib/simulation-path-detai
 import { inspectSimulationStep, readSelectedSimulationPath } from "../src/lib/simulation-point-inspection.ts";
 import { packBootstrapSelection, projectBootstrapSelection } from "../src/lib/cairn-v2/selected-bootstrap-path.ts";
 import { pagePathReader } from "../src/lib/cairn-v2/page-path-reader.ts";
+import {
+  bootstrapAssetComparison, compareSimulationAssets, economicAssetComparison, historicalFxRatios,
+} from "../src/lib/cairn-v2/simulation-asset-comparison.ts";
+import { packEconomicSelection, projectEconomicSelection } from "../src/lib/cairn-v2/selected-economic-path.ts";
+import { packSelectionPacket, unpackSelectionPacket } from "../src/lib/cairn-v2/selection-packet.ts";
 import { createHash } from "node:crypto";
 
 function fixture() {
@@ -111,7 +116,7 @@ test("transient beta selection reproduces stored draws and values, checks receip
     "@/lib/cairn-v2/display-session":{displayBindingForScopes:tenant=>tenant.ownerUserId},
     "@/db/queries/investment-lab":{readResearchRevision:()=>revision},
   });
-  const selection={packed,readReceipt:"run",issuedAt:Date.now(),displayBinding:"A",scope:"all",revisionHash:createHash("sha256").update(revision).digest("hex")};
+  const selection={model:"bootstrap",packed,readReceipt:"run",issuedAt:Date.now(),displayBinding:"A",scope:"all",revisionHash:createHash("sha256").update(revision).digest("hex")};
   const read=(p,l)=>{calls++;return port.readPagePath(selection,p,l)};
   const reader=pagePathReader(read,"run",execution.displayPaths);
   const abort=new AbortController(),signal=new AbortController().signal;
@@ -140,6 +145,24 @@ test("holding exclusions remain partial even at a rounded 100 percent coverage",
   assert.equal(state([included]),"ready");
   assert.equal(state([included],1),"partial");
   assert.equal(state([included,{executionRole:"omitted_zero_weight",currentValueKrw:1}]),"partial");
+});
+
+test("expanding an unsaved economic path during a read reuses the verified response without updating the departed inspector", async()=>{
+  let calls=0;
+  const started=Promise.withResolvers(),release=Promise.withResolvers();
+  const reader=pagePathReader(async path=>{
+    calls++;started.resolve();await release.promise;
+    return {detail:{executionId:"trace",pathIndex:path,model:"economic",currency:"KRW",horizon:1,portfolio:[100,101]}};
+  },"trace",{horizon:1,pathCount:1,values:[100,101]},"economic");
+  const old=new AbortController();
+  const departed=assert.rejects(reader(0,old.signal),{name:"AbortError"});
+  await started.promise;
+  old.abort();
+  const expanded=reader(0,new AbortController().signal);
+  release.resolve();
+  await departed;
+  assert.equal((await expanded).pathIndex,0);
+  assert.equal(calls,1);
 });
 
 test("the reader drops intermediate taps while a different line is still in flight", async()=>{
@@ -299,6 +322,59 @@ test("unknown inverses are excluded, mismatched chart is not rescaled", () => {
   assert.equal(store.read("A", mismatch, 0).status, 422);
 });
 
+test("unsaved economic paths exactly match retained factors and holdings across odd and even stream boundaries", async () => {
+  const matrix = readyOwnerMatrix(), weights = ownerWeights([7000,2900,100]);
+  const baseline = { instruments: weights, coverage: { modeledCurrentValuePct: 80 } };
+  const factorRows = matrix.requestedServiceDates.flatMap((date, i) => [
+    ["usdkrw",1300+Math.sin(i/5)*6],["us_10y_yield",4+Math.sin(i/7)*0.08],["us_10y2y_curve",0.2+Math.cos(i/9)*0.04],
+  ].map(([factorKey,value]) => ({factorKey,value,factorDate:date,periodEndDate:date,releaseDate:date})));
+  for (const horizon of [63,126]) {
+    const options = { account:"all", matrix, weights, horizon, ownerExecutionReady:true, factorRows, includeDisplayPaths:true };
+    const normal = buildSimulationOwnerEconomicResearch(options);
+    const current = buildSimulationOwnerEconomicResearch({...options,retainReplay:true});
+    assert.equal(current.status,"ready");
+    assert.equal(normal.prepared.replay,undefined);
+    assert.equal(packEconomicSelection(normal,baseline),null);
+    assert.deepEqual(current.displayPaths,normal.displayPaths);
+    const packed = packEconomicSelection(current,baseline);
+    assert.ok(packed.length < 150000);
+    const packet = unpackSelectionPacket(packed);
+    assert.equal(packet.replay.checkpoints[1][1] === null, horizon === 126);
+    assert.equal(JSON.stringify(packet).includes("assetLogReturns"),false);
+    const line = p => current.displayPaths.values.slice(p*(horizon+1),(p+1)*(horizon+1));
+    const store = new SimulationPathDetailStore();
+    const handle = store.register("A",economicPathSnapshot(normal,baseline));
+    for (const p of [0,1,142,999]) {
+      const detail = projectEconomicSelection(packed,handle.executionId,p,line(p));
+      assert.deepEqual(detail,store.read("A",handle,p).detail);
+      assert.equal(detail.factors.length,3);
+      const start = inspectSimulationStep(detail,0,1_000_000);
+      assert.deepEqual(start.assets.map(a=>a.valueKrw),[700000,290000,10000]);
+      assert.equal(start.assets[0].stepReturnPct,null);
+      for (let step=1;step<=horizon;step++) {
+        const point = inspectSimulationStep(detail,step,1_000_000);
+        assert.ok(Math.abs(point.assets.reduce((s,a)=>s+a.valueKrw,0)-point.valueKrw)<1e-6);
+        const offset = (p*(horizon+1)+step)*3;
+        for (let i=0;i<3;i++) {
+          const growth = normal.prepared.assetGrowth[offset+i];
+          assert.ok(Math.abs(point.assets[i].valueKrw-start.assets[i].valueKrw*growth)<1e-6);
+          assert.ok(Math.abs(point.assets[i].returnPct-(growth-1)*100)<1e-9);
+          assert.equal(point.assets[i].stepReturnPct,(growth/normal.prepared.assetGrowth[offset+i-3]-1)*100);
+        }
+      }
+    }
+    const selected = async (p,values)=>({detail:projectEconomicSelection(packed,"run",p,values)});
+    const signal=new AbortController().signal;
+    const reader=pagePathReader(selected,"run",current.displayPaths,"economic");
+    assert.equal((await reader(1,signal)).model,"economic");
+    await assert.rejects(pagePathReader(selected,"run",current.displayPaths,"bootstrap")(1,signal),/execution_mismatch/);
+    assert.equal(projectEconomicSelection(packed,"run",1,line(0)),null);
+    assert.equal(projectEconomicSelection(packed,"run",1000,line(1)),null);
+    packet.replay.checkpoints[1][0]++;
+    assert.equal(projectEconomicSelection(packSelectionPacket(packet),"run",1,line(1)),null);
+  }
+});
+
 test("1000-path actual engines: adapters preserve chart/draw/step identity and only one bounded projection", () => {
   const matrix = readyOwnerMatrix();
   const weights = ownerWeights([5000, 2500, 2500]);
@@ -309,17 +385,63 @@ test("1000-path actual engines: adapters preserve chart/draw/step identity and o
   const factorRows = matrix.requestedServiceDates.flatMap((date, i) => [["usdkrw", 1300 + i * .7 + Math.sin(i / 5) * 4], ["us_10y_yield", 4 + Math.sin(i / 7) * .08], ["us_10y2y_curve", .2 + Math.cos(i / 9) * .04]].map(([factorKey, value]) => ({ factorKey, value, factorDate: date, periodEndDate: date, releaseDate: date, volatility20dPct: 1 })));
   const economic = buildSimulationOwnerEconomicResearch({ account: "all", matrix, weights, horizon: 21, ownerExecutionReady: true, factorRows, includeDisplayPaths: true });
   assert.equal(economic.status, "ready");
+  const rates = matrix.requestedServiceDates.map((rateDate, i) => ({ rateDate, status: "ok", usdKrw: 1200 + i * 2 }));
+  const fx = historicalFxRatios(matrix, rates);
+  assert.ok(fx);
+  assert.equal(historicalFxRatios(matrix, rates.slice(1)), undefined);
+  assert.equal(historicalFxRatios(matrix, [...rates, rates[2]]), undefined);
+  assert.equal(historicalFxRatios(matrix, rates.map(row => ({ ...row, status: "invalid" }))), undefined);
   for (const [snapshot, execution] of [[bootstrapPathSnapshot(preview.execution, preview.prepared), preview.execution], [economicPathSnapshot(economic, preview.execution), economic]]) {
     const store = new SimulationPathDetailStore();
     assert.equal(snapshot.pathCount, 1000);
     const h = store.register("A", snapshot);
     assert.ok(h);
+    const comparison = snapshot.model === "bootstrap"
+      ? bootstrapAssetComparison(prepared, h.executionId, fx)
+      : economicAssetComparison(economic, h.executionId);
+    assert.equal(comparison.values.byteLength, 22 * 3 * 4 * 8);
+    assert.equal(comparison.pathCount, 1000);
+    assert.equal(Object.hasOwn(comparison, "growth"), false);
+    assert.equal(Object.hasOwn(comparison, "assetGrowth"), false);
+    assert.equal(JSON.stringify(comparison).includes("usdKrw"), false);
     assert.ok(Buffer.byteLength(JSON.stringify(h)) < 300);
     assert.ok(!JSON.stringify(h).includes("growth"));
     for (const p of [0, 141, 999]) {
       const result = store.read("A", h, p);
       assert.ok(result.ok, JSON.stringify(result));
       assert.equal(result.detail.pathIndex, p);
+      assert.equal(compareSimulationAssets({ ...comparison, executionId: "old" }, result.detail, 1), undefined);
+      assert.equal(compareSimulationAssets({ ...comparison, seed: 1 }, result.detail, 1), undefined);
+      assert.equal(compareSimulationAssets({ ...comparison, assets: comparison.assets.toReversed() }, result.detail, 1), undefined);
+      assert.equal(compareSimulationAssets(comparison, result.detail, 22), undefined);
+      for (const step of [0, 7, 21]) {
+        const rows = compareSimulationAssets(comparison, result.detail, step);
+        for (const [asset, row] of rows.entries()) {
+          const returns = Array.from({ length: 1000 }, (_, path) =>
+            (snapshot.growth[(path * 22 + step) * 3 + asset] - 1) * 100).sort((a,b) => a - b);
+          assert.ok(Math.abs(row.p10 - (0.1 * returns[99] + 0.9 * returns[100])) < 1e-9);
+          assert.ok(Math.abs(row.median - (returns[499] + returns[500]) / 2) < 1e-9);
+          assert.ok(Math.abs(row.p90 - (0.9 * returns[899] + 0.1 * returns[900])) < 1e-9);
+          assert.equal(row.losses, returns.filter(value => value < 0).length);
+          if (asset !== 2) {
+            assert.equal(row.usd, false);
+            assert.equal(row.fxReturnPct, null);
+          } else if (snapshot.model === "bootstrap") {
+            const ratio = prepared.drawPlan.paths[p].draws.slice(0, step).reduce((growth, draw) =>
+              growth * rates[draw.sourceRowIndex + 1].usdKrw / rates[draw.sourceRowIndex].usdKrw, 1);
+            assert.ok(Math.abs(row.fxReturnPct - (ratio - 1) * 100) < 1e-9);
+            const growth = snapshot.growth[(p * 22 + step) * 3 + asset];
+            assert.ok(Math.abs(row.usdReturnPct - (growth / ratio - 1) * 100) < 1e-9);
+            const missing = compareSimulationAssets({ ...comparison, fx: undefined }, result.detail, step);
+            assert.equal(missing[asset].usdReturnPct, null);
+            assert.equal(missing[asset].fxReturnPct, null);
+          } else {
+            assert.equal(row.usdReturnPct, null);
+            const values = result.detail.factors[0].values;
+            assert.ok(Math.abs(row.fxReturnPct - (values[step] / values[0] - 1) * 100) < 1e-9);
+          }
+        }
+      }
       for (let step = 0; step <= 21; step++) {
         assert.equal(Number(result.detail.portfolio[step].toPrecision(7)), execution.displayPaths.values[p * 22 + step]);
         assert.ok(Math.abs(result.detail.assets.reduce((sum, asset) => sum + asset.values[step], 0) - result.detail.portfolio[step]) < 1e-10);

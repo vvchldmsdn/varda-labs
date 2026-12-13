@@ -8,7 +8,8 @@ import { CLOSE_GAP_LOOKBACK_DAYS } from './close-gap-policy.ts';
 // Leave both the daily work and the provider's pacing/claim policy unchanged.
 export const RESEARCH_HISTORY_LIMITS = { instruments: 32, windows: 4 } as const;
 
-export function researchSessions(market: 'korea' | 'us', serviceDate: string) {
+export function researchSessions(market: 'korea' | 'us', serviceDate: string, long=false) {
+  if(long)return simulationExpectedServiceDates([market],'2015-12-21',serviceDate).map(day=>shiftRiskDate(day,-1));
   const count = Math.max(...SIMULATION_MARKET_PERIOD_POLICY.allowedSteps) + 1;
   return simulationExpectedServiceDates([market], shiftRiskDate(serviceDate, -800), serviceDate)
     .slice(-count).map(day => shiftRiskDate(day, -1));
@@ -35,14 +36,17 @@ const recoverableImport = `j.status='failed' and j.last_code='paired_history_pro
 // A failed extension must not lead to probing every year before an IPO.
 // Queue history also covers shorter overlapping requests and protected conflicts.
 // Leave at most four older paired jobs pending across multiple scheduled wakes.
-export async function researchHistoryGaps(query: Query, serviceDate: string, installed?: boolean): Promise<CollectionInput[]> {
-  const korea = researchSessions('korea', serviceDate);
-  const us = researchSessions('us', serviceDate);
+export async function researchHistoryGaps(query: Query, serviceDate: string, installed?: boolean, long=false): Promise<CollectionInput[]> {
+  const korea = researchSessions('korea', serviceDate,long);
+  const us = researchSessions('us', serviceDate,long);
   if (!korea.length || !us.length) throw new Error('research_calendar_unavailable');
   // Only the market-service role can see these views. A legacy import can be
   // supplemented after a KIS pair has independently established the listing.
   const companions = installed ?? await hasHistoryCompanions(query);
   const prices = companions ? 'cairn_market.simulation_prices' : 'asset_price_snapshots';
+  const lower=long?`case when (t.market,t.ticker) in (('korea','069500'),('us','VOO'))
+    then least(($3::date[])[1],($4::date[])[1])
+    when t.market='korea' then $8::date else $9::date end`:"least(($3::date[])[1],($4::date[])[1])";
   const eligible = companions ? `p.provider_symbol is null and exists (
     select 1 from cairn_market.unbound_imports u
     where (u.market,u.currency,u.ticker,u.date)=(p.market,p.currency,p.ticker,p.date))` : 'false';
@@ -55,8 +59,11 @@ export async function researchHistoryGaps(query: Query, serviceDate: string, ins
       and a.asset_type in ('stock','etf','pension','commodity')
       and upper(trim(a.ticker)) ~ '^[A-Z0-9][A-Z0-9.-]{0,19}$'
       and (a.market='us' and a.currency='USD' or a.market='korea' and a.currency='KRW')
-    ), targets as materialized (
+    ), rotating as (
       select * from active order by md5(ticker||market||$1::text) limit $2
+    ), targets as materialized (
+      select * from rotating
+      ${long?"union values ('069500','korea','KRW'), ('VOO','us','USD')":""}
     ), sessions as (
       select 'korea' as market, unnest($3::date[]) as day union all
       select 'us', unnest($4::date[])
@@ -72,7 +79,7 @@ export async function researchHistoryGaps(query: Query, serviceDate: string, ins
            and p.source in ('kis_overseas_dailyprice:'||p.provider_exchange,
              'kis_overseas_dailyprice:'||p.provider_exchange||':raw_v2'))) is true as compatible
       from targets t join ${prices} p using(market,currency,ticker)
-      where p.date between least(($3::date[])[1],($4::date[])[1])-$5::int and $1::date
+      where p.date between (${lower})-$5::int and $1::date
     ), gaps as (
       select t.*,s.day, s.day-((s.day-date '1970-01-01') % $5::int) as bucket,
         min(h.day) filter(where h.compatible) over(partition by t.market,t.ticker) as first_close,
@@ -80,6 +87,7 @@ export async function researchHistoryGaps(query: Query, serviceDate: string, ins
           (h.unbound and bool_or(h.compatible and not h.needs_pair) over(partition by t.market,t.ticker)) as missing
       from targets t join sessions s using(market)
       left join history h on (h.ticker,h.market,h.currency,h.day)=(t.ticker,t.market,t.currency,s.day)
+      where s.day>=(${lower})
     ), bounded as (
       select *,max(day) filter(where day<first_close and day<=$6::date) over(partition by market,ticker) as prior_day
       from gaps where first_close is not null
@@ -103,7 +111,8 @@ export async function researchHistoryGaps(query: Query, serviceDate: string, ins
       where status in ('pending','running') and end_date<=$6::date
         and starts_with(key,'kis:history:paired_v1:'))`,
   [serviceDate, RESEARCH_HISTORY_LIMITS.instruments, korea, us, MARKET_COLLECTION_POLICY.historyWindowDays,
-    shiftRiskDate(serviceDate, -CLOSE_GAP_LOOKBACK_DAYS - 1), RESEARCH_HISTORY_LIMITS.windows]);
+    shiftRiskDate(serviceDate, -CLOSE_GAP_LOOKBACK_DAYS - 1), RESEARCH_HISTORY_LIMITS.windows,
+    ...(long?[korea.at(-505),us.at(-505)]:[])]);
   // A single end date expands to the queue's fixed bucket start. Never merge
   // disjoint gaps into a full two-year download.
   return rows.map(row => ({kind:'history',ticker:String(row.ticker),market:String(row.market),

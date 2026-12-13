@@ -6,6 +6,7 @@ import { readSelectedSimulationPath } from "../simulation-point-inspection.ts";
 export function pagePathReader(
   inspect: InspectSimulationPath, receipt: string,
   chart: { horizon: number; pathCount: number; values: readonly number[] },
+  model: SimulationPathDetail["model"] = "bootstrap",
 ) {
   async function request(path: number) {
     if (!Number.isInteger(path) || path < 0 || path >= chart.pathCount) throw new Error("invalid_path");
@@ -14,7 +15,7 @@ export function pagePathReader(
     const reply = await inspect(path, line);
     if ("error" in reply) throw new Error(reply.error);
     const { detail } = reply;
-    if (detail.executionId !== receipt || detail.pathIndex !== path || detail.model !== "bootstrap" ||
+    if (detail.executionId !== receipt || detail.pathIndex !== path || detail.model !== model ||
         detail.currency !== "KRW" || detail.horizon !== chart.horizon || detail.portfolio.length !== stride ||
         detail.portfolio.some((v, i) => Number(v.toPrecision(7)) !== line[i])) throw new Error("execution_mismatch");
     return detail;
@@ -29,17 +30,17 @@ export function storedPathReader(handle: SimulationPathHandle) {
 function singlePathReader(load: (path: number, signal: AbortSignal) => Promise<SimulationPathDetail>, expiresAt?: number) {
   let last: SimulationPathDetail | undefined;
   let reuseUntil = 0;
-  let busy = false;
-  let waiting: { resume: () => void; stop: () => void } | undefined;
+  let busyPath: number | undefined;
+  let waiting: { path: number; resume: () => void; stop: () => void } | undefined;
   let timedOut = false;
   return async (path: number, signal: AbortSignal) => {
     signal.throwIfAborted();
     if (expiresAt && Date.now() >= expiresAt) throw new Error("execution_expired");
     if (timedOut) throw new Error("selection_timeout");
     if (last?.pathIndex === path && Date.now() < reuseUntil) return last;
-    await new Promise(resolve => setTimeout(resolve, 120));
+    if (busyPath !== path) await new Promise(resolve => setTimeout(resolve, 120));
     signal.throwIfAborted();
-    if (busy) {
+    if (busyPath !== undefined) {
       await new Promise<void>((resolve, reject) => {
         waiting?.stop();
         const stop = () => {
@@ -52,7 +53,7 @@ function singlePathReader(load: (path: number, signal: AbortSignal) => Promise<S
           waiting = undefined;
           resolve();
         };
-        waiting = {resume, stop};
+        waiting = {path, resume, stop};
         signal.addEventListener("abort", stop, {once:true});
       });
     }
@@ -60,7 +61,7 @@ function singlePathReader(load: (path: number, signal: AbortSignal) => Promise<S
     if (expiresAt && Date.now() >= expiresAt) throw new Error("execution_expired");
     if (last?.pathIndex === path && Date.now() < reuseUntil) return last;
     last = undefined;
-    busy = true;
+    busyPath = path;
     const timeout = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -75,13 +76,17 @@ function singlePathReader(load: (path: number, signal: AbortSignal) => Promise<S
           }, 15000);
         }),
       ]);
+      // Expanding the chart remounts the inspector. A server action already
+      // dispatched for that line can serve the replacement inspector only.
+      if (!signal.aborted || (expiresAt === undefined && waiting?.path === path)) {
+        last = detail;
+        reuseUntil = Date.now() + 30_000;
+      }
       signal.throwIfAborted();
-      last = detail;
-      reuseUntil = Date.now() + 30_000;
       return detail;
     } finally {
       clearTimeout(timer);
-      busy = false;
+      busyPath = undefined;
       if (timedOut) waiting?.stop();
       else waiting?.resume();
     }

@@ -6,6 +6,7 @@ import { closeIdentity, planCloseGapJobs, type CloseInstrument } from './close-g
 import { closeCalendarReferenceDateForAsset, resolveSnapshotCycle } from '../snapshots/market-calendar';
 import { isFinalizedKisPriceEvidence } from '../shared-domain/market-data/kis-history-finalization';
 import { hasHistoryCompanions, researchHistoryGaps } from './research-history-gaps';
+import { forecastEnabled } from '../forecast/enabled';
 
 export function scheduleRecentCloseCollection(deadline: number){
   scheduleMarketCollection(()=>runRecentCloseCollection({deadline}));
@@ -21,6 +22,10 @@ export async function runRecentCloseCollection({now=new Date(),deadline=Date.now
     where c.is_active and c.account_type<>'cash' and a.archived_at is null and a.ticker is not null
     and a.asset_type in ('stock','etf','pension','commodity')
     and (a.market='us' and a.currency='USD' or a.market='korea' and a.currency='KRW')`);
+  const longResearch=includeResearchHistory&&forecastEnabled();
+  if(longResearch)for(const instrument of [{market:'korea',currency:'KRW',ticker:'069500'},{market:'us',currency:'USD',ticker:'VOO'}]){
+    if(!rows.some(row=>row.market===instrument.market&&row.ticker===instrument.ticker&&row.currency===instrument.currency))rows.push(instrument);
+  }
   const first=await sqlClient.query(`select ticker,market,currency,min(date)::text as first_date from asset_price_snapshots
     where is_sample=false and close_price>0 and source like 'kis_%' group by ticker,market,currency`);
   const earliest=new Map(first.map(p=>[closeIdentity(p as CloseInstrument,''),String(p.first_date)]));
@@ -52,7 +57,7 @@ export async function runRecentCloseCollection({now=new Date(),deadline=Date.now
   let researchQueuedCount=0, researchPlanningFailed=false;
   if(includeResearchHistory && deadline-Date.now()>15000){
     try {
-      const gaps=await researchHistoryGaps((query,params)=>sqlClient.query(query,params),resolveSnapshotCycle(now).snapshotDate,companions);
+      const gaps=await researchHistoryGaps((query,params)=>sqlClient.query(query,params),resolveSnapshotCycle(now).snapshotDate,companions,longResearch);
       if(gaps.length)researchQueuedCount=(await enqueueResearchHistory(gaps)).queuedCount;
     } catch {
       // A research-planning failure must never strand the recent closes.

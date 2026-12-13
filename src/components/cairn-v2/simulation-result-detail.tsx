@@ -123,7 +123,7 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
 
     <section className={styles.chartSection} aria-label={fixed ? t("변동 종목 경로", "Variable holdings paths") : "전체 계산 경로"}>
       <SimulationFanExplorer key={read.resultIdentity} execution={chart} large initialMode={compact ? "band" : "paths"}
-        inspectPathAction={inspectPathAction} receipt={read.readReceipt}
+        inspectPathAction={inspectPathAction} receipt={read.readReceipt} assetComparison={read.assetComparison}
         modeledCurrentValueKrw={execution.coverage.modeledCurrentValueKrw}
         fixedHolding={fixed ? { label: instrumentLabel(fixed.instrument), valueKrw: fixed.fixedKrw } : undefined}
         mobileReading={compact} pathDetail={model.pathDetail} pathDetailNotice={model.pathDetailNotice} />

@@ -5,12 +5,14 @@ import { Button } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { SimulationPathDetail, SimulationPathDetailNotice, SimulationPathHandle } from "@/lib/simulation-path-detail";
 import { inspectSimulationStep, readSelectedSimulationPath } from "@/lib/simulation-point-inspection";
+import { compareSimulationAssets, type SimulationAssetComparison } from "@/lib/cairn-v2/simulation-asset-comparison";
 import { formatNumber, formatPercent } from "./ui/format";
 import styles from "./simulation-point-detail.module.css";
 
 type PointProps = {
   handle?: SimulationPathHandle; notice?: SimulationPathDetailNotice;
   reader?: import("@/lib/cairn-v2/page-path-reader").PagePathReader;
+  assetComparison?: SimulationAssetComparison;
   modeledCurrentValueKrw?: number;
   fixedHolding?: { label: string; valueKrw: number };
   pathIndex: number | null; step: number; indexValue: number | null;
@@ -43,7 +45,7 @@ export function SimulationPointDetail(props: PointProps) {
   return <SelectedPoint key={key} {...props} pathIndex={props.pathIndex} />;
 }
 
-function SelectedPoint({ handle, notice, pathIndex, step, indexValue, reader, modeledCurrentValueKrw, fixedHolding }: PointProps & { pathIndex: number }) {
+function SelectedPoint({ handle, notice, pathIndex, step, indexValue, reader, modeledCurrentValueKrw, fixedHolding, assetComparison }: PointProps & { pathIndex: number }) {
   const {t} = useI18n();
   const won = (value: number) => formatNumber(value, {maximumFractionDigits: 0}) + t("원", " KRW");
   const [detail, setDetail] = useState<SimulationPathDetail | null>(null);
@@ -64,6 +66,7 @@ function SelectedPoint({ handle, notice, pathIndex, step, indexValue, reader, mo
   }, [pathIndex, attempt, reader]);
 
   const point = detail && inspectSimulationStep(detail, step, modeledCurrentValueKrw);
+  const comparisons = detail && compareSimulationAssets(assetComparison, detail, step);
   const index = point?.portfolioIndex ?? indexValue;
   // The public chart already uses a portfolio index with starting value 100.
   const portfolioReturn = point ? point.returnPct : index === null ? null : index - 100;
@@ -82,23 +85,25 @@ function SelectedPoint({ handle, notice, pathIndex, step, indexValue, reader, mo
         {retryable && <Button variant="bare" type="button" onClick={() => { setFailure(""); setAttempt(value => value + 1); }}>{t("다시 시도", "Retry")}</Button>}</div> :
       !detail ? <p role="status" className={styles.status}>{t("종목별 평가액을 불러오는 중…", "Loading asset values…")}</p> :
       !point ? <p role="status" className={styles.status}>{t("이 시점의 상세를 제공하지 않아요.", "No details are available for this step.")}</p> : <>
-        {detail.model === "economic" && <section className={styles.environment}><h4>{t("경제 상태", "Economic state")}</h4>
-          {point.factors.length ? <><p>{step === 0 ? t("출발 시점의 관측값", "Starting observations") : t("선택한 경로의 모형 값", "Simulated values on this path")}</p><dl>
-            {point.factors.map(factor => <div key={factor.key}><dt>{factor.key === "us_10y_yield" ? t("미국 10년 국채 금리", "US 10-year Treasury yield") : factor.key === "us_10y2y_curve" ? t("미국 10년–2년 금리차", "US 10Y–2Y spread") : factor.label}</dt><dd>{formatNumber(factor.value)} <small>{factor.unit === "pp" ? t("%p", "pp") : factor.unit === "KRW / USD" ? t("원/달러", "KRW/USD") : factor.unit}</small></dd></div>)}
-          </dl></> : <p>{t("이 실행은 경제 상태를 제공하지 않아요.", "Economic states are unavailable for this run.")}</p>}
-        </section>}
         <section className={styles.assets}><header><h4>{point.valueKrw != null ? t("종목별 가상 평가액", "Simulated asset values") : t("종목별 지수 기여분", "Index contributions")}</h4><span>{t(`${point.assets.length}개`, `${point.assets.length} assets`)}</span></header>
-          <p>{t("시뮬레이션 시작 대비 수익률", "Return since simulation start")}</p>
-          {point.assets.map(asset => <details key={asset.key} className={styles.asset}>
+          <p>{detail.currency === "KRW" ? t("시작 대비 원화 수익률", "KRW return since start") : t("시뮬레이션 시작 대비 수익률", "Return since simulation start")}</p>
+          {point.assets.map((asset, i) => <details key={asset.key} className={styles.asset}>
             <summary><span>{asset.label}</span><span className={styles.numbers}><b>{asset.valueKrw == null ? formatNumber(asset.contribution) : won(asset.valueKrw)}</b>
               <small data-tone={tone(asset.returnPct)}>{formatPercent(asset.returnPct, 2, true)}</small></span><i aria-hidden="true" /></summary>
             <dl>{asset.startValueKrw != null && <div><dt>{t("모형 시작 평가액", "Modeled starting value")}</dt><dd>{won(asset.startValueKrw)}</dd></div>}
               <div><dt>{t("해당 단계 수익률", "Step return")}</dt><dd>{formatPercent(asset.stepReturnPct, 2, true)}</dd></div>
               <div><dt>{t("변동 종목 내 비중", "Weight in variable holdings")}</dt><dd>{formatPercent(asset.weightPct, 2)}</dd></div>
               <div><dt>{t("지수 기여분", "Index contribution")}</dt><dd>{formatNumber(asset.startContribution)} → {formatNumber(asset.contribution)}</dd></div></dl>
+            {comparisons?.[i] ? <AssetComparison row={comparisons[i]} step={step} selected={asset.returnPct} />
+              : assetComparison && <p>{t("이 경로에 맞는 종목별 분포를 확인할 수 없어요.", "Asset distributions are unavailable for this path.")}</p>}
           </details>)}
           {fixedHolding && <p>{fixedHolding.label} · {won(fixedHolding.valueKrw)} {t("고정 · 위 합계와 비중에서 제외", "fixed · outside the total and weights above")}</p>}
         </section>
+        {detail.model === "economic" && <section className={styles.environment}><h4>{t("경제 상태", "Economic state")}</h4>
+          {point.factors.length ? <><p>{step === 0 ? t("출발 시점의 관측값", "Starting observations") : t("선택한 경로의 모형 값", "Simulated values on this path")}</p><dl>
+            {point.factors.map(factor => <div key={factor.key}><dt>{factor.key === "us_10y_yield" ? t("미국 10년 국채 금리", "US 10-year Treasury yield") : factor.key === "us_10y2y_curve" ? t("미국 10년–2년 금리차", "US 10Y–2Y spread") : factor.label}</dt><dd>{formatNumber(factor.value)} <small>{factor.unit === "pp" ? t("%p", "pp") : factor.unit === "KRW / USD" ? t("원/달러", "KRW/USD") : factor.unit}</small></dd></div>)}
+          </dl></> : <p>{t("이 실행은 경제 상태를 제공하지 않아요.", "Economic states are unavailable for this run.")}</p>}
+        </section>}
         <details className={styles.basis}><summary>{t("계산 기준", "Calculation basis")}</summary>
           {detail.model === "bootstrap" && <p>{t("추출한 과거 구간", "Historical draw")} · {point.draw ? `${point.draw.from} → ${point.draw.to} · ${point.draw.blockStart ? t("새 블록", "new block") : t("이어진 블록", "continuing block")}` : t("시작 시점에는 추출한 구간이 없어요.", "No interval was drawn at the starting step.")}</p>}
           <p>
@@ -110,6 +115,34 @@ function SelectedPoint({ handle, notice, pathIndex, step, indexValue, reader, mo
           <p>{t("미래 생성", "Generated horizon")} · {detail.horizon} {t("단계", "steps")} · {detail.modelVersion} · seed {detail.seed}</p>
           {point.factors.map(factor => <p key={factor.key}>{factor.label} · {factor.observationDate} · {factor.source}</p>)}</details>
       </>}
+  </section>;
+}
+
+type ComparisonRow = NonNullable<ReturnType<typeof compareSimulationAssets>>[number];
+
+function AssetComparison({ row, step, selected }: { row: ComparisonRow; step: number; selected: number | null }) {
+  const { t } = useI18n();
+  const count = formatNumber(row.pathCount);
+  const pct = (value: number | null) => formatPercent(value, 2, true);
+  return <section className={styles.comparison}>
+    <h5>{t(`${step}단계 원화 수익률 · 전체 ${count}개 경로`, `Step ${step} KRW returns · all ${count} paths`)}</h5>
+    <dl>
+      <div><dt>{t("선택한 경로", "Selected path")}</dt><dd data-tone={tone(selected)}>{pct(selected)}</dd></div>
+      <div><dt>{t("하위 10% 지점 · P10", "10th percentile · P10")}</dt><dd>{pct(row.p10)}</dd></div>
+      <div><dt>{t("중앙값 · P50", "Median · P50")}</dt><dd>{pct(row.median)}</dd></div>
+      <div><dt>{t("상위 10% 지점 · P90", "90th percentile · P90")}</dt><dd>{pct(row.p90)}</dd></div>
+      <div><dt>{t("손실 경로", "Paths in loss")}</dt><dd>{formatNumber(row.losses)} / {count} · {formatPercent(100 * row.losses / row.pathCount, 1)}</dd></div>
+    </dl>
+    {row.usd && step > 0 && <>
+      {(row.fxReturnPct !== null || row.usdReturnPct !== null) && <dl>
+        {row.usdReturnPct !== null && <div><dt>{t("달러 기준 수익률", "USD return")}</dt><dd>{pct(row.usdReturnPct)}</dd></div>}
+        {row.fxReturnPct !== null && <div><dt>{t("원·달러 환율 변동", "USD/KRW change")}</dt><dd>{pct(row.fxReturnPct)}</dd></div>}
+      </dl>}
+      <p>{row.usdReturnPct === null
+        ? t("이 경로는 원화 수익률에서 달러 가격과 환율의 영향을 따로 확인할 수 없어요.", "This path cannot separate the USD price and FX effects in its KRW return.")
+        : t("선택한 경로의 달러 기준 수익률과 환율 변동을 복리로 합산한 값이 원화 수익률입니다.", "The selected path’s USD return and FX change compound to its KRW return.")}
+        {row.carried && t(" 일부 구간은 직전 환율을 사용했습니다.", " Some intervals use a carried rate.")}</p>
+    </>}
   </section>;
 }
 
