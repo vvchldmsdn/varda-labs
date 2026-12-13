@@ -75,7 +75,10 @@ export async function pendingUS(query: ResearchQuery, inspect = false): Promise<
   if (!row || !Array.isArray(row.keys)) return null;
   const day = String(row.day);
   const requested = new Set(row.keys);
-  const targets = MACRO_CATALOG.filter((s) => s.source.includes("FRED") && requested.has(s.key));
+  const inputs = new Set<string>(STATE_POLICY.factors);
+  const targets = MACRO_CATALOG.filter((s) => s.source.includes("FRED") && requested.has(s.key)).sort(
+    (a, b) => Number(inputs.has(b.key)) - Number(inputs.has(a.key)),
+  );
   if (!targets.length) return null;
   const state = await query(
     `select series,cursor_before::text from cairn_forecast.series_state

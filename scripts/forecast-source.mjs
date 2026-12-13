@@ -33,12 +33,31 @@ async function submit(data, timeout = 18000) {
     signal: AbortSignal.timeout(timeout),
     headers: { "content-type": "application/json", authorization: "Bearer " + jwt },
   });
-  if (!result.ok) return { status: "http_" + result.status };
+  if (!result.ok || !result.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+    await result.body?.cancel();
+    return { status: result.ok ? "not_ready" : "http_" + result.status };
+  }
   return result.json();
 }
 
-async function main() {
-  const report = probe ? null : await submit({ mode: "plan" });
+// During a rollout the previous deployment may serve HTML or reject the new
+// commit. Refresh the signed token on read-only requests. Never replay a write.
+export async function whenDeployed(data, post = submit, sleep = delay) {
+  if (data.mode === "deliver") return post(data, 172000);
+  const attempts = data.mode === "probe" ? 10 : 5;
+  const until = Date.now() + (data.mode === "probe" ? 240000 : 110000);
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    const result = await post(data);
+    if (!["http_401", "http_404", "http_405", "not_ready"].includes(result.status)) return result;
+    if (attempt === attempts || Date.now() + 24000 >= until) break;
+    console.log("Waiting for matching deployment", attempt, result.status);
+    await sleep(24000);
+  }
+  throw Error("deployment");
+}
+
+export async function main(send = whenDeployed) {
+  const report = probe ? null : await send({ mode: "plan" });
   if (report?.status === "deferred") {
     console.log("US series still pending", report.remaining);
     throw Error("partial");
@@ -110,30 +129,22 @@ async function main() {
   console.log("Requested series", plan.targets.length, "public requests", calls, "responses", pages.size);
   if (!pages.size) throw Error("no_data");
   const data = { mode: probe ? "probe" : "deliver", ticket: plan.ticket, pages: [...pages] };
-  // A push checks connectivity and workload authentication only. Wait for
-  // the matching Vercel deployment without downloading the series again.
-  for (let attempt = 0; attempt < (probe ? 10 : 1); attempt++) {
-    const result = await submit(data, probe ? 18000 : 172000);
-    if (probe && ["http_401", "http_404", "http_405"].includes(result.status)) {
-      console.log("Waiting for matching deployment", attempt + 1, result.status);
-      await delay(24000);
-      continue;
-    }
-    if (probe && result.status === "verified") {
-      console.log("Verified signed FRED observations", result.rows);
-      return;
-    }
-    if (!probe && ["completed", "partial"].includes(result.status)) {
-      console.log("Restored series", result.restored, "unresolved", result.remaining);
-      if (result.remaining) throw Error("partial");
-      return;
-    }
-    throw Error("rejected");
+  const result = await send(data);
+  if (probe && result.status === "verified") {
+    console.log("Verified signed FRED observations", result.rows);
+    return;
   }
-  throw Error("deployment");
+  if (!probe && ["completed", "partial"].includes(result.status)) {
+    console.log("Restored series", result.restored, "unresolved", result.remaining);
+    if (result.remaining) throw Error("partial");
+    return;
+  }
+  throw Error("rejected");
 }
-main().catch((e) => {
-  const known = ["plan", "token", "origin", "no_data", "partial", "rejected", "deployment", "too_large"];
-  console.error("US source check failed", known.includes(e.message) ? e.message : "transport");
-  process.exitCode = 1;
-});
+if (import.meta.main) {
+  main().catch((e) => {
+    const known = ["plan", "token", "origin", "no_data", "partial", "rejected", "deployment", "too_large"];
+    console.error("US source check failed", known.includes(e.message) ? e.message : "transport");
+    process.exitCode = 1;
+  });
+}

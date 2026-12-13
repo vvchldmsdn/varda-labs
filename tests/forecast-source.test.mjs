@@ -7,6 +7,40 @@ import { acceptSource, sourceAudience, verifySource, validatePages } from "../sr
 import { importWithPorts } from "./helpers/import-with-ports.mjs";
 import { collectMacroSeries } from "../src/lib/forecast/macro.ts";
 import { shiftDay } from "../src/lib/forecast/macro-catalog.ts";
+import { whenDeployed } from "../scripts/forecast-source.mjs";
+
+test("rollouts retry only reads and never send public data twice", async () => {
+  for (const mode of ["plan", "probe"]) {
+    const statuses = ["not_ready", "http_401", "ready"];
+    const delays = [];
+    const response = await whenDeployed(
+      { mode },
+      async () => ({ status: statuses.shift() }),
+      async (ms) => delays.push(ms),
+    );
+    assert.equal(response.status, "ready");
+    assert.deepEqual(delays, [24000, 24000]);
+  }
+  let attempts = 0;
+  await assert.rejects(
+    whenDeployed(
+      { mode: "plan" },
+      async () => {
+        attempts++;
+        return { status: "not_ready" };
+      },
+      async () => {},
+    ),
+    /deployment/,
+  );
+  assert.equal(attempts, 5);
+  const delivered = await whenDeployed(
+    { mode: "deliver" },
+    async () => ({ status: "http_401" }),
+    assert.fail,
+  );
+  assert.equal(delivered.status, "http_401");
+});
 
 const day = "2026-12-13";
 const ref = "refs/heads/master",
@@ -94,6 +128,19 @@ test("the fixed rate probe is read-only, and public evidence is revalidated unde
   assert.equal((await validatePages(plan, [[page[0], page[1].replace("3,3.5", "4,3.5")]])).size, 0);
   await assert.rejects(validatePages(plan, [page, page]));
   await assert.rejects(validatePages({ ...plan, targets: [{ ...target, key: "kr_cpi" }] }, [page]));
+});
+
+test("the alternate runner reaches forecast factors before secondary US series", async () => {
+  const { plan } = await acceptSource(
+    async (sql) =>
+      sql.includes("cairn_forecast.jobs")
+        ? [{ day, lease: "l", keys: ["us_effr", "us_cpi", "kr_base_rate", "usdkrw"] }]
+        : [],
+    day,
+    { day, mode: "plan" },
+    "schedule",
+  );
+  assert.deepEqual(plan.targets.map((t) => t.key), ["usdkrw", "us_cpi", "us_effr"]);
 });
 
 test("independent recovery is atomic, limited to missing US series and leaves other providers and earlier runs intact", async (t) => {
