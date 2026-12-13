@@ -136,8 +136,15 @@ export async function runBetaVisualCases({page,check,url,output}) {
       await expect(quoteDetails.getByText('최근 가격 기준',{exact:true})).toBeVisible();
       await expect(quoteDetails.locator('dd')).toHaveText('—');
       await page.keyboard.press('Escape');
+      await expect(quoteDetails).toHaveCount(0);
       await expect(quoteStatus).toBeFocused();
-      if (mobile) await page.keyboard.press("Escape");
+      if (mobile) {
+        const menu=page.getByRole('dialog',{name:'조회 범위와 메뉴',exact:true});
+        await expect(menu).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(menu).toHaveCount(0);
+        await expect(page.getByRole('button',{name:'조회 범위와 메뉴',exact:true})).toBeFocused();
+      }
       await showChart();
       await chartGeometry(page.locator('[data-beta-card="history"] [data-history-plot] svg'));
       await showBalance();

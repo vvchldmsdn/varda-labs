@@ -242,6 +242,9 @@ export function BetaDialog({
       data-reduced={reduceEffects}
       aria-label={label}
       onCancel={(event) => {
+        // React propagates a nested dialog's cancel to its parent.
+        if (event.target !== event.currentTarget) return;
+        event.stopPropagation();
         event.preventDefault();
         close();
       }}
@@ -249,7 +252,7 @@ export function BetaDialog({
         if (event.target === event.currentTarget) close();
       }}
       onKeyDown={(event) => {
-        if (event.key !== "Tab") return;
+        if (event.key !== "Tab" || (event.target as Element).closest("dialog") !== event.currentTarget) return;
         const items = Array.from(
           event.currentTarget.querySelectorAll<HTMLElement>(
             "a[href],button,input,select,textarea,summary,[tabindex]",

@@ -513,18 +513,22 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       assert.equal(approvedBefore.length,1);
       const nextRevision=approvedBefore[0].approval_revision+1;
       const weights=[['Synthetic legacy holding','25'],['Synthetic second target','35'],['Synthetic unheld target','40']];
-      const editor=page.locator('[data-target-editor-state="ready"]');
+      // A previous route can remain mounted but hidden during a Next navigation.
+      const editor=page.locator('[data-target-editor-state="ready"]:visible');
+      const revision=editor.locator('form:visible input[name="approvalRevision"]');
       const weight=(root,name)=>root.locator('ol > li').filter({hasText:name}).locator('input[name^="targetWeight:"]');
       await page.goto(url+'/beta/portfolio/targets?'+new URLSearchParams({mode:'domain',scope,currency:'KRW'}));
       await expect(editor).toBeVisible();
-      await expect(editor.locator('input[name="approvalRevision"]')).toHaveValue(String(approvedBefore[0].approval_revision));
+      await expect(editor).toHaveCount(1);
+      await expect(revision).toHaveValue(String(approvedBefore[0].approval_revision));
       for(const [name,value] of weights)await weight(editor,name).fill(value);
       await expect(editor.getByRole('button',{name:'입력 되돌리기',exact:true})).toBeEnabled();
       const saved=page.waitForResponse(response=>new URL(response.url()).pathname==='/beta/portfolio/targets'&&response.request().method()==='POST');
       await editor.getByRole('button',{name:'목표비중 저장',exact:true}).click();
       assert.equal((await saved).status(),200);
       await expect(page).toHaveURL(current=>current.pathname==='/beta/portfolio/targets'&&current.searchParams.get('scope')===scope&&!!current.searchParams.get('_betaRead'));
-      await expect(editor.locator('input[name="approvalRevision"]')).toHaveValue(String(nextRevision));
+      await expect(revision).toHaveCount(1);
+      await expect(revision).toHaveValue(String(nextRevision));
       await expect(editor.getByRole('status').filter({hasText:'이 범위의 목표비중을 저장했습니다.'})).toBeVisible();
       const afterRevisions=await revisions(),approvedAfter=afterRevisions.filter(row=>row.lifecycle_status==='approved');
       assert.equal(afterRevisions.length,beforeRevisions.length+1);
@@ -533,7 +537,7 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       const stored=(await admin.query('select account_id,ticker,target_weight_bps from portfolio_target_policy_rows where canonical_owner_user_id=$1 and approval_revision_id=$2 union all select account_id,ticker,target_weight_bps from portfolio_target_plan_rows where canonical_owner_user_id=$1 and approval_revision_id=$2 order by ticker',[legacyOwner,approvedAfter[0].id])).rows;
       assert.deepEqual(stored,[{account_id:legacyAccount,ticker:'999996',target_weight_bps:4000},{account_id:legacyAccount,ticker:'999997',target_weight_bps:3500},{account_id:legacyAccount,ticker:'999998',target_weight_bps:2500}]);
       await page.reload();
-      await expect(editor.locator('input[name="approvalRevision"]')).toHaveValue(String(nextRevision));
+      await expect(revision).toHaveValue(String(nextRevision));
       for(const [name,value] of weights)await expect(weight(editor,name)).toHaveValue(value);
       await expect(editor.getByRole('button',{name:'입력 되돌리기',exact:true})).toBeDisabled();
       for(const width of [1440,390]) {
@@ -544,8 +548,10 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       }
       await editor.getByRole('link',{name:'기존 목표 화면 ↗',exact:true}).click();
       await expect(page).toHaveURL(current=>current.pathname==='/portfolio/targets'&&current.searchParams.get('scope')===scope);
-      await expect(page.locator('input[name="approvalRevision"]')).toHaveValue(String(nextRevision));
-      for(const [name,value] of weights)await expect(weight(page,name)).toHaveValue(value);
+      const original=page.locator('form:visible').filter({has:page.locator('input[name="approvalRevision"]')});
+      await expect(original).toHaveCount(1);
+      await expect(original.locator('input[name="approvalRevision"]')).toHaveValue(String(nextRevision));
+      for(const [name,value] of weights)await expect(weight(original,name)).toHaveValue(value);
       assert.deepEqual(await financialState(),beforeFinancial,'Target approval must not create holdings, trades or cash changes');
       assert.deepEqual(await revisions(),afterRevisions,'Reload and cross-front reads must not create another approval');
     });
