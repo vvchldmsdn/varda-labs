@@ -431,3 +431,27 @@ it('does not dispatch or replace a new draft while resolving the selected journa
  h.render().find(el=>el.type==='button'&&el.props['aria-label']==='Close').props.onClick();
  assert.deepEqual(input().props.fields,before);assert.equal(h.sent.length,0);
 });
+
+for (const voided of [false,true]) it('resolves a restored correction against the latest record after reload, voided='+voided,async t=>{
+  const id='22222222-2222-4222-8222-222222222222',latest='33333333-3333-4333-8333-333333333333';
+  const sessionKey='a'.repeat(64);
+  const key='cairn:trade-entry:v1:'+sessionKey+':'+accountId+':'+assetId+':buy';
+  const draft={at:serverMs,accountId,kind:'buy',fields:{currency:'USD',assetId,quantity:'2',price:'1',inputMode:'execution',historyMode:'yes',replaces:id,at:'2026-09-26T07:00:00Z',memo:'draft'}};
+  globalValue(t,'sessionStorage',{getItem:k=>k===key?JSON.stringify(draft):null,setItem(){},removeItem(){}});
+  const reads=[];
+  const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',compact:false,embedded:true,recordLookup:body=>{
+    reads.push(body);
+    return Response.json(voided ? {sessionKey,voided:true} : {sessionKey,accountId,id:latest,event:{assetId,type:'buy',currency:'USD',quantity:'3',price:'20',at:draft.fields.at}});
+  }});
+  const find=()=>h.render().find(e=>e.props?.children==='Check original trade');
+  find().props.onClick();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(reads[0].latest,true);
+  assert.equal(reads[0].recordId,id);
+  const input=h.render().find(e=>typeof e.props?.edit==='function').props.fields;
+  assert.equal(input.replaces,voided?id:latest);
+  assert.equal(input.memo,'draft');
+  assert.equal(find(),undefined);
+  assert.equal(h.sent.length,0);
+  if(voided){await h.submit();assert.equal(h.sent.length,0);}
+});

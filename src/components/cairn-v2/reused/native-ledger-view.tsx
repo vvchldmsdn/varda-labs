@@ -320,7 +320,7 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
           if (!response.ok || current.sessionKey !== body.sessionKey) throw new Error("record_unavailable");
           if (current.voided) { setLatestChanges("voided"); setConflict(false); return; }
           if (current.accountId !== account.id || current.event?.assetId !== fields.assetId || current.event.type !== kind) throw new Error("record_unavailable");
-          setLatestChanges(originalTrade ? tradeCorrectionChanges(originalTrade,current.event) : []);
+          setLatestChanges(current.id === fields.replaces ? null : originalTrade ? tradeCorrectionChanges(originalTrade,current.event) : []);
           setOriginal(current);
           setFields(previous=>({...previous,replaces:current.id,afterEventId:""}));
         }
@@ -612,7 +612,7 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
           t("다른 창의 변경 사항을 확인해 주세요. 현재 입력은 그대로 유지했어요.", "Check the latest saved record. Your draft is unchanged.")}
         {latestChanges !== "voided" && latestChanges.map(row => <p key={row.en}>{t(row.ko,row.en)} · {row.before} → {row.after}</p>)}
       </CairnStatus>}
-      {editing && !originalTrade && <CairnStatus as="p" role="status">{errorMessage("record_unavailable")} <CairnButton type="button" variant="secondary" disabled={recordLookupBusy} onClick={() => void editRecord(fields.replaces,account.id,true)}>{t("원거래 다시 확인","Check original trade")}</CairnButton></CairnStatus>}
+      {editing && !blocked && !originalTrade && <CairnStatus as="p" role="status">{errorMessage("record_unavailable")} <CairnButton type="button" variant="secondary" disabled={recordLookupBusy || loading || busy || uncertain} onClick={() => void load(true)}>{t("원거래 다시 확인","Check original trade")}</CairnButton></CairnStatus>}
       <CairnFieldset hidden={editing && reviewOpen || !!entryReview} className={styles.entryFields} disabled={recordLookupBusy || busy || uncertain || blocked}>
       {voiding ? <>
         <p className={styles.recordNote}>{t("원본을 보존하고 이 거래만 계산에서 제외해요. 이후 매도 수량이나 현금이 부족하면 전체 변경을 취소해요.", "The original stays on file. This trade will be excluded from calculations only if all later balances remain valid.")}</p>

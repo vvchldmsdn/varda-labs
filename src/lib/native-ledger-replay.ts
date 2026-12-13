@@ -98,29 +98,33 @@ export function replayNativeTrade(accounts: NativeStoredAccount[], entries: Nati
       // A date-only event overlaps every event reported on that day. The caller
       // must supply the confirmed immediate predecessor; never sort to fit cash.
       const candidate = next.data.event as Extract<NativeEvent, {type: "buy" | "sell"}>;
-      const ties = events.filter(e => overlaps(candidate, e.data.event) && orderMatters(candidate, e.data.event));
+      // Existing order constrains where a same-day fill can be inserted.
+      // A prior exact fill can already order an otherwise ambiguous sale.
+      let lower = 0, upper = events.length;
+      for (const [i, row] of events.entries()) {
+        if (overlaps(candidate, row.data.event)) continue;
+        if (Date.parse(row.data.event.at) < Date.parse(candidate.at)) lower = i + 1;
+        else upper = Math.min(upper, i);
+      }
+      if (lower > upper) throw new Error("historical_order_invalid");
       const previous = original?.data.event;
       const unchangedTime = previous && previous.type !== "opening" && previous.at === event.at
         && previous.dateEvidence?.reportedDate === event.dateEvidence?.reportedDate;
-      if (ties.length && !history.afterEventId && !unchangedTime) {
-        const first = events.indexOf(ties[0]);
-        const last = events.indexOf(ties.at(-1)!);
-        const preceding = [opening, ...events].slice(first, last + 2).map(orderChoice);
+      if (!history.afterEventId && !unchangedTime &&
+          events.slice(lower, upper).some(row => orderMatters(candidate, row.data.event))) {
+        const preceding = [opening, ...events].slice(lower, upper + 1).map(orderChoice);
         throw new TradeReplayError("historical_order_required", { id: input.operationId, date: day(candidate), type: event.type, preceding });
       }
       if (history.afterEventId) {
         const predecessor = history.afterEventId === opening.id ? -1 : events.findIndex(e => e.id === history.afterEventId);
-        if (predecessor === -1 && history.afterEventId !== opening.id) throw new Error("historical_order_invalid");
-        const misplaced = events.some((row, i) => !overlaps(candidate, row.data.event)
-          && (i <= predecessor) !== (Date.parse(row.data.event.at) < Date.parse(candidate.at)));
-        if (misplaced) throw new Error("historical_order_invalid");
+        if ((predecessor === -1 && history.afterEventId !== opening.id) ||
+            predecessor + 1 < lower || predecessor + 1 > upper) throw new Error("historical_order_invalid");
         events.splice(predecessor + 1, 0, next);
       } else if (unchangedTime && original) {
         const index = events.findIndex(e => e.data.state.sequence > original.data.state.sequence);
         events.splice(index < 0 ? events.length : index, 0, next);
       } else {
-        const index = events.findIndex(e => !overlaps(candidate, e.data.event) && Date.parse(e.data.event.at) > Date.parse(event.at));
-        events.splice(index < 0 ? events.length : index, 0, next);
+        events.splice(upper, 0, next);
       }
     }
     // Reuse an unchanged checkpoint only before the affected service day.

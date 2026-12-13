@@ -64,7 +64,11 @@ export async function runContributionJourneyUiCases({page,check,admin,owner,acco
       await page.getByRole('combobox',{name:'종목',exact:true}).selectOption(asset);
       await page.getByRole('textbox',{name:'체결 수량',exact:true}).fill('0.1');
       await page.getByRole('textbox',{name:'체결 단가 · KRW',exact:true}).fill('10000');
-      await confirmOrder(page,page,page.getByRole('button',{name:'매수 기록 저장',exact:true}),
+      // The statement supplies an exact execution after this plan was saved.
+      // A date alone cannot prove a link to a plan from the same day.
+      await page.locator('summary').filter({hasText:/거래일·정정|체결 시각 선택/}).click();
+      await page.locator('select').filter({has:page.locator('option[value="date_only"]')}).selectOption('exact');
+      if(!beta) await confirmOrder(page,page,page.getByRole('button',{name:'매수 기록 저장',exact:true}),
         async ()=>(await admin.query('select native_state from accounts where id=$1',[account])).rows[0].native_state.positions[0].quantity);
       const tradeResponse=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/portfolio/ledger'&&r.request().method()==='POST');
       await page.getByRole('button',{name:'매수 기록 저장',exact:true}).click();

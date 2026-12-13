@@ -214,6 +214,22 @@ describe("date-only replay ordering uses the KST service interval", () => {
     expectReject(fixture, mutation({ event: trade("buy", "2", "200", "2026-05-02T23:00:00.000Z") }), /historical_order_required/);
   });
 
+  it("keeps the confirmed order when an intervening exact fill already places a date-only sale", () => {
+    const fixture = basic("2026-05-03T10:00:00.000Z");
+    fixture.entries[1].data.event.dateEvidence = dated("2026-05-03");
+    const first = "2026-05-03T00:30:00.000Z";
+    const owned = state(A, "8", "1230", 2, first);
+    const id = "aaaaaaaa-aaaa-4aaa-8aaa-998877665544";
+    fixture.accounts = [account(owned)];
+    fixture.entries.push(entry(id,owned,trade("buy","1","100",first,{id,sequence:2,source:"synthetic_test"})));
+    const input = mutation({expectedSequence:2,event:trade("buy","2","200","2026-05-03T01:00:00.000Z")});
+    const [change]=run(fixture,input);
+    assert.deepEqual(change.effective.map(row=>row.id),[OPEN_A,SALE,id,OP]);
+    assert.equal(change.next.cash.USD,"1030");
+    input.history.afterEventId=SALE;
+    expectReject(fixture,input,/historical_order_invalid/);
+  });
+
   it("retains the confirmed sequence for a correction without changing the reported date", () => {
     const at = "2026-05-03T10:00:00.000Z";
     const evidence = dated("2026-05-03");
