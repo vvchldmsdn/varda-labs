@@ -1,0 +1,28 @@
+name: Cairn US data connectivity
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - .github/workflows/forecast-source.yml
+      - scripts/forecast-source.mjs
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    if: github.repository == 'vvchldmsdn/varda-labs' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Check public FRED policy-rate CSV
+        shell: bash
+        run: |
+          set -euo pipefail
+          end=$(date -u +%F)
+          start=$(date -u -d "119 days ago" +%F)
+          url="https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFEDTARL,DFEDTARU&cosd=$start,$start&coed=$end,$end"
+          curl -4 --silent --show-error --fail --max-time 20 --write-out 'FRED HTTP %{http_code} in %{time_total}s\n' --output "$RUNNER_TEMP/check.csv" "$url"
+          grep -q '^observation_date,DFEDTARL,DFEDTARU' "$RUNNER_TEMP/check.csv"
+          test "$(wc -l < "$RUNNER_TEMP/check.csv")" -gt 90
