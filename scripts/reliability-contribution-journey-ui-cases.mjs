@@ -59,6 +59,7 @@ export async function runContributionJourneyUiCases({page,check,admin,owner,acco
       await expect(record).toHaveAttribute('data-selected','true');
       const frozen=(await admin.query('select document from contribution_effects where owner_user_id=$1 and id=$2',[owner,saved.id])).rows[0].document;
       assert.deepEqual((await admin.query('select native_state from accounts where id=$1',[account])).rows[0].native_state,before,'Saving an allocation cannot buy or change cash');
+      const ledgerRead=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/portfolio/ledger'&&r.request().method()==='GET'&&r.ok());
       await record.getByRole('link',{name:'매수 기록하러 가기 ↗',exact:true}).click();
       await expect(page).toHaveURL(new RegExp(`${beta?'/beta':''}/portfolio/ledger\\?`));
       await page.getByRole('combobox',{name:'종목',exact:true}).selectOption(asset);
@@ -68,6 +69,18 @@ export async function runContributionJourneyUiCases({page,check,admin,owner,acco
       // A date alone cannot prove a link to a plan from the same day.
       await page.locator('summary').filter({hasText:/거래일·정정|체결 시각 선택/}).click();
       await page.locator('select').filter({has:page.locator('option[value="date_only"]')}).selectOption('exact');
+      // Switching precision intentionally leaves the time blank. Supply the
+      // fixture fill from the post-plan server clock in the browser's timezone.
+      const {serverNow}=await (await ledgerRead).json();
+      const at=await page.evaluate(now=>{
+        const date=new Date(now);
+        return new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,-1);
+      },serverNow);
+      await page.locator('summary').filter({hasText:'초 단위 시각 확인·수정'}).click();
+      const timestamp=page.locator('input[name="at"][type="datetime-local"]');
+      await expect(timestamp).toHaveValue('');
+      await timestamp.fill(at);
+      assert.equal(await timestamp.evaluate(input=>new Date(input.value).getTime()),Date.parse(serverNow));
       if(!beta) await confirmOrder(page,page,page.getByRole('button',{name:'매수 기록 저장',exact:true}),
         async ()=>(await admin.query('select native_state from accounts where id=$1',[account])).rows[0].native_state.positions[0].quantity);
       const tradeResponse=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/portfolio/ledger'&&r.request().method()==='POST');
