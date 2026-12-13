@@ -75,22 +75,6 @@
 .figure path[data-selected] { animation:arcPick 450ms cubic-bezier(.22,.8,.25,1); }
 @keyframes arcEnter { from { opacity:0; transform:translateY(18px) rotate(-7deg) scale(.94); } 80% { transform:translateY(-2px) rotate(.6deg) scale(1.008); } to { transform:none; } }
 @keyframes arcPick { from {transform:none} 65% {transform:translateY(-7px)} to {transform:translateY(-3px)} }
-.combinedDock { width:min(100%,640px); margin:6px auto 0; border:1px solid var(--mobile-border); border-radius:35px/31px; background:var(--mobile-glass); box-shadow:var(--mobile-shadow); overflow:hidden; backdrop-filter:blur(24px) saturate(.96); transition:transform 170ms cubic-bezier(.22,.8,.25,1); }
-.combinedDock:has(button:active),.dock:active { transform:scale(.972); }
-.dockFirst { display:flex; gap:6px; align-items:center; padding:4px 15px 0; }
-.dockFirst>div { flex:1; min-width:0; }
-.combinedDock button { border:0; background:transparent; color:var(--mobile-ink); cursor:pointer; font-family:SUIT,sans-serif; }
-.replay { display:grid; place-items:center; width:44px; height:44px; border-radius:50%; }
-.combinedDock:has(.dockLast:empty) .replay { display:none; }
-.conditionsOpen,.resultsOpen { width:100%; display:flex; align-items:center; gap:10px; text-align:start; }
-.conditionsOpen { min-height:63px; padding:10px 4px; }
-.conditionsOpen>span { flex:1; display:flex; flex-direction:column; gap:4px; }
-.conditionsOpen small,.resultsOpen small { color:var(--mobile-muted); font:400 12px/1.5 SUIT,sans-serif; }
-.conditionsOpen b { font:600 15px/1.4 SUIT,sans-serif; }
-.conditionsOpen svg { margin-inline-end:6px; color:var(--mobile-muted); }
-.dockLast:not(:empty) { margin:0 19px; border-top:1px solid var(--mobile-line); }
-.resultsOpen { min-height:51px; padding:10px 0 13px; font:500 14px/1.5 SUIT,sans-serif; }
-.resultsOpen>span { flex:1; }.resultsOpen svg { color:var(--mobile-muted); }
 .market { grid-template-columns:70px minmax(0,1fr) 57px; margin:20px 0; gap:10px; }.market b { font:500 17px/1.4 SUIT,sans-serif; text-align:right; }
 .marketTrack,.driftTrack { border-radius:12px; background:var(--mobile-control,var(--v16-control)); }
 .marketTrack { height:20px; }.marketTrack i { height:100%; display:block; border-radius:12px/10px; background:#8199b3; }
@@ -111,5 +95,35 @@
 .pastLines { animation:plotReveal 1020ms cubic-bezier(.22,.7,.22,1); }.pastMarkers { animation:showReading 320ms 700ms backwards; }
 @keyframes plotReveal { from{ clip-path:inset(0 100% 0 0) } to {clip-path:inset(0)} } @keyframes showReading { from{opacity:0} }
 @media(max-height:700px) and (max-width:760px){.stage{min-height:280px;padding-block:8px 16px}.figure{max-width:290px}.reading strong{font-size:55px}}
-@media(prefers-reduced-motion:reduce){.figure g,.figure path[data-selected],.pastLines,.pastMarkers{animation:none}.combinedDock{transition:none}}
+@media(prefers-reduced-motion:reduce){.figure g,.figure path[data-selected],.pastLines,.pastMarkers{animation:none}}
 :global([data-reduced=true]) :is(.figure g,.figure path[data-selected],.pastLines,.pastMarkers){animation:none}
+
+.pastLegend span{white-space:nowrap}
+.pastLegend small{word-break:keep-all}
+@media(max-width:360px){
+ .pastLegend{gap:8px;padding-inline:5px;font-size:11px}
+ .pastLegend small{font-size:10px}
+}
+.sheetContent .resultStats:has(>div:nth-child(4)){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));row-gap:16px}
+.sheetContent .resultStats:has(>div:nth-child(4))>div:nth-child(odd){border:0;padding:0}
+@media(max-width:380px){
+ .sheetContent .resultStats{display:grid;grid-template-columns:minmax(0,1fr)}
+ .sheetContent .resultStats>div+div{border:0;padding:0}
+ .sheetContent .resultStats dt{min-height:0}
+}
+@media(max-width:760px) and (max-height:750px){
+ .hero{min-height:0;margin:0}
+ .hero>strong{font-size:38px;margin:3px 0}
+ .pastStage{height:clamp(140px,calc(100dvh - 503px),236px);min-height:140px}
+}
+@media(min-width:1025px){
+ .pastStage{height:clamp(190px,calc(100dvh - 655px),340px);min-height:190px}
+}
+.sheetContent .pastResult .resultStats dd{font-size:clamp(15px,4.4vw,20px);overflow-wrap:anywhere}
+.sheetContent .pastResult>p{flex-wrap:wrap}
+.sheetContent .pastResult strong{margin-inline-start:auto;overflow-wrap:anywhere}
+@media(max-width:540px){
+ .sheetContent .pastResult .resultStats{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+ .sheetContent .pastResult .resultStats>div+div{border:0;padding:0}
+ .sheetContent .pastResult .resultStats dt{min-height:0}
+}

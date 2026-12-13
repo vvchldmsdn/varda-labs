@@ -158,6 +158,14 @@ export type InvestmentLabCounterfactualReadModel = Readonly<{
     readonly InvestmentLabContributionScenarioEvidence[];
   sourceAuthority: InvestmentLabSourceSegmentAuthority;
   rows: readonly InvestmentLabCounterfactualDisplayRow[];
+  /** Only flows actually applied by this path. No account or source row identifiers. */
+  schedule?: readonly Readonly<{
+    eventDate: string;
+    executionPriceDate: string;
+    executionServiceDate: string;
+    direction: "inflow" | "outflow";
+    amountKrw: number;
+  }>[];
   coverage: Readonly<{
     snapshotSourceRows: number;
     completeComparisonDates: number;
@@ -440,6 +448,8 @@ export function buildInvestmentLabCounterfactualReadModel(
     ...secondaryScenarios(path, returnEstimate),
     sourceAuthority,
     rows,
+    ...(options.primaryOnly && {schedule: Object.freeze(path.appliedFlows.map(({eventDate, executionPriceDate, executionServiceDate, direction, amountKrw}) =>
+      Object.freeze({eventDate, executionPriceDate, executionServiceDate, direction, amountKrw})))}),
     coverage: Object.freeze({
       ...initialCoverage,
       delayedExecutionRows: schedule.pendingFlowCount,

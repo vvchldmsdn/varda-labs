@@ -15,7 +15,6 @@ import { betaHref, type BetaContext } from '@/lib/cairn-v2/navigation';
 import { BetaShell } from "./beta-shell";
 import { MobileResearchTabs } from "./mobile-research-tabs";
 import { ResearchDisclosure, ResearchDock, ResearchPending } from "./research-disclosure";
-import { useV38Mobile } from "./use-v38-mobile";
 import { useBetaContext } from "./use-beta-context";
 import { useBetaReadFreshness, useBetaExistingCrudAvailable } from "./beta-provider";
 import { blankDomainView } from "@/lib/cairn-v2/read-contract";
@@ -37,11 +36,9 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
   const freshness = useBetaReadFreshness();
   const router = useRouter();
   const crudAvailable = useBetaExistingCrudAvailable();
-  const mobile = useV38Mobile();
   const selected = betaSimulationModel(context.model);
   const economic = selected === "economic";
-  const policy = selected === "policy", adjusted = selected === "adjusted";
-  const [settingsOpen, setSettingsOpen] = useState((read.economic?.result.status ?? read.model?.execution.status) !== "ready");
+  const policy = selected === "policy";
   const [running, startRun] = useTransition();
   const key = simulationKey(context);
   const draftKey = simulationKey({...context,run:undefined});
@@ -70,7 +67,6 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
   const dirty = edited.horizon !== applied.horizon || edited.recordPeriod !== applied.recordPeriod ||
     edited.marketSteps !== applied.marketSteps || edited.end !== applied.end;
   const recordLabel = (period:string) => period === "all" ? t("전체 기록", "All records") : t(`최근 ${period}일`, `Last ${period} days`);
-  const periodLabel = t(`시장 ${marketSteps}개 · 미래 ${horizonLabel}단계`, `${marketSteps} returns · ${horizonLabel} steps`);
   const observed = freshness?.observed;
   const epoch = freshness?.epoch;
   useLayoutEffect(() => { observed?.(read.readReceipt, read.readEpoch, read.displayBinding); }, [read.readReceipt, read.readEpoch, read.displayBinding, observed, epoch]);
@@ -82,6 +78,15 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
   const fixed = selected && !economic ? simulationFixedValuation(visible) : null;
   const hasPaths = economic ? visible.economic?.result.status === "ready" : !!selected && visible.model?.execution.status === "ready";
   const hasResult = hasPaths || fixed?.kind === "fixed-only";
+  const source=visible.economic?.source ?? visible.model?.execution.source;
+  const count = source?.returnStepCount ?? visible.periods?.marketSteps ?? applied.marketSteps;
+  const horizon = visible.economic?.result.assumptions?.horizon ?? visible.model?.execution.assumptions?.horizon ?? visible.periods?.horizon ?? applied.horizon;
+  const caption = hasPaths ? t(`${horizon}단계 · 과거 ${count}구간`,`${horizon} steps · ${count} returns`)
+    : visible.state==="loading" ? t("계산 중…","Loading…")
+    : fixed?.kind==="fixed-only" ? t("고정 평가","Fixed valuation")
+    : t(`요청 · ${horizon}단계 · 과거 ${count}구간`,`Requested · ${horizon} steps · ${count} returns`);
+  const names = {bootstrap:t("과거 수익률","Historical returns"), economic:t("경제지표","Economic indicators"),
+    adjusted:t("변동성 조정","Volatility adjusted"), policy:t("정책금리 연동","Policy rates")};
   const blocker = visible.economicBlocker;
   const unsupported = blocker === "usd_economic_policy_unvalidated"
     ? t("경제지표 경로는 원화 기준으로만 계산할 수 있습니다.", "Economic paths are calibrated for KRW only.")
@@ -113,27 +118,14 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
   return <BetaShell context={context} setContext={preview}
     readView={shell} workspace="simulation" originalPath="/simulation">
     <MobileResearchTabs context={context} screen="future" />
-    <section className={styles.workspace} data-simulation-state={visible.state} data-simulation-model={selected} data-result-identity={visible.resultIdentity}><ResearchDock replayDisabled={dirty || !hasPaths}>
-      <div className={styles.model}>
-        <ChoiceGroup appearance="segmented" label={t("계산 모형", "Simulation model")} data-simulation-model-selector>
-          {(["bootstrap", "economic", "adjusted", "policy"] as const).map(model => <CairnButton variant="bare" type="button" key={model}
-            aria-pressed={selected === model} onClick={() => { if (model !== selected) preview({ ...context, model, ...(model==="policy" && {marketSteps:"252"}) }); }}>
-            {model === "bootstrap" ? t("과거 수익률 경로", "Historical paths") : model==="economic" ? t("경제지표 경로", "Economic paths")
-              : model==="adjusted" ? t("변동성 조정", "Volatility adjusted") : t("정책금리 연동 · 252개", "Policy rates · 252")}
-          </CairnButton>)}
-        </ChoiceGroup>
-        <p className={styles.intro}>{policy
-          ? t("연구용 · 한미 금리, 환율, 미국 물가와 산업생산이 함께 움직이는 경로", "Experimental · joint rates, FX, US inflation and production")
-          : adjusted ? t("연구용 · KRW · 평균 로그수익률은 절반으로, 변동성은 최근 흐름에 맞춰 조정", "Experimental · KRW · half the mean log return, scaled to recent volatility")
-          : economic
-          ? t("경제모형 · 환율과 미국 금리 변화 반영 · KRW", "Economic model · FX and US yields · KRW")
-          : selected ? t("과거 수익률을 다시 뽑아 만든 가상 경로 · KRW", "Resampled historical returns · KRW")
-          : t("계산 모형을 하나 선택해 주세요.", "Select one simulation model.")}</p>
-      </div>
+    <section className={styles.workspace} data-simulation-state={visible.state} data-simulation-model={selected} data-result-identity={visible.resultIdentity}><ResearchDock future>
+      <ResearchDisclosure slot="main" title={t("모형 선택","Choose model")} buttonLabel={selected ? names[selected] : t("모형 선택","Choose model")} caption={caption}>
+        <ModelPicker selected={selected} names={names} disabled={visible.state==="loading" || visible.state==="unauthorized"}
+          apply={model=>preview({...context,model,...(model==="policy" ? {marketSteps:"252"} : model==="economic" ? {marketSteps:String(ECONOMIC_MARKET_STEPS)} : {})})}/>
+      </ResearchDisclosure>
       <DraftPreservationNotice visible={notPreserved} />
-      <ResearchDisclosure completed={hasResult ? read.readReceipt : visible.state === "loading" ? undefined : null} title={t("시뮬레이션 조건", "Simulation settings")} buttonLabel={periodLabel} caption={t("개인 기록", "Personal records")+" · "+recordLabel(recordPeriod)} conditions>
-      <details className={styles.settings} open={mobile || settingsOpen} onToggle={event => { if (!mobile) setSettingsOpen(event.currentTarget.open); }}>
-      <summary>{t("계산 조건", "Settings")}<span>{recordLabel(recordPeriod)} · {periodLabel}</span></summary>
+      <ResearchDisclosure slot="settings" completed={hasResult ? read.readReceipt : visible.state === "loading" ? undefined : null}
+        title={t("시뮬레이션 조건", "Simulation settings")} buttonLabel={t("조건","Settings")} cancel={()=>{if(dirty)setEdited(applied);}}>
       <CairnForm key={key} className={styles.conditions} aria-label="연구 조건" aria-describedby="simulation-condition-help"
         onSubmit={event => {
           event.preventDefault();
@@ -164,7 +156,7 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
         {endField}
         {dirty && <p role="status">{t("새 조건을 적용하려면 다시 실행해 주세요.", "Run to apply the new settings.")}</p>}
         <CairnButton variant="primary" type="submit" disabled={!selected || visible.state === "loading" || visible.state === "unauthorized" || (policy && (marketSteps!=="252" || context.currency!=="KRW")) || (economic && (context.currency !== "KRW" || marketSteps !== String(ECONOMIC_MARKET_STEPS)))}>{running ? t("계산 중…", "Running…") : t("시뮬레이션 실행", "Run simulation")}</CairnButton>
-        {!hasResult && (mobile || !blocker) && !["idle","loading"].includes(visible.state) && <p role="alert">{blocker ? unsupported : visible.message}</p>}
+        {!hasResult && !["idle","loading"].includes(visible.state) && <p role="alert">{blocker ? unsupported : visible.message}</p>}
         <p id="simulation-condition-help">{policy
           ? t("원화 기준입니다. 과거 252개 구간 중 경제지표의 전후 변화가 확인되는 구간이 189개 이상 필요해요. 참고환율은 경제 상태에만 사용해요.", "KRW only. At least 189 of 252 transitions need complete data. Reference FX is used for state changes only.")
           : economic
@@ -172,7 +164,7 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
             "Personal records are for reference. At least 45 of 90 returns must align with FX and yields. Leave the date blank to use the latest common prices and current economic state.")
           : t("개인 기록은 비교용입니다. 시장 기준일을 비우면 최근 공통 자료를 사용해요. 기존 90개 모형은 최대 3일 전 저장 환율을 허용하고, 장기 모형은 해당 날짜의 환율을 요구해요. 수익률 252개는 약 1년치이며 실제 날짜는 휴장일에 따라 달라집니다.", "Personal records are for reference. Leave the market end date blank to use the latest common data. 252 returns span roughly a year, depending on trading holidays.")}</p>
       </CairnForm>
-      </details></ResearchDisclosure>
+      </ResearchDisclosure>
       {dirty && hasResult && <p role="status" className={styles.previous}>{t("이전 조건의 결과입니다.", "Previous result.")} {recordLabel(applied.recordPeriod)} · {t("시장", "Market")} {applied.marketSteps} · {t("미래", "Future")} {applied.horizon} · {applied.end || t("최근 공통일", "Latest common date")}</p>}
       {!economic && !hasResult && !visible.scenarioError?.startsWith("needs_") && visible.periods && <SimulationPeriodSummary read={visible} />}
       {visible.scenarioError ? <div role="status" className={styles.blocked}><p>{visible.message}</p>
@@ -197,4 +189,28 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
       {showRecovery && ['unavailable','partial','blocked'].includes(visible.state) && <RecoveryNotice beta source="current" scope={context.scope} reasons={visible.economic?.recoveryReasons ?? simulationRecoveryReasons(visible.model)} kind={!visible.model && !visible.economic ? 'retry' : undefined} />}
     </ResearchDock></section>
   </BetaShell>;
+}
+
+type Model = NonNullable<ReturnType<typeof betaSimulationModel>>;
+
+function ModelPicker({selected, names, apply, disabled}: {
+  selected: Model | null; names:Record<Model,string>; apply:(model:Model)=>void; disabled:boolean;
+}) {
+  const {t} = useI18n();
+  const [draft, setDraft] = useState(selected);
+  const notes = {
+    bootstrap:t("같은 날의 종목 수익률을 함께 추출해요.","Samples all holdings on the same dates."),
+    economic:t("미국 10년물·장단기 금리차와 환율 · 90구간","US yields, yield spread and FX · 90 returns"),
+    adjusted:t("연구용 · 평균 로그수익률을 절반만 반영하고 최근 변동성에 맞춰요.","Experimental · shrinks the mean and scales volatility."),
+    policy:t("연구용 · 한미 금리, 환율, 미국 물가·생산 · 252구간","Experimental · policy rates, FX, US inflation and output · 252 returns")
+  };
+  return <div className={styles.model}>
+    <ChoiceGroup appearance="segmented" label={t("계산 모형","Simulation model")} data-simulation-model-selector>
+      {(["bootstrap","economic","adjusted","policy"] as const).map(model=>
+        <CairnButton variant="bare" type="button" key={model} aria-pressed={draft===model}
+          onClick={()=>setDraft(model)}><b>{names[model]}</b><small>{notes[model]}</small></CairnButton>)}
+    </ChoiceGroup>
+    <CairnButton type="button" variant="primary" data-close-research="" disabled={!draft || disabled}
+      onClick={()=>{if(draft && draft!==selected)apply(draft);}}>{t("적용하기","Apply")}</CairnButton>
+  </div>;
 }

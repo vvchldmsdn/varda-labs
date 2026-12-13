@@ -10,6 +10,7 @@ import { formatNumber, formatPercent } from "./ui/format";
 import styles from "./simulation-point-detail.module.css";
 
 type PointProps = {
+  openAssets?: ReadonlySet<string>; toggleAsset?:(key:string,open:boolean)=>void;
   handle?: SimulationPathHandle; notice?: SimulationPathDetailNotice;
   reader?: import("@/lib/cairn-v2/page-path-reader").PagePathReader;
   assetComparison?: SimulationAssetComparison;
@@ -45,17 +46,21 @@ export function SimulationPointDetail(props: PointProps) {
   return <SelectedPoint key={key} {...props} pathIndex={props.pathIndex} />;
 }
 
-function SelectedPoint({ handle, notice, pathIndex, step, indexValue, reader, modeledCurrentValueKrw, fixedHolding, assetComparison }: PointProps & { pathIndex: number }) {
+function SelectedPoint({ openAssets,toggleAsset,handle, notice, pathIndex, step, indexValue, reader, modeledCurrentValueKrw, fixedHolding, assetComparison }: PointProps & { pathIndex: number }) {
   const {t} = useI18n();
   const won = (value: number) => formatNumber(value, {maximumFractionDigits: 0}) + t("원", " KRW");
   const [detail, setDetail] = useState<SimulationPathDetail | null>(null);
   const [failure, setFailure] = useState("");
   const [attempt, setAttempt] = useState(0);
   const requestHandle = useRef(handle);
+  const heading = useRef<HTMLElement>(null);
   useEffect(() => {
     const selected = requestHandle.current;
     if (!selected && !reader) return;
     const controller = new AbortController();
+    const sheet=heading.current?.closest("dialog");
+    if(sheet?.dataset.phase==="return")return;
+    sheet?.addEventListener("researchclosing",()=>controller.abort(),{signal:controller.signal});
     const request = reader ? reader(pathIndex, controller.signal) : readSelectedSimulationPath(selected!, pathIndex, controller.signal);
     void request.then(result => {
       if (!controller.signal.aborted) setDetail(result);
@@ -73,13 +78,17 @@ function SelectedPoint({ handle, notice, pathIndex, step, indexValue, reader, mo
   const failureText = Object.hasOwn(failures, failure) ? failures[failure] : undefined;
   const retryable = failure === "execution_preparing" || !failureText;
   return <section className={styles.point} aria-label={t("선택 경로의 시점 상세", "Selected path and step")}>
-    <header className={styles.heading}>
+    <header ref={heading} className={styles.heading}>
       <span>{t(`경로 ${pathIndex+1} · ${step}단계`, `Path ${pathIndex+1} · Step ${step}`)}</span>
       {point?.valueKrw != null
         ? <div><strong>{won(point.valueKrw)}</strong><small>{t("변동 종목 가상 평가액", "Simulated variable holdings")}</small></div>
         : <div><strong>{formatNumber(index, { maximumFractionDigits: 2, minimumFractionDigits: 2 })}</strong><small>{t("모형 지수", "model index")}</small></div>}
       <p>{t("시작 대비", "Since start")} <b data-tone={tone(portfolioReturn)}>{formatPercent(portfolioReturn, 2, true)}</b></p>
     </header>
+    {reader && (notice==="storage" || notice==="limit") && <p className={styles.status} role="status">
+      {notice==="limit" ? t("저장 한도에 도달해 이 화면에서만 상세를 조회해요.","Storage is full. Details are available on this page only.")
+        : t("상세를 저장하지 못해 이 화면에서만 조회해요.","Saving failed. Details are available on this page only.")}
+    </p>}
     {!handle && !reader ? <p className={styles.status}>{notice ? t(noticeText[notice][0], noticeText[notice][1]) : t("이 실행은 종목별 경로 상세를 제공하지 않아요.", "Asset details are unavailable for this run.")}</p> :
       failure ? <div className={styles.status} role="status">{failureText ? t(...failureText) : t("경로 상세를 불러오지 못했어요.", "Could not load the path.")}
         {retryable && <Button variant="bare" type="button" onClick={() => { setFailure(""); setAttempt(value => value + 1); }}>{t("다시 시도", "Retry")}</Button>}</div> :
@@ -87,7 +96,8 @@ function SelectedPoint({ handle, notice, pathIndex, step, indexValue, reader, mo
       !point ? <p role="status" className={styles.status}>{t("이 시점의 상세를 제공하지 않아요.", "No details are available for this step.")}</p> : <>
         <section className={styles.assets}><header><h4>{point.valueKrw != null ? t("종목별 가상 평가액", "Simulated asset values") : t("종목별 지수 기여분", "Index contributions")}</h4><span>{t(`${point.assets.length}개`, `${point.assets.length} assets`)}</span></header>
           <p>{detail.currency === "KRW" ? t("시작 대비 원화 수익률", "KRW return since start") : t("시뮬레이션 시작 대비 수익률", "Return since simulation start")}</p>
-          {point.assets.map((asset, i) => <details key={asset.key} className={styles.asset}>
+          {point.assets.map((asset, i) => <details key={asset.key} className={styles.asset}
+            open={openAssets?.has(asset.key)} onToggle={event=>toggleAsset?.(asset.key,event.currentTarget.open)}>
             <summary><span>{asset.label}</span><span className={styles.numbers}><b>{asset.valueKrw == null ? formatNumber(asset.contribution) : won(asset.valueKrw)}</b>
               <small data-tone={tone(asset.returnPct)}>{formatPercent(asset.returnPct, 2, true)}</small></span><i aria-hidden="true" /></summary>
             <dl>{asset.startValueKrw != null && <div><dt>{t("모형 시작 평가액", "Modeled starting value")}</dt><dd>{won(asset.startValueKrw)}</dd></div>}

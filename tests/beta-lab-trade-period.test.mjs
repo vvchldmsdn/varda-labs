@@ -236,7 +236,14 @@ test('beta uses only the requested study and matches the full study for both rea
     }, request, account);
     const evidence = {engineAccount:account, includedAccountCodes:accounts};
     assert.equal(compact.model.status, status);
-    assert.deepEqual(adaptLab(compact, evidence), adaptLab(full, evidence));
+    const projected=adaptLab(compact,evidence);
+    const reference=adaptLab(full,evidence);
+    assert.deepEqual({...projected,comparison:{...projected.comparison,schedule:undefined}},reference);
+    assert.equal("schedule" in full.model,false);
+    if(status==="ready"){
+      assert.equal(projected.comparison.schedule?.length, compact.model.coverage.appliedFlowRows);
+      assert.equal(adaptLab({...compact,period:{...compact.period,status:"invalid",reason:"end_not_observed"}},evidence).comparison.schedule,undefined);
+    }
     assert.equal(compact.rollingComparison, undefined);
     if (status === 'ready') {
       assert.equal(full.rollingComparison.candidateWindowCount, 3);

@@ -36,7 +36,7 @@ describe("investment lab presentation", () => {
     ];
     const html = renderToStaticMarkup(createElement(LabComparisonResult, { rows }));
     assert.match(html, /2026\.10\.12/);
-    for (const value of ["110원", "105원", "-5원"]) assert.ok(html.indexOf(value) < html.indexOf("<svg") && html.includes(value));
+    for (const value of ["110원", "105원", "+5원"]) assert.ok(html.indexOf(value) < html.indexOf("<svg") && html.includes(value));
     assert.match(html, /type="range"/);
     assert.match(html, /aria-valuetext="[^"]*실제 110원[^"]*KODEX 200 105원/);
     assert.equal(renderToStaticMarkup(createElement(LabComparisonResult, { rows: [] })), "");

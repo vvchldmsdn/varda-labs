@@ -25,18 +25,22 @@ export const SimulationPathCanvas = memo(function SimulationPathCanvas({
     const canvas = ref.current;
     if (!canvas) return;
     let frame = 0;
+    let painted = "";
     const draw = () => {
       const context = canvas.getContext("2d");
       if (!context) return;
       const ratio = Math.min(window.devicePixelRatio || 1, 3);
-      canvas.width = Math.round(width * ratio);
-      canvas.height = Math.round(height * ratio);
-      context.setTransform(ratio, 0, 0, ratio, 0, 0);
-      context.clearRect(0, 0, width, height);
       const tokens = getComputedStyle(canvas);
       const positive = tokens.getPropertyValue("--accent").trim() || "#de6946";
       const negative = tokens.getPropertyValue("--negative").trim() || "#648bb0";
       const neutral = tokens.getPropertyValue("--muted").trim() || "#777777";
+      const palette = JSON.stringify([ratio,positive,negative,neutral]);
+      if (painted===palette) return;
+      painted=palette;
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      context.clearRect(0, 0, width, height);
       const count = simulationFanPathCount(source);
       context.globalAlpha = neutralPaths ? Math.min(.18, 3 / Math.sqrt(count)) : count > 100 ? 0.14 : count >= 40 ? 0.24 : 0.38;
       context.lineWidth = count >= 40 ? 0.8 : 0.9;

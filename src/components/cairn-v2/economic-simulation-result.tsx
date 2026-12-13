@@ -3,13 +3,11 @@
 import type { ReactNode } from "react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { SimulationRead } from "@/lib/cairn-v2/simulation-contract";
-import { SimulationTerminalRiskMetrics } from "@/components/simulation/simulation-terminal-risk-metrics";
+import research from "./mobile-research.module.css";
 import { ResearchDisclosure } from "./research-disclosure";
 import { SimulationFanExplorer } from "./reused/simulation-fan-explorer";
 import { SimulationPeriodSummary } from "./simulation-period-summary";
-import { useV38Mobile } from "./use-v38-mobile";
 import { formatNumber, formatPercent } from "./ui/format";
-import { Metric, MetricGroup } from "./ui/molecules";
 import styles from "./simulation-result.module.css";
 
 export function EconomicSimulationResult({ read, evidence, dirty, inspectPathAction }: {
@@ -17,7 +15,6 @@ export function EconomicSimulationResult({ read, evidence, dirty, inspectPathAct
   inspectPathAction?: import("@/lib/simulation-path-detail").InspectSimulationPath;
 }) {
   const { t } = useI18n();
-  const mobile = useV38Mobile();
   const economic = read.economic;
   if (!economic || !read.resultIdentity) return null;
   const { result, coverage, instruments, excludedFount } = economic;
@@ -36,26 +33,23 @@ export function EconomicSimulationResult({ read, evidence, dirty, inspectPathAct
       "Physical gold is excluded from economic paths. Historical paths support verified fixed manual valuations.")}</p>}
     {excludedFount > 0 && <p>{t(`FOUNT 보유 기록 ${excludedFount}건은 제외했습니다.`, `${excludedFount} FOUNT holding records excluded.`)}</p>}
     {ready && <>
-      {!mobile && <MetricGroup className={styles.metrics}>
-        <Metric label={t("종료 수익률 중앙값", "Median final return")} value={formatPercent(result.terminal.p50ReturnPct, 2, true)}
-          tone={result.terminal.p50ReturnPct < 0 ? "negative" : "positive"} />
-        <Metric label={t("손실로 끝난 경로", "Paths ending in loss")} value={formatPercent(result.terminal.lossProbabilityPct, 1)} />
-        <Metric label={t("최대 낙폭 중앙값 · P50", "Median maximum drawdown")} value={formatPercent(result.terminal.maxDrawdownP50Pct, 1)}
-          note={`P90 ${formatPercent(result.terminal.maxDrawdownP90Pct, 1)}`} />
-      </MetricGroup>}
       <section className={styles.chartSection} aria-label={t("경제지표 경로 차트", "Economic paths chart")}>
-        <SimulationFanExplorer key={read.resultIdentity} execution={{ ...result, id: read.resultIdentity, name: t("경제지표 경로", "Economic paths") }}
-          large initialMode={mobile ? "band" : "paths"} mobileReading={mobile === true}
+        <SimulationFanExplorer PointSheet={ResearchDisclosure} key={read.resultIdentity} execution={{ ...result, id: read.resultIdentity, name: t("경제지표 경로", "Economic paths") }}
+          large initialMode="band" mobileReading
           inspectPathAction={inspectPathAction} receipt={read.readReceipt} pathModel="economic" assetComparison={read.assetComparison}
           modeledCurrentValueKrw={economic.coverage.modeledCurrentValueKrw}
           pathDetail={economic.pathDetail} pathDetailNotice={economic.pathDetailNotice} />
       </section>
     </>}
-    <ResearchDisclosure enabled={ready} title={t("결과와 계산 가정", "Results and assumptions")}
-      sheetTitle={t("경제모형과 데이터", "Economic model and data")}
-      caption={ready ? t("손실 경로 ", "Loss paths ") + formatPercent(result.terminal.lossProbabilityPct, 1) : undefined}>
-      {dirty && ready && mobile && <p role="status">{t("이전 조건의 결과입니다.", "Results for the previous settings.")}</p>}
-      {ready && mobile && <SimulationTerminalRiskMetrics terminal={result.terminal} compact />}
+    <ResearchDisclosure enabled={ready} title={t("결과와 기준","Results and assumptions")}>
+      {dirty && ready &&  <p role="status">{t("이전 조건의 결과입니다.", "Results for the previous settings.")}</p>}
+      {ready &&  <dl className={research.resultStats}>
+        <div><dt>{t("종료 수익률 중앙값","Median final return")}</dt><dd>{formatPercent(result.terminal.p50ReturnPct,2,true)}</dd></div>
+        <div><dt>{t("손실로 끝난 경로","Paths ending in loss")}</dt><dd>{formatPercent(result.terminal.lossProbabilityPct,1)}</dd></div>
+        <div><dt>{t("최대 낙폭 중앙값","Median maximum drawdown")}</dt><dd>{formatPercent(result.terminal.maxDrawdownP50Pct,1)}</dd><small>P90 {formatPercent(result.terminal.maxDrawdownP90Pct,1)}</small></div>
+        <div><dt>{t("P5 종료수익률","P5 final return")}</dt><dd>{formatPercent(result.terminal.p5ReturnPct,2,true)}</dd></div>
+        <div><dt>{t("종료수익률 하위 5% 평균","Bottom 5% mean return")}</dt><dd>{formatPercent(result.terminal.lowerTailMeanReturnPct,2,true)}</dd></div>
+      </dl>}
       <SimulationPeriodSummary read={read} />
       <details className={styles.disclosure} open={!ready}>
         <summary>{t("경제모형과 데이터", "Economic model and data")}<span aria-hidden="true">＋</span></summary>

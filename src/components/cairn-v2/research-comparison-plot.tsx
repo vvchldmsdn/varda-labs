@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, type PointerEvent } from "react";
+import { useId, useMemo, useRef, type PointerEvent } from "react";
 import { nearestLabDateIndex } from "@/components/investment-lab/investment-lab-chart-presentation";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { LabModel } from "@/lib/cairn-v2/lab-contract";
@@ -15,22 +15,26 @@ export function ResearchComparisonPlot({ rows, at, onSelect, width, height, read
   const uid = useId();
   const { t } = useI18n();
   const gesture = useRef<{ x: number; y: number; id: number } | null>(null);
-  const dates = rows.map(row => row.serviceDate);
-  const timestamps = dates.map(dateTime);
-  const start = timestamps[0], duration = timestamps.at(-1)! - start;
-  const left = 14, right = width - 14, top = 18, bottom = height - 30;
-  const x = (i: number) => left + (right - left) * (duration ? (timestamps[i] - start) / duration : .5);
-  let min = Infinity, max = -Infinity;
-  for (const row of rows) {
-    min = Math.min(min, row.actualMarketValueKrw, row.scenarioMarketValueKrw);
-    max = Math.max(max, row.actualMarketValueKrw, row.scenarioMarketValueKrw);
-  }
-  const pad = Math.max((max - min) * .15, rows[0].actualMarketValueKrw * .025, 1), lo = Math.max(0, min - pad), hi = max + pad;
-  const y = (value: number) => top + (hi - value) / (hi - lo) * (bottom - top);
-  const series = [
-    { key:"scenarioMarketValueKrw", color:"var(--mobile-down,#50778c)", opacity:.12 },
-    { key:"actualMarketValueKrw", color:"var(--mobile-up,#996650)", opacity:.18 },
-  ] as const;
+  const { dates, start, duration, left, right, top, bottom, x, y, series, lines }=useMemo(()=>{
+    const dates = rows.map(row => row.serviceDate);
+    const timestamps = dates.map(dateTime);
+    const start = timestamps[0], duration = timestamps.at(-1)! - start;
+    const left = 14, right = width - 14, top = 18, bottom = height - 30;
+    const x = (i: number) => left + (right - left) * (duration ? (timestamps[i] - start) / duration : .5);
+    let min = Infinity, max = -Infinity;
+    for (const row of rows) {
+      min = Math.min(min, row.actualMarketValueKrw, row.scenarioMarketValueKrw);
+      max = Math.max(max, row.actualMarketValueKrw, row.scenarioMarketValueKrw);
+    }
+    const pad = Math.max((max - min) * .15, rows[0].actualMarketValueKrw * .025, 1), lo = Math.max(0, min - pad), hi = max + pad;
+    const y = (value: number) => top + (hi - value) / (hi - lo) * (bottom - top);
+    const series = [
+      { key:"scenarioMarketValueKrw", color:"var(--mobile-down,#50778c)", opacity:.12 },
+      { key:"actualMarketValueKrw", color:"var(--mobile-up,#996650)", opacity:.18 },
+    ] as const;
+    const lines=series.map(s=>rows.map((row,i)=>(i?"L":"M")+x(i)+","+y(row[s.key])).join(" "));
+    return {dates,start,duration,left,right,top,bottom,x,y,series,lines};
+  },[rows,width,height]);
   function pointer(event: PointerEvent<SVGSVGElement>) {
     const bounds = event.currentTarget.getBoundingClientRect();
     const fraction = ((event.clientX - bounds.left) * width / bounds.width - left) / (right - left);
@@ -56,8 +60,8 @@ export function ResearchComparisonPlot({ rows, at, onSelect, width, height, read
       <stop stopColor={s.color} stopOpacity={s.opacity}/><stop offset="1" stopColor={s.color} stopOpacity="0"/>
     </linearGradient>)}</defs>
     {[0,1,2].map(n => <line key={n} x1={left} x2={right} y1={top+n*(bottom-top)/2} y2={top+n*(bottom-top)/2} stroke="var(--mobile-line)" opacity=".45"/>)}
-    <g className={styles.pastLines}>{series.map(s => {
-      const line = rows.map((row,i)=>(i?"L":"M")+x(i)+","+y(row[s.key])).join(" ");
+    <g className={styles.pastLines}>{series.map((s,index) => {
+      const line = lines[index];
       return <g key={s.key}><path d={line+`L${x(rows.length-1)},${bottom}H${x(0)}Z`} fill={"url(#"+uid+s.key+")"}/>
         <path d={line} fill="none" stroke={s.color} strokeWidth="2.1" strokeLinejoin="round" strokeLinecap="round"/></g>;
     })}</g>

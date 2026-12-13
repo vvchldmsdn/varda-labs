@@ -10,12 +10,15 @@ export function adaptLab(source:Source,evidence:InvestmentLabAnalysisScopeEviden
  const m=source.model,r=m.returnEstimate,f=source.fundingPreflight;
  const tradeEvidence=labTradePeriod(source.period,source.observedHistory.segments,evidence.nativeTradeEvidence);
  const tradeBlocked=!!tradeEvidence?.blocked.length;
+ const admitted = !tradeBlocked && ["full","current_writer","selected"].includes(source.period.status);
+ const schedule = admitted && m.status==="ready" && m.schedule?.length===m.coverage.appliedFlowRows
+   ? m.schedule : undefined;
  return {
  personalHistory:evidence.personalHistory,
  scopeEvidence:{includedAccountCodes:evidence.includedAccountCodes,engineAccount:evidence.engineAccount,policy:evidence.policy,excluded:evidence.fountAdjustment},
  defaultContext:source.defaultContext??null,
  period:tradeBlocked?markInvestmentLabPeriodUnavailable(source.period):source.period,observedHistory:source.observedHistory,tradeEvidence,
- comparison:{status:tradeBlocked?'blocked' as const:m.status,scenario:m.scenario,summary:tradeBlocked?null:m.summary,rows:tradeBlocked?[]:m.rows,coverage:m.coverage,blockers:m.blockers,sourceAuthority:m.sourceAuthority,
+ comparison:{status:tradeBlocked?'blocked' as const:m.status,scenario:m.scenario,summary:tradeBlocked?null:m.summary,rows:tradeBlocked?[]:m.rows,schedule,coverage:m.coverage,blockers:m.blockers,sourceAuthority:m.sourceAuthority,
  returns:r&&!tradeBlocked?{status:r.status,actualReturn:r.actualReturn,scenarioReturn:r.scenarioReturn,differencePercentagePoints:r.differencePercentagePoints,method:r.method,basis:r.basis,blockers:r.blockers}:null},
  funding:tradeBlocked?null:{policy:f.policy,accountScope:f.accountScope,actual:f.aggregateScenarios.actual,kodex200:f.aggregateScenarios.kodex200,accounts:f.accountRows.map(a=>({account:a.account,actual:a.scenarios.actual,kodex200:a.scenarios.kodex200}))},
  fount:source.fountScopeAdjustment,

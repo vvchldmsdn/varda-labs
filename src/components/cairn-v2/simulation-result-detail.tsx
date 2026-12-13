@@ -16,7 +16,6 @@ import { formatNumber, formatPercent } from "./ui/format";
 import styles from "./simulation-result.module.css";
 import { ResearchDisclosure } from "./research-disclosure";
 import research from "./mobile-research.module.css";
-import { useV38Mobile } from "./use-v38-mobile";
 import { SimulationPeriodSummary } from "./simulation-period-summary";
 
 export function ownerResearchChart(model: OwnerSimulationModel, identity: string, name = "현재 보유") {
@@ -57,9 +56,8 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
   read: SimulationRead; context: BetaContext; fixed: SimulationFixedValuation; heading?: boolean; dirty?: boolean;
   inspectPathAction?: import("@/lib/simulation-path-detail").InspectSimulationPath;
 }) {
-  const mobile = useV38Mobile();
   const { t } = useI18n();
-  const compact = !heading && mobile === true;
+  const compact = !heading;
   const model = read.model;
   if (!model || !read.resultIdentity) return null;
   const scopeLabel = read.scopes.find(scope => scope.key === context.scope)?.label ?? "현재 선택 범위";
@@ -105,17 +103,6 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
     {heading && <DetailHeader title="시뮬레이션" description={scopeLabel + " · KRW"} />}
 
     {!compact && <SimulationPeriodSummary read={read} />}
-    {read.scenario && <details className={styles.disclosure} data-scenario-comparison={read.scenario.mode}>
-      <summary>{t("같은 조건으로 기존 경로와 비교", "Compare with historical paths")}<span aria-hidden="true">＋</span></summary>
-      <p>{t("같은 보유 비중과 시장 자료로 계산한 가상 결과입니다. 수동 평가액은 비교에서 제외합니다.", "Both simulations use the same weights and data, excluding fixed valuations.")}</p>
-      <div className={styles.tableScroll}><table><thead><tr><th>{t("지표","Metric")}</th><th>{t("과거 수익률","Historical")}</th><th>{read.scenario.mode==="policy"?t("정책금리 연동","Policy rates"):t("변동성 조정","Volatility adjusted")}</th></tr></thead>
-      <tbody>{([[t("종료 수익률 중앙값","Median return"),read.scenario.reference.median,terminal.p50ReturnPct],
-        [t("손실로 끝난 경로","Loss probability"),read.scenario.reference.loss,terminal.lossProbabilityPct],
-        [t("최대 낙폭 중앙값","Median drawdown"),read.scenario.reference.drawdown,terminal.maxDrawdownP50Pct]] as const)
-        .map(([label,ref,value])=><tr key={label}><th scope="row">{label}</th><td>{formatPercent(ref,2)}</td><td>{formatPercent(value,2)}</td></tr>)}</tbody></table></div>
-      {read.scenario.observed!==null && <p>{t("경제지표 변화 확인","Observed transitions")} {read.scenario.observed} · {t("시작 시점 유효 표본","Initial effective sample")} {Math.round(read.scenario.effectiveCount!)}</p>}
-      <p>{t("과거 검증에는 이후 수정된 지표가 포함될 수 있습니다.","Historical comparisons may include later data revisions.")}</p>
-    </details>}
     {compact && fixed && <p className={styles.variableHeading}>{instrumentLabel(fixed.instrument)} {formatNumber(fixed.fixedKrw,{maximumFractionDigits:0})}{t("원 고정 · 그래프는 변동 종목 기준", " KRW fixed · variable holdings chart")}</p>}
     {!compact && fixed && <>
       <FixedValuationSummary fixed={fixed} />
@@ -133,14 +120,25 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
     </MetricGroup>}
 
     <section className={styles.chartSection} aria-label={fixed ? t("변동 종목 경로", "Variable holdings paths") : "전체 계산 경로"}>
-      <SimulationFanExplorer key={read.resultIdentity} execution={chart} large initialMode={compact ? "band" : "paths"}
+      <SimulationFanExplorer PointSheet={compact ? ResearchDisclosure : undefined} key={read.resultIdentity} execution={chart} large initialMode={compact ? "band" : "paths"}
         inspectPathAction={inspectPathAction} receipt={read.readReceipt} assetComparison={read.assetComparison}
         modeledCurrentValueKrw={execution.coverage.modeledCurrentValueKrw}
         fixedHolding={fixed ? { label: instrumentLabel(fixed.instrument), valueKrw: fixed.fixedKrw } : undefined}
         mobileReading={compact} pathDetail={model.pathDetail} pathDetailNotice={model.pathDetailNotice} />
     </section>
 
-    <ResearchDisclosure enabled={!heading} title="결과와 계산 가정" sheetTitle="경로를 읽는 방법" caption={"손실 경로 " + formatPercent(terminal.lossProbabilityPct,1)}>
+    <ResearchDisclosure enabled={!heading} title={t("결과와 기준","Results and assumptions")}>
+    {read.scenario && <details className={styles.disclosure} data-scenario-comparison={read.scenario.mode}>
+      <summary>{t("같은 조건으로 기존 경로와 비교", "Compare with historical paths")}<span aria-hidden="true">＋</span></summary>
+      <p>{t("같은 보유 비중과 시장 자료로 계산한 가상 결과입니다. 수동 평가액은 비교에서 제외합니다.", "Both simulations use the same weights and data, excluding fixed valuations.")}</p>
+      <div className={styles.tableScroll}><table><thead><tr><th>{t("지표","Metric")}</th><th>{t("과거 수익률","Historical")}</th><th>{read.scenario.mode==="policy"?t("정책금리 연동","Policy rates"):t("변동성 조정","Volatility adjusted")}</th></tr></thead>
+      <tbody>{([[t("종료 수익률 중앙값","Median return"),read.scenario.reference.median,terminal.p50ReturnPct],
+        [t("손실로 끝난 경로","Loss probability"),read.scenario.reference.loss,terminal.lossProbabilityPct],
+        [t("최대 낙폭 중앙값","Median drawdown"),read.scenario.reference.drawdown,terminal.maxDrawdownP50Pct]] as const)
+        .map(([label,ref,value])=><tr key={label}><th scope="row">{label}</th><td>{formatPercent(ref,2)}</td><td>{formatPercent(value,2)}</td></tr>)}</tbody></table></div>
+      {read.scenario.observed!==null && <p>{t("경제지표 변화 확인","Observed transitions")} {read.scenario.observed} · {t("시작 시점 유효 표본","Initial effective sample")} {Math.round(read.scenario.effectiveCount!)}</p>}
+      <p>{t("과거 검증에는 이후 수정된 지표가 포함될 수 있습니다.","Historical comparisons may include later data revisions.")}</p>
+    </details>}
     {compact && dirty && <p role="status">{t("이전 조건의 결과입니다.", "Results for the previous settings.")}</p>}
     {compact && <SimulationPeriodSummary read={read} />}
     {compact && fixed && <FixedValuationSummary fixed={fixed} />}

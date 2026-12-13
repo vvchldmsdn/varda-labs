@@ -10,9 +10,8 @@
 .mobileReading strong { font:400 48px/1.08 Jua,SUIT,sans-serif; letter-spacing:-.045em; }
 .mobileReading small,.mobileReading span { font:500 13px/1.5 SUIT,sans-serif; color:var(--mobile-muted); }
 .surface[data-mobile-reading=true] .fanPlot {
-  /* Leave room for both model buttons, the result sheet and bottom navigation. */
-  min-height:158px;
-  height:clamp(158px,calc(100dvh - 655px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)),min(27dvh,330px));
+  min-height:195px;
+  height:clamp(195px,calc(100dvh - 596px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)),365px);
 }
 .surface[data-mobile-reading=true] .fanControls {order:1;gap:6px;margin:6px 0}
 .surface[data-mobile-reading=true] .scrubberRow,.surface[data-mobile-reading=true] [data-fan-path-controls]{order:2}
@@ -82,3 +81,37 @@
 @keyframes fanSweep { from { clip-path:inset(0 100% 0 0); } to { clip-path:inset(0); } }
 @media(prefers-reduced-motion:reduce){.surface[data-mobile-reading=true] .fanReveal{animation:none}}
 :global([data-reduced=true]) .surface[data-mobile-reading=true] .fanReveal{animation:none}
+
+.surface[data-mobile-reading=true] .fanControls{justify-content:space-between;gap:4px 10px}
+.surface[data-mobile-reading=true] .fanControls button{white-space:nowrap}
+.surface[data-mobile-reading=true] [data-fan-expand] button{background:transparent}
+.surface[data-mobile-reading=true] dialog [data-fan-plot]{height:auto;min-height:96px;flex:1}
+.pointTools{display:grid;grid-template-columns:minmax(88px,1fr) minmax(0,2fr);gap:16px;margin-bottom:16px}
+.pointTools label{display:grid;min-width:0;gap:4px}
+.pointTools input{min-width:0;width:100%;min-height:44px}
+.pointTools input[type=number]{padding:8px;border-radius:12px;background:var(--mobile-control);color:inherit;font-size:16px}
+.pointBand{border-top:1px solid var(--mobile-line);display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--mobile-muted);margin-top:16px;padding-top:16px;font-size:13px}
+.pointBand small{width:100%}
+@media(max-width:380px){
+  .surface[data-mobile-reading=true] .fanControls{padding-inline:12px}
+  .surface[data-mobile-reading=true] .fanControls>div{gap:9px}
+  .surface[data-mobile-reading=true] .fanControls button{font-size:12px}
+}
+.surface[data-mobile-reading=true] .fanControls [data-cairn-choice][data-appearance] > button[data-cairn-button]{padding-inline:2px;min-width:0;color:var(--mobile-muted)}
+.surface[data-mobile-reading=true] .fanControls [data-cairn-choice][data-appearance] > button[aria-pressed=true]{color:var(--mobile-ink)}
+.surface[data-mobile-reading=true] .fanControls [data-cairn-choice][data-appearance] > button[data-cairn-button]::after{inset-inline:0}
+.surface[data-mobile-reading=true] [data-fan-mode=paths] [data-fan-plot]{height:clamp(165px,calc(100dvh - 650px),334px);min-height:165px}
+
+.surface [data-fan-path-controls] label{position:relative}
+.surface [data-fan-path-controls] [role=alert]{position:absolute;top:100%;left:0;min-width:180px;max-width:240px;background:var(--paper);padding:6px;z-index:2;white-space:normal}
+@media(max-width:760px) and (max-height:750px){
+  .surface[data-mobile-reading=true] .mobileReading{min-height:0;margin-block:0;gap:1px}
+  .surface[data-mobile-reading=true] .mobileReading strong{font-size:38px}
+  .surface[data-mobile-reading=true] .fanControls{margin:0;padding-bottom:0}
+  .surface[data-mobile-reading=true] .stageFan:not(dialog *) [data-fan-plot]{
+    height:clamp(140px,calc(100dvh - 498px),237px);min-height:140px;
+  }
+}
+@media(min-width:1025px){
+  .surface[data-mobile-reading=true] .fanPlot{height:clamp(200px,calc(100dvh - 648px),360px)}
+}

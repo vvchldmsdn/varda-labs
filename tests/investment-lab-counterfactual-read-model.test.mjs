@@ -28,6 +28,12 @@ describe("investment lab counterfactual read model", () => {
     assert.equal(result.coverage.pendingComparisonRows, 2);
     assert.equal(result.coverage.pendingAtEndRows, 0);
     assert.equal(result.rows[1].hasPendingExecution, true);
+    assert.equal("schedule" in result, false);
+    const compact = buildInvestmentLabCounterfactualReadModel(fixture(),{primaryOnly:true});
+    assert.equal(compact.schedule.length, result.coverage.appliedFlowRows);
+    assert.equal(compact.schedule.length, 3);
+    assert.ok(compact.schedule.every(row=>row.executionServiceDate >= row.eventDate && row.amountKrw > 0));
+    assert.deepEqual(Object.keys(compact.schedule[0]).sort(), ["amountKrw","direction","eventDate","executionPriceDate","executionServiceDate"]);
     assert.equal(result.rows.at(-1).scenarioMarketValueKrw, 1_452);
     assert.equal(result.returnEstimate.status, "ready");
     assert.ok(closeTo(result.returnEstimate.scenarioReturn, 0.21));

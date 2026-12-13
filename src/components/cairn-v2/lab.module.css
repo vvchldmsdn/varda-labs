@@ -1,4 +1,4 @@
-.workspace{padding:28px 0 60px;color:var(--cairn-v2-ink);min-width:0;max-width:1200px;margin:auto}
+.workspace{padding:12px 0 30px;color:var(--cairn-v2-ink);min-width:0;max-width:1200px;margin:auto}
 .heading{margin-bottom:26px}.heading h2{font-size:clamp(28px,3vw,38px);font-weight:500;letter-spacing:-.04em;margin:8px 0 12px}
 .workspace p{font-size:13px;line-height:1.8;overflow-wrap:anywhere}.heading p,.note,.eyebrow{color:var(--cairn-v2-muted)}.eyebrow{font-size:12px!important}
 .conditions{display:flex;align-items:end;gap:16px;flex-wrap:wrap;margin:24px 0 16px;font-size:13px}
@@ -57,10 +57,12 @@
 .comparison .summary > div {padding:14px 12px}
 .comparison .summary > div:first-child {padding-left:0}
 .comparison .chart svg {display:block;min-height:0;width:100%;height:auto;touch-action:pan-y}
-.chart .chartControl[data-cairn-field] {display:flex;align-items:center;gap:12px;color:var(--cairn-v2-muted);font-size:12px}
+.comparison .chartControl[data-cairn-field] {display:flex;align-items:center;gap:12px;color:var(--cairn-v2-muted);font-size:12px}
 .chartControl input {--cairn-ui-brand:var(--cairn-v2-brand);min-width:0;flex:1;height:44px;cursor:pointer}
 @media(max-width:699px){
   .heading{margin-bottom:12px}.heading h2{line-height:1.25;margin:4px 0 6px}
   .comparison{margin-top:14px}.comparison .summary > div{padding:6px 0}
   .comparison .summary dd{font-size:20px}.comparison .chart{margin-top:12px}
 }
+
+.comparison{margin-top:0}

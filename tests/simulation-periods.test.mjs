@@ -170,9 +170,9 @@ test("beta economic paths use admitted owner inputs once, no storage on preview,
 
 test("beta model controls switch either way without replaying a run or showing the previous chart", async()=>{
   const previous={...args,currency:"KRW",marketSteps:"90",end,model:"bootstrap"};
-  let context=previous;
+  let context=previous, draft;
   const [{BetaSimulation}]=await importUiWithPorts(["src/components/cairn-v2/beta-simulation.tsx"],{
-    react:{useLayoutEffect(){},useState:value=>[value,()=>{}],useTransition:()=>[false,fn=>fn()],
+    react:{useLayoutEffect(){},useState:value=>typeof value==="string"?[draft??value,next=>{draft=next;}]:[value,()=>{}],useTransition:()=>[false,fn=>fn()],
       useSyncExternalStore:(_sub,_read,server)=>server(),useMemo:fn=>fn()},
     "next/navigation":{useRouter:()=>({}),usePathname:()=>"/beta/simulation",useSearchParams:()=>new URLSearchParams(context)},
     "next/link":{default:()=>null,useLinkStatus:()=>({pending:false})},
@@ -187,18 +187,26 @@ test("beta model controls switch either way without replaying a run or showing t
   });
   const nodes=value=>Array.isArray(value)?value.flatMap(nodes):value?.props?[value,...nodes(value.props.children)]:[];
   const screen=()=>nodes(BetaSimulation({read:{context:previous,scopes:[],state:"ready",resultIdentity:"old",model:{execution:{status:"ready"}}}}));
-  const button=label=>screen().find(node=>node.type==="button"&&node.props.children===label).props;
-  assert.equal(button("과거 수익률 경로")["aria-pressed"],true);
-  button("경제지표 경로").onClick();
+  const buttons=()=>{
+    const picker=screen().find(node=>node.type?.name==="ModelPicker");
+    return nodes(picker.type(picker.props)).filter(node=>node.type==="button");
+  };
+  const pick=label=>buttons().find(node=>nodes(node).some(n=>n.type==="b"&&n.props.children===label)).props;
+  const apply=()=>{buttons().find(node=>node.props.children==="적용하기").props.onClick();draft=undefined;};
+  assert.equal(pick("과거 수익률")["aria-pressed"],true);
+  pick("경제지표").onClick();
+  assert.deepEqual(context,previous);
+  assert.ok(screen().some(node=>node.props["data-result-identity"]==="old"));
+  apply();
   assert.deepEqual(context,{...previous,model:"economic",run:undefined});
-  assert.equal(button("경제지표 경로")["aria-pressed"],true);
+  assert.equal(pick("경제지표")["aria-pressed"],true);
   assert.ok(screen().some(node=>node.props["data-simulation-state"]==="loading"));
   assert.ok(!screen().some(node=>node.props["data-result-identity"]==="old"));
-  button("과거 수익률 경로").onClick();
+  pick("과거 수익률").onClick();apply();
   assert.deepEqual(context,{...previous,run:undefined});
-  button("변동성 조정").onClick();
+  pick("변동성 조정").onClick();apply();
   assert.equal(context.model,"adjusted");
-  button("정책금리 연동 · 252개").onClick();
+  pick("정책금리 연동").onClick();apply();
   assert.deepEqual(context,{...previous,model:"policy",marketSteps:"252",run:undefined});
 });
 

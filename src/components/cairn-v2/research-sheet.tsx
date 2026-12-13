@@ -7,13 +7,14 @@ import { useI18n } from "@/components/i18n/locale-provider";
 import { useBetaPreferences } from "./beta-provider";
 import styles from "./research-sheet.module.css";
 
-export function ResearchSheet({ title, trigger, onClosed, children, completed }: {
-  title: string; completed?: string | null; trigger: HTMLElement; onClosed: () => void; children: ReactNode;
+export function ResearchSheet({ title, trigger, onClosed, children, completed, cancel }: {
+  cancel?: () => void; title: string; completed?: string | null; trigger: HTMLElement; onClosed: () => void; children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  const requestClose = useRef<() => void>(() => {});
+  const requestClose = useRef<(discard?: boolean) => void>(() => {});
   const finish = useRef(onClosed);
+  const discard = useRef(cancel);
   // A background refresh on focus also has a new receipt. Only dismiss a submitted sheet.
   const submitted = useRef<{ receipt: string | null | undefined } | null>(null);
   useLayoutEffect(() => {
@@ -25,7 +26,7 @@ export function ResearchSheet({ title, trigger, onClosed, children, completed }:
   const { reduceEffects } = useBetaPreferences();
   const { t } = useI18n();
   const titleId = useId();
-  useLayoutEffect(() => { finish.current = onClosed; }, [onClosed]);
+  useLayoutEffect(() => { finish.current = onClosed; discard.current = cancel; }, [onClosed,cancel]);
   useLayoutEffect(() => {
     const sheet = dialog.current!;
     const surface = trigger.closest<HTMLElement>("[data-research-dock]") ?? trigger;
@@ -34,7 +35,20 @@ export function ResearchSheet({ title, trigger, onClosed, children, completed }:
     const { overflow, scrollbarGutter } = root.style;
     const preference = matchMedia("(prefers-reduced-motion: reduce)");
     let animation: Animation | undefined;
-    let closing = false;
+    const x = window.scrollX, y = window.scrollY;
+    const dock = surface !== trigger;
+    let closing = false, done = false;
+    function complete() {
+      if (done) return;
+      done=true;
+      finish.current();
+    }
+    const resetAnimation = () => {
+      animation?.cancel();
+      animation=undefined;
+      delete sheet.dataset.phase;
+      if (closing) complete();
+    };
     const unlock = () => { root.style.overflow = overflow; root.style.scrollbarGutter = scrollbarGutter; };
     const fit = () => {
       const source = surface.getBoundingClientRect(), target = sheet.getBoundingClientRect();
@@ -47,6 +61,7 @@ export function ResearchSheet({ title, trigger, onClosed, children, completed }:
     root.style.overflow = "hidden";
     sheet.showModal();
     closeButton.current?.focus({ preventScroll:true });
+    if (dock) sheet.dataset.dock="true";
     surface.classList.add(styles.sourceHidden);
     if (!reduceEffects && !preference.matches) {
       sheet.dataset.phase = "enter";
@@ -54,54 +69,71 @@ export function ResearchSheet({ title, trigger, onClosed, children, completed }:
         { transform:fit(), opacity:.7 },
         { transform:"translate(0,-3px) scale(1.008,1.012)", opacity:1, offset:.8 },
         { transform:"none", opacity:1 },
-      ], { duration:560, easing:"cubic-bezier(.2,.78,.23,1)" });
+      ], { duration:dock ? 480 : 560, easing:"cubic-bezier(.22,.8,.25,1)" });
       animation.onfinish = () => { delete sheet.dataset.phase; };
     }
-    requestClose.current = () => {
-      if (closing) return;
+    requestClose.current = (discardDraft) => {
+      if (closing || done) return;
       closing = true;
+      sheet.dispatchEvent(new Event("researchclosing"));
+      if(discardDraft && !submitted.current) discard.current?.();
       const transform = getComputedStyle(sheet).transform, opacity = getComputedStyle(sheet).opacity;
       animation?.cancel();
       sheet.dataset.phase = "return";
-      unlock();
-      surface.classList.remove(styles.sourceHidden);
-      if (reduceEffects || preference.matches || !surface.isConnected) { finish.current(); return; }
+      if (reduceEffects || preference.matches || !surface.isConnected || document.hidden) { complete(); return; }
       animation = sheet.animate([{ transform, opacity }, { transform:fit(), opacity:0 }],
-        { duration:360, easing:"cubic-bezier(.4,0,.22,1)", fill:"forwards" });
-      animation.onfinish = () => finish.current();
+        { duration:dock ? 320 : 360, easing:"cubic-bezier(.4,0,.22,1)", fill:"forwards" });
+      animation.onfinish = complete;
     };
-    const reduce = () => {
-      if (!preference.matches) return;
-      animation?.cancel();
-      delete sheet.dataset.phase;
-      if (closing) finish.current();
-    };
-    preference.addEventListener("change", reduce);
+    const hide = () => { if(document.hidden) resetAnimation(); };
+    const nativeClose = () => { if(!sheet.open) complete(); };
+    const controller = new AbortController();
+    const opts={signal:controller.signal};
+    preference.addEventListener("change", resetAnimation,opts);
+    document.addEventListener("visibilitychange",hide,opts);
+    window.addEventListener("resize",resetAnimation,opts);
+    window.addEventListener("pagehide",complete,opts);
+    sheet.addEventListener("close",nativeClose,opts);
     return () => {
-      preference.removeEventListener("change", reduce);
+      controller.abort();
+      done=true;
       animation?.cancel();
       sheet.close();
       unlock();
       surface.classList.remove(styles.sourceHidden);
-      if (trigger.isConnected) trigger.focus({ preventScroll:true });
+      if (trigger.isConnected) {
+        trigger.focus({ preventScroll:true });
+        if(window.scrollX!==x || window.scrollY!==y) window.scrollTo({left:x,top:y,behavior:"instant"});
+      }
     };
   }, [trigger, reduceEffects]);
 
   return <dialog ref={dialog} aria-labelledby={titleId} className={styles.sheet}
-    onSubmitCapture={() => { submitted.current = { receipt: completed }; }}
+    onClickCapture={event => {
+      if (event.currentTarget.dataset.phase === "return") { event.preventDefault();event.stopPropagation(); }
+    }}
+    onSubmitCapture={event => {
+      if (event.currentTarget.dataset.phase === "return" || submitted.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      submitted.current = { receipt: completed };
+    }}
     onChangeCapture={() => { submitted.current = null; }}
     onCancel={event => {
       if (event.target !== event.currentTarget) return;
       event.preventDefault();
-      requestClose.current();
+      requestClose.current(true);
     }}
     onClick={event => {
+      if (event.target instanceof Element && event.target.closest("[data-close-research]")) requestClose.current();
       if (event.target !== event.currentTarget) return;
       const box = event.currentTarget.getBoundingClientRect();
-      if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) requestClose.current();
+      if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) requestClose.current(true);
     }}>
     <header><div><small>{t("투자 랩", "Investment lab")}</small><h2 id={titleId}>{title}</h2></div>
-      <Button variant="bare" type="button" ref={closeButton} onClick={() => requestClose.current()} aria-label={t(title + " 닫기", "Close " + title)}><X size={19} strokeWidth={1.4}/></Button>
+      <Button variant="bare" type="button" ref={closeButton} onClick={() => requestClose.current(true)} aria-label={t(title + " 닫기", "Close " + title)}><X size={19} strokeWidth={1.4}/></Button>
     </header>
     <div className={styles.body}>{children}</div>
   </dialog>;
