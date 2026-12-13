@@ -201,6 +201,13 @@ it('loads approved targets and MA metadata without importing legacy value or cos
   assert.equal(bought.status,'ready');assert.equal(bought.input.rows[1].allocationKey,candidateId);assert.equal(bought.input.rows[1].value.amount,'200');
   evidence.sourceLedgerComplete=false;
   assert.ok((await loader.readNativeContributionContext({ownerUserId:owner},'account:'+account,'USD')).evidenceReasons.includes('ledger_incomplete'));
+  evidence.sourceHoldingsComplete=true;
+  assert.equal((await loader.readNativeContributionContext({ownerUserId:owner},'account:'+account,'USD')).status,'ready');
+  const sequence = evidence.nativeSequences[account];
+  delete evidence.nativeSequences[account];
+  assert.ok((await loader.readNativeContributionContext({ownerUserId:owner},'account:'+account,'USD')).evidenceReasons.includes('ledger_incomplete'));
+  evidence.nativeSequences[account]=sequence;
+  evidence.sourceHoldingsComplete=false;
   evidence.sourceLedgerComplete=true;
   delete evidence.nativeSequences[account];
   assert.ok((await loader.readNativeContributionContext({ownerUserId:owner},'account:'+account,'USD')).evidenceReasons.includes('ledger_incomplete'));

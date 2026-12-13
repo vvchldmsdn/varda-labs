@@ -128,7 +128,7 @@ export async function runRecoveryUiCases({ page, check, account, asset, url, out
     assert.equal(new URL(page.url()).searchParams.get('scope'), scope);
     assertReturnFragment(page, '/portfolio/risk', riskDraft);
     await expect(page.getByRole('combobox', { name: '보유 계좌', exact: true })).toHaveValue(account);
-    await expect(page.getByRole('link', { name: '거래·현금 원장에서 계속하기', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: '거래 기록에서 계속하기', exact: true })).toBeVisible();
     await captureWidths(page, output, 'recovery-risk-add-holding-return', page.getByRole('button', { name: returnLabel, exact: true }));
     await page.getByRole('button', { name: returnLabel, exact: true }).click();
     await expect(risk.locator('[data-recovery-kind="market"]')).toBeVisible();
@@ -143,9 +143,10 @@ export async function runRecoveryUiCases({ page, check, account, asset, url, out
     await page.locator('summary').filter({ hasText: /^시간대 · / }).click();
     await page.getByRole('combobox', { name: '표시 시간대', exact: true }).selectOption('UTC');
     const historyDraft = { ...historyQuery, _nativeView: JSON.stringify({ version: 1, scope, view: 'history', currency: 'KRW', zone: 'UTC', selected: '' }) };
-    await (await recoveryAction(page.locator('[data-recovery-kind="trades"]'), '거래 기록 확인하기')).click();
+    // A legacy cash balance and execution-only fills must lead to trade records.
+    await (await recoveryAction(page.locator('[data-recovery-kind="cash"]'), '거래 기록 확인하기')).click();
     await expect(page).toHaveURL(current => current.pathname === '/portfolio/ledger');
-    await expect(page.getByRole('heading', { name: '매매·현금 기록', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '거래 기록', exact: true })).toBeVisible();
     await expect(page.getByRole('combobox', { name: '계좌', exact: true })).toHaveValue(account);
     assertReturnFragment(page, '/history', historyDraft);
     await page.getByRole('button', { name: returnLabel, exact: true }).click();

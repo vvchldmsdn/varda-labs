@@ -13,7 +13,7 @@ import { importWithPorts } from '../tests/helpers/import-with-ports.mjs';
 import { sqlTransport } from './krw-usd-rc-rehearsal.mjs';
 import { childEnvironment } from './reliability-ci.mjs';
 import { runContributionUiCases, runLegacyContributionUiCase } from './reliability-contribution-ui-cases.mjs';
-import { fillSettledTrade } from './reliability-trade-ui-helpers.mjs';
+import { fillExecutedTrade } from './reliability-trade-ui-helpers.mjs';
 import { seedFixtureClosingFx } from '../tests/helpers/closing-valuation-fx.mjs';
 import { runUiContextCases } from './ui-convergence-fullapp-cases.mjs';
 import { runAutoRefreshUiCases } from './reliability-auto-refresh-ui-cases.mjs';
@@ -167,7 +167,7 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       await expect(page.getByRole('region', { name: '현재 평가' })).toContainText('1,000.00');
       await page.getByRole('button', { name: 'TESTUSD 매수', exact: true }).click();
       const dialog = page.getByRole('dialog'); await expect(dialog).toBeVisible();
-      await fillSettledTrade(dialog, '2', '200');
+      await fillExecutedTrade(dialog, '2', '200');
       const buyResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/portfolio/ledger' && response.request().method() === 'POST' && !!response.request().postDataJSON()?.mutation);
       await dialog.getByRole('button', { name: '매수 기록 저장', exact: true }).click();
       assert.equal((await buyResponse).status(), 201, 'Fast device clock must not reject the default trade time');
@@ -175,12 +175,12 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       await expect(page.getByRole('region', { name: '보유자산' })).toContainText('1,200.00');
       await page.clock.setSystemTime(new Date(Date.now() - 60_000));
       await page.getByRole('button', { name: 'TESTUSD 매도', exact: true }).click();
-      await fillSettledTrade(dialog, '1', '110');
+      await fillExecutedTrade(dialog, '1', '110');
       await confirmOrder(page, dialog, dialog.getByRole('button', {name:'매도 기록 저장',exact:true}), usdQuantity);
       const sellResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/portfolio/ledger' && response.request().method() === 'POST' && !!response.request().postDataJSON()?.mutation);
       await dialog.getByRole('button', { name: '매도 기록 저장', exact: true }).click();
       assert.equal((await sellResponse).status(), 201, 'Slow device clock must not reject the default trade time');
-      await expect(dialog).not.toBeVisible(); assert.equal((await readState()).positions[0].quantity, '11'); assert.equal((await readState()).cash.USD, '910');
+      await expect(dialog).not.toBeVisible(); assert.equal((await readState()).positions[0].quantity, '11'); assert.equal((await readState()).cash.USD, '1000');
       await expect(page.getByRole('region', { name: '현재 평가' })).toContainText('1,100.00');
       await page.screenshot({ path: path.join(output, 'desktop-home.png'), fullPage: true });
       await page.clock.setSystemTime(new Date());
@@ -188,7 +188,7 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
     await check('fullapp-transactions-today-history-native-missing-evidence', async () => {
       await page.goto(url + '/portfolio/events?account=all'); await expect(page.getByRole('heading', { name: '이전 거래·자산 기록' })).toBeVisible();
       await expect(page.locator('body')).toContainText('Synthetic USD');
-      await visitValuation('/today?currency=USD'); await expect(page.getByRole('region', { name: '현재 평가' })).toContainText('2,010.00');
+      await visitValuation('/today?currency=USD'); await expect(page.getByRole('region', { name: '현재 평가' })).toContainText('1,100.00');
       await visitValuation('/history?currency=USD');
       await expect(page.locator('body')).toContainText('과거 수량과 가격 시각이 확인돼야');
       await page.screenshot({ path: path.join(output, 'desktop-history-missing.png'), fullPage: true });
@@ -201,7 +201,7 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
         else await route.continue();
       });
       await page.goto(url + `/portfolio/ledger?accountId=${account}&assetId=${asset}&action=buy`);
-      await fillSettledTrade(page, '1', '100');
+      await fillExecutedTrade(page, '1', '100');
       await confirmOrder(page, page, page.getByRole('button', {name:'매수 기록 저장',exact:true}), usdQuantity);
       await page.getByRole('button', { name: '매수 기록 저장', exact: true }).click();
       await expect(page.getByText('저장 결과를 확인하지 못했어요.', { exact: false })).toBeVisible();
@@ -226,20 +226,41 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       await visitValuation('/history?currency=USD');
       await expect(page.locator('body')).toContainText('2,000.00');
       await page.goto(url + `/portfolio/ledger?accountId=${account}&assetId=${asset}&action=buy`);
-      await fillSettledTrade(page, '1', '100');
+      await fillExecutedTrade(page, '1', '100');
       await page.locator('input[name="tradeDate"]').fill('2026-08-02');
       await page.getByRole('button', { name: '매수 기록 저장', exact: true }).click();
       await expect(page.getByText('기록했어요. 홈에서 변경된 보유 정보를 확인할 수 있어요.', { exact: true })).toBeVisible();
       const revised = await ledger.readNativeLedger(context, account);
-      assert.equal(revised.accounts[0].state.positions[0].quantity, '13'); assert.equal(revised.accounts[0].state.cash.USD, '710');
+      assert.equal(revised.accounts[0].state.positions[0].quantity, '13'); assert.equal(revised.accounts[0].state.cash.USD, '1000');
       assert.equal(revised.snapshots.length, 0, 'A superseded capture must disappear before rebuilding');
       await visitValuation('/history?currency=USD'); await expect(page.locator('body')).toContainText('과거 수량과 가격 시각이 확인돼야');
       const observations = await ledger.readNativeSnapshotObservations(context, account);
-      const rebuilt = cutoff.buildNativeCutoffEvidence({ ...evidence, current: { ...evidence.current, positions: [] } }, { ...revised, observations }, serviceDate, now.toISOString());
+      const archivedOnly = { ...evidence, current: { ...evidence.current, positions: [] } };
+      assert.equal(cutoff.buildNativeCutoffEvidence(archivedOnly, { ...revised, observations }, serviceDate, now.toISOString()), null,
+        'Execution alone cannot establish a historical cash-inclusive snapshot');
+      // Simulate receiving verified settlement evidence for the legacy ledger.
+      // Correct exactly the backdated fill, preserving the later execution-only entries.
+      const fill = revised.entries.find(row => row.data.event.dateEvidence?.reportedDate === '2026-08-02');
+      assert.ok(fill, 'Expected one historical fill for August 2');
+      assert.equal(fill.data.event.settlementStatus, 'unconfirmed');
+      const { at, dateEvidence, executionTotal } = fill.data.event;
+      assert.deepEqual(executionTotal, { currency: 'USD', amount: '100' });
+      const corrected = await ledger.writeNativeMutation(context, {
+        operationId: randomUUID(), accountId: account, expectedSequence: revised.accounts[0].state.sequence,
+        event: { type: 'buy', assetId: asset, currency: 'USD', quantity: '1', at, dateEvidence,
+          executionTotal, settlement: { currency: 'USD', amount: '100' },
+          fee: { currency: 'USD', amount: '0' }, tax: { currency: 'USD', amount: '0' } },
+        history: { replaces: fill.id, reason: 'Synthetic confirmed settlement', notInOpening: true },
+      });
+      assert.equal(corrected.status, 'created');
+      const confirmed = await ledger.readNativeLedger(context, account);
+      assert.equal(confirmed.accounts[0].state.positions[0].quantity, '13');
+      assert.equal(confirmed.accounts[0].state.cash.USD, '900');
+      const rebuilt = cutoff.buildNativeCutoffEvidence(archivedOnly, { ...confirmed, observations }, serviceDate, now.toISOString());
       assert.equal(rebuilt.current.positions.find(row => row.id === asset).observation.quantity, '11');
       assert.equal((await snapshots.saveNativeCutoffSnapshots(context, rebuilt, serviceDate, now.toISOString())).created, 1);
       await visitValuation('/?currency=USD'); await expect(page.getByRole('region', { name: '보유자산' })).toContainText('1,300.00');
-      await visitValuation('/today?currency=USD'); await expect(page.getByRole('region', { name: '현재 평가' })).toContainText('2,010.00');
+      await visitValuation('/today?currency=USD'); await expect(page.getByRole('region', { name: '현재 평가' })).toContainText('1,300.00');
       await visitValuation('/history?currency=USD'); await expect(page.locator('body')).toContainText('2,000.00');
       await expect(page.locator('body')).not.toContainText('과거 수량과 가격 시각이 확인돼야');
       await page.screenshot({ path: path.join(output, 'desktop-rebuilt-history.png'), fullPage: true });
@@ -271,21 +292,21 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       await page.getByRole('button', { name: 'Synthetic KRW holding 매수', exact: true }).click();
       const dialog = page.getByRole('dialog'); await expect(dialog).toBeVisible();
-      await fillSettledTrade(dialog, '1', '10000');
+      await fillExecutedTrade(dialog, '1', '10000');
       await page.screenshot({ path: path.join(output, 'mobile-krw-trade.png'), fullPage: true });
       await dialog.getByRole('button', { name: '매수 기록 저장', exact: true }).click(); await expect(dialog).not.toBeVisible();
       await expect(page.getByRole('region', { name: '보유자산' })).toContainText('110,000');
       await page.getByRole('button', { name: 'Synthetic KRW holding 매도', exact: true }).click();
-      await fillSettledTrade(dialog, '1', '11000');
+      await fillExecutedTrade(dialog, '1', '11000');
       await confirmOrder(page, dialog, dialog.getByRole('button',{name:'매도 기록 저장',exact:true}), krwQuantity);
       await dialog.getByRole('button', { name: '매도 기록 저장', exact: true }).click(); await expect(dialog).not.toBeVisible();
       const otherState = (await ledger.readNativeLedger({ ownerUserId: other, role: 'user' }, otherAccount)).accounts[0].state;
-      assert.equal(otherState.positions[0].quantity, '10'); assert.equal(otherState.cash.KRW, '101000');
+      assert.equal(otherState.positions[0].quantity, '10'); assert.equal(otherState.cash.KRW, '100000');
       await expect(page.getByRole('region', { name: '현재 평가' })).toContainText('100,000');
       await page.setViewportSize({ width: 320, height: 844 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       await page.screenshot({ path: path.join(output, 'mobile-320-home.png'), fullPage: true });
       await page.goto(url + '/portfolio/events?account=all'); await expect(page.getByRole('heading', { name: '이전 거래·자산 기록' })).toBeVisible(); await expect(page.locator('body')).toContainText('Synthetic KRW');
-      await visitValuation('/today?currency=KRW'); await expect(page.getByRole('region', { name: '현재 평가' })).toContainText('201,000');
+      await visitValuation('/today?currency=KRW'); await expect(page.getByRole('region', { name: '현재 평가' })).toContainText('100,000');
       await visitValuation('/history?currency=KRW');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     });
@@ -568,9 +589,9 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       await setIdentity(sessionTokens[1]);
       await browserContext.addCookies([{ name: 'varda-locale', value: 'ko', url }]);
       await page.goto(url + `/beta/portfolio/holdings/new?mode=domain&scope=account:${otherAccount}&currency=KRW`);
-      await expect(page.getByRole('link', { name: '거래·현금 원장에서 계속하기', exact: true })).toBeVisible();
+      await expect(page.getByRole('link', { name: '거래 기록에서 계속하기', exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: '잔고 사진 선택', exact: true })).toHaveCount(0);
-      await expect(page.getByRole('link', { name: '거래·현금 원장에서 계속하기', exact: true })).toHaveAttribute('href', `/portfolio/ledger?accountId=${otherAccount}&action=buy`);
+      await expect(page.getByRole('link', { name: '거래 기록에서 계속하기', exact: true })).toHaveAttribute('href', `/portfolio/ledger?accountId=${otherAccount}&action=buy`);
       const admittedUrl = page.url();
       await page.getByRole('combobox', { name: '보유 계좌', exact: true }).selectOption(balanceAccount);
       await page.getByRole('button', { name: '자료 입력하기', exact: true }).click();
@@ -578,9 +599,9 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       await expect(page.locator('[data-holding-onboarding-read-state]')).toHaveAttribute('data-holding-onboarding-read-state', 'ready');
       assert.equal(page.url(), admittedUrl, 'Form account changes must not invalidate the beta server read');
       await page.getByRole('combobox', { name: '보유 계좌', exact: true }).selectOption(otherAccount);
-      await expect(page.getByRole('link', { name: '거래·현금 원장에서 계속하기', exact: true })).toBeVisible();
+      await expect(page.getByRole('link', { name: '거래 기록에서 계속하기', exact: true })).toBeVisible();
       await page.reload();
-      await expect(page.getByRole('link', { name: '거래·현금 원장에서 계속하기', exact: true })).toBeVisible();
+      await expect(page.getByRole('link', { name: '거래 기록에서 계속하기', exact: true })).toBeVisible();
     });
     // Execution-only evidence intentionally leaves cash unconfirmed; run after cash-dependent journeys.
     await check('fullapp-default-fractional-execution-preserves-cash-and-roundtrips-holdings', async () => {

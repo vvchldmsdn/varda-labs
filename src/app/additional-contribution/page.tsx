@@ -97,7 +97,7 @@ export default async function AdditionalContributionPage({
   const selectedScope = scopeContext.resolution.scope;
   if (params.currency === "USD" || await requiresNativePortfolioSurface(resolution.tenantContext, scopeContext.resolution.scope)) {
     const reporting = params.currency === "USD" ? "USD" : "KRW";
-    const evidence = await getTrackedCurrencyEvidence(resolution.tenantContext, selectedScope, reporting);
+    const evidence = await getTrackedCurrencyEvidence(resolution.tenantContext, selectedScope, reporting, { investmentsOnly: true, collect: false });
     return <CurrencyPortfolioSurface surface="contribution" evidence={evidence} scopes={scopeContext.catalog.scopes} selectedScope={selectedScope} contributionPolicy={evidence.contributionPolicy} />;
   }
   const [preview, marketContext] = await Promise.all([

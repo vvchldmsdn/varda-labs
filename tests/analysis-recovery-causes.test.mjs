@@ -46,7 +46,9 @@ test('service review notice provides one reread action without a collection or r
   assert.equal((html.match(/<button/g) ?? []).length, 1);
   assert.doesNotMatch(html, /분석 데이터 준비 확인|입력을 유지한 채 돌아올/);
   const cash = renderToStaticMarkup(createElement(RecoveryNotice, { reasons: ['cash_not_observed'], scope }));
-  assert.match(cash, /잔액·정산 기록 확인하기/);
+  assert.match(cash, /현금을 포함한 합계는 확인할 수 없어요/);
+  assert.match(cash, /거래 기록 확인하기/);
+  assert.doesNotMatch(cash, /잔액·정산 기록 확인하기/);
 });
 
 test('partial-result recovery starts collapsed while blocking recovery keeps its action visible', async () => {

@@ -10,6 +10,13 @@ const target = { key: listing.instrumentKey, ticker: "VOO", market: "us", curren
 const policy = { httpRequestsPerMinute: 60, apiCreditsPerMinute: 60, minimumIntervalMs: 0 };
 const scope = "a".repeat(64);
 let pg;
+// These assertions cover a single PostgreSQL calendar minute. When the DB
+// clock is about to roll over, begin in the next window before issuing IDs.
+async function startWithinBudgetMinute(pg) {
+  const { rows: [row] } = await pg.query("select extract(second from clock_timestamp())::float8 as seconds");
+  if (row.seconds >= 57) await new Promise(resolve => setTimeout(resolve, Math.ceil((60 - row.seconds) * 1000) + 10));
+}
+
 async function fixture() {
   pg ??= new PGlite();
   await pg.exec("drop schema public cascade; create schema public; DO $$ BEGIN CREATE ROLE varda_tenant_app; EXCEPTION WHEN duplicate_object THEN NULL; END $$;" +
@@ -107,6 +114,7 @@ describe("Twelve Data uses the existing durable queue and separate HTTP/credit b
   });
   it("reserves HTTP and credits atomically under concurrent different requests", async () => {
     const { budget, id, pg } = await fixture();
+    await startWithinBudgetMinute(pg);
     const results = await Promise.all(Array.from({ length: 8 }, () => budget.reserveTwelveDataRequest(scope, id(), { httpRequests: 1, apiCredits: 3 },
       { ...policy, httpRequestsPerMinute: 10, apiCreditsPerMinute: 5 })));
     assert.equal(results.filter((r) => r.status === "granted").length, 1);
@@ -127,6 +135,7 @@ describe("Twelve Data uses the existing durable queue and separate HTTP/credit b
   });
   it("keeps KIS metrics separate and checks the HTTP cap independently of credits", async () => {
     const { budget, kisBudget, id, pg } = await fixture();
+    await startWithinBudgetMinute(pg);
     const oneHttp = { ...policy, httpRequestsPerMinute: 1, apiCreditsPerMinute: 100 };
     assert.equal((await budget.reserveTwelveDataRequest(scope, id(), { httpRequests: 1, apiCredits: 3 }, oneHttp)).status, "granted");
     assert.equal((await budget.reserveTwelveDataRequest(scope, id(), { httpRequests: 1, apiCredits: 1 }, oneHttp)).status, "limited");
@@ -149,6 +158,7 @@ describe("Twelve Data uses the existing durable queue and separate HTTP/credit b
   });
   it("treats shared budget wait as deferred without consuming instrument retries", async () => {
     const { collector, config, budget, state, pg, id } = await fixture();
+    await startWithinBudgetMinute(pg);
     const limited = { ...config, budget: { ...policy, apiCreditsPerMinute: 1 } };
     await budget.reserveTwelveDataRequest(budget.twelveDataBudgetScope(config.provider.apiKey), id(), { httpRequests: 1, apiCredits: 1 }, limited.budget);
     await collector.enqueueTwelveDataCollection([{ kind: "live", target }], limited);

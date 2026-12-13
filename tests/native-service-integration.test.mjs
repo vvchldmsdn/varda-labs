@@ -423,6 +423,18 @@ it("runs native mutation through actual dashboard DAL and preserves intraday cap
   assert.deepEqual(stored.effect.execution.calculatedConsideration, { amount: "7.5", currency: "USD" });
   assert.deepEqual(stored.effect.cashLegs, []);
   assert.equal(stored.state.positions.find(position => position.assetId === asset).quantity, "2.75");
+  const investments = await f.loader.getTrackedCurrencyEvidence(tenant, f.scope(account), "USD", { investmentsOnly: true, collect: false });
+  assert.equal(investments.sourceHoldingsComplete, true);
+  assert.equal(investments.sourceLedgerComplete, false);
+  assert.equal(investments.ledgerComplete, false);
+  assert.equal(investments.current.positions.some(row => row.kind === "cash"), false);
+  assert.equal(investments.nativeSequences[account], stored.state.sequence);
+  const invested = f.engine.buildTrackedCurrencyPortfolio(investments);
+  assert.equal(invested.current.total, "357.5", "2.75 shares at USD 130, excluding cash");
+  assert.equal(invested.performanceReturn, null);
+  const withCash = await f.loader.getTrackedCurrencyEvidence(tenant, f.scope(account), "USD", { collect: false });
+  assert.equal(withCash.sourceHoldingsComplete, false);
+  assert.equal(f.engine.buildTrackedCurrencyPortfolio(withCash).current.total, null);
 });
 
 it("limits missing dated FX, stale FX and conflicting quote effects to the actual dependent metrics", async t => {

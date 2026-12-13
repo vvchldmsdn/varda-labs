@@ -34,7 +34,7 @@ export async function runOnboardingQaCases({page,check,admin,setIdentity,token,o
     await page.goto(url+'/portfolio/holdings/new?'+new URLSearchParams({accountId:alternate,scope:`account:${alternate}`}));
     await page.evaluate(()=>{for(const key of Object.keys(sessionStorage))if(key.startsWith('cairn:holding-draft:'))sessionStorage.removeItem(key);});
     await page.reload();
-    const form=page.locator('form.varda-holding-onboarding');
+    const form=page.getByRole('main').locator('form.varda-holding-onboarding:visible');
     await form.getByRole('combobox',{name:'보유 계좌',exact:true}).selectOption(account);
     await form.getByRole("radio",{name:"직접 입력하기",exact:false}).click();
     await form.getByRole("button",{name:"자료 입력하기",exact:true}).click();
@@ -74,13 +74,16 @@ export async function runOnboardingQaCases({page,check,admin,setIdentity,token,o
     await capture('onboarding-partial',remaining);
     await remaining.locator('summary').click();
     await remaining.getByLabel('현재 1주 가격 · 자동 조회가 안 될 때',{exact:true}).fill('100');
-    let discarded=false;
+    let discarded=false, aborted=false;
     const drop=async route=>{
       if(route.request().method()!=='POST'||discarded)return route.continue();
-      discarded=true;await route.fetch();await route.abort('failed');
+      discarded=true;await route.fetch();await route.abort('failed');aborted=true;
     };
     await page.route('**/portfolio/holdings/new?**',drop);
     await form.getByRole('button',{name:'1종목 저장',exact:true}).click();
+    // Committing the row can precede the intercepted response. Wait for the
+    // deliberate connection failure before removing the route and reloading.
+    await expect.poll(()=>aborted).toBe(true);
     await expect.poll(count).toBe(6);
     await page.unroute('**/portfolio/holdings/new?**',drop);
     await page.reload();
@@ -96,7 +99,7 @@ export async function runOnboardingQaCases({page,check,admin,setIdentity,token,o
 
   await check('fullapp-beta-onboarding-restores-shared-draft-and-keeps-cancelled-inputs',async()=>{
     await page.goto(url+'/beta/portfolio/holdings/new?'+new URLSearchParams({mode:'domain',...query}));
-    const form=page.locator('form.varda-holding-onboarding');
+    const form=page.getByRole('main').locator('form.varda-holding-onboarding:visible');
     await expect(form.locator('li[data-saved="true"]')).toHaveCount(6);
     await expect(form.getByLabel('QA 보유 6 보유 수량',{exact:true})).toHaveValue('0.896567');
     await capture('beta-onboarding-restored',form.getByRole('link',{name:'내 포트폴리오 첫 화면 보기',exact:true}));
@@ -118,7 +121,9 @@ export async function runOnboardingQaCases({page,check,admin,setIdentity,token,o
       await expect(picker).toBeHidden();
     }
     await page.goto(url+'/beta/portfolio/holdings/new?'+new URLSearchParams({mode:'domain',scope:'account:'+alternate}));
-    const form=page.locator('form.varda-holding-onboarding');
+    // The outgoing route can remain mounted while Next streams the new scope.
+    const form=page.getByRole('main').locator('form.varda-holding-onboarding:visible');
+    await expect(form).toHaveCount(1);
     await expect(form.locator('input[name="accountId"]')).toHaveValue(alternate);
     await expect(form.getByRole('button',{name:'자료 입력하기',exact:true})).toBeEnabled();
     await expect(form.getByRole('combobox',{name:'보유 계좌',exact:true})).toHaveCount(0);
@@ -174,7 +179,7 @@ export async function runOnboardingQaCases({page,check,admin,setIdentity,token,o
     const before=await financial();
     for(const beta of [false,true]){
       await page.goto(url+(beta?'/beta/portfolio/targets':'/portfolio/targets')+'?'+new URLSearchParams({...query,...(beta?{mode:'domain',cashAmountKrw:'1234567'}:{from:'contribution',amount:'1234567'})}));
-      const form=page.locator('form').filter({has:page.locator('input[name="universeHash"]')});
+      const form=page.getByRole('main').locator('form:visible').filter({has:page.locator('input[name="universeHash"]')});
       await expect(form.locator('input[name="approvalRevision"]')).toBeAttached();
       const targetWeights=form.locator('input[name^="targetWeight:"]');
       await expect(targetWeights).toHaveCount(6);
@@ -204,7 +209,7 @@ export async function runOnboardingQaCases({page,check,admin,setIdentity,token,o
 
   await check('fullapp-cancel-remainder-after-hiding-saved-rows-unlocks-account-without-deleting-assets',async()=>{
     await page.goto(url+'/portfolio/holdings/new?'+new URLSearchParams({accountId:alternate,scope:'account:'+alternate}));
-    const form=page.locator('form.varda-holding-onboarding');
+    const form=page.getByRole('main').locator('form.varda-holding-onboarding:visible');
     await form.getByRole("radio",{name:"직접 입력하기",exact:false}).click();
     await form.getByRole("button",{name:"자료 입력하기",exact:true}).click();
     const manual=form.locator('details').filter({has:page.locator('summary').filter({hasText:'검색되지 않는 종목 직접 입력'})});

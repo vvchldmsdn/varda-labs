@@ -9,7 +9,7 @@ import styles from './recovery.module.css';
 import { dataIssueLabel } from '@/lib/data-issue-presentation';
 
 const copy = {
-  cash: ['현금 기록을 확인해 주세요', '계좌의 시작 잔액과 아직 확인하지 않은 정산 기록을 확인해 주세요. 현금을 모르는 상태를 0원으로 계산하지 않습니다.', '잔액·정산 기록 확인하기', 'Review your cash records', 'Review the opening balance and unsettled records. Unknown cash is not treated as zero.', 'Review balances and settlements'],
+  cash: ['현금을 포함한 합계는 확인할 수 없어요', '이전 계좌의 현금 잔액이 확실하지 않아 합계에서 제외했어요. 추가 입력 없이 거래 기록을 확인할 수 있어요.', '거래 기록 확인하기', 'Cash-inclusive total unavailable', 'This older account has an unverified cash balance. You can review your trades without entering a balance.', 'Review transactions'],
   market_review: ['시장 자료 확인이 필요해요', '가격·환율 출처 또는 기업행사 자료를 서비스에서 확인해야 해요. 가격 수집만으로 해결되지 않아요.', '다시 확인하기', 'Market evidence needs review', 'Price or FX sources and corporate-action evidence need service review. Price collection alone will not resolve this.', 'Check again'],
   history: ['저장 기록을 확인해 주세요', '날짜별 평가가 쌓이면 흐름을 볼 수 있어요. 매수·매도 입력이나 현재 원가 수정만으로 과거 평가와 수익률이 만들어지지는 않습니다.', '저장 기록 확인하기', 'Review your saved history', 'Your timeline grows as dated valuations are recorded. Adding trades or changing today’s cost basis does not create historical valuations or returns.', 'Review saved records'],
   targets: ['목표비중을 먼저 확인해 주세요', '원하는 종목별 비중을 저장하면 같은 투자금으로 배분을 계산할 수 있어요.', '목표비중 설정하기', 'Check your target weights', 'Save your target weights, then continue with the same investment amount.', 'Set target weights'],

@@ -93,6 +93,10 @@ describe("owned portfolio currency view", () => {
     const groupTree = View({ evidence: grouped, reports: incomplete, investmentReports, surface: "home" });
     assert.match(textOf(groupTree), /Period return in the selected scope/);
     assert.doesNotMatch(textOf(groupTree), /Account (?:period return|value change|changes) · including cash/);
+    const holdingsOnly = { ...grouped, current: { ...grouped.current, source: "owned_investments_current_only", positions: grouped.current.positions.filter(row => row.kind !== "cash") } };
+    const contribution = View({ evidence: holdingsOnly, reports: buildTrackedCurrencyReports(holdingsOnly), surface: "contribution" });
+    assert.match(textOf(contribution), /Cash is excluded/);
+    assert.doesNotMatch(textOf(contribution), /Selected accounts include their cash/);
   });
   it("recalculates native USD values in KRW and renders a loss although USD rose", async () => {
     const View = await importView();

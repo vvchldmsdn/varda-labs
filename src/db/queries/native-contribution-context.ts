@@ -34,7 +34,8 @@ export async function readNativeContributionContext(tenant: TenantContext, scope
   const unavailable = current?.positions.filter(row => row.value === null) ?? [];
   // The investment-only view intentionally has no cash-flow history. Its source ledger still guards saved plans.
   const sourceSequence = rawEvidence.nativeSequences?.[scope.accountId];
-  const missingLedger = !verifyHoldingGuard && (!rawEvidence.sourceLedgerComplete || !Number.isSafeInteger(sourceSequence) || Number(sourceSequence) < 0);
+  const missingLedger = !verifyHoldingGuard && ((!rawEvidence.sourceLedgerComplete && !rawEvidence.sourceHoldingsComplete)
+    || !Number.isSafeInteger(sourceSequence) || Number(sourceSequence) < 0);
   if (!current?.complete || missingLedger) return {
     status: "blocked", reason: "valuation_incomplete",
     evidenceReasons: [...new Set([...(current?.issues.map(issue => issue.code) ?? []), ...(missingLedger ? ['ledger_incomplete'] : [])])],
