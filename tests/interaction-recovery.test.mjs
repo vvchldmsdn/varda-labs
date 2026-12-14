@@ -341,8 +341,8 @@ test('beta Back preserves only local research drafts and never skips a pending o
   const [ui]=await importUiWithPorts(['src/components/cairn-v2/use-transient-back.ts'],{
     react:{...h.react,useLayoutEffect:fn=>effects.push(fn)}
   });
-  let locked=true,closed=0;
-  const render=()=>{h.begin();effects.length=0;ui.useTransientBack(true,()=>{if(locked)return false;closed++;});effects[0]();};
+  let locked=true,closed=0,dialogFragment;
+  const render=()=>{h.begin();effects.length=0;ui.useTransientBack(true,()=>{if(locked)return false;closed++;},dialogFragment);effects[0]();};
   const open=async()=>{render();const cleanup=effects[1]();await Promise.resolve();return cleanup;};
   const back=pending=>{
     history.back();
@@ -367,6 +367,27 @@ test('beta Back preserves only local research drafts and never skips a pending o
   history.replaceState({},'',location.href+'&_betaRead=different');
   render();
   assert.equal(back(false),false);
+  cleanup();
+
+  const home='https://cairn.invalid/beta?mode=domain&scope=all&cashAmountKrw=246800&excludeSell=a&excludeSell=b';
+  dialogFragment='#beta-contribution';
+  history.replaceState({},'',home+dialogFragment);
+  cleanup=await open();
+  assert.equal(location.href,home+dialogFragment);
+  assert.equal(ui.ownsTransientEntry(),true);
+  assert.equal(back(false),true);
+  assert.equal(location.href,home);
+  cleanup();
+  history.replaceState({},'',home+dialogFragment);
+  cleanup=await open();
+  cleanup(); // Explicit close uses the same clean return entry.
+  assert.equal(location.href,home);
+  assert.equal(ui.closeTransientEntry({isTrusted:true,state:history.state,stopImmediatePropagation(){}},false),true);
+  assert.equal(location.href,home);
+  history.replaceState({},'',home+'#unrelated');
+  cleanup=await open();
+  assert.equal(back(false),true);
+  assert.equal(location.href,home+'#unrelated');
   cleanup();
 });
 

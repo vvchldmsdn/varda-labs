@@ -6,12 +6,19 @@ type Close = () => void | boolean;
 type Layer = {
   token: string;
   base: string;
+  fragment?: string;
   url: string;
   close: Close | null;
   paired: boolean;
 };
 let top: Layer | undefined;
 const waiting = new Set<() => void>();
+
+// A deep link belongs to the open dialog. Reload should reopen it, while
+// Back should restore the exact same query without the consumed fragment.
+function returnUrl(layer: Layer) {
+  return layer.fragment && layer.url === layer.base + layer.fragment ? layer.base : layer.url;
+}
 
 function withoutDraft(href: string) {
   const url = new URL(href);
@@ -40,15 +47,16 @@ export function closeTransientEntry(event: PopStateEvent, pending: boolean) {
   top = undefined;
   if (event.state?.cairnReturn !== layer.token || location.href !== layer.base) return false;
   const local = !pending && layer.paired && document.visibilityState === "visible" &&
-    withoutDraft(layer.base) === withoutDraft(layer.url);
+    withoutDraft(layer.base) === withoutDraft(returnUrl(layer));
   if (local) {
     const base = {...history.state};
     delete base.cairnReturn;
-    history.replaceState(base, "", layer.url);
+    const destination = returnUrl(layer);
+    history.replaceState(base, "", destination);
     event.stopImmediatePropagation();
     // A synchronous router render can already have observed the return URL.
     // Resync the draft subscribers with the address restored above.
-    if (layer.url !== layer.base) window.dispatchEvent(new Event("cairn:ui-draft"));
+    if (destination !== layer.base) window.dispatchEvent(new Event("cairn:ui-draft"));
   }
   if (layer.close?.() === false && local) {
     // A trade is being submitted. Re-arm Back without dropping the draft.
@@ -63,7 +71,7 @@ export function closeTransientEntry(event: PopStateEvent, pending: boolean) {
   return local;
 }
 
-export function useTransientBack(active: boolean, onBack: Close) {
+export function useTransientBack(active: boolean, onBack: Close, dialogFragment?: string) {
   const callback = useRef(onBack);
   const entry = useRef<Layer | undefined>(undefined);
   useLayoutEffect(() => {
@@ -91,10 +99,12 @@ export function useTransientBack(active: boolean, onBack: Close) {
       waiting.delete(register);
       try {
         const token = crypto.randomUUID();
-        const base = location.href;
+        const url = location.href;
+        const fragment = dialogFragment && location.hash === dialogFragment ? dialogFragment : undefined;
+        const base = fragment ? url.slice(0, -fragment.length) : url;
         history.replaceState({ ...history.state, cairnReturn:token }, "", base);
-        history.pushState({ ...history.state, cairnReturn:null, cairnLayer:token }, "", base);
-        top = entry.current = {token, base, url:base, close:() => callback.current(), paired:true};
+        history.pushState({ ...history.state, cairnReturn:null, cairnLayer:token }, "", url);
+        top = entry.current = {token, base, fragment, url, close:() => callback.current(), paired:true};
         window.addEventListener("cairn:ui-draft", update);
       } catch { /* Browser history can be unavailable. */ }
     }
@@ -108,7 +118,7 @@ export function useTransientBack(active: boolean, onBack: Close) {
       if (!layer || layer !== top) return;
       layer.close = null;
       if (layer.paired && history.state?.cairnLayer === layer.token && location.href === layer.url &&
-          withoutDraft(layer.base) === withoutDraft(layer.url)) {
+          withoutDraft(layer.base) === withoutDraft(returnUrl(layer))) {
         history.back();
       } else {
         // A submit or another screen already owns the current entry.
@@ -116,5 +126,5 @@ export function useTransientBack(active: boolean, onBack: Close) {
         wake();
       }
     };
-  }, [active]);
+  }, [active, dialogFragment]);
 }

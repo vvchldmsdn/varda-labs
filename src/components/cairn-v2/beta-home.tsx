@@ -88,7 +88,7 @@ export function BetaHome({
     requestAnimationFrame(() => {
       if (trigger?.isConnected && !document.querySelector("dialog[open]")) trigger.focus({preventScroll:true});
     });
-  });
+  }, "#beta-contribution");
   function openHoldings(trigger: HTMLElement) {
     setHoldingsOrigin({ trigger, rect: trigger.getBoundingClientRect() });
   }
@@ -138,7 +138,6 @@ export function BetaHome({
     const card = document.querySelector<HTMLElement>('[data-v38-mobile-home] [data-mobile-calculate]')?.getClientRects().length
       ? document.getElementById('beta-mobile-contribution') : document.getElementById('beta-contribution');
     if (!card) return;
-    window.history.replaceState(window.history.state, "", location.pathname + location.search);
     const trigger = card.querySelector<HTMLElement>('button[type="submit"]:enabled, [data-mobile-calculate]') ?? card;
     const saved = parseContributionInput(context.cashAmountKrw);
     trigger.focus({ preventScroll: true });
