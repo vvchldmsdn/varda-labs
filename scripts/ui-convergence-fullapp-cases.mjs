@@ -40,6 +40,8 @@ export async function runUiContextCases({ page, check, admin, setIdentity, legac
         await page.getByRole('radio',{name:'직접 입력하기',exact:false}).check();
         await page.getByRole('button',{name:'자료 입력하기',exact:true}).click();
         await page.getByText('검색되지 않는 종목 직접 입력',{exact:true}).click();
+        await expect(page.getByRole('button',{name:'이 종목의 수량 입력',exact:true})).toBeDisabled();
+        await page.getByLabel('상장 시장',{exact:true}).selectOption('korea');
         await page.getByLabel('티커',{exact:true}).fill('999995');
         await page.getByLabel('이름 (선택)',{exact:true}).fill('Synthetic UI holding');
         await page.getByRole('button',{name:'이 종목의 수량 입력',exact:true}).click();
@@ -52,8 +54,10 @@ export async function runUiContextCases({ page, check, admin, setIdentity, legac
         await expect(page.getByRole('status').filter({hasText:'1종목이 포트폴리오에 담겼어요.'})).toBeVisible();
         const saved=(await admin.query("select account_id,quantity from assets where canonical_owner_user_id=$1 and ticker='999995'",[legacyOwner])).rows;
         assert.equal(saved.length,1);assert.equal(saved[0].account_id,legacyAccount);assert.equal(Number(saved[0].quantity),1);
-        await page.reload();
         await page.getByRole('button',{name:'저장된 목록 접고 더 추가하기',exact:true}).click();
+        await page.reload();
+        await expect(page.locator('form.varda-holding-onboarding')).toHaveAttribute('data-entry-step','0');
+        await expect(page.locator('form.varda-holding-onboarding ol > li')).toHaveCount(0);
       }
       const selector=page.getByLabel(locale==='ko'?'보유 계좌':'Holding account',{exact:true});
       const cash=await selector.locator('option').filter({hasText:'Cash'}).getAttribute('value');

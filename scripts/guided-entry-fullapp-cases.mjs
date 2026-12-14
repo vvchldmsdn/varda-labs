@@ -14,6 +14,21 @@ async function capture(page,output,name,width,height) {
 }
 
 // Only called inside the disposable PostgreSQL + actual Next route rehearsal.
+async function expectOpeningComplete(page,form,beta,account){
+  if(!beta){
+    await expect(form.getByRole('heading',{name:'보유종목을 등록했어요',exact:true})).toBeVisible();
+    return;
+  }
+  await expect(page.getByRole('heading',{name:'보유 종목을 등록했어요',exact:true})).toBeVisible();
+  for(const [name,pathname] of [['목표 비중 정하기','/beta/portfolio/targets'],['홈에서 보기','/beta']]){
+    const link=page.getByRole('link',{name,exact:true});
+    await expect(link).toBeVisible();
+    const target=new URL(await link.getAttribute('href'),page.url());
+    assert.equal(target.pathname,pathname);
+    assert.equal(target.searchParams.get('scope'),'account:'+account);
+  }
+}
+
 export async function runGuidedHoldingsQa({page,check,admin,owner,account,url,output}) {
   // Manual holdings are private observations, not a public security catalog.
   // Seed the synthetic catalog separately so exact matching uses the real search query.
@@ -95,7 +110,7 @@ export async function runGuidedHoldingsQa({page,check,admin,owner,account,url,ou
       const uploaded=[];const record=request=>{if(request.method()==='POST'&&/image|multipart/.test(request.headers()['content-type']??''))uploaded.push(request.url());};
       page.on('request',record);
       try { await form.getByLabel('잔고 사진 파일',{exact:true}).setInputFiles({name:'unsupported.gif',mimeType:'image/gif',buffer:Buffer.from('GIF89a')});
-        await expect(form.getByRole('alert')).toContainText('사진을 읽지 못했어요');
+        await expect(form.getByRole('alert')).toContainText('추가하지 못했어요. JPG·PNG·WebP');
         // Render a synthetic, clearly labelled balance; exercise the real local OCR worker.
         const png=await page.evaluate(async()=>{
           await document.fonts.ready;
@@ -107,16 +122,22 @@ export async function runGuidedHoldingsQa({page,check,admin,owner,account,url,ou
           return canvas.toDataURL('image/png').split(',')[1];
         });
         await form.getByLabel('잔고 사진 파일',{exact:true}).setInputFiles({name:'synthetic-balance.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+        await form.getByRole('button',{name:'사진 1장 읽기',exact:true}).click();
         await expect(form).toHaveAttribute('data-entry-step','2',{timeout:90000});
         await expect(form.getByLabel('보유 수량',{exact:true})).toHaveValue('0.896567');
+        const review=form.getByRole('region',{name:'잔고 사진으로 시작하기'});
+        await review.getByLabel('어떤 종목을 가지고 있나요?',{exact:true}).fill('QAFUND');
+        await review.getByRole('button',{name:/QAFUND.*QA 보유 6/}).click();
         await expect(form.getByRole('button',{name:'종목 다시 선택',exact:true})).toBeVisible();
         await capture(page,output,'guided-photo-review-'+beta,width,height);
         await page.reload();await expect(form.getByLabel('보유 수량',{exact:true})).toHaveValue('0.896567');
         assert.equal(await page.locator('img[src^="blob:"]').count(),0,'only parsed fields survive reload');
-        await form.getByRole('button',{name:'다른 사진 선택',exact:true}).click();
+        await expect(review).toContainText('복구한 항목입니다.');
+        await expect(review.getByRole('button',{name:'원본과 읽힌 글자 보기'})).toHaveCount(0);
+        await form.getByRole('button',{name:'사진 추가',exact:true}).click();
         await expect(form).toHaveAttribute('data-entry-step','1');
         await form.getByLabel('잔고 사진 파일',{exact:true}).setInputFiles({name:'unsupported.gif',mimeType:'image/gif',buffer:Buffer.from('GIF89a')});
-        await expect(form.getByRole('alert')).toContainText('사진을 읽지 못했어요');
+        await expect(form.getByRole('alert')).toContainText('추가하지 못했어요. JPG·PNG·WebP');
         await form.getByRole('button',{name:'읽어둔 내용 확인',exact:true}).click();
         await expect(form.getByLabel('보유 수량',{exact:true})).toHaveValue('0.896567');
         assert.equal(uploaded.length,0,'photo must not upload to a server');
@@ -137,17 +158,18 @@ export async function runGuidedHoldingsQa({page,check,admin,owner,account,url,ou
         await form.getByLabel('몇 주 가지고 있나요?',{exact:true}).fill('1');await form.getByRole('button',{name:'목록에 추가',exact:true}).click();
         await form.getByRole('button',{name:'2종목 확인하기',exact:true}).click();
         await form.getByRole('button',{name:'2종목 저장',exact:true}).click();
-        await expect(row).toHaveAttribute('data-saved','true');
-        const retry=form.locator('ol > li').filter({hasText:'QA OCR 재시도'});
-        await expect(retry).toContainText('가격 입력 필요');
-        await capture(page,output,'guided-ocr-partial-'+beta,width,height);
-        await retry.locator('summary').click();await retry.getByLabel('현재 1주 가격 · 자동 조회가 안 될 때',{exact:true}).fill('100');
-        await retry.getByRole('button',{name:'이 종목 다시 저장',exact:true}).click();
+        await expectOpeningComplete(page,form,beta,selectedAccount);
+        // Dated holdings without a quote persist their quantity and pending evidence.
+        const pending=await admin.query(`select a.current_price,a.price_status,a.price_source,
+          e.current_price as evidence_price,e.price_source as evidence_source,e.balance_date is not null as dated
+          from assets a join holding_onboarding_evidence e on e.asset_id=a.id
+          where a.canonical_owner_user_id=$1 and a.account_id=$2 and a.ticker=$3`,
+          [owner,selectedAccount,beta?'QRTRYB':'QRTRYA']);
+        assert.deepEqual(pending.rows,[{current_price:null,price_status:'pending',price_source:'pending_onboarding',
+          evidence_price:null,evidence_source:'pending_onboarding',dated:true}]);
         const readSaved=async()=>(await admin.query("select quantity::text,average_cost::text,currency from assets where canonical_owner_user_id=$1 and account_id=$2 and ticker='QAFUND'",[owner,selectedAccount])).rows;
         await expect.poll(readSaved).toEqual([{quantity:'0.896567',average_cost:null,currency:'USD'}]);
         assert.deepEqual((await admin.query("select id,quantity::text from assets where canonical_owner_user_id=$1 and account_id=$2 and ticker not in ('QAFUND','QRTRYA','QRTRYB') order by id",[owner,selectedAccount])).rows,before,'registration must preserve existing holdings');
-        if(beta)await expect.poll(()=>new URL(page.url()).pathname).toBe('/beta/portfolio/holdings/manage');
-        else await expect(form.locator('h2')).toHaveText('보유종목을 등록했어요');
         await capture(page,output,'guided-photo-saved-'+beta,width,height);
       } finally {page.off('request',record);}
     });
@@ -298,6 +320,7 @@ export async function runGuidedRecoveryQa({page,check,admin,owner,url,output}) {
     const manual=form.locator('details').filter({has:page.locator('summary').filter({hasText:'검색되지 않는 종목 직접 입력'})});
     await manual.locator(':scope > summary').click();
     for(const [ticker,name] of [[a.ticker,'QA 종료 종목'],['F'+a.ticker,'QA 나머지 1'],['S'+a.ticker,'QA 나머지 2']]) {
+      await manual.getByLabel('상장 시장',{exact:true}).selectOption('korea');
       await manual.getByLabel('티커',{exact:true}).fill(ticker);await manual.getByLabel('이름 (선택)',{exact:true}).fill(name);
       await manual.getByRole('button',{name:'이 종목의 수량 입력',exact:true}).click();
       await form.getByLabel('몇 주 가지고 있나요?',{exact:true}).fill('0.896567');await form.getByRole('button',{name:'목록에 추가',exact:true}).click();
@@ -308,21 +331,26 @@ export async function runGuidedRecoveryQa({page,check,admin,owner,url,output}) {
     const archived=form.locator('ol > li').filter({hasText:'QA 종료 종목'});
     await archived.locator('summary').click();await archived.getByLabel('현재 1주 가격 · 자동 조회가 안 될 때',{exact:true}).fill('100');
     await form.getByRole('button',{name:'3종목 저장',exact:true}).click();
-    await expect(archived).toContainText('종료된 보유 기록');
+    await expect(archived).toContainText('종료된 기록이 있어요.');
     await expect(archived.getByRole('link',{name:'기존 보유 기록 확인',exact:true})).toHaveAttribute('href',new RegExp(a.account));
     assert.equal(Number((await admin.query('select count(*)::int n from assets where account_id=$1',[a.account])).rows[0].n),1);
+    await expect(form.locator('li[data-saved="true"]')).toHaveCount(0);
+    await page.reload();
+    await expect(archived).toContainText('종료된 기록이 있어요.');
     await archived.getByRole('button',{name:'QA 종료 종목 목록에서 제거',exact:true}).click();
     const first=form.locator('ol > li').filter({hasText:'QA 나머지 1'}),second=form.locator('ol > li').filter({hasText:'QA 나머지 2'});
     await first.locator('summary').click();await first.getByLabel('현재 1주 가격 · 자동 조회가 안 될 때',{exact:true}).fill('100');
-    await first.getByRole('button',{name:'이 종목 다시 저장',exact:true}).click();
-    await expect(first).toHaveAttribute('data-saved','true');await expect(second).toContainText('가격 입력 필요');
-    await page.reload();await expect(first).toHaveAttribute('data-saved','true');await expect(second).toContainText('가격 입력 필요');
+    await page.reload();
+    await expect(first.getByLabel('현재 1주 가격 · 자동 조회가 안 될 때',{exact:true})).toHaveValue('100');
+    await expect(second.getByLabel('QA 나머지 2 보유 수량',{exact:true})).toHaveValue('0.896567');
+    assert.equal(Number((await admin.query('select count(*)::int n from assets where account_id=$1',[a.account])).rows[0].n),1);
     await second.locator('summary').click();await second.getByLabel('현재 1주 가격 · 자동 조회가 안 될 때',{exact:true}).fill('100');
-    await second.getByRole('button',{name:'이 종목 다시 저장',exact:true}).click();
-    if(beta)await expect.poll(()=>new URL(page.url()).pathname).toBe('/beta/portfolio/holdings/manage');
-    else await expect(form.locator('h2')).toHaveText('보유종목을 등록했어요');
+    await form.getByRole('button',{name:'2종목 저장',exact:true}).click();
+    await expectOpeningComplete(page,form,beta,a.account);
     await page.goto(href(b.account));await expect(form.locator('ol > li')).toHaveCount(0);
-    await page.goto(href(a.account));await expect(form.locator('li[data-saved="true"]')).toHaveCount(2);
+    await page.goto(href(a.account));
+    await expect(form.getByRole('button',{name:'자료 입력하기',exact:true})).toBeEnabled();
+    await expect(form.locator('ol > li')).toHaveCount(0);
     assert.equal(Number((await admin.query('select count(*)::int n from assets where account_id=$1',[a.account])).rows[0].n),3);
     const old=(await admin.query('select quantity::text,archived_at from assets where id=$1',[a.asset])).rows[0];
     assert.equal(Decimal.from(old.quantity).compare('2'),0);assert.ok(old.archived_at);

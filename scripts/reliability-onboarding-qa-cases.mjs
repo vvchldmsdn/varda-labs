@@ -30,7 +30,11 @@ export async function runOnboardingQaCases({page,check,admin,setIdentity,token,o
     await seed.query('COMMIT');
   } catch(error) { await seed.query('ROLLBACK'); throw error; } finally { seed.release(); }
 
-  await check('fullapp-onboarding-six-independent-rows-partial-reload-and-lost-response-replay',async()=>{
+  const savedOpenings=async()=>(await admin.query(
+    'select a.id,e.id as evidence,e.balance_date::text as day,a.quantity::text from assets a join holding_onboarding_evidence e on e.asset_id=a.id and e.canonical_owner_user_id=a.canonical_owner_user_id where a.canonical_owner_user_id=$1 and a.account_id=$2 order by a.id',
+    [owner,account])).rows;
+  const accountDraft=()=>page.evaluate(id=>Object.keys(sessionStorage).some(key=>key.startsWith('cairn:holding-draft:v2:')&&key.endsWith(':'+id)),account);
+  await check('fullapp-onboarding-six-atomic-rows-reload-and-lost-response-replay',async()=>{
     await page.goto(url+'/portfolio/holdings/new?'+new URLSearchParams({accountId:alternate,scope:`account:${alternate}`}));
     await page.evaluate(()=>{for(const key of Object.keys(sessionStorage))if(key.startsWith('cairn:holding-draft:'))sessionStorage.removeItem(key);});
     await page.reload();
@@ -50,7 +54,6 @@ export async function runOnboardingQaCases({page,check,admin,setIdentity,token,o
     }
     await form.getByRole("button",{name:"6종목 확인하기",exact:true}).click();
     for(let i=0;i<6;i++){
-      if(i===3)continue;
       const row=form.locator("ol > li").filter({hasText:`QA 보유 ${i+1}`});
       await row.locator("summary").click();
       await row.getByLabel("현재 1주 가격 · 자동 조회가 안 될 때",{exact:true}).fill(i===5?"701.2638":"100");
@@ -66,45 +69,55 @@ export async function runOnboardingQaCases({page,check,admin,setIdentity,token,o
     assert.equal(await count(),0);
     await expect(form.getByLabel('QA 보유 6 보유 수량',{exact:true})).toBeEnabled();
     await form.getByLabel('QA 보유 1 보유 수량',{exact:true}).fill('2');
-    await form.getByRole('button',{name:'6종목 저장',exact:true}).click();
-    await expect(form.locator('li[data-saved="true"]')).toHaveCount(5);
-    assert.equal(await count(),5,'a missing quote must not defer later independent holdings');
-    const remaining=form.locator('ol > li').filter({hasText:'QA 보유 4'});
-    await expect(remaining).toContainText('가격 입력 필요');
-    await capture('onboarding-partial',remaining);
-    await remaining.locator('summary').click();
-    await remaining.getByLabel('현재 1주 가격 · 자동 조회가 안 될 때',{exact:true}).fill('100');
+    const balanceDate=await form.getByLabel('보유 기준일',{exact:true}).inputValue();
+    assert.match(balanceDate,/^\d{4}-\d{2}-\d{2}$/);
+    // Only unfinished drafts follow the user from the original form to Beta.
+    const original=page.url();
+    await page.goto(url+'/beta/portfolio/holdings/new?'+new URLSearchParams({mode:'domain',...query}));
+    await expect(form.locator('ol > li')).toHaveCount(6);
+    await expect(form.getByLabel('QA 보유 6 보유 수량',{exact:true})).toHaveValue('0.896567');
+    await expect(form.getByLabel('보유 기준일',{exact:true})).toHaveValue(balanceDate);
+    await capture('beta-onboarding-restored',form.getByRole('button',{name:'6종목 저장',exact:true}));
+    await page.goto(original);
+    await expect(form.getByLabel('QA 보유 1 보유 수량',{exact:true})).toHaveValue('2');
+    assert.equal(await count(),0);
     let discarded=false, aborted=false;
     const drop=async route=>{
       if(route.request().method()!=='POST'||discarded)return route.continue();
       discarded=true;await route.fetch();await route.abort('failed');aborted=true;
     };
     await page.route('**/portfolio/holdings/new?**',drop);
-    await form.getByRole('button',{name:'1종목 저장',exact:true}).click();
+    await form.getByRole('button',{name:'6종목 저장',exact:true}).click();
     // Committing the row can precede the intercepted response. Wait for the
     // deliberate connection failure before removing the route and reloading.
     await expect.poll(()=>aborted).toBe(true);
     await expect.poll(count).toBe(6);
     await page.unroute('**/portfolio/holdings/new?**',drop);
+    const committed=await savedOpenings();
+    assert.equal(committed.length,6);
+    assert.equal(new Set(committed.map(row=>row.id)).size,6);
+    assert.ok(committed.every(row=>row.day===balanceDate));
     await page.reload();
-    await expect(remaining.getByLabel('QA 보유 4 보유 수량',{exact:true})).toBeDisabled();
-    await form.getByRole('button',{name:'1종목 저장',exact:true}).click();
+    await expect(form.getByLabel('보유 기준일',{exact:true})).toBeDisabled();
+    for(let i=1;i<=6;i++)await expect(form.getByLabel('QA 보유 '+i+' 보유 수량',{exact:true})).toBeDisabled();
+    await capture('onboarding-unconfirmed',form.getByRole('button',{name:'6종목 저장',exact:true}));
+    await form.getByRole('button',{name:'6종목 저장',exact:true}).click();
     await expect(form.locator('li[data-saved="true"]')).toHaveCount(6);
     assert.equal(await count(),6);assert.equal(discarded,true);
+    assert.deepEqual(await savedOpenings(),committed);
+    await expect.poll(accountDraft).toBe(false);
     await expect(form.locator('h2')).toHaveText('보유종목을 등록했어요');
     await expect(form.locator('.varda-saved-holdings')).not.toHaveAttribute('open','');
     await expect(form.getByRole('button',{name:'종목 더 추가하기',exact:true})).toHaveCount(0);
     await capture('onboarding-replayed',form.getByRole('link',{name:'내 포트폴리오 첫 화면 보기',exact:true}));
   });
 
-  await check('fullapp-beta-onboarding-restores-shared-draft-and-keeps-cancelled-inputs',async()=>{
+  await check('fullapp-beta-onboarding-clears-completed-draft-and-keeps-assets',async()=>{
     await page.goto(url+'/beta/portfolio/holdings/new?'+new URLSearchParams({mode:'domain',...query}));
     const form=page.getByRole('main').locator('form.varda-holding-onboarding:visible');
-    await expect(form.locator('li[data-saved="true"]')).toHaveCount(6);
-    await expect(form.getByLabel('QA 보유 6 보유 수량',{exact:true})).toHaveValue('0.896567');
-    await capture('beta-onboarding-restored',form.getByRole('link',{name:'내 포트폴리오 첫 화면 보기',exact:true}));
-    await form.getByRole('link',{name:'내 포트폴리오 첫 화면 보기',exact:true}).click();
-    await page.goBack();await expect(form.locator('li[data-saved="true"]')).toHaveCount(6);
+    await expect(form.getByRole('button',{name:'자료 입력하기',exact:true})).toBeEnabled();
+    await expect(form.locator('ol > li')).toHaveCount(0);
+    assert.equal(await accountDraft(),false);
     assert.equal(await count(),6);
   });
 
@@ -130,7 +143,8 @@ export async function runOnboardingQaCases({page,check,admin,setIdentity,token,o
     await expect(form.locator('ol > li')).toHaveCount(0);assert.equal(await count(),6);
     await switchAccount('QA 다른계좌','QA 일괄등록');
     await expect(form.locator('input[name="accountId"]')).toHaveValue(account);
-    await expect(form.locator('li[data-saved="true"]')).toHaveCount(6);
+    await expect(form.getByRole('button',{name:'자료 입력하기',exact:true})).toBeEnabled();
+    await expect(form.locator('ol > li')).toHaveCount(0);
     await switchAccount('QA 일괄등록','QA 다른계좌');
     await expect(form.locator('input[name="accountId"]')).toHaveValue(alternate);
     await expect(form.locator('ol > li')).toHaveCount(0);assert.equal(await count(),6);
@@ -215,6 +229,7 @@ export async function runOnboardingQaCases({page,check,admin,setIdentity,token,o
     const manual=form.locator('details').filter({has:page.locator('summary').filter({hasText:'검색되지 않는 종목 직접 입력'})});
     await manual.locator(':scope > summary').click();
     for(let index=0;index<2;index++){
+      await manual.getByLabel('상장 시장',{exact:true}).selectOption('korea');
       await manual.getByLabel('티커',{exact:true}).fill(`90020${index}`);
       await manual.getByLabel('이름 (선택)',{exact:true}).fill(`QA 취소 ${index}`);
       await manual.getByRole('button',{name:'이 종목의 수량 입력',exact:true}).click();
@@ -225,7 +240,23 @@ export async function runOnboardingQaCases({page,check,admin,setIdentity,token,o
     const firstRow=form.locator("ol > li").filter({hasText:"QA 취소 0"});
     await firstRow.locator("summary").click();
     await firstRow.getByLabel("현재 1주 가격 · 자동 조회가 안 될 때",{exact:true}).fill("100");
-    await form.getByRole('button',{name:'2종목 저장',exact:true}).click();
+    // Replay an older partially saved draft against one genuine persisted row.
+    // New dated submissions cannot create a partial batch.
+    const legacy=await page.evaluate(id=>{
+      const key=Object.keys(sessionStorage).find(k=>k.startsWith('cairn:holding-draft:v2:')&&k.endsWith(':'+id));
+      return {key,draft:JSON.parse(sessionStorage.getItem(key))};
+    },alternate);
+    assert.equal(legacy.draft.rows.length,2);
+    await form.getByRole('button',{name:'QA 취소 1 목록에서 제거',exact:true}).click();
+    await form.getByRole('button',{name:'1종목 저장',exact:true}).click();
+    await expect(form.locator('li[data-saved="true"]')).toHaveCount(1);
+    await page.evaluate(({key,draft})=>{
+      const first=draft.rows[0];
+      draft.saved={[first.key]:first.market+':'+first.ticker};
+      draft.hasSubmitted=true;
+      sessionStorage.setItem(key,JSON.stringify(draft));
+    },legacy);
+    await page.reload();
     await expect(form.locator('li[data-saved="true"]')).toHaveCount(1);
     await form.getByRole('button',{name:'저장된 목록 접고 더 추가하기',exact:true}).click();
     await form.getByRole('button',{name:'QA 취소 1 목록에서 제거',exact:true}).click();
@@ -234,7 +265,8 @@ export async function runOnboardingQaCases({page,check,admin,setIdentity,token,o
     await form.getByRole('combobox',{name:'보유 계좌',exact:true}).selectOption(account);
     assert.equal(await count(),6);
     assert.equal(Number((await admin.query('select count(*)::int n from assets where canonical_owner_user_id=$1 and account_id=$2',[owner,alternate])).rows[0].n),1);
-    await expect(form.locator('li[data-saved="true"]')).toHaveCount(6);
+    await expect(form.getByRole('button',{name:'자료 입력하기',exact:true})).toBeEnabled();
+    await expect(form.locator('ol > li')).toHaveCount(0);
     await capture('onboarding-cancelled-remainder',form.getByRole('combobox',{name:'보유 계좌',exact:true}));
   });
   await runGuidedRecoveryQa({page,check,admin,owner,url,output});

@@ -22,7 +22,7 @@ create table daily_portfolio_snapshots(id uuid primary key default gen_random_uu
 create table portfolio_groups(id uuid primary key,canonical_owner_user_id uuid,name text,sort_order int,archived_at timestamptz,created_at timestamptz,updated_at timestamptz);
 create table portfolio_group_asset_memberships(id uuid primary key,canonical_owner_user_id uuid,portfolio_group_id uuid,asset_id uuid,valid_from date,valid_to date,created_at timestamptz);
 create table portfolio_group_account_memberships(id uuid primary key,canonical_owner_user_id uuid,portfolio_group_id uuid,account_id uuid,valid_from date,valid_to date);
-create table holding_onboarding_evidence(id uuid primary key,canonical_owner_user_id uuid,asset_id uuid,account_id uuid,quantity numeric,average_cost numeric,current_price numeric,reported_return_pct numeric,currency text,price_source text,price_as_of timestamptz,policy_version text,recorded_at timestamptz,created_at timestamptz);
+create table holding_onboarding_evidence(id uuid primary key,canonical_owner_user_id uuid,asset_id uuid,account_id uuid,quantity numeric,average_cost numeric,current_price numeric,reported_return_pct numeric,currency text,price_source text,price_as_of timestamptz,policy_version text,recorded_at timestamptz,created_at timestamptz,balance_date date);
 create table holding_state_corrections(id uuid primary key default gen_random_uuid(),canonical_owner_user_id uuid,asset_id uuid,account_id uuid,previous_quantity numeric,corrected_quantity numeric,previous_average_cost numeric,corrected_average_cost numeric,previous_asset_updated_at timestamptz,corrected_asset_updated_at timestamptz,reason text,policy_version text,corrected_at timestamptz);
 create table holding_lifecycle_events(id uuid primary key default gen_random_uuid(),canonical_owner_user_id uuid,asset_id uuid,account_id uuid,event_type text,previous_archived_at timestamptz,resulting_archived_at timestamptz,previous_asset_updated_at timestamptz,resulting_asset_updated_at timestamptz,reason text,policy_version text,occurred_at timestamptz);
 `;
@@ -47,6 +47,7 @@ async function fixture() {
     'src/db/queries/native-portfolio-ledger.ts','src/lib/holding-state-correction-write.ts','src/lib/holding-lifecycle-write.ts','src/lib/holding-onboarding-write.ts','src/lib/account-management-write.ts',
   ], {
     '@/db/client':{sqlClient:transport(),db:drizzle(pg)}, '@/db/tenant-client':{getTenantSqlClient:()=>transport(true)},
+    '@/lib/shared-backend/runtime':{readSharedBackendRuntime:async()=>({mutations:true})},
     '@/lib/auth/current-tenant-context':{resolveCurrentTenantContext:async()=>({ok:true,tenantContext:{ownerUserId:owner}})},
     '@/db/queries/onboarding-instrument-search':{resolveOnboardingInstrumentById:async()=>null},
     '@/lib/market-data/providers/kis':{getKisProviderPolicy:()=>{marketCalls++;return{configured:false};}},
