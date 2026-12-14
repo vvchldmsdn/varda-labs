@@ -1,4 +1,5 @@
 "use client";
+import { ownsTransientEntry } from "./use-transient-back";
 import { domainQueryContext } from "@/lib/cairn-v2/read-service";
 import { useBetaReadFreshness } from "./beta-provider";
 import { useEffect, useMemo, useCallback, useOptimistic, useTransition } from "react";
@@ -31,7 +32,7 @@ export function useBetaContext(initialContext: BetaContext) {
       const withDraft = draft && pathname === "/beta/simulation" && next.scope === context.scope
         ? destination + "&_simDraft=" + encodeURIComponent(draft) : destination;
       const href = betaReadHref(withDraft, pendingEpoch);
-      if (options?.replace) router.replace(href, { scroll: false });
+      if (options?.replace || ownsTransientEntry()) router.replace(href, { scroll: false });
       else router.push(href, { scroll: false });
     });
   }, [pathname, router, selectPendingContext, freshness, context.scope]);

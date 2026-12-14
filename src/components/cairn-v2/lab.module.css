@@ -66,3 +66,15 @@
 }
 
 .comparison{margin-top:0}
+
+@media(max-width:760px),(max-width:1024px) and (max-height:500px) and (pointer:coarse){
+  .schedule table,.schedule tbody{display:block;width:100%;min-width:0}
+  .schedule thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .schedule tr{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:6px 10px;padding:14px 0;border-bottom:1px solid var(--cairn-v2-line)}
+  .workspace .schedule td{padding:0;border:0;white-space:normal;overflow-wrap:anywhere}
+  .schedule td:nth-child(3){font-weight:600}
+  .schedule td:nth-child(3)::after{content:" KRW";font-size:.85em}
+  .schedule td[data-label]{grid-column:1/-1;display:flex;justify-content:space-between;font-size:11px;opacity:.82}
+  .schedule td[data-label]::before{content:attr(data-label)}
+  .schedule button{width:100%;min-height:44px}
+}

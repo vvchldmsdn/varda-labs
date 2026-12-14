@@ -42,19 +42,18 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
     const target=step.offsetTop-parseFloat(getComputedStyle(scroll).paddingTop);
     const from=scroll.scrollTop,start=performance.now();
     let frame=0;
-    scroll.dataset.scrolling="true";
     function finish() {
-      scroll!.scrollTop=target;delete scroll!.dataset.scrolling;
+      scroll!.scrollTop=target;
       setCurrent(destination!);setDestination(null);step!.querySelector("h2")?.focus({preventScroll:true});
     }
     function tick(now:number) {
-      const progress=Math.min(1,(now-start)/720);
+      const progress=Math.min(1,(now-start)/320);
       scroll!.scrollTop=from+(target-from)*(1-(1-progress)**4);
       if(progress<1)frame=requestAnimationFrame(tick);else finish();
     }
     if(reduced||matchMedia("(prefers-reduced-motion:reduce)").matches||Math.abs(from-target)<2)finish();
     else frame=requestAnimationFrame(tick);
-    return ()=>{cancelAnimationFrame(frame);delete scroll.dataset.scrolling;};
+    return ()=>cancelAnimationFrame(frame);
   },[destination,reduced]);
   function paint() {
     const scroll=viewport.current;
@@ -68,7 +67,7 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
       step.style.setProperty("--card-tilt",Math.max(-1,Math.min(1,p))*7+"deg");
       step.style.setProperty("--card-scale",String(1-amount*.09));
       step.style.setProperty("--card-opacity",String(1-amount*.16));
-      step.style.setProperty("--action-opacity",String(Math.max(0,1-amount*3)));
+      step.style.setProperty("--action-opacity",String(1-amount*.3));
       step.style.setProperty("--card-pivot",p>0?"100%":"0%");
     }
     setCurrent(nearest);

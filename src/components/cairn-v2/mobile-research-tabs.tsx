@@ -22,12 +22,14 @@ export function MobileResearchTabs({ context, screen, standalone = false }: {
     const transition = pendingTab;
     pendingTab = null;
     if (transition?.to !== screen) return;
+    // The document owns scrolling. Bring the next chart under the pinned tabs.
+    if (nav.current && window.scrollY>0) nav.current.scrollIntoView({block:"start",behavior:"instant"});
     if (transition.focus) nav.current?.querySelector<HTMLAnchorElement>('[aria-current="page"]')?.focus({ preventScroll:true });
     if (reduceEffects || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const from = order.indexOf(transition.from), to = order.indexOf(screen);
     const slider = nav.current?.querySelector("i");
     const panel = nav.current?.parentElement?.nextElementSibling;
-    const slide = slider?.animate([{ transform:"translateX("+from*100+"%)" },{ transform:"translateX("+to*100+"%)" }], { duration:440, easing:"cubic-bezier(.2,.8,.22,1.06)" });
+    const slide = slider?.animate([{ transform:"translateX("+from*100+"%)" },{ transform:"translateX("+to*100+"%)" }], { duration:300, easing:"cubic-bezier(.2,.8,.22,1.06)" });
     const pan = panel?.animate([{ opacity:.2, transform:"translateX("+Math.sign(to-from)*16+"px) scale(.985)" },{ opacity:1,transform:"none" }], { duration:360, easing:"cubic-bezier(.22,.8,.25,1)" });
     return () => { slide?.cancel(); pan?.cancel(); };
   }, [screen,reduceEffects]);
@@ -50,7 +52,7 @@ export function MobileResearchTabs({ context, screen, standalone = false }: {
           event.key === "ArrowRight" ? (index + 1) % links.length : null;
         if (next === null) return;
         event.preventDefault();
-        links[next]?.click();
+        if (!event.repeat && index!==next) links[next]?.click();
       }}>
       {destinations.map(item => <Link key={item.id} prefetch={false}
         href={betaReadHref(item.href, epoch)} onClick={event => { if (screen === item.id) event.preventDefault(); else if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { rememberInputs(); pendingTab = { from:screen, to:item.id, focus:event.detail === 0 }; } }} aria-current={screen === item.id ? "page" : undefined}>

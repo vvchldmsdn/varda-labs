@@ -38,16 +38,26 @@ export function TargetPolicyEditor({rows,accounts,scopeKey,universeHash,approval
   if(all.some(r=>same(r)&&!removed.includes(r.assetId))){setSelectionNotice('같은 계좌의 종목이 이미 목표에 있습니다.');return;}
   setCandidates(old=>[...old,{...instrument,accountId:account.id,accountName:account.name,weight:''}]);edited();
  };
- return <CairnForm ref={actionResetRef} onReset={actionResetOnReset} action={action} className={styles.form} data-target-dirty={dirty} onSubmit={()=>setEditedSinceSubmit(false)}>
+ return <CairnForm ref={actionResetRef} onReset={actionResetOnReset} action={action} className={styles.form} data-target-dirty={dirty} aria-busy={pending} onSubmit={event=>{
+  const submitter=(event.nativeEvent as SubmitEvent).submitter;
+  if(pending){event.preventDefault();return;}
+  if (submitter?.getAttribute("value")!=="revoke" && !holdsOnly && !valid) {
+   event.preventDefault();
+   const target=firstInvalid>=0 ? event.currentTarget.elements.namedItem("targetWeight:"+firstInvalid) : event.currentTarget.querySelector("[data-target-summary]");
+   if(target instanceof HTMLElement)target.focus();
+   return;
+  }
+  setEditedSinceSubmit(false);
+ }}>
   <input type="hidden" name="approvalId" value={state.approvalId??""}/><input type="hidden" name="policyRevision" value={state.policyRevision??policyRevision}/><input type="hidden" name="scope" value={scopeKey}/><input type="hidden" name="universeHash" value={universeHash}/><input type="hidden" name="approvalRevision" value={state.approvalRevision??approvalRevision}/><input type="hidden" name="rowCount" value={all.length}/><input type="hidden" name="candidates" value={JSON.stringify(candidates.map(r=>({accountId:r.accountId,instrumentId:r.id})))}/><input type="hidden" name="removed" value={JSON.stringify(removed)}/>
-  <section className={styles.total} aria-label="목표 합계와 승인 상태" data-target-summary>
+  <section className={styles.total} aria-label="목표 합계와 승인 상태" data-target-summary tabIndex={-1}>
    <div className={styles.totalValue}><span>목표 합계</span><strong data-valid={valid}>{total===null?'입력 확인':targetInputPercent(total)+'%'}</strong></div>
    <div className={styles.totalStatus}>
     <p className={styles.rule}>{total===0&&all.length>removed.length?'모든 목표가 0%입니다. 전체 청산을 계획합니다.':valid?'100%로 맞춰졌어요':'합계를 100%로 맞춰 주세요'}</p>
     {invalidCount>0&&<CairnButton variant="secondary" className={styles.errorLink} type="button" disabled={pending} aria-label={'입력 오류 '+invalidCount+'개 · '+all[firstInvalid].assetName+' 입력으로 이동'} onClick={event=>{const input=event.currentTarget.form?.elements.namedItem('targetWeight:'+firstInvalid) as HTMLInputElement|null;input?.focus();}}>입력 확인 {invalidCount}종목 ↗</CairnButton>}
     <CairnStatus as="p" className={styles.feedback} role="status" aria-live="polite" data-target-action-state={pending?'pending':editedSinceSubmit?(dirty?'dirty':'reset'):state.status!=='idle'?state.status:dirty?'dirty':'idle'}>{pending?'저장 중…':feedback}</CairnStatus>
    </div>
-   <CairnButton variant="primary" className={styles.save} type="submit" name="intent" value={holdsOnly?'buy-hold':'approve'} disabled={pending||(!valid&&!holdsOnly)||all.length===removed.length}>{pending?'저장 중':holdsOnly?'추가매수 설정 저장':'목표비중 저장'}</CairnButton>
+   <CairnButton variant="primary" className={styles.save} type="submit" name="intent" value={holdsOnly?'buy-hold':'approve'} disabled={pending||all.length===removed.length}>{pending?'저장 중':holdsOnly?'추가매수 설정 저장':'목표비중 저장'}</CairnButton>
 
   </section>
   <TargetApprovalControls revision={state.approvalRevision??approvalRevision} pending={pending}/>

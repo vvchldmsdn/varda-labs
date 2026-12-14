@@ -18,7 +18,7 @@ import { ResearchDisclosure, ResearchDock, ResearchPending } from "./research-di
 import { useBetaContext } from "./use-beta-context";
 import { useBetaReadFreshness, useBetaExistingCrudAvailable } from "./beta-provider";
 import { blankDomainView } from "@/lib/cairn-v2/read-contract";
-import { betaSimulationModel, blankSimulation, simulationKey, DEFAULT_RECORD_PERIOD, ECONOMIC_MARKET_STEPS, RECORD_PERIODS, SIMULATION_MARKET_PERIOD_POLICY, SIMULATION_RESEARCH_HORIZON_POLICY, type SimulationRead } from "@/lib/cairn-v2/simulation-contract";
+import { betaSimulationModel, blankSimulation, simulationKey, DEFAULT_RECORD_PERIOD, ECONOMIC_MARKET_STEPS, POLICY_MARKET_STEPS, requiredMarketSteps, RECORD_PERIODS, SIMULATION_MARKET_PERIOD_POLICY, SIMULATION_RESEARCH_HORIZON_POLICY, type SimulationRead } from "@/lib/cairn-v2/simulation-contract";
 import { simulationFixedValuation } from "@/lib/cairn-v2/simulation-fixed-valuation";
 import { EmptyState } from "./ui/molecules";
 import SimulationResultDetail from "./simulation-result-detail";
@@ -105,8 +105,9 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
     const target = { ...next, run: undefined };
     if (!dirty || target.mode !== "domain" || target.scope !== context.scope) return setContext(target);
     const draft = { ...edited, key: simulationKey(target) };
-    if (target.model === "policy" && target.marketSteps === "252") draft.marketSteps="252";
-    else if (target.marketSteps !== context.marketSteps) draft.marketSteps = String(target.marketSteps);
+    const required=requiredMarketSteps(target.model);
+    if (required) draft.marketSteps=String(required);
+    else if (target.marketSteps && target.marketSteps !== context.marketSteps) draft.marketSteps = String(target.marketSteps);
     setContext(target, { simulationDraft: JSON.stringify(draft) });
   }
 
@@ -118,10 +119,15 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
   return <BetaShell context={context} setContext={preview}
     readView={shell} workspace="simulation" originalPath="/simulation">
     <MobileResearchTabs context={context} screen="future" />
-    <section className={styles.workspace} data-simulation-state={visible.state} data-simulation-model={selected} data-result-identity={visible.resultIdentity}><ResearchDock future>
+    <section className={styles.workspace} data-simulation-state={visible.state} data-simulation-model={selected} data-result-identity={visible.resultIdentity}><ResearchDock future positionKey={JSON.stringify([
+      visible.displayBinding,context.scope,context.currency,selected,visible.periods,visible.personalHistory?.revision
+    ])}>
       <ResearchDisclosure slot="main" title={t("모형 선택","Choose model")} buttonLabel={selected ? names[selected] : t("모형 선택","Choose model")} caption={caption}>
-        <ModelPicker selected={selected} names={names} disabled={visible.state==="loading" || visible.state==="unauthorized"}
-          apply={model=>preview({...context,model,...(model==="policy" ? {marketSteps:"252"} : model==="economic" ? {marketSteps:String(ECONOMIC_MARKET_STEPS)} : {})})}/>
+        <ModelPicker currentSteps={applied.marketSteps} selected={selected} names={names} disabled={visible.state==="loading" || visible.state==="unauthorized"}
+          apply={model=>{
+            const required=requiredMarketSteps(model);
+            preview({...context,model,...(required ? {marketSteps:String(required)} : {})});
+          }}/>
       </ResearchDisclosure>
       <DraftPreservationNotice visible={notPreserved} />
       <ResearchDisclosure slot="settings" completed={hasResult ? read.readReceipt : visible.state === "loading" ? undefined : null}
@@ -129,6 +135,10 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
       <CairnForm key={key} className={styles.conditions} aria-label="연구 조건" aria-describedby="simulation-condition-help"
         onSubmit={event => {
           event.preventDefault();
+          if (hasResult && !dirty && (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value")!=="rerun") {
+            event.currentTarget.closest("dialog")?.dispatchEvent(new Event("researchdismiss"));
+            return;
+          }
           const data = new FormData(event.currentTarget);
           const next = { ...context, recordPeriod:String(data.get("recordPeriod")), marketSteps:String(data.get("marketSteps")), horizon: String(data.get("horizon")), end: String(data.get("end")) || undefined, run: "1" };
           startRun(() => { if (simulationKey(next) === key) router.refresh(); else setContext(next); });
@@ -141,7 +151,7 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
         <CairnField>{t("과거 시장 입력 기간", "Market input period")}
           <CairnSelect disabled={visible.state === "loading"} name="marketSteps" value={marketSteps} onChange={event => setEdited({...edited, key, marketSteps:event.currentTarget.value})}>
             {SIMULATION_MARKET_PERIOD_POLICY.allowedSteps.map(steps => <option key={steps} value={steps}
-              disabled={(economic && steps !== ECONOMIC_MARKET_STEPS || policy && steps!==252) && String(steps) !== marketSteps}>
+              disabled={(economic && steps !== ECONOMIC_MARKET_STEPS || policy && steps!==POLICY_MARKET_STEPS) && String(steps) !== marketSteps}>
               {t(`수익률 ${steps}개`, `${steps} returns`)}{economic && steps !== ECONOMIC_MARKET_STEPS && t(" · 과거 경로 전용", " · Historical only")}
             </option>)}
           </CairnSelect>
@@ -155,7 +165,11 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
         </CairnField>
         {endField}
         {dirty && <p role="status">{t("새 조건을 적용하려면 다시 실행해 주세요.", "Run to apply the new settings.")}</p>}
-        <CairnButton variant="primary" type="submit" disabled={!selected || visible.state === "loading" || visible.state === "unauthorized" || (policy && (marketSteps!=="252" || context.currency!=="KRW")) || (economic && (context.currency !== "KRW" || marketSteps !== String(ECONOMIC_MARKET_STEPS)))}>{running ? t("계산 중…", "Running…") : t("시뮬레이션 실행", "Run simulation")}</CairnButton>
+        <CairnButton variant="primary" type="submit" disabled={!selected || visible.state === "loading" || visible.state === "unauthorized" || (policy && (marketSteps!==String(POLICY_MARKET_STEPS) || context.currency!=="KRW")) || (economic && (context.currency !== "KRW" || marketSteps !== String(ECONOMIC_MARKET_STEPS)))}>{running ? t("계산 중…", "Running…") : hasResult && !dirty ? t("완료","Done") : t("시뮬레이션 실행", "Run simulation")}</CairnButton>
+        {hasResult && !dirty && context.mode==="domain" && <details>
+          <summary>{t("경로 상세를 다시 불러오려면","Restore unavailable path details")}</summary>
+          <CairnButton variant="bare" type="submit" disabled={running} value="rerun">{t("같은 조건으로 다시 실행","Run again with these settings")}</CairnButton>
+        </details>}
         {!hasResult && !["idle","loading"].includes(visible.state) && <p role="alert">{blocker ? unsupported : visible.message}</p>}
         <p id="simulation-condition-help">{policy
           ? t("원화 기준입니다. 과거 252개 구간 중 경제지표의 전후 변화가 확인되는 구간이 189개 이상 필요해요. 참고환율은 경제 상태에만 사용해요.", "KRW only. At least 189 of 252 transitions need complete data. Reference FX is used for state changes only.")
@@ -168,7 +182,7 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
       {dirty && hasResult && <p role="status" className={styles.previous}>{t("이전 조건의 결과입니다.", "Previous result.")} {recordLabel(applied.recordPeriod)} · {t("시장", "Market")} {applied.marketSteps} · {t("미래", "Future")} {applied.horizon} · {applied.end || t("최근 공통일", "Latest common date")}</p>}
       {!economic && !hasResult && !visible.scenarioError?.startsWith("needs_") && visible.periods && <SimulationPeriodSummary read={visible} />}
       {visible.scenarioError ? <div role="status" className={styles.blocked}><p>{visible.message}</p>
-        {visible.scenarioError==="needs_252" ? <CairnButton type="button" onClick={()=>preview({...context,marketSteps:"252"})}>{t("수익률 252개로 전환","Use 252 returns")}</CairnButton>
+        {visible.scenarioError==="needs_252" ? <CairnButton type="button" onClick={()=>preview({...context,marketSteps:String(POLICY_MARKET_STEPS)})}>{t("수익률 252개로 전환","Use 252 returns")}</CairnButton>
           : visible.scenarioError==="needs_krw" ? <CairnButton type="button" onClick={()=>preview({...context,currency:"KRW"})}>{t("KRW로 전환","Switch to KRW")}</CairnButton>
           : <CairnButton type="button" onClick={()=>preview({...context,model:"bootstrap"})}>{t("같은 기간 과거 수익률로 보기","Use historical paths for the same period")}</CairnButton>}
         </div> : blocker ? <div role="status" className={styles.blocked}>
@@ -193,11 +207,13 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
 
 type Model = NonNullable<ReturnType<typeof betaSimulationModel>>;
 
-function ModelPicker({selected, names, apply, disabled}: {
+function ModelPicker({selected, names, apply, disabled, currentSteps}: {
+  currentSteps:string;
   selected: Model | null; names:Record<Model,string>; apply:(model:Model)=>void; disabled:boolean;
 }) {
   const {t} = useI18n();
   const [draft, setDraft] = useState(selected);
+  const required = draft && requiredMarketSteps(draft);
   const notes = {
     bootstrap:t("같은 날의 종목 수익률을 함께 추출해요.","Samples all holdings on the same dates."),
     economic:t("미국 10년물·장단기 금리차와 환율 · 90구간","US yields, yield spread and FX · 90 returns"),
@@ -210,6 +226,8 @@ function ModelPicker({selected, names, apply, disabled}: {
         <CairnButton variant="bare" type="button" key={model} aria-pressed={draft===model}
           onClick={()=>setDraft(model)}><b>{names[model]}</b><small>{notes[model]}</small></CairnButton>)}
     </ChoiceGroup>
+    {!!required && draft!==selected && String(required)!==currentSteps &&
+      <p role="status">{t("과거 시장 구간","Market observations")} {currentSteps} → {required}</p>}
     <CairnButton type="button" variant="primary" data-close-research="" disabled={!draft || disabled}
       onClick={()=>{if(draft && draft!==selected)apply(draft);}}>{t("적용하기","Apply")}</CairnButton>
   </div>;

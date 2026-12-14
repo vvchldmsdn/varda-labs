@@ -1,7 +1,8 @@
 "use client";
 import { Button as CairnButton, Field as CairnField, Input as CairnInput, Select as CairnSelect, ChoiceGroup } from "@/components/cairn-ui";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { PositionContext } from "../research-position";
+import { useContext, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Expand } from "lucide-react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { InspectSimulationPath, SimulationPathHandle, SimulationPathDetailNotice } from "@/lib/simulation-path-detail";
@@ -56,13 +57,20 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
     const pathCount = simulationFanPathCount(source);
     const [width, setWidth] = useState(960);
     const [plotHeight, setPlotHeight] = useState(430);
-    const [chosenMode, setMode] = useState<"band" | "paths" | null>(null);
+    const position = useContext(PositionContext);
+    const saved = PointSheet && position?.key && position.memory?.future?.key===position.key ? position.memory.future : undefined;
+    const [chosenMode, setMode] = useState<"band" | "paths" | null>(saved?.mode ?? null);
     const mode = chosenMode ?? initialMode ?? (source.kind === "all" ? "paths" : "band");
-    const [activeStep, setActiveStep] = useState<number | null>(null);
-    const [chosenUnit, setUnit] = useState<"index" | "return" | null>(null);
+    const [activeStep, setActiveStep] = useState<number | null>(saved?.step != null && saved.step<=execution.assumptions.horizon ? saved.step : null);
+    const [chosenUnit, setUnit] = useState<"index" | "return" | null>(saved?.unit ?? null);
     const unit = chosenUnit ?? (mobileReading ? "return" : "index");
     const [hoveredPath, setHoveredPath] = useState<number | null>(null);
-    const [selectedPath, setSelectedPath] = useState<number | null>(null);
+    const [selectedPath, setSelectedPath] = useState<number | null>(saved?.selected != null && saved.selected<pathCount ? saved.selected : null);
+    useEffect(()=>{
+        if (PointSheet && position?.memory && position.key) {
+            position.memory.saveFuture({key:position.key,selected:selectedPath,step:activeStep,mode,unit});
+        }
+    },[PointSheet,position,selectedPath,activeStep,mode,unit]);
     const [hoverStep, setHoverStep] = useState<number | null>(null);
     const drag = useRef<{ id: number; x: number; y: number; vertical: boolean } | null>(null);
     useEffect(() => {
@@ -158,12 +166,25 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
             if (canPick) setHoveredPath(nearestSimulationFanPath(source, next, point.y, geometry.y));
         }
     }
+    const moveFrame = useRef<number | null>(null);
+    function cancelMove(){
+        if(moveFrame.current!==null) cancelAnimationFrame(moveFrame.current);
+        moveFrame.current=null;
+    }
+    useEffect(()=>{drag.current=null;return cancelMove;},[expansion,execution]);
     function movePointer(event: PointerEvent<SVGSVGElement>) {
         const point = pointerPoint(event);
         if (!point) return;
         const gesture = drag.current;
+        cancelMove();
+        const enqueue = (commit:boolean) => {
+            moveFrame.current=requestAnimationFrame(()=>{
+                moveFrame.current=null;
+                inspectPoint(point,commit);
+            });
+        };
         if (!gesture) {
-            if (event.pointerType === "mouse") inspectPoint(point, false);
+            if (event.pointerType === "mouse") enqueue(false);
             return;
         }
         if (gesture.id !== event.pointerId || gesture.vertical) return;
@@ -173,11 +194,10 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
             if (dx < 8) return;
         }
         // Commit a path on release. Revealing its side panel changes the plot's width.
-        if (selectedPath !== null) inspectPoint(point, true);
-        else inspectPoint(point, false);
+        enqueue(selectedPath !== null);
     }
     function openExpansion(origin: HTMLButtonElement, inspect: boolean) {
-        if (inspect && pathCount) selectPath(selectedPath ?? 0);
+        cancelMove();
         leave();
         setShowInspector(inspect || !mobileReading);
         setExpansion({ origin, height: inlineChart.current?.offsetHeight ?? 0 });
@@ -234,18 +254,19 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
             aria-valuemin={0} aria-valuemax={execution.assumptions.horizon} aria-valuenow={displayedStep}
             aria-valuetext={`${t(`${displayedStep}단계`,`Step ${displayedStep}`)} · ${pathPoint ? format(pathPoint.indexValue) : band ? format(band.p50) : "—"}`}
             onPointerMove={movePointer} onPointerDown={event => {
-                if (!event.isPrimary || event.button !== 0) return;
+                if (!event.isPrimary || event.button !== 0) {cancelMove();drag.current=null;leave();return;}
                 const point = pointerPoint(event);
                 if (!point) return;
                 drag.current = { id: event.pointerId, x: point.x, y: point.y, vertical: false };
                 event.currentTarget.setPointerCapture(event.pointerId);
             }} onPointerUp={event => {
+                cancelMove();
                 const gesture = drag.current;
                 if (!gesture || gesture.id !== event.pointerId) return;
                 drag.current = null;
                 const point = pointerPoint(event);
                 if (point && !gesture.vertical) inspectPoint(point, true);
-            }} onPointerLeave={() => { if (!drag.current) leave(); }} onPointerCancel={() => { drag.current = null; leave(); }}
+            }} onPointerLeave={() => { if (!drag.current) { cancelMove();leave(); } }} onPointerCancel={() => { cancelMove();drag.current = null; leave(); }}
             onKeyDown={inspectWithKeyboard} aria-label={t(`${executionName} 연구 시뮬레이션 ${source.kind === "all" ? "전체" : "표본"} ${pathCount}개 경로와 P10 P50 P90 구간`,`${executionName} simulation, ${pathCount} ${source.kind === "all" ? "paths" : "sample paths"}, P10 P50 P90`)}>
             <title>{t(`${executionName} 확률 분포`,`${executionName} probability distribution`)}</title>
             <desc>{t("좌우 방향키로 시점을, 위아래 방향키로 경로를 선택합니다. Home과 End로 처음과 마지막 시점으로 이동합니다.","Left and right choose a step. Up and down choose a path. Home and End move to the first and last steps.")}</desc>
@@ -331,7 +352,7 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
     const canExpand = !compact && !preview && execution.bands.length > 0;
     const pathLabel = source.kind === "all" ? t("전체 경로", "All paths") : t("표본 경로", "Sample paths");
     const pointLabel = `${selected ? t(`경로 ${(focusedIdentity ?? 0) + 1}`, `Path ${(focusedIdentity ?? 0) + 1}`) : t("중앙값","Median")} · ${displayedStep === 0 ? t("시작","Start") : t(`${displayedStep}단계`, `Step ${displayedStep}`)}`;
-    const visibleInspector = !!expansion && selected && showInspector;
+    const visibleInspector = !!expansion && showInspector && pathCount>0;
     const pathOptions = useMemo(() => visibleInspector ? Array.from({ length: pathCount }, (_, index) =>
       <option key={index} value={index}>{t("경로","Path")} {String((simulationFanPathIdentity(source, index) ?? index) + 1).padStart(3, "0")}</option>) : null,
       [visibleInspector, source, pathCount, t]);
@@ -368,7 +389,7 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
         <strong>{selected ? simulationReturnLabel(pathPoint.indexValue) : t("시점별 종목 정보","Holdings at a point in time")}</strong>
         <span>{selected ? t("상세 보기","Details") : t("살펴보기","Explore")}</span>
       </CairnButton>}
-      {PointSheet && pathCount > 0 && <PointSheet slot="point" title={t("종목별 시점 정보","Holdings at a point in time")}
+      {PointSheet && !expansion && pathCount > 0 && <PointSheet slot="point" title={t("종목별 시점 정보","Holdings at a point in time")}
         buttonLabel={selected ? pointLabel : undefined}>
         <div className={styles.pointTools}>
           <CairnField label={pathLabel}>
@@ -379,17 +400,18 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
               value={displayedStep} onChange={event=>inspectStep(Number(event.target.value))}/>
           </CairnField>
         </div>
-          {selected ? inspector : <p>{t("경로 번호를 입력하거나 전체 경로에서 선을 선택해 주세요.","Enter a path number or choose a line in All paths.")}</p>}
+          {selected ? <VisiblePoint key={focusedIdentity}>{inspector}</VisiblePoint> : <p>{t("경로 번호를 입력하거나 전체 경로에서 선을 선택해 주세요.","Enter a path number or choose a line in All paths.")}</p>}
         {band && <div className={styles.pointBand}><small>{t("이 시점의 분포","Distribution at this step")}</small>
           <span>P10 {format(band.p10)}</span><span>P50 {format(band.p50)}</span><span>P90 {format(band.p90)}</span></div>}
       </PointSheet>}
       {expansion && <SimulationLandscape origin={expansion.origin} onClose={closeExpansion}
         reading={selected ? format(pathPoint.indexValue) : band ? format(band.p50) : "—"}
         stepLabel={unit === "index" ? `${pointLabel} · ${t("지수","Index")}` : pointLabel} canInspect={pathCount > 0}
-        onToggle={() => { if (selected) setShowInspector(!showInspector); else { selectPath(selectedPath ?? 0); setShowInspector(true); } }}
+        onToggle={() => setShowInspector(!showInspector)}
         inspector={visibleInspector && <>
-          <CairnField className={landscape.picker} label={pathLabel}><CairnSelect aria-label={t("살펴볼 경로","Path to inspect")} value={selectedPath!} onChange={event => selectPath(Number(event.target.value))}>{pathOptions}</CairnSelect></CairnField>
-          {inspector}
+          <CairnField className={landscape.picker} label={pathLabel}><CairnSelect aria-label={t("살펴볼 경로","Path to inspect")} value={selectedPath ?? ""} onChange={event => selectPath(event.target.value==="" ? null : Number(event.target.value))}>
+            <option value="">{t("경로 선택","Choose a path")}</option>{pathOptions}</CairnSelect></CairnField>
+          {selected ? inspector : <p>{t("경로를 선택해 주세요.","Choose a path.")}</p>}
         </>}>{figure}</SimulationLandscape>}
     </div>;
 }
@@ -414,4 +436,21 @@ function PathNumber({label,path,count,select}:{
       }}/>
     {invalid!==null && <span id={error} role="alert">{t(`1~${count} 사이의 경로 번호를 입력해 주세요.`,`Enter a path number from 1 to ${count}.`)}</span>}
   </>;
+}
+
+// Do not request holdings on a path click until its detail is on screen.
+// Keep the mounted point for step changes. The reader owns execution identity.
+function VisiblePoint({children}:{children:React.ReactNode}) {
+    const anchor = useRef<HTMLDivElement>(null);
+    const [seen,setSeen] = useState(false);
+    useEffect(()=>{
+        const target=anchor.current;
+        if (!target || seen) return;
+        const observer=new IntersectionObserver(entries=>{
+            if (entries.some(entry=>entry.isIntersecting)) setSeen(true);
+        },{rootMargin:"40px"});
+        observer.observe(target);
+        return ()=>observer.disconnect();
+    },[seen]);
+    return <div ref={anchor}>{seen && children}</div>;
 }

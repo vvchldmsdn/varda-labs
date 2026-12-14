@@ -48,7 +48,8 @@ export function useNavigationDraft<T>({ initial, path, scope, read, write }: {
     }
     try {
       // Native history integrates with Next without a server read on each keystroke.
-      window.history.replaceState(null, '', href + current.hash);
+      const layer = window.history.state?.cairnLayer;
+      window.history.replaceState(layer ? { cairnLayer: layer } : null, '', href + current.hash);
       setLocal({ value: next, rejectedAt: null });
       window.dispatchEvent(new Event(changed));
     } catch { setLocal({ value: next, rejectedAt: previous }); }

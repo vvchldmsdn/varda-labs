@@ -27,18 +27,18 @@ export function MobileWorkspaceHeader({ dark, onTheme, onMenu, expanded, mobile 
   const {t} = useI18n();
   return <header className={css.header}>
     <Button variant="bare" type="button" className={css.wordmark} data-home-focus-anchor={mobile || undefined} title={t("조회 범위와 메뉴", "Scope and menu")} aria-label={t("조회 범위와 메뉴", "Scope and menu")} aria-haspopup="dialog" aria-expanded={expanded} onClick={event => onMenu(event.currentTarget)}>cairn labs</Button>
-    <Button variant="bare" type="button" className={css.theme} aria-label={dark ? t("라이트 모드로 전환","Use light mode") : t("다크 모드로 전환","Use dark mode")} aria-pressed={dark} onClick={onTheme}>{dark ? <Sun size={17} aria-hidden/> : <Moon size={17} aria-hidden/>}</Button>
+    <Button variant="bare" type="button" className={css.theme} aria-label={dark ? t("라이트 모드로 전환","Use light mode") : t("다크 모드로 전환","Use dark mode")} aria-pressed={dark} onClick={onTheme}><Sun size={17} aria-hidden/><Moon size={17} aria-hidden/></Button>
     <V16QuoteButton/>
   </header>;
 }
 
-export function MobileWorkspaceNavigation({ active, hrefs, tradeOpen, onTrade }: {
+export function MobileWorkspaceNavigation({ active, hrefs, tradeOpen, onTrade, onNavigate }: {
   active: MobileDestination; hrefs: Record<MobileDestination,string>;
-  tradeOpen: boolean; onTrade: (trigger: HTMLElement) => void;
+  onNavigate?: (key: MobileDestination) => void; tradeOpen: boolean; onTrade: (trigger: HTMLElement) => void;
 }) {
   const {t} = useI18n();
   const links = places.map(([key, ko, en]) =>
-    <Link key={key} prefetch={false} href={hrefs[key]} aria-current={key === active ? "page" : undefined}>
+    <Link key={key} prefetch={false} href={hrefs[key]} onNavigate={()=>onNavigate?.(key)} aria-current={key === active ? "page" : undefined}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{destinationGlyph[key]}</svg><span>{t(ko,en)}</span>
     </Link>
   );

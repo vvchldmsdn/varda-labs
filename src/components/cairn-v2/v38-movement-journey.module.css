@@ -1,19 +1,16 @@
 .dialog,.investDialog{
-  --up:#996650;--down:#50778c;--ink:#293443;--muted:#58677a;--rule:#47597624;--control:#f2f6fc69;--edge:#f6f9ff35;--solid:#e6edf6;
-  --glass:linear-gradient(155deg,#f5f8ff9c,#eef3fc65);--surface:linear-gradient(160deg,#e9eff8ee,#dce5f3ed);--shadow:inset 0 1px 0 #ffffff40,0 5px 24px #52618509;
+  --up:var(--mobile-up);--down:var(--mobile-down);--ink:var(--mobile-ink);--muted:var(--mobile-muted);
+  --rule:var(--mobile-line);--control:var(--mobile-control);--edge:var(--mobile-border);--solid:var(--mobile-solid);
+  --glass:var(--mobile-glass);--surface:var(--mobile-detail);--shadow:var(--mobile-shadow);
   --card-h:min(68dvh,640px);--card-top:calc((100dvh - var(--card-h))/2);--step-gap:78px;
   position:fixed;inset:0;margin:0;padding:0;border:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:transparent;overflow:hidden;color:var(--ink);font-family:SUIT,sans-serif;
-}
-:global([data-home-theme=dark]) :is(.dialog,.investDialog){
-  --up:#e5a58c;--down:#9dbfd5;--ink:#e8edf5;--muted:#b0bacb;--rule:#c0cce222;--control:#d1def312;--edge:#d6e1f31a;--solid:#283347;--glass:linear-gradient(155deg,#c7d5ef14,#a0b3d30b);--surface:linear-gradient(160deg,#283347f2,#242c3ef5);--shadow:inset 0 1px 0 #e5efff0c,0 6px 24px #07101d12
 }
 .dialog::backdrop,.investDialog::backdrop{background:#253a4f12;backdrop-filter:blur(6px)}
 .investDialog::backdrop{background:#283c571c;backdrop-filter:blur(9px)}
 .dialog[data-returning]::backdrop,.investDialog[data-returning]::backdrop{background:transparent;backdrop-filter:none}
 .dialog:not([open]),.investDialog:not([open]){display:none}
-.viewport{position:relative;box-sizing:border-box;width:100%;height:100%;padding:var(--card-top) 0 calc(100dvh - var(--card-top) - var(--card-h) - var(--step-gap));overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:none;scroll-snap-type:y proximity;scroll-padding-top:var(--card-top);overflow-anchor:none}
-.viewport[data-scrolling]{scroll-snap-type:none}
-.step{position:relative;display:flex;flex-direction:column;align-items:center;gap:12px;box-sizing:border-box;height:calc(var(--card-h) + var(--step-gap));padding:0 12px;scroll-snap-align:start}
+.viewport{position:relative;box-sizing:border-box;width:100%;height:100%;padding:var(--card-top) 0 calc(100dvh - var(--card-top) - var(--card-h) - var(--step-gap));overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:none;overflow-anchor:none}
+.step{position:relative;display:flex;flex-direction:column;align-items:center;gap:12px;box-sizing:border-box;height:calc(var(--card-h) + var(--step-gap));padding:0 12px;}
 .slot{position:relative;width:min(536px,100%);height:var(--card-h);flex:none;min-height:0;border-radius:38px/34px;transform-origin:50% var(--card-pivot,0%);opacity:var(--card-opacity,1);transform:perspective(1100px) rotateX(var(--card-tilt,0deg)) scale(var(--card-scale,1))}
 .peek{position:absolute;inset:0;border:0;background:transparent;border-radius:inherit}
 .card,.investCard{position:relative;display:flex;flex-direction:column;box-sizing:border-box;width:100%;height:100%;margin:0;padding:18px 22px;border:1px solid var(--edge);border-radius:38px/34px;background:var(--surface);box-shadow:0 18px 54px #25364b16;backdrop-filter:blur(24px);color:var(--ink);overflow:hidden;font:400 14px/1.4 SUIT,sans-serif}
@@ -59,24 +56,51 @@
 .driver strong{font-size:14px;font-weight:550;text-align:end}
 .driver>i{grid-column:1/-1;height:3px;border-radius:3px;background:var(--control)}.driver>i::before{content:"";display:block;width:var(--strength);height:100%;background:currentColor;border-radius:inherit;opacity:.58}
 .period{display:flex;align-items:center;justify-content:space-between;min-height:48px;gap:8px;flex:none;font-size:11px}
-.period button{min-height:38px;min-width:40px;padding:7px;background:transparent;border:0;border-radius:17px/14px;color:var(--muted);font:500 11px SUIT,sans-serif}
+.period button{min-height:44px;min-width:44px;padding:7px;background:transparent;border:0;border-radius:17px/14px;color:var(--muted);font:500 11px SUIT,sans-serif}
 .period button[aria-pressed=true]{background:var(--control);color:var(--ink)}
 .heat{flex:1;min-height:0;display:flex;flex-direction:column}
 .legend{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:10px;flex:none}
 .legend i{flex:1;height:4px;border-radius:4px;background:linear-gradient(90deg,var(--down),var(--solid),var(--up));opacity:.7}
 .legend small{font-size:10px}
 .legend small::before{display:inline-block;content:"";width:9px;height:9px;margin:0 4px;background:repeating-linear-gradient(135deg,transparent 0 3px,var(--rule) 3px 4px),var(--control)}
-.investDialog{--vh:100dvh;--safe:clamp(18px,8dvh,68px);--height:min(670px,calc(var(--vh) - 2 * var(--safe) - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)))}
-.investCard{position:absolute;left:max(12px,calc((100vw - 536px)/2));top:calc(var(--keyboard-top,0px) + (var(--vh) - var(--height))/2);width:min(536px,calc(100vw - 24px));height:var(--height);border-radius:38px;box-shadow:0 24px 75px #172f4321}
-.investContent{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:12px 1px 1px}
-.investDialog .header{padding-bottom:4px}
+.investDialog {
+  --vh:100dvh;--safe:clamp(12px,8dvh,68px);
+  --height:min(670px,calc(var(--vh) - 2 * var(--safe) - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)));
+  inset:var(--keyboard-top,0px) 0 auto;height:var(--vh);
+}
+.investDialog[open] {display:flex;align-items:center;justify-content:center}
+.investCard {width:min(536px,calc(100vw - 24px));height:auto;max-height:var(--height);border-radius:38px;box-shadow:0 24px 75px #172f4321}
+.investCard:has([data-invest-view=result]) {height:var(--height)}
+.investContent {flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:4px 1px 12px;overflow-anchor:none}
+.investDialog .header {padding-bottom:13px}
+.investDialog .header>div {max-height:min(88px,calc(var(--vh) * .25));overflow-y:auto}
+.investDialog .header button {flex:none}
+.investDialog[data-compact-height] {--safe:6px}
+.investDialog[data-compact-height] .investCard {padding-block:8px;border-radius:24px}
+.investDialog[data-compact-height] .header {padding-bottom:2px}
+.investDialog[data-compact-height] .investContent {padding-block:4px}
+.investDialog[data-compact-height] footer {padding-top:4px}
+.investDialog[data-tiny-height] .investCard {overflow-y:auto;overscroll-behavior:contain}
+.investDialog[data-tiny-height] .investContent {overflow:visible;flex:none}
+.investDialog[data-tiny-height] .header>div {overflow:visible;max-height:none}
+@media(max-height:700px){
+  .investDialog {--safe:clamp(10px,5dvh,36px)}
+  .investDialog .header {padding-bottom:7px}
+}
+@media(max-height:500px){
+  .investDialog {--safe:10px}
+  .investDialog .header {padding-bottom:4px}
+  .card {overflow-y:auto}
+  .list {overflow:visible;flex:none}
+  .heat {flex:none;min-height:140px}
+}
 @media(max-height:700px){.dialog{--step-gap:58px}.step{gap:8px}.card,.investCard{padding:12px 18px}.summary{padding:11px 0 12px}.summary>strong,.net>strong{font-size:clamp(25px,8vw,31px)}.landscape{height:clamp(30px,6.5dvh,42px)}.holding{min-height:57px;padding-block:9px}.net{padding-block:14px}.split{margin-bottom:18px}.period{min-height:42px}}
 @media(max-height:500px) and (orientation:landscape){.dialog{--card-top:18px;--card-h:calc(100dvh - 94px)}.card{overflow:auto;padding:10px 20px;border-radius:26px}.list{overflow:visible;flex:none}.period{min-height:34px}}
 @media(max-width:370px){.actions :is(button,a){min-width:0;padding:5px 7px;font-size:12px;gap:4px;white-space:normal;text-align:center}}
 @media(prefers-reduced-motion:no-preference){
-  :global(html:not([data-motion=reduced])) .step:not(:first-child) .card{animation:arrive 620ms cubic-bezier(.22,.8,.25,1) 100ms backwards}
+  :global(html:not([data-motion=reduced])) .step:not(:first-child) .card{animation:arrive 320ms cubic-bezier(.22,.8,.25,1) 100ms backwards}
 }
-@keyframes arrive{from{opacity:.15;transform:translateY(34px) scale(.975)}to{opacity:1;transform:none}}
+@keyframes arrive{from{opacity:.15;transform:translateY(14px) scale(.975)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.slot{transform:none!important}}
 :global(html[data-motion=reduced]) .slot{transform:none!important}
 @media(prefers-reduced-transparency:reduce){.dialog::backdrop,.investDialog::backdrop{backdrop-filter:none}.card,.actions :is(button,a),.investCard{background:var(--solid);backdrop-filter:none}}

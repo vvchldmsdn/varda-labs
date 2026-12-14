@@ -293,7 +293,7 @@ test('simulation Escape clears inspection once and preserves keyboard focus befo
 
 test('beta expanded chart shares path, step and unit with the original graph and inspects the saved path ID',async()=>{
   const h=hooks();
-  const [ui]=await importUiWithPorts(['src/components/cairn-v2/reused/simulation-fan-explorer.tsx'],{...i18n,react:h.react});
+  const [ui]=await importUiWithPorts(['src/components/cairn-v2/reused/simulation-fan-explorer.tsx'],{...i18n,react:{...h.react,useContext:()=>null}});
   const execution={id:'run-A',name:'Test',assumptions:{horizon:2},bands:[
     {stepIndex:0,p10:100,p50:100,p90:100},{stepIndex:1,p10:98,p50:101,p90:104},{stepIndex:2,p10:97,p50:102,p90:106}],
     samplePaths:[{pathIndex:49,points:[100,101,102].map((indexValue,stepIndex)=>({stepIndex,indexValue}))}]};
@@ -320,4 +320,63 @@ test('beta expanded chart shares path, step and unit with the original graph and
   assert.equal(chart().props['aria-valuenow'],2);
   assert.equal(unit().props['aria-pressed'],true);
   assert.equal(rows().find(row=>row.props['data-selected-simulation-path']!==undefined).props['data-selected-simulation-path'],49);
+});
+
+test('beta Back preserves only local research drafts and never skips a pending owner check', async t=>{
+  const location=new URL('https://cairn.invalid/beta/investment-lab?mode=domain&scope=all');
+  const window=new EventTarget();
+  const stack=[{href:location.href,state:{}}];
+  const history={
+    get state(){return stack.at(-1).state;},
+    replaceState(state,_,href){location.href=href;stack[stack.length-1]={href,state};},
+    pushState(state,_,href){location.href=href;stack.push({href,state});},
+    back(){stack.pop();location.href=stack.at(-1).href;},
+  };
+  for(const [name,value] of Object.entries({location,history,window,document:{visibilityState:'visible'}})){
+    const old=Object.getOwnPropertyDescriptor(globalThis,name);
+    Object.defineProperty(globalThis,name,{value,configurable:true});
+    t.after(()=>{if(old)Object.defineProperty(globalThis,name,old);else delete globalThis[name];});
+  }
+  const h=hooks(), effects=[];
+  const [ui]=await importUiWithPorts(['src/components/cairn-v2/use-transient-back.ts'],{
+    react:{...h.react,useLayoutEffect:fn=>effects.push(fn)}
+  });
+  let locked=true,closed=0;
+  const render=()=>{h.begin();effects.length=0;ui.useTransientBack(true,()=>{if(locked)return false;closed++;});effects[0]();};
+  const open=async()=>{render();const cleanup=effects[1]();await Promise.resolve();return cleanup;};
+  const back=pending=>{
+    history.back();
+    render(); // Next can commit a render before our popstate listener.
+    return ui.closeTransientEntry({isTrusted:true,state:history.state,stopImmediatePropagation(){}},pending);
+  };
+  let cleanup=await open();
+  assert.equal(back(false),true);
+  assert.equal(closed,0);
+  assert.equal(stack.length,2);
+  locked=false;
+  location.searchParams.set('_labDraft','saved');
+  window.dispatchEvent(new Event('cairn:ui-draft'));
+  assert.equal(back(false),true);
+  assert.equal(location.searchParams.get('_labDraft'),'saved');
+  assert.equal(closed,1);
+  cleanup();
+  cleanup=await open();
+  assert.equal(back(true),false);
+  cleanup();
+  cleanup=await open();
+  history.replaceState({},'',location.href+'&_betaRead=different');
+  render();
+  assert.equal(back(false),false);
+  cleanup();
+});
+
+test('navigation restores list scroll once and only within the matching read context',async()=>{
+  const [{ResearchPosition}]=await importUiWithPorts(['src/components/cairn-v2/research-position.ts'],{});
+  const positions=new ResearchPosition();
+  positions.navigate('records','assets','A',421);
+  positions.navigate('assets','records','A',82);
+  assert.equal(positions.restore('records','A'),421);
+  assert.equal(positions.restore('records','A'),undefined);
+  positions.navigate('records','assets','B',130);
+  assert.equal(positions.restore('assets','B'),undefined);
 });

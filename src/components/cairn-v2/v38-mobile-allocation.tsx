@@ -11,6 +11,7 @@ import { useBetaPreferences, useBetaReadFreshness } from "./beta-provider";
 import { startAllocationMotion } from "./v38-allocation-motion";
 import { mobileAllocationColor } from "./mobile-allocation-palette";
 import { useV38Press } from "./use-v38-press";
+import type { ExpansionOrigin } from "./beta-dialog";
 import s from "./v38-mobile-allocation.module.css";
 
 const turn = Math.PI * 2;
@@ -46,6 +47,7 @@ function ringShapes(rows: HoldingSummary[]) {
 type Props = {
   context: BetaContext; rows: HoldingSummary[]; count: number | null; state: ReadState; balance: string | null; scopeLabel: string; unit: string;
   onDrift: (trigger: HTMLElement) => void; onHoldings: (trigger: HTMLElement) => void;
+  onInvest: (trigger: HTMLElement) => void;
 };
 const valueText = (value: number|null, fixed = false) => value == null ? "—" : value.toLocaleString("ko-KR",{minimumFractionDigits:fixed?1:0,maximumFractionDigits:1});
 
@@ -60,24 +62,25 @@ function Ring({parts,count,selected}: {parts: ReturnType<typeof ringShapes>;coun
   </span></>;
 }
 
-export function MobileAllocationControl(props: Props) {
+export function MobileAllocationControl({opening, onOpening, ...props}: Props & {
+  opening: ExpansionOrigin | null; onOpening: (origin: ExpansionOrigin | null) => void;
+}) {
   const {t} = useI18n();
   const press = useV38Press();
   const id = useId();
-  const [opening,setOpening] = useState<{origin:DOMRect;trigger:HTMLElement}|null>(null);
   const parts = useMemo(()=>ringShapes(props.rows),[props.rows]);
   return <>
     <Button variant="bare" type="button" className={s.trigger} {...press.pressProps} data-mobile-structure=""
       aria-haspopup="dialog" aria-controls={id} aria-label={t("종목 구성 상세 보기","View portfolio allocation")}
-      onClick={event=>setOpening({origin:press.releaseRect(event.currentTarget),trigger:event.currentTarget})}>
+      onClick={event=>onOpening({rect:press.releaseRect(event.currentTarget),trigger:event.currentTarget})}>
       <Ring parts={parts} count={props.count}/>
       {props.state==="partial" && <small className={s.subtotal}>{t("확인 소계","Subtotal")}</small>}
     </Button>
-    {opening && <AllocationSheet {...props} {...opening} id={id} parts={parts} onClosed={()=>setOpening(null)}/>}
+    {opening && <AllocationSheet {...props} origin={opening.rect} trigger={opening.trigger} id={id} parts={parts} onClosed={()=>onOpening(null)}/>}
   </>;
 }
 
-function AllocationSheet({context,rows,count,state,balance,scopeLabel,unit,onDrift,onHoldings,id,parts,trigger,origin,onClosed}: Props & {
+function AllocationSheet({context,rows,count,state,balance,scopeLabel,unit,onDrift,onHoldings,onInvest,id,parts,trigger,origin,onClosed}: Props & {
   id: string; parts: ReturnType<typeof ringShapes>; trigger: HTMLElement; origin: DOMRect; onClosed: () => void;
 }) {
   const {t}=useI18n(), {reduceEffects}=useBetaPreferences();
@@ -114,7 +117,11 @@ function AllocationSheet({context,rows,count,state,balance,scopeLabel,unit,onDri
         </Button>)}
         {!rows.length && <HoldingReadStatus state={state} className={s.note}/>}
         {state==="partial" && <p className={s.note}>{t("비중은 확인된 소계 기준이에요.","Weights use the confirmed subtotal.")}</p>}
-        <div className={s.more}><Button variant="bare" type="button" onClick={()=>follow(onDrift)}>{t("목표 비중 편차","Target drift")}</Button><Button variant="bare" type="button" onClick={()=>follow(onHoldings)}>{t("보유 종목 상세","Holding details")}</Button></div>
+        <div className={s.more}>
+          <Button variant="bare" type="button" onClick={()=>follow(onDrift)}>{t("목표 비중 편차","Target drift")}</Button>
+          <Button variant="bare" type="button" onClick={()=>follow(onHoldings)}>{t("보유 종목 상세","Holding details")}</Button>
+          <Button variant="bare" type="button" aria-haspopup="dialog" onClick={event=>onInvest(event.currentTarget)}>{t("추가 투자 계획","Plan an investment")}</Button>
+        </div>
       </div>
       <Link prefetch={false} className={s.assetsLink} href={betaReadHref(betaHref("/beta/portfolio/structure",context),epoch)} onNavigate={()=>motion.current?.close(true)}>{t("자산 자세히 보기","View assets")}</Link>
     </div>

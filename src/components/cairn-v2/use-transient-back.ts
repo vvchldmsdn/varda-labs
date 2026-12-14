@@ -1,0 +1,120 @@
+"use client";
+
+import { useLayoutEffect, useRef } from "react";
+
+type Close = () => void | boolean;
+type Layer = {
+  token: string;
+  base: string;
+  url: string;
+  close: Close | null;
+  paired: boolean;
+};
+let top: Layer | undefined;
+const waiting = new Set<() => void>();
+
+function withoutDraft(href: string) {
+  const url = new URL(href);
+  if (url.pathname === "/beta/investment-lab") url.searchParams.delete("_labDraft");
+  if (url.pathname === "/beta/simulation") url.searchParams.delete("_simDraft");
+  return url.href;
+}
+
+function wake() {
+  queueMicrotask(() => {
+    if (!top) for (const register of waiting) register();
+  });
+}
+
+// Replace the disposable entry on navigation instead of leaving a duplicate
+// of the previous screen behind the newly requested result.
+export function ownsTransientEntry() {
+  return !!top && top.paired && history.state?.cairnLayer===top.token && location.href===top.url;
+}
+
+// A real route, owner change or history restoration must still go through the
+// provider's read check. Only consume an in-document traversal we paired here.
+export function closeTransientEntry(event: PopStateEvent, pending: boolean) {
+  const layer = top;
+  if (!layer || !event?.isTrusted) return false;
+  top = undefined;
+  if (event.state?.cairnReturn !== layer.token || location.href !== layer.base) return false;
+  const local = !pending && layer.paired && document.visibilityState === "visible" &&
+    withoutDraft(layer.base) === withoutDraft(layer.url);
+  if (local) {
+    const base = {...history.state};
+    delete base.cairnReturn;
+    history.replaceState(base, "", layer.url);
+    event.stopImmediatePropagation();
+    // A synchronous router render can already have observed the return URL.
+    // Resync the draft subscribers with the address restored above.
+    if (layer.url !== layer.base) window.dispatchEvent(new Event("cairn:ui-draft"));
+  }
+  if (layer.close?.() === false && local) {
+    // A trade is being submitted. Re-arm Back without dropping the draft.
+    try {
+      layer.base = location.href;
+      history.replaceState({...history.state, cairnReturn:layer.token}, "", layer.base);
+      history.pushState({...history.state, cairnReturn:null, cairnLayer:layer.token}, "", layer.base);
+      top = layer;
+    } catch { /* Native close controls remain available. */ }
+  }
+  wake();
+  return local;
+}
+
+export function useTransientBack(active: boolean, onBack: Close) {
+  const callback = useRef(onBack);
+  const entry = useRef<Layer | undefined>(undefined);
+  useLayoutEffect(() => {
+    callback.current = onBack;
+    const current = entry.current;
+    // Next can synchronously commit a render on popstate before the provider
+    // handles it. The paired destination must not overwrite the departure URL.
+    if (current && top === current && history.state?.cairnReturn !== current.token) {
+      current.url = location.href;
+      if (history.state?.cairnLayer !== current.token) current.paired = false;
+    }
+  });
+  useLayoutEffect(() => {
+    if (!active) return;
+    let live = true;
+    function update() {
+      if (entry.current && top === entry.current) entry.current.url = location.href;
+    }
+    function register() {
+      if (!live || entry.current) return;
+      if (top) {
+        if (!top.close) waiting.add(register);
+        return;
+      }
+      waiting.delete(register);
+      try {
+        const token = crypto.randomUUID();
+        const base = location.href;
+        history.replaceState({ ...history.state, cairnReturn:token }, "", base);
+        history.pushState({ ...history.state, cairnReturn:null, cairnLayer:token }, "", base);
+        top = entry.current = {token, base, url:base, close:() => callback.current(), paired:true};
+        window.addEventListener("cairn:ui-draft", update);
+      } catch { /* Browser history can be unavailable. */ }
+    }
+    queueMicrotask(register);
+    return () => {
+      live = false;
+      waiting.delete(register);
+      window.removeEventListener("cairn:ui-draft", update);
+      const layer=entry.current;
+      entry.current=undefined;
+      if (!layer || layer !== top) return;
+      layer.close = null;
+      if (layer.paired && history.state?.cairnLayer === layer.token && location.href === layer.url &&
+          withoutDraft(layer.base) === withoutDraft(layer.url)) {
+        history.back();
+      } else {
+        // A submit or another screen already owns the current entry.
+        top = undefined;
+        wake();
+      }
+    };
+  }, [active]);
+}

@@ -10,6 +10,10 @@ export const DEFAULT_RECORD_PERIOD = '365';
 // Existing beta URLs and home previews use the historical model.
 export const betaSimulationModel = (model: BetaContext['model']) => model==='adjusted'||model==='policy'?model:resolveSimulationPathModel(model ?? 'bootstrap');
 export const ECONOMIC_MARKET_STEPS = 90;
+export const POLICY_MARKET_STEPS = 252;
+export function requiredMarketSteps(model: BetaContext['model']) {
+  return model==="economic" ? ECONOMIC_MARKET_STEPS : model==="policy" ? POLICY_MARKET_STEPS : undefined;
+}
 export type SimulationPeriods = {
  recordPeriod: (typeof RECORD_PERIODS)[number]; recordFrom: string | null; recordTo: string;
  marketSteps: SimulationMarketSteps; marketEnd: string | null; horizon: SimulationResearchHorizon;

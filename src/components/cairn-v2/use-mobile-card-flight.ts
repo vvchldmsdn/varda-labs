@@ -10,6 +10,7 @@ type Options = {
   origin: ExpansionOrigin;
   source: HTMLElement;
   kind: "movement" | "investment";
+  ready?: boolean;
   onClosed: () => void;
 };
 function box(r: DOMRect) {
@@ -18,29 +19,35 @@ function box(r: DOMRect) {
 
 // Only the in-flight copy is positioned on the viewport. React retains the
 // original content, focus and scroll state in its slot throughout the flight.
-export function useMobileCardFlight({dialog, origin, source, kind, onClosed}: Options) {
+export function useMobileCardFlight({dialog, origin, source, kind, ready=true, onClosed}: Options) {
   const [reduced] = useReducedEffects();
   const controller = useRef<{close:()=>void; settle:()=>void} | null>(null);
   const latest = useRef(onClosed);
   useLayoutEffect(()=>{latest.current=onClosed;},[onClosed]);
   useLayoutEffect(()=>{
     const host=dialog.current;
-    if(!host) return;
+    if(!host || !ready) return;
     const investor=kind==="investment";
+    const cardSource=!investor || source.matches("[data-beta-card=contribution]");
     const mq=matchMedia("(prefers-reduced-motion:reduce)");
-    const motion=()=>!mq.matches && document.documentElement.dataset.motion!=="reduced" && !document.hidden;
+    const motion=()=>cardSource && !mq.matches && !host.closest("[data-reduced=true]") && document.documentElement.dataset.motion!=="reduced" && !document.hidden;
     const lock=lockBackground();
     const oldVisibility=source.style.visibility;
     const activeCard=()=>host.querySelector<HTMLElement>('[data-flight-card][data-current="true"]');
     let animations:Animation[]=[];
     let proxy:HTMLElement|null=null;
     let hiddenCard:HTMLElement|null=null;
-    let closing=false;
+    let closing=false, finished=false;
+    const finish=()=>{
+      if (finished) return;
+      finished=true;
+      latest.current();
+    };
     const animate=(el:Element,frames:Keyframe[],timing:KeyframeAnimationOptions)=>{
       const effect=el.animate(frames,timing); animations.push(effect); return effect;
     };
     const settle=()=>{
-      for(const effect of animations) effect.cancel();
+      for(const effect of animations) {effect.onfinish=null;effect.cancel();}
       animations=[];proxy?.remove();proxy=null;
       if(hiddenCard){hiddenCard.style.visibility="";hiddenCard=null;}
     };
@@ -70,8 +77,8 @@ export function useMobileCardFlight({dialog, origin, source, kind, onClosed}: Op
       const current=proxy?.getBoundingClientRect() ?? card?.getBoundingClientRect();
       settle();host!.dataset.returning="true";
       const end=source.getBoundingClientRect();
-      if(!card||!current||!end.width||!motion()){latest.current();return;}
-      const flight=layer(card),duration=investor?440:430;
+      if(!card||!current||!end.width||!motion()){finish();return;}
+      const flight=layer(card),duration=300;
       const startRadius=getComputedStyle(card).borderRadius;
       const endRadius=getComputedStyle(source).borderRadius;
       Object.assign(flight.style,box(end),{borderRadius:endRadius});
@@ -81,16 +88,17 @@ export function useMobileCardFlight({dialog, origin, source, kind, onClosed}: Op
       const remaining=host!.querySelector('[data-flight-scene]');
       if(remaining)animate(remaining,[{opacity:1},{opacity:0}],{duration:160,fill:"both"});
       const result=animate(flight,[{...box(current),borderRadius:startRadius},{...box(end),borderRadius:endRadius}],{duration,easing:"cubic-bezier(.22,.8,.25,1)",fill:"both"});
-      result.onfinish=()=>latest.current();
+      result.onfinish=finish;
     }
+    host.removeAttribute("data-returning");
     host.showModal();
     const card=activeCard();
     const sourceRect=source.getBoundingClientRect();
     const from=origin.rect;
     const held=from.width < sourceRect.width*.99;
     const radius=getComputedStyle(source).borderRadius;
-    source.style.setProperty("visibility","hidden");
-    if(card && motion() && from.width){
+    if (cardSource) source.style.setProperty("visibility","hidden");
+    if(card && motion() && from.width && !card.querySelector('[aria-invalid=true],[role=alert]')){
       const to=card.getBoundingClientRect(), endRadius=getComputedStyle(card).borderRadius;
       const flight=layer(card);
       Object.assign(flight.style,box(to));
@@ -100,23 +108,32 @@ export function useMobileCardFlight({dialog, origin, source, kind, onClosed}: Op
       const frames:Keyframe[]=[{...box(from),borderRadius:radius,offset:0,easing:"cubic-bezier(.2,.75,.3,1)"}];
       if(!held)frames.push({...box(pressed),borderRadius:radius,transform:investor?"rotate(-.6deg)":"none",offset:investor?.16:.17,easing:"cubic-bezier(.18,.76,.2,1)"});
       frames.push({...box(lifted),borderRadius:endRadius,transform:investor?"rotate(.18deg)":"none",offset:investor?.77:.76,easing:"cubic-bezier(.4,0,.2,1)"},{...box(to),borderRadius:endRadius,transform:"none",offset:1});
-      const duration=investor?(held?650:740):(held?660:750);
-      for(const child of flight.children)animate(child,[{opacity:0,transform:"translateY(16px)"},{opacity:1,transform:"none"}],{duration:360,delay:investor?(held?205:285):(held?160:225),fill:"backwards"});
+      const duration=held?460:490;
+      for(const child of flight.children)animate(child,[{opacity:0,transform:"translateY(12px)"},{opacity:1,transform:"none"}],{duration:270,delay:held?105:150,fill:"backwards"});
       const preview=echo(flight,sourceRect);
-      animate(preview,[{opacity:1},{opacity:1,offset:investor?.52:.35},{opacity:0}],{duration:investor&&!held?430:350,easing:"linear",fill:"forwards"});
+      animate(preview,[{opacity:1},{opacity:1,offset:investor?.52:.35},{opacity:0}],{duration:280,easing:"linear",fill:"forwards"});
       const activity=host.querySelector('[data-flight-actions]');
-      if(activity)animate(activity,[{opacity:0,transform:"translateY(14px)"},{opacity:1,transform:"none"}],{duration:300,delay:480,fill:"backwards"});
+      if(activity)animate(activity,[{opacity:0,transform:"translateY(14px)"},{opacity:1,transform:"none"}],{duration:230,delay:225,fill:"backwards"});
       animate(flight,frames,{duration,easing:"linear"}).onfinish=()=>{settle();focusClose();};
     }
     // The close control is focused once the actual card is revealed. During
     // a flight the dialog itself owns focus; Escape and backdrop remain usable.
     host.focus({preventScroll:true});
     if (!proxy) focusClose();
-    const resize=()=>{settle();if(closing)latest.current();};
+    const resize=()=>{settle();if(closing)finish();else focusClose();};
     window.addEventListener("resize",resize);mq.addEventListener("change",resize);
+    document.addEventListener("visibilitychange",resize);
     controller.current={close,settle:resize};
-    return ()=>{controller.current=null;window.removeEventListener("resize",resize);mq.removeEventListener("change",resize);settle();source.style.setProperty("visibility",oldVisibility);host.close();lock();if(origin.trigger.isConnected)origin.trigger.focus({preventScroll:true});};
-  },[dialog,origin,source,kind]);
+    return ()=>{
+      controller.current=null;finished=true;
+      window.removeEventListener("resize",resize);mq.removeEventListener("change",resize);
+      document.removeEventListener("visibilitychange",resize);
+      settle();
+      if (cardSource) source.style.setProperty("visibility",oldVisibility);
+      host.close();lock();
+      if(origin.trigger.isConnected) origin.trigger.focus({preventScroll:true});
+    };
+  },[dialog,origin,source,kind,ready]);
   useLayoutEffect(()=>{if(reduced)controller.current?.settle();},[reduced]);
   return useCallback(()=>controller.current?.close(),[]);
 }

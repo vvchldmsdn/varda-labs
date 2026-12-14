@@ -74,3 +74,13 @@ label.search[data-cairn-field]{display:flex;align-items:center;background:var(--
 :global([data-reduced=true]) .settings :is(a,button):active{transform:none}
 
 @media(min-width:761px){.workspace{padding-top:30px}}
+
+.valueTitle,.actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.valueTitle{justify-content:space-between;color:var(--asset-muted);font-size:14px;margin-bottom:6px}
+.valueTitle .currency{margin:0;flex-basis:auto;color:var(--mobile-ink)}
+.actions{margin-left:auto}
+.searchButton{display:grid;place-items:center;width:44px;height:44px;background:var(--asset-control);border:0;border-radius:50%;cursor:pointer;color:var(--mobile-ink)}
+.list{overflow-anchor:none}
+.row summary{scroll-margin-block:20px calc(100px + env(safe-area-inset-bottom,0px))}
+.overview>strong{font-size:clamp(27px,8.6vw,38px)}
+@media(max-width:365px){.tabs button{min-width:54px;padding-inline:10px}.toolbar{gap:5px}.actions{gap:0}.sort select[data-cairn-control]{padding-left:4px}}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useTransientBack } from "../use-transient-back";
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { X } from "./icons";
 import { Button } from "@/components/cairn-ui";
@@ -24,6 +25,7 @@ export function SimulationLandscape({ children, inspector, reading, stepLabel, o
   const viewportRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const requestClose = useRef(onClose);
+  useTransientBack(true, () => requestClose.current());
   const titleId = useId();
   const inspectorId = useId();
 

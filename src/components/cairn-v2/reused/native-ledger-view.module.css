@@ -66,7 +66,7 @@
 
 .entryBody{display:contents}
 .editSheet {
-  --sheet-inset:clamp(16px,5vh,44px);
+  --sheet-inset:clamp(12px,calc(var(--visible-height,100dvh) * .05),44px);
   --cairn-ui-ink:var(--ink);--cairn-ui-muted:var(--muted);--cairn-ui-surface:var(--control);--cairn-ui-paper:var(--paper);--cairn-ui-line:var(--line);--cairn-ui-primary-hover:var(--ink);
   position:fixed;inset:calc(var(--visible-top,0px) + var(--sheet-inset)) auto auto 50%;margin:0 0 0 max(-260px,calc(-50vw + 12px));
   width:min(520px,calc(100vw - 24px));max-width:none;height:min(760px,calc(var(--visible-height,100dvh) - 2 * var(--sheet-inset)));max-height:none;
@@ -84,8 +84,18 @@
 .editSheet .form{display:flex;flex-direction:column;height:100%;box-sizing:border-box;margin:0;padding:22px 24px 16px;gap:12px}
 .editSheet [data-v40-sheet-entry],.editSheet [data-v40-sheet-entry]>.body{display:flex;flex:1;flex-direction:column;min-height:0;min-width:0;padding:0}
 .editSheet [data-v40-sheet-entry] .form{flex:1;min-height:0;height:auto;margin:0;padding:0;gap:0}
-.editSheet .entryBody{display:flex;flex-direction:column;flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;gap:17px;scrollbar-width:thin;scrollbar-color:var(--line) transparent;scroll-padding-block:12px;padding:0 1px 8px}
-.editSheet .entryBody>*{flex-shrink:0}
+.editSheet .entryBody{display:flex;flex-direction:column;flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y pinch-zoom;gap:17px;scrollbar-width:thin;scrollbar-color:var(--line) transparent;scroll-padding-block:12px;padding:0 1px 8px}
+.editSheet .entryBody>*,.editSheet .entryFields>*{flex-shrink:0;min-width:0}
+.editSheet .entryBody :is(input,select,textarea){scroll-margin-block:8px}
+.editSheet header>div{min-width:0;overflow-wrap:anywhere}
+.editSheet header button{flex:none}
+.editSheet .editIdentity{min-width:0;overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr) auto}
+.editSheet .entryBody .executionTotal strong{min-width:0}
+.editSheet .entryBody .executionTotal[data-fractional-total]{grid-template-columns:minmax(85px,1fr) minmax(0,1.5fr)}
+.editSheet[data-scroll-whole]{overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:12px}
+.editSheet[data-scroll-whole]>div,.editSheet[data-scroll-whole] .form{height:auto;min-height:100%}
+.editSheet[data-scroll-whole] [data-v40-sheet-entry],.editSheet[data-scroll-whole] [data-v40-sheet-entry]>.body,
+.editSheet[data-scroll-whole] [data-v40-sheet-entry] .form,.editSheet[data-scroll-whole] .entryBody{flex:none;min-height:0;overflow:visible}
 .editSheet .tradeFields{display:flex;flex-direction:column;gap:17px}
 .tradeFields .tradeHelp{margin-top:-7px}
 .editSheet .form .entryFields{display:contents}
@@ -134,6 +144,9 @@
 .reviewGroup dt{color:var(--muted);font-weight:400;flex:0 1 auto;word-break:keep-all;overflow-wrap:anywhere}
 .reviewGroup dd{margin:0;min-width:0;overflow-wrap:anywhere;text-align:end;font-variant-numeric:tabular-nums}
 .reviewGroup p{font:400 14px/1.65 SUIT,sans-serif;color:var(--muted);margin:13px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.reviewSummary details.reviewGroup{margin-top:20px;padding:0;border-block:1px solid var(--line);color:var(--muted)}
+.reviewSummary details.reviewGroup dl{margin:0 0 14px;gap:12px}
+.reviewSummary details.reviewGroup dd{color:var(--ink)}
 @media(max-width:390px){
  .reviewGroup dl>div{font-size:14px}
  .reviewGroup dt{max-width:45%}
@@ -150,7 +163,7 @@
 .editSheet .entryBody .executionFields input[data-cairn-control]{border-radius:0;min-height:46px;text-align:start;font-size:18px;padding:8px 0}
 .editSheet .entryBody .executionFields .tradeNumber input[data-cairn-control]{padding-inline-end:38px}
 .page .editSheet .actions,.editSheet .compact .actions{position:static;display:flex;gap:9px;flex:none;flex-wrap:nowrap;margin:0;padding:13px 0 0;border:0;background:none}
-.editSheet .actions>button{min-height:49px;flex:0 0 32%;border-radius:26px / 22px;color:var(--ink);background:var(--control);border:0}
+.editSheet .actions>button{min-height:49px;min-width:0;flex:0 0 32%;border-radius:26px / 22px;color:var(--ink);background:var(--control);border:0;overflow-wrap:anywhere;white-space:normal}
 .editSheet .actions>.primary{flex:1 1 auto}
 .editSheet .actions>button:not(.primary){min-width:94px;padding-inline:10px;white-space:nowrap}
 .editSheet .entryBody :is(input,select)[data-cairn-control]:focus-visible{outline:none;border-bottom-color:var(--mobile-down,#50778c);box-shadow:0 1px 0 var(--mobile-down,#50778c)}
@@ -173,8 +186,8 @@
 .editSheet .tradeKinds:not(.tradeSide){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0;padding:3px;border:1px solid var(--line);border-radius:21px;background:color-mix(in srgb,var(--paper) 70%,transparent)}
 .editSheet .tradeKinds:not(.tradeSide) [data-cairn-button]{min-height:44px;padding:10px 8px;border:0;border-radius:17px;background:transparent;color:var(--muted);font:550 14px/1.4 SUIT,sans-serif}
 .editSheet .tradeKinds:not(.tradeSide) [data-cairn-button][aria-pressed=true]{color:var(--ink);background:var(--mobile-selected,var(--paper));box-shadow:0 1px 6px #25364a09}
-:global([data-home-theme=dark]) .editSheet{color-scheme:dark;--trade-primary:#d6e0ef;--trade-primary-text:#233145;--paper:#263641;--ink:#e3eaee;--muted:#a6b5c0;--line:#a9c4d12e;--control:#364955;--cairn-v2-ink:var(--ink);--cairn-v2-muted:var(--muted);--cairn-v2-surface:var(--paper);--cairn-v2-line:var(--line)}
-:global([data-home-theme=light]) .editSheet{color-scheme:light;--paper:#edf2f7;--ink:#263c49;--muted:#526774;--line:#53677b26;--control:#dbe3ea;--cairn-v2-ink:var(--ink);--cairn-v2-muted:var(--muted);--cairn-v2-surface:var(--paper);--cairn-v2-line:var(--line)}
+:global([data-home-theme=dark]) .editSheet{color-scheme:dark;--trade-primary:#dbe4f4;--trade-primary-text:#192030;--paper:#202637;--ink:#dbe4f4;--muted:#acb6c7;--line:#b9c5da24;--control:#30394e;--cairn-v2-ink:var(--ink);--cairn-v2-muted:var(--muted);--cairn-v2-surface:var(--paper);--cairn-v2-line:var(--line);background:var(--mobile-detail,var(--paper));box-shadow:0 26px 80px #070f2240}
+:global([data-home-theme=light]) .editSheet{color-scheme:only light;--paper:#edf2f7;--ink:#263c49;--muted:#526774;--line:#53677b26;--control:#dbe3ea;--cairn-v2-ink:var(--ink);--cairn-v2-muted:var(--muted);--cairn-v2-surface:var(--paper);--cairn-v2-line:var(--line)}
 
 .editSheet .primary{width:auto;border-radius:26px;min-height:48px}
 @media(max-width:760px),(max-width:1024px) and (max-height:500px) and (pointer:coarse){
@@ -191,5 +204,5 @@
   .editSheet .tradeMainGrid+.tradeHelp{margin-top:-13px}
   .editSheet .tradeHelp+.tradeFields{margin-top:-5px}
 }
-@media(max-width:360px){.editSheet .form{padding-inline:18px}.editSheet .entryBody{gap:16px}.editSheet :global(.cairn-timestamp)>div{grid-template-columns:1fr}}
+@media(max-width:360px){.editSheet .form{padding-inline:18px}.editSheet .entryBody{gap:16px}.editSheet :global(.cairn-timestamp)>div,.editSheet .executionFields{grid-template-columns:minmax(0,1fr)}.editSheet .actions>.primary{padding-inline:10px}}
 @media(max-height:640px){.editSheet .entryBody{gap:13px}}

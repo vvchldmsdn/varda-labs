@@ -1,5 +1,5 @@
 import {domainContext,domainQueryValid,type BetaReadPorts} from './read-service';
-import {betaSimulationModel, blankSimulation, DEFAULT_RECORD_PERIOD, ECONOMIC_MARKET_STEPS, RECORD_PERIODS, type SimulationPeriods,type SimulationPersonalHistory,type SimulationRead} from './simulation-contract';
+import {betaSimulationModel, blankSimulation, DEFAULT_RECORD_PERIOD, ECONOMIC_MARKET_STEPS, POLICY_MARKET_STEPS, RECORD_PERIODS, type SimulationPeriods,type SimulationPersonalHistory,type SimulationRead} from './simulation-contract';
 import {adaptOwnerResearch,ownerSimulationState,type SimulationResearchResult} from './simulation-adapter';
 import {resolveSimulationMarketSteps,resolveSimulationResearchHorizon} from '../shared-domain/simulation-research-horizon';
 import {shiftRiskDate} from '../portfolio-risk-calendar';
@@ -43,7 +43,7 @@ export async function readBetaSimulation(params:Record<string,string|string[]|un
   }
   const scenario=selected==='policy'||selected==='adjusted'?selected:undefined;
   if(scenario==='policy'&&context.currency!=='KRW')return {...result,state:'unsupported',scenarioError:'needs_krw',message:'정책금리 경로는 원화 기준으로 계산합니다.'};
-  if(scenario==='policy'&&marketSteps!==252)return {...result,state:'unsupported',scenarioError:'needs_252',message:'정책금리 경로는 시장 수익률 252개가 필요합니다.'};
+  if(scenario==='policy'&&marketSteps!==POLICY_MARKET_STEPS)return {...result,state:'unsupported',scenarioError:'needs_252',message:'정책금리 경로는 시장 수익률 252개가 필요합니다.'};
   const research=await ports.research(scenario?{...options,scenario}:options);
   result.personalHistory=research.personalHistory;
   if(scenario&& (research.scenarioError||research.execution?.status==='ready'&&research.scenario?.mode!==scenario)){

@@ -1,7 +1,9 @@
 "use client";
 import { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from "react";
+import { ResearchPosition } from "./research-position";
+import { closeTransientEntry } from "./use-transient-back";
 import { useRouter } from "next/navigation";
-import { useReducedEffects } from "./use-home-theme";
+import { useBetaChrome, useReducedEffects } from "./use-home-theme";
 import { createBetaReadFreshness } from "@/lib/cairn-v2/read-freshness";
 
 import { useV38Mobile } from "./use-v38-mobile";
@@ -10,6 +12,7 @@ import { BetaLoadingScreen } from "./beta-loading-screen";
 
 type ResearchTabs = Partial<Record<"past" | "future", { scope:string; currency:string; query:string }>>;
 type Preferences = {
+  positions: import("./research-position").ResearchPosition;
   researchTabs: ResearchTabs; setResearchTabs: (tabs: ResearchTabs) => void;
   metric: "value" | "return"; setMetric: (value: "value" | "return") => void;
   period: HistoryPeriod; setPeriod: (value: HistoryPeriod) => void;
@@ -36,8 +39,10 @@ function maskDomainRoots(masked: boolean) {
   });
 }
 export function useBetaReadFreshness() { return useContext(BetaReadFreshness); }
+function BetaThemeSync() { useBetaChrome(); return null; }
 export function BetaProvider({ children, existingCrudAvailable = false }: { children: ReactNode; existingCrudAvailable?: boolean }) {
   const router = useRouter();
+  const [positions] = useState(()=>new ResearchPosition());
   const [researchTabs, setResearchTabs] = useState<ResearchTabs>({});
   const [store] = useState(createBetaReadFreshness);
   const [epoch, setEpoch] = useState(0);
@@ -108,7 +113,10 @@ export function BetaProvider({ children, existingCrudAvailable = false }: { chil
     const focus = () => { if (suspended && document.visibilityState === "visible") { suspended = false; void resume(); } };
     const restored = (event: PageTransitionEvent) => { if (event.persisted) { suspended = false; recheck(); } };
     // Capture before the router restores a cached page. Keep preferences mounted; only read data is withheld.
-    window.addEventListener("popstate", recheck, true);
+    const traverse = (event: PopStateEvent) => {
+      if (!closeTransientEntry(event, suspended || accessPending.current)) recheck();
+    };
+    window.addEventListener("popstate", traverse, true);
     window.addEventListener("pagehide", suspend);
     window.addEventListener("pageshow", restored);
     window.addEventListener("blur", suspend);
@@ -117,7 +125,7 @@ export function BetaProvider({ children, existingCrudAvailable = false }: { chil
     return () => {
       checkGeneration++;
       if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
-      window.removeEventListener("popstate", recheck, true);
+      window.removeEventListener("popstate", traverse, true);
       window.removeEventListener("pagehide", suspend);
       window.removeEventListener("pageshow", restored);
       window.removeEventListener("blur", suspend);
@@ -134,7 +142,7 @@ export function BetaProvider({ children, existingCrudAvailable = false }: { chil
   const [structureView, setStructureView] = useState<"ring" | "map">("ring");
   const [reduceEffects, setReduceEffects] = useReducedEffects();
   const [historyDate, setHistoryDate] = useState<string | null>(null);
-  return <BetaExistingCrud.Provider value={existingCrudAvailable}><BetaReadFreshness.Provider value={{epoch,store,observed}}><BetaPreferences.Provider value={{ researchTabs, setResearchTabs, metric, setMetric, period, setPeriod, selected, setSelected, structureView, setStructureView, reduceEffects, setReduceEffects, historyDate, setHistoryDate }}>{children}<BetaLoadingScreen checkingAccess /></BetaPreferences.Provider></BetaReadFreshness.Provider></BetaExistingCrud.Provider>;
+  return <BetaExistingCrud.Provider value={existingCrudAvailable}><BetaReadFreshness.Provider value={{epoch,store,observed}}><BetaPreferences.Provider value={{ positions, researchTabs, setResearchTabs, metric, setMetric, period, setPeriod, selected, setSelected, structureView, setStructureView, reduceEffects, setReduceEffects, historyDate, setHistoryDate }}><BetaThemeSync/>{children}<BetaLoadingScreen checkingAccess /></BetaPreferences.Provider></BetaReadFreshness.Provider></BetaExistingCrud.Provider>;
 }
 export function useBetaPreferences() {
   const value = useContext(BetaPreferences);

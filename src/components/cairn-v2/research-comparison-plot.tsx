@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useRef, type PointerEvent } from "react";
+import { useEffect, useId, useMemo, useRef, type PointerEvent } from "react";
 import { nearestLabDateIndex } from "@/components/investment-lab/investment-lab-chart-presentation";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { LabModel } from "@/lib/cairn-v2/lab-contract";
@@ -35,10 +35,24 @@ export function ResearchComparisonPlot({ rows, at, onSelect, width, height, read
     const lines=series.map(s=>rows.map((row,i)=>(i?"L":"M")+x(i)+","+y(row[s.key])).join(" "));
     return {dates,start,duration,left,right,top,bottom,x,y,series,lines};
   },[rows,width,height]);
-  function pointer(event: PointerEvent<SVGSVGElement>) {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const fraction = ((event.clientX - bounds.left) * width / bounds.width - left) / (right - left);
-    onSelect(nearestLabDateIndex(dates, start + Math.max(0, Math.min(1, fraction)) * duration));
+  const frame=useRef<number | null>(null);
+  function cancelMove(){
+    if(frame.current!==null) cancelAnimationFrame(frame.current);
+    frame.current=null;
+  }
+  useEffect(()=>cancelMove,[rows]);
+  function pointer(event: PointerEvent<SVGSVGElement>,commit=false) {
+    const svg=event.currentTarget, clientX=event.clientX;
+    cancelMove();
+    function update(){
+      frame.current=null;
+      const bounds = svg.getBoundingClientRect();
+      if(!bounds.width) return;
+      const fraction = ((clientX - bounds.left) * width / bounds.width - left) / (right - left);
+      const next=nearestLabDateIndex(dates, start + Math.max(0, Math.min(1, fraction)) * duration);
+      if(next!==at) onSelect(next);
+    }
+    if(commit) update(); else frame.current=requestAnimationFrame(update);
   }
   return <svg viewBox={`0 0 ${width} ${height}`} className={styles.pastPlot} data-research-plot tabIndex={0}
     role="slider" aria-label={t("비교 날짜", "Comparison date")} aria-valuemin={0} aria-valuemax={rows.length - 1} aria-valuenow={at} aria-valuetext={reading}
@@ -46,7 +60,7 @@ export function ResearchComparisonPlot({ rows, at, onSelect, width, height, read
       const next = e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : e.key === "ArrowLeft" ? at-1 : e.key === "ArrowRight" ? at+1 : null;
       if (next !== null) { e.preventDefault(); onSelect(Math.max(0, Math.min(rows.length - 1, next))); }
     }}
-    onPointerDown={e => { gesture.current={x:e.clientX,y:e.clientY,id:e.pointerId}; }}
+    onPointerDown={e => { if(!e.isPrimary){cancelMove();gesture.current=null;return;} gesture.current={x:e.clientX,y:e.clientY,id:e.pointerId}; }}
     onPointerMove={e => {
       const g=gesture.current;
       if (e.pointerType === "mouse") { pointer(e); return; }
@@ -54,8 +68,8 @@ export function ResearchComparisonPlot({ rows, at, onSelect, width, height, read
       if (Math.abs(e.clientY-g.y)>8 && Math.abs(e.clientY-g.y)>Math.abs(e.clientX-g.x)) gesture.current=null;
       else if (Math.abs(e.clientX-g.x)>8) pointer(e);
     }}
-    onPointerUp={e => { if (gesture.current?.id===e.pointerId) pointer(e); gesture.current=null; }}
-    onPointerCancel={() => { gesture.current=null; }}>
+    onPointerUp={e => { if (gesture.current?.id===e.pointerId) pointer(e,true); gesture.current=null; }}
+    onPointerCancel={() => { cancelMove();gesture.current=null; }}>
     <defs>{series.map(s => <linearGradient key={s.key} id={uid+s.key} x1="0" y1="0" x2="0" y2="1">
       <stop stopColor={s.color} stopOpacity={s.opacity}/><stop offset="1" stopColor={s.color} stopOpacity="0"/>
     </linearGradient>)}</defs>

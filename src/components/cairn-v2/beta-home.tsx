@@ -11,9 +11,10 @@ import { V16InvestmentDraftProvider } from "./v16-investment-draft";
 import { DailyCards, PerformanceStrip, StructureCard } from "./v16-home-summary";
 import { HomeHoldings, MobileHomeHoldings, MobileHoldingsDialog } from "./v16-home-holdings";
 import v16 from "./v16-home.module.css";
-import { MobileHome } from "./v38-mobile-home";
+import { MobileHome, type MobileOverlay } from "./v38-mobile-home";
 import { MobileInvestmentSheet } from "./v38-investment-sheet";
 import { useV38Mobile } from "./use-v38-mobile";
+import { useTransientBack } from "./use-transient-back";
 import { HomeFlow } from "./v16-home-flow";
 
 import { V16InvestmentCard } from "./v16-investment-card";
@@ -62,8 +63,32 @@ export function BetaHome({
   const { selected, setSelected, period, metric } = useBetaPreferences();
   const [series, setSeries] = useState<HistorySeries>(() => metric === "return" ? { value:false, return:true } : initialHistorySeries);
   const toggleSeries = (name: keyof HistorySeries) => setSeries(current => toggleHistorySeries(current, name));
-  const [expanded, setExpanded] = useState<{ kind: CardKind; entry?: "settings"; investmentAmount?: string; mobileInvestment: boolean; origin: ExpansionOrigin } | null>(null);
+  const [expanded, setExpanded] = useState<{ kind: CardKind; entry?: "settings"; investmentAmount?: string; origin: ExpansionOrigin } | null>(null);
+  const [mobileOverlay, setMobileOverlay] = useState<MobileOverlay | null>(null);
+  const [investment, setInvestment] = useState<{origin: ExpansionOrigin; entry?: "settings" | "calculate"; amount?: string} | null>(null);
   const [holdingsOrigin, setHoldingsOrigin] = useState<ExpansionOrigin | null>(null);
+  const binding = JSON.stringify([context.mode,context.scope,context.currency,read?.displayBinding]);
+  const [overlayBinding,setOverlayBinding] = useState(binding);
+  if (overlayBinding !== binding) {
+    setOverlayBinding(binding);
+    setInvestment(null);
+    setMobileOverlay(null);
+    if (expanded?.kind === "contribution") setExpanded(null);
+    setHoldingsOrigin(null);
+  }
+  if (mobile === false && mobileOverlay) setMobileOverlay(null);
+  // One history entry owns the entire handoff. Only a local close returns to
+  // the underlying dialog, which keeps its selection, scroll and focus target.
+  useTransientBack(!!(mobileOverlay || investment || holdingsOrigin || expanded), () => {
+    const trigger = (mobileOverlay?.origin ?? expanded?.origin ?? holdingsOrigin ?? investment?.origin)?.trigger;
+    setInvestment(null);
+    setMobileOverlay(null);
+    setExpanded(null);
+    setHoldingsOrigin(null);
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected && !document.querySelector("dialog[open]")) trigger.focus({preventScroll:true});
+    });
+  });
   function openHoldings(trigger: HTMLElement) {
     setHoldingsOrigin({ trigger, rect: trigger.getBoundingClientRect() });
   }
@@ -86,10 +111,14 @@ export function BetaHome({
   const displayMoney = (value: number | null, currency: BetaContext["currency"], signed = false) =>
     displayReadMoney(view, value, currency, signed);
   const unit = context.currency === "KRW" ? t("원", "KRW") : "USD";
-  function open(kind: CardKind, trigger: HTMLElement, entry?: "settings", investmentAmount?: string, rect?: DOMRect) {
+  function open(kind: CardKind, trigger: HTMLElement, entry?: "settings" | "calculate", investmentAmount?: string, rect?: DOMRect) {
     const card = trigger.closest<HTMLElement>("[data-beta-card]") ?? trigger;
-    // Keep the open form mounted when the viewport changes so its draft and focus survive.
-    setExpanded({ kind, entry, investmentAmount, mobileInvestment: kind === "contribution" && mobile === true, origin: { rect: rect ?? card.getBoundingClientRect(), trigger } });
+    const origin = { rect: rect ?? card.getBoundingClientRect(), trigger };
+    if (kind === "contribution" && mobile) {
+      setInvestment({origin, entry, amount: investmentAmount});
+      return;
+    }
+    setExpanded({ kind, entry:entry === "settings" ? entry : undefined, investmentAmount, origin });
   }
 
   const calculateContribution = useCallback((amount: string) => {
@@ -99,6 +128,7 @@ export function BetaHome({
     if (location.hash === '#beta-target-drift') {
       const trigger = Array.from(document.querySelectorAll<HTMLElement>('[data-beta-card="structure"] [data-expand], [data-mobile-structure]')).find(element => element.getClientRects().length);
       if (trigger) {
+        window.history.replaceState(window.history.state, "", location.pathname + location.search);
         trigger.focus({ preventScroll: true });
         open("drift", trigger);
       }
@@ -108,6 +138,7 @@ export function BetaHome({
     const card = document.querySelector<HTMLElement>('[data-v38-mobile-home] [data-mobile-calculate]')?.getClientRects().length
       ? document.getElementById('beta-mobile-contribution') : document.getElementById('beta-contribution');
     if (!card) return;
+    window.history.replaceState(window.history.state, "", location.pathname + location.search);
     const trigger = card.querySelector<HTMLElement>('button[type="submit"]:enabled, [data-mobile-calculate]') ?? card;
     const saved = parseContributionInput(context.cashAmountKrw);
     trigger.focus({ preventScroll: true });
@@ -142,7 +173,7 @@ export function BetaHome({
     </>;
   return (
     <BetaShell context={context} setContext={setContext} readView={view} homeSummary={homeSummary} onHomeDetail={open} onHomeHoldings={openHoldings}>
-      <ContributionOrderProvider key={JSON.stringify([context.mode, context.scope, context.currency, read?.displayBinding])}
+      <ContributionOrderProvider key={binding}
         binding={context.mode === "domain" && read?.context.scope === context.scope && read.context.currency === context.currency
           ? read.displayBinding : undefined} scope={context.scope} currency={context.currency}
         result={view.domain?.planning?.contribution?.result}
@@ -154,7 +185,8 @@ export function BetaHome({
       {mobile !== false && <MobileHome key={context.mode+":"+context.scope+":"+context.currency} view={view} currency={context.currency} composition={composition} context={context} read={read}
         amount={formattedValue} unit={unit} balance={homeSummary.balance}
         partial={!!originalValue && !originalValue.complete && originalValue.amount !== null || !originalValue && view.domain?.valueState==="partial"}
-        history={historyChart(true)} open={open} onAllHoldings={openHoldings} onCalculate={calculateContribution}/>}
+        history={historyChart(true)} open={open} onAllHoldings={openHoldings}
+        overlay={mobileOverlay} onOverlay={setMobileOverlay}/>}
       {mobile !== true && <div className={v16.dashboard} data-desktop-home>
         <section className={v16.overview} aria-label={t("자산 요약", "Portfolio overview")}>
           <div className={v16.wealth}>
@@ -210,11 +242,7 @@ export function BetaHome({
         <div className={v16.mobileOnly}><MobileHomeHoldings key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition} onOpen={open} onAllHoldings={openHoldings}/></div>
       </div>}
       {holdingsOrigin && <MobileHoldingsDialog key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition} origin={holdingsOrigin} onClosed={() => setHoldingsOrigin(null)}/>}
-      {expanded && (expanded.mobileInvestment ? <MobileInvestmentSheet origin={expanded.origin}
-        onClosed={() => setExpanded(null)} view={view} context={context} initialSettings={expanded.entry === "settings"}
-        investmentAmount={expanded.investmentAmount}
-        onCalculate={(amount, keys, minBuyPct, pnl) => setContext({...context, cashAmountKrw:amount, excludeSell:keys?.length ? keys : undefined, minBuyPct, pnl})}
-      /> : <BetaDialog homeMotion v16 drawerKind={expanded.kind}
+      {expanded && <BetaDialog homeMotion v16 drawerKind={expanded.kind}
           onShowFlow={mobile && expanded.kind === "history" ? () => setExpanded({...expanded, kind:"heatmap"}) : undefined}
           onBack={expanded.kind === "drift" ? () => setExpanded({...expanded, kind:"structure"}) : undefined}
           label={t(cardTitles[expanded.kind], cardEnglishTitles[expanded.kind])}
@@ -248,8 +276,18 @@ export function BetaHome({
               }
             />
           )}
-        </BetaDialog>
-      )}
+          {mobile && (expanded.kind === "structure" || expanded.kind === "drift") &&
+            <CairnButton variant="secondary" type="button" aria-haspopup="dialog" onClick={event => open("contribution",event.currentTarget,"settings")}>
+              {t("추가 투자 계획","Plan an investment")}
+            </CairnButton>}
+        </BetaDialog>}
+      {investment && <MobileInvestmentSheet origin={investment.origin}
+        onClosed={() => setInvestment(null)} view={view} context={context} initialSettings={investment.entry === "settings"}
+        investmentAmount={investment.amount} calculateOnOpen={investment.entry === "calculate"}
+        onCalculate={(amount, keys, minBuyPct, pnl) => {
+          if (context.mode === "domain") setContext({...context, cashAmountKrw:amount, excludeSell:keys?.length ? keys : undefined, minBuyPct, pnl}, {replace:true});
+        }}
+      />}
       </V16InvestmentDraftProvider>
       </HomePerformanceProvider>
       </HomeImpactProvider>

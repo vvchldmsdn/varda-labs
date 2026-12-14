@@ -34,6 +34,7 @@ import { V16QuoteProvider, V16WealthRefresh } from "./v16-refresh";
 import { V16Navigation } from "./v16-navigation";
 import { MobileWorkspaceHeader, MobileWorkspaceNavigation, type MobileDestination } from "./mobile-workspace-navigation";
 import { MobileTradeEntryContext } from "./mobile-trade-entry-context";
+import { useTransientBack } from "./use-transient-back";
 import { useV38Mobile } from "./use-v38-mobile";
 import { MobileTradeEntry } from "./mobile-trade-entry";
 import type { TradeRecordHint } from "@/lib/trade-record-intent";
@@ -75,6 +76,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
   const freshness = useBetaReadFreshness();
   const readHref = (href: string) => { const epoch = context.mode === "domain" ? freshness?.store.pendingEpoch() : undefined; return betaReadHref(href, epoch); };
   const [popover, setPopover] = useState<{kind: 'scope' | 'settings' | 'menu'; origin: ExpansionOrigin} | null>(null);
+  useTransientBack(!!popover, () => setPopover(null));
   const scopeOrigin = popover?.kind === 'scope' ? popover.origin : null;
   const settingsOrigin = popover?.kind === 'settings' ? popover.origin : null;
   const setScopeOrigin = (origin: ExpansionOrigin | null) => setPopover(origin ? {kind:'scope',origin} : null);
@@ -83,7 +85,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
   const [search, setSearch] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => { rootRef.current?.setAttribute("data-beta-ready", "true"); }, []);
-  const { reduceEffects, setReduceEffects } = useBetaPreferences();
+  const { reduceEffects, setReduceEffects, positions } = useBetaPreferences();
   const scopes = context.mode === "domain" ? readView?.domain?.scopes ?? [] : fixtureScopes;
   const selectedScope = scopes.find((s) => s.key === context.scope) ?? { label: "범위 확인 전" };
   const researchNav = useResearchNavigation(context);
@@ -137,6 +139,36 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
   };
   const [trade, setTrade] = useState<{origin: HTMLElement; hint?: TradeRecordHint; identity: string} | null>(null);
   const identity = JSON.stringify([pathname,context.mode,context.scope,context.currency]);
+  useEffect(()=>{
+    if (!isMobile || !positions || (location.hash && location.hash!=="#trade-ledger")) return;
+    let observer: ResizeObserver | undefined;
+    let timeout: number | undefined;
+    function stop() {
+      observer?.disconnect();
+      window.clearTimeout(timeout);
+      for(const event of ["pointerdown","wheel","keydown"]) window.removeEventListener(event,stop);
+    }
+    const frame=requestAnimationFrame(()=>{
+      const y=positions.restore(mobileWorkspace,identity);
+      if(y==null || y<=0) return;
+      const restore = () => {
+        // Ledger entries arrive above the editor. Waiting for those rows avoids
+        // anchoring the browser to a control that will move when the list loads.
+        const root=rootRef.current;
+        if (!root?.isConnected) return;
+        if (workspace==="ledger" && context.mode==="domain" &&
+            !root.querySelector('#native-records[aria-busy="false"]')) return;
+        window.scrollTo({top:y,behavior:"instant"});
+        if (Math.abs(scrollY-y)<2) stop();
+      }
+      for(const event of ["pointerdown","wheel","keydown"]) window.addEventListener(event,stop,{passive:true});
+      observer=new ResizeObserver(restore);
+      observer.observe(document.body);
+      timeout=window.setTimeout(stop,2500);
+      restore();
+    });
+    return ()=>{cancelAnimationFrame(frame);stop();};
+  },[isMobile,positions,identity,mobileWorkspace,workspace,context.mode]);
   const showingTrade = trade?.identity === identity;
   const openTrade = (origin: HTMLElement, hint?: TradeRecordHint) => setTrade({origin, hint, identity});
   const [savedTrade,setSavedTrade]=useState<{identity:string;epoch:string} | null>(null);
@@ -213,7 +245,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
       </div></details>}
       </div>
     </main>
-    <MobileWorkspaceNavigation active={mobileWorkspace} hrefs={mobileHrefs} tradeOpen={showingTrade} onTrade={openTrade}/>
+    <MobileWorkspaceNavigation active={mobileWorkspace} hrefs={mobileHrefs} onNavigate={to=>positions?.navigate(mobileWorkspace,to,identity,window.scrollY)} tradeOpen={showingTrade} onTrade={openTrade}/>
     {showingTrade && <MobileTradeEntry origin={trade.origin} hint={trade.hint} context={context} scopes={scopes}
       writable={context.mode === "domain" && existingCrudAvailable && readView?.domain?.state !== "unauthorized" && readView?.domain?.state !== "loading"}
       onClosed={()=>setTrade(null)} onSaved={refreshTrade}/>}
@@ -222,7 +254,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
         {!workspace && <V16WealthRefresh/>}
         <CairnButton type="button" variant="secondary" onClick={()=>setPopover({kind:"scope",origin:popover.origin})}><span>조회 범위</span><strong>{selectedScope.label} · {context.currency}</strong></CairnButton>
         <CairnButton type="button" variant="secondary" onClick={()=>setPopover({kind:"settings",origin:popover.origin})}>화면 설정</CairnButton>
-        {workspace && <nav aria-label="관련 작업">{subnav.map(sub=>sub.href ? <Link key={sub.label} prefetch={false} href={sub.beta ? readHref(sub.href) : sub.href} onClick={()=>setPopover(null)}>{sub.label}</Link> : null)}</nav>}
+        {workspace && <nav aria-label="관련 작업">{subnav.map(sub=>sub.href ? <Link key={sub.label} prefetch={false} href={sub.beta ? readHref(sub.href) : sub.href} replace>{sub.label}</Link> : null)}</nav>}
         {context.mode !== "domain" && <CairnField>개발용 예시 상태<CairnSelect value={context.fixture} onChange={e=>setContext({...context,fixture:e.target.value as BetaContext["fixture"]})}><option value="standard">기본</option><option value="empty">빈 상태</option><option value="partial">부분 데이터</option><option value="large">큰 금액 · 긴 이름</option></CairnSelect></CairnField>}
       </div>
     </BetaDialog>}

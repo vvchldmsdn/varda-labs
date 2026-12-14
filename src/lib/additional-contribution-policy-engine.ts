@@ -1,3 +1,5 @@
+import { minimumExecutionKrw } from "./minimum-execution.ts";
+export { minimumExecutionKrw };
 import { parseSaleExclusionKeys } from './additional-contribution-sale-exclusions.ts';
 import { Decimal } from './money.ts';
 import { unavailableContributionModifiers, contributionModifierOrder, resolveContributionMultipliers, roundedContributionPenalty, type ContributionEvidence, type ContributionFxExposure, type ContributionModifiers } from './additional-contribution-modifiers.ts';
@@ -656,17 +658,7 @@ function validMoney(value: number) {
   return Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER;
 }
 
-export function minimumExecutionKrw(availableKrw: number, ratioPct: number) {
-  // Compute decimal percentages exactly before rounding to an executable won.
-  const [mantissa, exponent = "0"] = ratioPct.toString().split("e");
-  const [whole, fractional = ""] = mantissa.split(".");
-  const scale = Number(exponent) - fractional.length;
-  const power = BigInt(`1${"0".repeat(Math.abs(scale))}`);
-  const numerator = BigInt(`${whole}${fractional}`) * (scale > 0 ? power : BigInt(1));
-  const denominator = BigInt(100) * (scale < 0 ? power : BigInt(1));
-  const amount = BigInt(availableKrw) * numerator;
-  return Number((amount + denominator - BigInt(1)) / denominator);
-}
+
 
 function normalize(value: string | null) {
   return value?.trim().toLowerCase() || null;

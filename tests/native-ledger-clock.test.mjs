@@ -127,6 +127,29 @@ for (const pendingResult of ['committed','cancelled']) it('compact reload after 
   assert.equal(h.findTime(),undefined);
 });
 
+it('trade review starts at its heading when the keyboard hands scrolling back to the form',async t=>{
+  const entrySheet={current:{acceptsSubmission:()=>true}};
+  const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',entrySheet});
+  const frames=[];
+  globalValue(t,'requestAnimationFrame',fn=>frames.push(fn));
+  const scroller=scrollTop=>({scrollTop,scrollTo({top}){this.scrollTop=top;}});
+  const body=scroller(173);
+  let focused=false;
+  const heading={focus(){focused=true;}};
+  const form={
+    closest:()=>dialog,
+    querySelector:selector=>selector==='[data-trade-scroll]' ? body : heading,
+  };
+  const dialog={...scroller(410),matches:selector=>selector==='dialog',querySelector:form.querySelector};
+  h.render().find(element=>element.type==='form').props.ref.current=form;
+  await h.submit();
+  for(const frame of frames)frame();
+  assert.equal(h.sent.length,0);
+  assert.equal(focused,true);
+  assert.equal(dialog.scrollTop,0);
+  assert.equal(body.scrollTop,0);
+});
+
 it('mobile trade entry reviews the exact amount before invoking the existing writer, and never sends while closing',async t=>{
   let open=true;
   const entrySheet={current:{acceptsSubmission:()=>open}};
@@ -554,9 +577,23 @@ for (const costs of [false,true]) it('reviews execution, costs and memo before c
     ...(costs ? {fee:'0.2',tax:'0'} : {})})) input().edit(key,value);
   await h.submit();
   assert.equal(h.sent.length,0);
-  const summary=h.render().find(e=>e.type==='section' && e.props['aria-live']==='polite' && text(e).includes('Fees and taxes'));
+  const summary=h.render().find(e=>e.type==='section' && e.props['aria-live']==='polite' && text(e).includes('Review trade'));
   assert.ok(summary);
   const rows=elements(summary).filter(e=>e.type==='div').map(text);
+  const optional=elements(summary).find(e=>e.type==='details' && text(e).includes('Unreported details'));
+  assert.ok(optional);
+  assert.ok(!optional.props.open);
+  assert.match(text(optional),/Exchange rateUnconfirmed/);
+  assert.match(text(optional),/Execution timeDate only/);
+  assert.match(text(optional),/Broker payment amountUnconfirmed/);
+  assert.doesNotMatch(text(optional),/Broker note|KRW order amount|Executed quantity|Execution price/);
+  if (costs) {
+    assert.match(text(summary),/Fees and taxesFee0.2 USDTax0 USD/);
+    assert.doesNotMatch(text(optional),/Fee|Tax/);
+  } else {
+    assert.doesNotMatch(text(summary),/Fees and taxes/);
+    assert.match(text(optional),/FeeUnconfirmedTaxUnconfirmed/);
+  }
   assert.ok(rows.includes('KRW order amount182,000 KRW'));
   assert.ok(rows.includes('Executed quantity2.031004 shares'));
   assert.ok(rows.includes('MemoBroker note'));

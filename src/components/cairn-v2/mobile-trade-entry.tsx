@@ -30,7 +30,7 @@ export function MobileTradeEntry({origin, context, hint, writable, scopes, onClo
   const requested = hint?.accountId ?? scopedId ?? picked;
   const selected = accounts.find(scope => scope.key === "account:" + requested && (!scopedId || requested === scopedId));
   const selection = { accountId: requested, assetId: hint?.assetId, action: hint?.action === "sell" ? "sell" : "buy" };
-  return <TradeEditSheet ref={sheet} active locked={busy} title={t("매수/매도 기록","Trade entry")} origin={origin} onCancel={onClosed}>
+  return <TradeEditSheet ref={sheet} active transient locked={busy} title={t("매수/매도 기록","Trade entry")} origin={origin} onCancel={onClosed}>
     <div className={css.entry}>
       <header>
         <div>{selected && <p>{selected.label}</p>}<h2 data-edit-title tabIndex={-1}>{t("매수·매도 기록","Trade entry")}</h2></div>

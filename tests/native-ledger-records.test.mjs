@@ -164,3 +164,66 @@ it('completes the records anchor after account data mounts without scrolling ord
   view.NativeLedgerRecords({accountId:account,sessionKey:sid});effects[0]();assert.deepEqual(scrolls,[{block:'start'}]);
   globalThis.window.location.hash='';effects[0]();assert.equal(scrolls.length,1);
 });
+
+it('keeps dates, count and results together on invalid criteria while side filters apply immediately',async t=>{
+  const values=[],urls=[];
+  let cursor=0,read;
+  const [view]=await importUiWithPorts(['src/components/native-ledger-records.tsx'],{react:{
+    useState(initial){const i=cursor++;if(!(i in values))values[i]=initial;return[values[i],next=>{values[i]=typeof next==='function'?next(values[i]):next;}];},
+    useEffect(callback){read=callback;},
+  }});
+  const props={accountId:account,sessionKey:sid,locale:'en',journal:true};
+  const render=()=>{cursor=0;return view.NativeLedgerRecords(props);};
+  const elements=node=>Array.isArray(node)?node.flatMap(elements):node?.props?[node,...elements(node.props.children)]:[];
+  const controls=()=>{
+    const filters=elements(render()).find(item=>item.props.filters);
+    return elements(filters.type(filters.props));
+  };
+  const change=(name,value)=>controls().find(item=>item.props.name===name).props.onChange({currentTarget:{value}});
+  const previous=globalThis.HTMLInputElement;
+  let focus='';
+  globalThis.HTMLInputElement=class {
+    constructor(name){this.name=name;this.validity={badInput:false};}
+    focus(){focus=this.name;}
+  };
+  t.after(()=>{if(previous)globalThis.HTMLInputElement=previous;else delete globalThis.HTMLInputElement;});
+  const submit=()=>controls().find(item=>item.type==='form').props.onSubmit({
+    preventDefault(){},currentTarget:{elements:{namedItem:name=>new HTMLInputElement(name)}},
+  });
+  t.mock.method(globalThis,'fetch',async url=>{
+    urls.push(url);
+    const page=ready();
+    page.records.push({...page.records[0],id:'66666666-6666-4666-8666-666666666666',type:'sell',memo:'Sale note'});
+    return Response.json({...page,sessionKey:sid});
+  });
+  const html=()=>renderToStaticMarkup(render());
+  const refresh=async()=>{render();const cleanup=read();await new Promise(r=>setImmediate(r));cleanup();};
+  await refresh();
+  change('from','2026-10-01');change('to','2026-10-31');change('q','VOO');
+  assert.match(html(),/Changed filters have not been applied/);
+  assert.match(html(),/2 shown/);
+  submit();await refresh();
+  assert.match(urls[1],/from=2026-10-01&to=2026-10-31&q=VOO/);
+  assert.match(html(),/Applied · VOO · 2026-10-01 ~ 2026-10-31/);
+  change('to','2026-09-20');change('q','UNAPPLIED');submit();
+  assert.equal(focus,'to');
+  assert.match(html(),/End date must be on or after/);
+  assert.match(html(),/Changed filters have not been applied/);
+  assert.match(html(),/Applied · VOO · 2026-10-01 ~ 2026-10-31/);
+  assert.match(html(),/2 shown/);
+  assert.match(html(),/Retain exact execution/);
+  controls().find(item=>item.type==='button'&&item.props.children==='Sell').props.onClick();
+  assert.match(html(),/1 shown/);
+  assert.match(html(),/Sale note/);
+  assert.doesNotMatch(html(),/Retain exact execution/);
+  assert.match(html(),/End date must be on or after/);
+  change('to','2026-11-01');change('q','VOO');submit();await refresh();
+  assert.match(html(),/Applied · VOO · 2026-10-01 ~ 2026-11-01 · Sell/);
+  assert.match(html(),/1 shown/);
+  assert.doesNotMatch(html(),/End date must be on or after|Changed filters have not been applied/);
+  controls().find(item=>item.type==='form').props.onReset();
+  await refresh();
+  assert.equal(urls.at(-1),urls[0]);
+  assert.match(html(),/2 shown/);
+  assert.doesNotMatch(html(),/Applied · VOO/);
+});

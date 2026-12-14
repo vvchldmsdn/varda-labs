@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, useLayoutEffect } from "react";
 
 function booleanPreference(key: string, enabled: string, disabled: string, media?: string) {
   let fallback: boolean | null = null;
@@ -41,6 +41,25 @@ const serverDefault = () => false;
 export function useReducedEffects() {
   const reduced = useSyncExternalStore(motion.subscribe, motion.read, serverDefault);
   return [reduced, motion.set] as const;
+}
+
+// Keep browser chrome in sync even when switching routes entirely on the client.
+export function useBetaChrome() {
+  useLayoutEffect(() => {
+    const marker = document.getElementById("cairn-theme-init");
+    const meta = document.querySelector<HTMLMetaElement>("#cairn-theme-color") ?? document.createElement("meta");
+    meta.name = "theme-color";
+    meta.id = "cairn-theme-color";
+    const sync = () => {
+      const dark = theme.read();
+      if (marker) marker.dataset.dark = String(dark);
+      meta.content = dark ? "#191f28" : "#e9f1f9";
+    };
+    sync();
+    if (!meta.isConnected) document.head.appendChild(meta);
+    const unsubscribe = theme.subscribe(sync);
+    return () => { unsubscribe(); meta.remove(); };
+  }, []);
 }
 
 export function useHomeTheme() {

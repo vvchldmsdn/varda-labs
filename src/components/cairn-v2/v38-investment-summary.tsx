@@ -1,6 +1,6 @@
 "use client";
 
-import type { Ref } from "react";
+import type { CSSProperties, Ref } from "react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { ReadyContribution } from "@/lib/cairn-v2/planning-contract";
 import type { ContributionOrderBasis } from "@/lib/cairn-v2/contribution-order-plan";
@@ -18,9 +18,10 @@ export function MobileInvestmentSummary({result, basis, formatWon, headingRef}: 
   const provisional = plan.plannedPrincipalKrw === null;
   const partial = plan.rows.some(({row, plannedPrincipalKrw}) => row.allocationKrw > 0 && plannedPrincipalKrw === null);
   const minimum = result.calculationParameters?.minimumExecutionRatioPct ?? result.effectiveMinimumRatioPct;
+  const total = Math.round(plan.plannedPrincipalKrw ?? result.totalAllocatedKrw).toLocaleString("ko-KR");
   return <div className={s.result}>
     <h3 ref={headingRef} tabIndex={-1}>{provisional ? t("목표 매수 배분", "Target purchases") : partial ? t("확인된 매수 원금", "Confirmed purchase subtotal") : t("이번 매수 배분", "Planned purchases")}</h3>
-    <strong className={s.total}>{Math.round(plan.plannedPrincipalKrw ?? result.totalAllocatedKrw).toLocaleString()}<small>{t("원","KRW")}</small></strong>
+    <strong className={s.total} style={{"--digits":total.length} as CSSProperties}>{total}<small>{t("원","KRW")}</small></strong>
     <p className={s.basis}><span>{t("추가", "Budget")} {formatWon(result.cashAmountKrw)}</span>{Number.isFinite(minimum) && <span>{t("최소 매수", "Minimum buy")} {minimum}%</span>}</p>
     <dl className={s.funding}><div><dt>{t("지금 매수", "Buy now")}</dt><dd>{money(now)}</dd></div><div><dt>{t("결제 후 매수", "After settlement")}</dt><dd>{money(later)}</dd></div></dl>
     <div className={s.line} aria-hidden>{!!now && <i style={{flex:now}}/>}{!!later && <b style={{flex:later}}/>}</div>

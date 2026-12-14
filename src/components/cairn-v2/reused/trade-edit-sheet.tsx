@@ -1,9 +1,31 @@
 "use client";
-import { useEffect, useImperativeHandle, useRef, type ReactNode, type Ref } from "react";
+import { useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import { acquireBodyScrollLock } from "@/lib/body-scroll-lock";
+import { useTransientBack } from "../use-transient-back";
 import styles from "./native-ledger-view.module.css";
 
 export type TradeEditSheetHandle = { cancel: () => void; acceptsSubmission: () => boolean };
+
+// The form can mount after showModal. A long account name, a validation error
+// or larger type can take up the remaining space even on a tall viewport.
+export function observeTradeBody(body: HTMLDivElement | null) {
+  const dialog = body?.closest("dialog");
+  if (!body || !dialog || typeof ResizeObserver === "undefined") return;
+  let frame = 0;
+  const observer = new ResizeObserver(() => {
+    cancelAnimationFrame(frame);
+    if (!dialog.open || dialog.hasAttribute("data-scroll-whole") || body.clientHeight >= 104) return;
+    frame = requestAnimationFrame(() => {
+      if (!dialog.open || body.clientHeight >= 104) return;
+      dialog.setAttribute("data-scroll-whole", "");
+      const input = document.activeElement;
+      if (input instanceof HTMLElement && body.contains(input)) input.scrollIntoView({ block:"nearest", behavior:"instant" });
+    });
+  });
+  observer.observe(body);
+  return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+}
+
 function canAnimate(dialog: HTMLDialogElement) {
   return typeof dialog.animate === "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
     && !dialog.closest('[data-reduced="true"], [data-motion="reduced"]');
@@ -17,43 +39,96 @@ function originFrame(dialog: HTMLDialogElement, trigger: HTMLElement | null, ope
   return `translate(${x}px,${y}px) scale(${scale})`;
 }
 
-export function TradeEditSheet({ active, title, children, onCancel, locked, origin, ref }: {
+export function TradeEditSheet({ active, title, children, onCancel, locked, origin, returnScrollY, transient, ref }: {
   active: boolean; title: string; children: ReactNode; onCancel: () => void; locked: boolean; origin: HTMLElement | null; ref?: Ref<TradeEditSheetHandle>;
+  returnScrollY?: number; transient?: boolean;
 }) {
   const panel = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const motion = useRef<Animation | null>(null);
+  const finishClose = useEffectEvent(() => onCancel());
   function cancel() {
     const dialog = panel.current;
-    if (locked || !dialog?.open || dialog.inert) return;
+    if (locked) return false;
+    if (!dialog?.open || dialog.inert) return;
     dialog.inert = true;
     motion.current?.cancel();
+    motion.current = null;
     if (!canAnimate(dialog)) { onCancel(); return; }
     const animation = dialog.animate([
       {transform:"none",opacity:1},
       {transform:originFrame(dialog,trigger.current,false),opacity:0}
-    ],{duration:320,easing:"cubic-bezier(.38,0,.32,1)",fill:"both"});
+    ],{duration:300,easing:"cubic-bezier(.38,0,.32,1)",fill:"both"});
     motion.current = animation;
     // Cleanup cancels this animation if another account or screen replaces the sheet.
-    void animation.finished.then(() => { if (dialog.isConnected && dialog.open && motion.current === animation) onCancel(); }, () => {});
+    void animation.finished.then(() => {
+      if (!dialog.isConnected || !dialog.open || motion.current !== animation) return;
+      motion.current = null;
+      onCancel();
+    }, () => {});
   }
+  useTransientBack(active && !!transient, cancel);
   useImperativeHandle(ref, () => ({
     cancel, acceptsSubmission:() => !!panel.current?.open && !panel.current.inert
   }));
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = panel.current;
     if (!active || !dialog) return;
     const source = origin ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    const scrollY = returnScrollY ?? window.scrollY;
+    const path = location.pathname;
     trigger.current = source;
     const viewport = window.visualViewport;
-    function syncViewport() {
-      dialog?.style.setProperty("--visible-height", (viewport?.height ?? innerHeight) + "px");
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let frame = 0;
+    const stopMotion = () => {
+      if (!motion.current) return;
+      motion.current.cancel();
+      motion.current = null;
+      if (dialog.inert && dialog.open) finishClose();
+    };
+    function syncTop() {
       dialog?.style.setProperty("--visible-top", (viewport?.offsetTop ?? 0) + "px");
+    }
+    function syncViewport() {
+      const height = viewport?.height || innerHeight;
+      dialog?.style.setProperty("--visible-height", height + "px");
+      syncTop();
+      // A landscape keyboard can leave less room than both fixed bars.
+      // In that case scroll the entire dialog, including its submit buttons.
+      dialog?.toggleAttribute("data-scroll-whole", height <= 340);
+    }
+    function resize() {
+      if (!dialog?.open) return;
+      stopMotion();
+      const atReviewStart = dialog.hasAttribute("data-scroll-whole") && dialog.scrollTop <= 1 &&
+        dialog.querySelector("[data-entry-review]:focus, [data-review-heading]:focus");
+      syncViewport();
+      // A whole-sheet review at the top must still start at its heading
+      // when the input area's scroll container becomes active again.
+      if (atReviewStart && !dialog.hasAttribute("data-scroll-whole")) {
+        dialog.querySelector<HTMLElement>("[data-trade-scroll]")?.scrollTo({top:0, behavior:"instant"});
+      }
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const input = document.activeElement;
+        if (!dialog.open || dialog.inert || !(input instanceof HTMLElement) || !dialog.contains(input)
+          || !input.matches("input,select,textarea")) return;
+        const owner = dialog.hasAttribute("data-scroll-whole") ? dialog : input.closest<HTMLElement>("[data-trade-scroll]");
+        if (!owner) return;
+        const bounds = owner.getBoundingClientRect(), rect = input.getBoundingClientRect();
+        if (rect.bottom > bounds.bottom - 10) owner.scrollTop += rect.bottom - bounds.bottom + 10;
+        else if (rect.top < bounds.top + 10) owner.scrollTop += rect.top - bounds.top - 10;
+      });
     }
     syncViewport();
     const unlock = acquireBodyScrollLock(document.body);
-    viewport?.addEventListener("resize", syncViewport);
-    viewport?.addEventListener("scroll", syncViewport);
+    const unlockRoot = acquireBodyScrollLock(document.documentElement);
+    window.addEventListener("resize", resize);
+    document.addEventListener("visibilitychange", stopMotion);
+    reduced.addEventListener("change", stopMotion);
+    viewport?.addEventListener("resize", resize);
+    viewport?.addEventListener("scroll", syncTop);
     dialog.showModal();
     dialog.querySelector<HTMLElement>("[data-edit-title]")?.focus({preventScroll:true});
     dialog.querySelector<HTMLElement>("[data-trade-scroll]")?.scrollTo({ top: 0, behavior: "instant" });
@@ -61,15 +136,23 @@ export function TradeEditSheet({ active, title, children, onCancel, locked, orig
       {transform:originFrame(dialog,source,true), opacity:.25},
       {transform:"translateY(-5px) scale(1.012)",opacity:1,offset:.76},
       {transform:"none",opacity:1}
-    ],{duration:530,easing:"cubic-bezier(.2,.75,.25,1)"});
+    ],{duration:480,easing:"cubic-bezier(.2,.75,.25,1)"});
     return () => {
+      cancelAnimationFrame(frame);
       motion.current?.cancel(); motion.current = null;
-      viewport?.removeEventListener("resize", syncViewport);
-      viewport?.removeEventListener("scroll", syncViewport);
-      dialog.close(); dialog.inert = false; unlock();
-      queueMicrotask(() => { if (source?.isConnected && !dialog.open) source.focus({preventScroll:true}); });
+      window.removeEventListener("resize", resize);
+      document.removeEventListener("visibilitychange", stopMotion);
+      reduced.removeEventListener("change", stopMotion);
+      viewport?.removeEventListener("resize", resize);
+      viewport?.removeEventListener("scroll", syncTop);
+      dialog.close(); dialog.inert = false; unlock(); unlockRoot();
+      queueMicrotask(() => {
+        if (!source?.isConnected || dialog.open || location.pathname !== path || document.querySelector("dialog[open]")) return;
+        window.scrollTo({ top:scrollY, behavior:"instant" });
+        source.focus({preventScroll:true});
+      });
     };
-  }, [active,origin]);
+  }, [active,origin,returnScrollY]);
   if (!active) return <>{children}</>;
   return <dialog aria-label={title} className={styles.editSheet} ref={panel} onCancel={event => { event.preventDefault(); event.stopPropagation(); cancel(); }} onClick={event => {
     if (event.target !== event.currentTarget) return;

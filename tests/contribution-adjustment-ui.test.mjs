@@ -14,6 +14,35 @@ const holdingSummaries = html => Object.fromEntries(Array.from(
 const headline = html => visibleText(html.match(/<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>/)[1]);
 
 describe("contribution assumption display", () => {
+  it("reopens the mobile draft at full won precision and distinguishes missing preview data from a pending read", async () => {
+    const shared = {text:"9999999.9999", won:"99999999999"};
+    const [{ContributionDetail},{requestKey}] = await importUiWithPorts([
+      "src/components/cairn-v2/planning-details.tsx", "src/lib/cairn-v2/read-contract.ts",
+    ], {
+      "@/components/cairn-v2/v16-investment-draft": {useV16InvestmentDraft: () => shared},
+      "@/components/cairn-v2/use-beta-context": {useBetaContext: context => [context, () => {}]},
+      "@/components/cairn-v2/beta-provider": {useBetaExistingCrudAvailable: () => false},
+      "@/components/cairn-v2/contribution-order-options": {ContributionOrderOptions: () => null},
+      "@/components/cairn-v2/home-contribution": {ContributionHome: () => null},
+      "@/components/recovery/recovery-return": {RecoveryJourneyLink: () => null},
+      "@/components/recovery/recovery-notice": {RecoveryNotice: () => null},
+    });
+    const context = {scope:"all",currency:"KRW",fixture:"standard"};
+    shared.terms = {key:requestKey(context),floor:"37.25",keys:[]};
+    const render = (initialSettings, scope = "all", mode = undefined) =>
+      renderToStaticMarkup(createElement(ContributionDetail, {
+        context:{...context,scope,mode}, view:{}, v16:true, mobileSheet:{footer:null},
+        initialSettings, investmentAmount:initialSettings ? undefined : shared.won,
+      }));
+    const editor = render(true);
+    assert.match(editor, /value="9999999.9999"/);
+    assert.match(visibleText(editor), /99,999,999,999원/);
+    assert.match(editor, /value="37.25"/);
+    assert.doesNotMatch(render(true, "fixture-account-a"), /value="37.25"/);
+    assert.match(visibleText(render(false)), /예시 화면에는 배분 계산 자료가 없어요.*금액·조건 변경/);
+    assert.doesNotMatch(visibleText(render(false)), /계산 중/);
+    assert.match(visibleText(render(false, "all", "domain")), /99,999,999,999원 배분을 계산 중/);
+  });
   it("keeps the V19 submitted amount in the result view through routing, read and missing data", async () => {
     const [{ContributionDetail}] = await importUiWithPorts(["src/components/cairn-v2/planning-details.tsx"], {
       "@/components/cairn-v2/v16-investment-draft": {useV16InvestmentDraft: () => ({text:"12",won:"120000"})},

@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import { Button } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { useBetaPreferences } from "./beta-provider";
+import { useTransientBack } from "./use-transient-back";
 import styles from "./research-sheet.module.css";
 
 export function ResearchSheet({ title, trigger, onClosed, children, completed, cancel }: {
@@ -13,6 +14,7 @@ export function ResearchSheet({ title, trigger, onClosed, children, completed, c
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const requestClose = useRef<(discard?: boolean) => void>(() => {});
+  useTransientBack(true, () => requestClose.current(true));
   const finish = useRef(onClosed);
   const discard = useRef(cancel);
   // A background refresh on focus also has a new receipt. Only dismiss a submitted sheet.
@@ -85,6 +87,8 @@ export function ResearchSheet({ title, trigger, onClosed, children, completed, c
         { duration:dock ? 320 : 360, easing:"cubic-bezier(.4,0,.22,1)", fill:"forwards" });
       animation.onfinish = complete;
     };
+    const dismiss = () => requestClose.current();
+    sheet.addEventListener("researchdismiss",dismiss);
     const hide = () => { if(document.hidden) resetAnimation(); };
     const nativeClose = () => { if(!sheet.open) complete(); };
     const controller = new AbortController();
@@ -95,6 +99,7 @@ export function ResearchSheet({ title, trigger, onClosed, children, completed, c
     window.addEventListener("pagehide",complete,opts);
     sheet.addEventListener("close",nativeClose,opts);
     return () => {
+      sheet.removeEventListener("researchdismiss",dismiss);
       controller.abort();
       done=true;
       animation?.cancel();

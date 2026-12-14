@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useId, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { Button, ChoiceGroup, Field, Input, Status } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { useMeasuredPlot } from "@/components/use-measured-plot";
@@ -192,7 +192,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
           <span hidden={mobileHome && !!date && !partialLabel}>{!mobileHome || !date ? date?.replaceAll("-", ".") ?? t("조회 가능한 날짜 없음", "No recorded date") : null}
             {partialLabel && <b className={styles.partialReading}> · {partialLabel}</b>}</span>
           <div className={styles.amounts}>
-            {series.value && <strong>{valueText}{valueText !== "—" && <small>{unit}</small>}</strong>}
+            {series.value && <strong style={mobileHome ? {"--digits":valueText.length} as CSSProperties : undefined}>{valueText}{valueText !== "—" && <small>{unit}</small>}</strong>}
             {series.return && <strong data-return-reading>{returnText}</strong>}
           </div>
         </div>

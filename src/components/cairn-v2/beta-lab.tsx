@@ -15,18 +15,23 @@ import {useLayoutEffect,useRef,useState,useTransition,type ReactNode} from 'reac
 import {useRouter,useSearchParams} from 'next/navigation';
 import {BetaShell} from './beta-shell';
 import {MobileResearchTabs} from './mobile-research-tabs';
+import {useV38Mobile} from "./use-v38-mobile";
 import {ResearchDisclosure,ResearchDock,ResearchPending} from './research-disclosure';
-import {useBetaReadFreshness,useBetaExistingCrudAvailable} from './beta-provider';
+import {useBetaReadFreshness,useBetaExistingCrudAvailable,useBetaPreferences} from './beta-provider';
 import {LabComparisonResult} from './lab-comparison-result';
 import {ObservedHistoryChart} from './reused/lab-observed-chart';
 import {blankDomainView} from '@/lib/cairn-v2/read-contract';
 import {blankLab,labContext,labHref,labKey,labNumber,labParams,labVisible,type LabParams,type LabRead,type LabModel} from '@/lib/cairn-v2/lab-contract';
 import {labPeriodReason,labBlockerLabel,labFundingLabel} from './lab-presentation';
+import { ownsTransientEntry } from "./use-transient-back";
 import styles from './lab.module.css';
 import research from './mobile-research.module.css';
 export function BetaLab({read}:{read:LabRead}){
  const crudAvailable=useBetaExistingCrudAvailable();
  const {t}=useI18n();
+ const [showAllTrades,setShowAllTrades]=useState<string|null>(null);
+ const mobile=useV38Mobile();
+ const {positions}=useBetaPreferences();
  const [selection,setSelection]=useState<{rows:LabModel["comparison"]["rows"];at:number}|null>(null);
  const router=useRouter(),search=useSearchParams(),freshness=useBetaReadFreshness(),p=labParams(new URLSearchParams(search.toString())),context=labContext(p),key=labKey(p);
  const [pending,startTransition]=useTransition();
@@ -40,14 +45,21 @@ export function BetaLab({read}:{read:LabRead}){
  const model=visible.model,c=model?.comparison,ready=!!model&&['full','current_writer','selected'].includes(model.period.status)&&c?.status==='ready';
  const nav=(next:LabParams)=>startTransition(()=>{
   if (labKey(next)===key && !search.has('_labDraft')) router.refresh();
-  else router.push(labHref(context,next,freshness?.store.pendingEpoch()),{scroll:false});
+  else {
+   const href=labHref(context,next,freshness?.store.pendingEpoch());
+   if (ownsTransientEntry()) router.replace(href,{scroll:false});
+   else router.push(href,{scroll:false});
+  }
  });
  const shell=blankDomainView(visible.state==='unauthorized'?'unauthorized':visible.state==='loading'?'loading':'ready',visible.message);shell.domain!.scopes=visible.scopes;
  const latest = ready ? c?.rows.at(-1) : undefined;
  const first = ready ? c?.rows[0] : undefined;
  const periodLabel = first && latest ? first.serviceDate.replaceAll("-", ".") + " — " +
    latest.serviceDate.slice(first.serviceDate.slice(0,4)===latest.serviceDate.slice(0,4) ? 5 : 0).replaceAll("-", ".") : undefined;
- const index = ready && c ? (selection && selection.rows===c.rows ? Math.min(selection.at,c.rows.length-1) : c.rows.length-1) : -1;
+ const viewKey=JSON.stringify([read.displayBinding,context.scope,context.currency,initial.baseStart,initial.baseEnd]);
+ const savedDate=positions?.past?.key===viewKey ? positions.past.date : null;
+ const restored=savedDate ? c?.rows.findIndex(row=>row.serviceDate===savedDate) ?? -1 : -1;
+ const index = ready && c ? (selection && selection.rows===c.rows ? Math.min(selection.at,c.rows.length-1) : restored>=0 ? restored : c.rows.length-1) : -1;
  const current = c?.rows[index];
  const money=(krw:number,signed=false)=>krw.toLocaleString("ko-KR",{maximumFractionDigits:6,signDisplay:signed?"exceptZero":"auto"})+t("원"," KRW");
  const compactMoney=(krw:number,signed=false)=>Math.abs(krw)<10000 ? money(krw,signed) :
@@ -64,6 +76,11 @@ export function BetaLab({read}:{read:LabRead}){
   <CairnForm className={styles.conditions} onSubmit={e=>{
     e.preventDefault();
     const reset = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value")==="reset";
+    if (ready && (reset ? !initial.start && !initial.end : !dirty)) {
+      if (dirty) setDraft(initial);
+      e.currentTarget.closest("dialog")?.dispatchEvent(new Event("researchdismiss"));
+      return;
+    }
     nav(reset ? {...p,start:undefined,end:undefined,run:undefined} :
       {...p,start:values.start||undefined,end:values.end||undefined,run:'1'});
    }}>
@@ -72,6 +89,7 @@ export function BetaLab({read}:{read:LabRead}){
    <CairnButton variant="primary" className={styles.primary} type="submit" disabled={pending}>{pending?'비교 확인 중…':'과거 비교 실행'}</CairnButton>
    <CairnButton variant="secondary" type="submit" formNoValidate value="reset" disabled={pending}>기본 기간 선택</CairnButton>
   </CairnForm>
+  {values.start && values.end && values.start>values.end && <p role="alert">{t("종료일이 시작일보다 빨라요.","End date precedes start date.")}</p>}
   {dirty && <>
     <p role="status">{t("새 기간을 적용하려면 과거 비교를 실행해 주세요.","Run the comparison to apply these dates.")}</p>
     <CairnButton type="button" variant="bare" data-close-research="" disabled={pending}
@@ -93,7 +111,7 @@ export function BetaLab({read}:{read:LabRead}){
   {crudAvailable&&!dirty&&visible.state!=='loading'&&visible.state!=='idle'&&!ready&&!model?.tradeEvidence?.blocked.length&&<RecoveryNotice source="current" beta scope={context.scope} reasons={c?.blockers} kind={!model?'retry':undefined} draft={{start:values.start,end:values.end}} />}
   {crudAvailable && !dirty && !ready && visible === read && !['loading','unauthorized','invalid','idle'].includes(visible.state) && <HoldingAnalysisRecovery key={`${context.scope}:${read.readReceipt}:${read.readEpoch}`} scope={context.scope} />}
   {model&&<>
-   {ready&&c?.rows.length?<LabComparisonResult key={key} rows={c.rows} selectedIndex={index} onSelect={at=>{if(at!==index)setSelection({rows:c.rows,at});}} />:model.observedHistory.segments.length>0?<div className={`${styles.chart} ${styles.observedChart}`} tabIndex={0} role="region" aria-label="분절된 저장 관측 이력"><ObservedHistoryChart segments={model.observedHistory.segments}/></div>:<p className={styles.empty}>전략 비교에 사용할 평가 기록이 부족해요.</p>}
+   {ready&&c?.rows.length?<LabComparisonResult key={key} rows={c.rows} selectedIndex={index} onSelect={at=>{if(at!==index && c.rows[at]){positions?.savePast({key:viewKey,date:c.rows[at].serviceDate});setSelection({rows:c.rows,at});}}} />:model.observedHistory.segments.length>0?<div className={`${styles.chart} ${styles.observedChart}`} tabIndex={0} role="region" aria-label="분절된 저장 관측 이력"><ObservedHistoryChart segments={model.observedHistory.segments}/></div>:<p className={styles.empty}>전략 비교에 사용할 평가 기록이 부족해요.</p>}
 
    <ResearchDisclosure enabled={ready} title={t("차이와 매매 일정","Difference and trades")} caption={current ? compactMoney(-current.differenceKrw,true) : undefined}>
    {dirty && ready && <p role="status">이전 기간의 결과 · {periodLabel}</p>}
@@ -108,13 +126,16 @@ export function BetaLab({read}:{read:LabRead}){
      <p><span>{t("포트 − KODEX 200","Portfolio − KODEX 200")}</span><strong>{money(-current.differenceKrw,true)}</strong></p>
      <small>{periodLabel} · {c?.rows.length}{t("개 관측 기록"," observations")}</small>
    </div>}
-   {ready && c && <LabDetails className={styles.evidence} summary={t("KODEX 200 가상 매매 일정","KODEX 200 simulated trade schedule")}>{()=> <>
+   {ready && c && <LabDetails expanded={!!mobile} className={styles.evidence} summary={t("KODEX 200 가상 매매 일정","KODEX 200 simulated trade schedule")}>{()=> <>
      <p>{t("시작 평가액에 포함된 거래는 다시 반영하지 않아요. 매매일과 가상 경로 반영일이 다를 수 있어요.","Trades in the opening valuation are counted once. Trade and scenario dates may differ.")}</p>
-     {c.schedule ? c.schedule.length ? <div className={styles.tableScroll} tabIndex={0} role="region" aria-label={t("가상 매매 일정","Simulated trade schedule")}>
+     {c.schedule ? c.schedule.length ? <div className={`${styles.tableScroll} ${styles.schedule}`} tabIndex={0} role="region" aria-label={t("가상 매매 일정","Simulated trade schedule")}>
        <table><thead><tr><th>{t("매매일","Trade date")}</th><th>{t("구분","Side")}</th><th>{t("거래금액","Amount")} KRW</th><th>{t("가격 관측일","Price date")}</th><th>{t("가상 반영일","Scenario date")}</th></tr></thead>
-         <tbody>{c.schedule.map((flow,i)=><tr key={i}><td>{flow.eventDate}</td><td>{flow.direction==="inflow" ? t("매수","Buy") : t("매도","Sell")}</td>
-         <td>{flow.amountKrw.toLocaleString("ko-KR",{maximumFractionDigits:6})}</td><td>{flow.executionPriceDate}</td><td>{flow.executionServiceDate}</td></tr>)}</tbody>
-       </table></div> : <p>{t("이 기간에 반영된 가상 매매가 없습니다.","No simulated trades were applied.")}</p>
+         <tbody>{(showAllTrades===key ? c.schedule : c.schedule.slice(0,3)).map((flow,i)=><tr key={i}><td>{flow.eventDate}</td><td>{flow.direction==="inflow" ? t("매수","Buy") : t("매도","Sell")}</td>
+         <td>{flow.amountKrw.toLocaleString("ko-KR",{maximumFractionDigits:6})}</td><td data-label={t("가격 관측일","Price date")}>{flow.executionPriceDate}</td><td data-label={t("가상 반영일","Scenario date")}>{flow.executionServiceDate}</td></tr>)}</tbody>
+       </table>
+       {c.schedule.length>3 && <CairnButton variant="bare" type="button" aria-expanded={showAllTrades===key} onClick={()=>setShowAllTrades(showAllTrades===key ? null : key)}>
+         {showAllTrades===key ? t("접기","Show less") : t("나머지 "+(c.schedule.length-3)+"건 보기","Show "+(c.schedule.length-3)+" more")}
+       </CairnButton>}</div> : <p>{t("이 기간에 반영된 가상 매매가 없습니다.","No simulated trades were applied.")}</p>
        : <p>{t("개별 가상 매매 일정은 확인할 수 없습니다.","The itemized simulated schedule is unavailable.")}</p>}
      {c.coverage.pendingAtEndRows>0 && <p>{t("기간 말 반영 대기","Pending at period end")} {c.coverage.pendingAtEndRows}</p>}
    </>}</LabDetails>}
@@ -223,17 +244,18 @@ function tradeReasonLabel(reason: NonNullable<LabModel['tradeEvidence']>['blocke
 
 // Keep an opened table mounted so closing and reopening retains row disclosure
 // and scroll state. Always render from the current read, never a saved element.
-function LabDetails({className,summary,children}:{
+function LabDetails({className,summary,children,expanded=false}:{
+ expanded?:boolean;
  className?:string;summary:ReactNode;children:()=>ReactNode;
 }) {
  const details=useRef<HTMLDetailsElement>(null);
- const [visited,setVisited]=useState(false);
+ const [visited,setVisited]=useState(expanded);
  useLayoutEffect(()=>{
    // The native summary can be opened before hydration.
    if(details.current?.open) setVisited(true);
  },[]);
- return <details ref={details} className={className} onToggle={event=>{
-   if(event.currentTarget.open) setVisited(true);
+ return <details ref={details} open={expanded} className={className} onToggle={event=>{
+   setVisited(event.currentTarget.open);
  }}>
    <summary>{summary}</summary>
    {visited && children()}

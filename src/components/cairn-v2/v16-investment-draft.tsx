@@ -3,8 +3,13 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { parseContributionInput, wonFromManwon } from "@/lib/cairn-v2/planning-contract";
 import type { BetaContext } from "@/lib/cairn-v2/navigation";
+import type { ContributionOrderSettings } from "@/lib/cairn-v2/contribution-order-plan";
 
-type Draft = { text: string; won: string | null; setText: (text: string) => void };
+type Terms = {key:string; floor:string; keys:string[]; orders?:ContributionOrderSettings};
+type Draft = {
+  text: string; won: string | null; setText: (text: string) => void;
+  terms: Terms | null; setTerms: (next: Terms | null) => void;
+};
 const AmountContext = createContext<Draft | null>(null);
 
 export function V16InvestmentDraftProvider({
@@ -15,6 +20,7 @@ export function V16InvestmentDraftProvider({
   children: ReactNode;
 }) {
   const [draft, setDraft] = useState<{ base: typeof committed; text: string } | null>(null);
+  const [terms, setTerms] = useState<Terms | null>(null);
   const value = parseContributionInput(committed).amount;
   const text =
     draft && (draft.base === committed || wonFromManwon(draft.text) === committed)
@@ -24,7 +30,7 @@ export function V16InvestmentDraftProvider({
         : String(value / 10000);
   return (
     <AmountContext.Provider
-      value={{ text, won: wonFromManwon(text), setText: (next) => setDraft({ base: committed, text: next }) }}
+      value={{ text, won: wonFromManwon(text), setText: (next) => setDraft({ base: committed, text: next }), terms, setTerms }}
     >
       {children}
     </AmountContext.Provider>

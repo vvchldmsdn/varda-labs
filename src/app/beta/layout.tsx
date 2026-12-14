@@ -9,7 +9,17 @@ import {BetaProvider} from '@/components/cairn-v2/beta-provider';
 export const dynamic='force-dynamic';
 export const metadata:Metadata={title:'Cairn Labs · 개발용 베타',robots:{index:false,follow:false}};
 // Set a CSS marker before the streamed dashboard paints. React owns the switch after hydration.
-const initialTheme = `(()=>{let t;try{t=localStorage.getItem("cairn-theme")}catch{}document.currentScript.dataset.dark=String(t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches))})()`;
+const initialTheme = `(()=>{
+  let t;
+  try{t=localStorage.getItem("cairn-theme")}catch{}
+  const dark=t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);
+  document.currentScript.dataset.dark=String(dark);
+  const meta=document.createElement("meta");
+  meta.name="theme-color";
+  meta.id="cairn-theme-color";
+  meta.content=dark?"#191f28":"#e9f1f9";
+  document.head.appendChild(meta);
+})()`;
 export default function BetaLayout({children}:{children:React.ReactNode}){
  return <><script id="cairn-theme-init" suppressHydrationWarning dangerouslySetInnerHTML={{__html:initialTheme}}/><Suspense fallback={<BetaLoading />}><AuthorizedBetaLayout>{children}</AuthorizedBetaLayout></Suspense></>;
 }

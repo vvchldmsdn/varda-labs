@@ -1,5 +1,6 @@
 "use client";
 
+import { minimumExecutionKrw } from "@/lib/minimum-execution";
 import { instrumentLabel } from "@/lib/instrument-display";
 import { RecoveryNotice } from '@/components/recovery/recovery-notice';
 import { RecoveryJourneyLink } from '@/components/recovery/recovery-return';
@@ -11,7 +12,7 @@ import { ContributionOrderOptions } from "./contribution-order-options";
 import { useContributionOrderPlan } from "./contribution-order-context";
 import { validContributionOrderRule, type ContributionOrderSettings } from "@/lib/cairn-v2/contribution-order-plan";
 import {parseSaleExclusionKeys} from "@/lib/additional-contribution-sale-exclusions";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { PlannedTrades } from "@/components/additional-contribution/planned-trades";
 import { parseContributionInput, parseMinimumBuyPct, wonFromManwon } from "@/lib/cairn-v2/planning-contract";
@@ -49,7 +50,7 @@ export function TargetDetail({view}: {view: BetaView}) {
     {target?.state === "ready" && target.rows.length > 0 && <div className={styles.planningTableViewport}><table className={styles.planningTable}><caption>승인 목표와 비교 가능한 현재 비중</caption><thead><tr><th>종목 · 계좌</th><th>현재</th><th>승인 목표</th><th>편차</th></tr></thead><tbody>{target.rows.map(row => <tr key={row.key}><th>{instrumentLabel(row)}<small>{instrumentLabel(row)} · {row.account} · {row.currency}{row.plannedOnly ? " · 미보유 계획" : ""}</small></th><td>{row.currentWeightPct.toFixed(2)}%</td><td>{row.effectiveTargetPct?.toFixed(2) ?? "—"}%</td><td>{driftNumber(row.driftPct, 2)}%p</td></tr>)}</tbody></table></div>}
   </div>;
 }
-export function ContributionDetail({view, context, onEdit, onCalculate, v16 = false, initialSettings = false, investmentAmount, mobileSheet}: {mobileSheet?: {footer:HTMLElement|null}; view: BetaView; context: BetaContext; v16?: boolean; initialSettings?: boolean; investmentAmount?: string; onEdit?: (dirty: boolean) => void; onCalculate?: (amount: string, keys?: string[], minBuyPct?: string, pnl?: string) => void}) {
+export function ContributionDetail({view, context, onEdit, onCalculate, v16 = false, initialSettings = false, investmentAmount, mobileSheet}: {mobileSheet?: {footer:HTMLElement|null; calculateOnOpen?:boolean}; view: BetaView; context: BetaContext; v16?: boolean; initialSettings?: boolean; investmentAmount?: string; onEdit?: (dirty: boolean) => void; onCalculate?: (amount: string, keys?: string[], minBuyPct?: string, pnl?: string) => void}) {
   const inputId = useId();
   const { locale, t } = useI18n();
   const available = useBetaExistingCrudAvailable();
@@ -62,9 +63,10 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
   const queryKey = requestKey(committedSale.ok
     ? { ...context, excludeSell: committedKeys.length ? committedKeys : undefined }
     : context);
-  const [draft, setDraft] = useState({ key: queryKey, amount: submitted, keys: committedKeys, floor: submittedFloor });
   const homeDraft = useV16InvestmentDraft();
   const shared = v16 ? homeDraft : null;
+  const terms = mobileSheet && shared?.terms?.key === queryKey ? shared.terms : null;
+  const [draft, setDraft] = useState({ key: queryKey, amount: submitted, keys: terms?.keys ?? committedKeys, floor: terms?.floor ?? submittedFloor });
   const [requestedAmount, setRequestedAmount] = useState(investmentAmount);
   const [editorKey, setEditorKey] = useState<string | null>(initialSettings ? queryKey : null);
   const editableAmount = shared ? (shared.won ?? "") : draft.key === queryKey ? draft.amount : submitted;
@@ -73,14 +75,15 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
   const floor = draft.key === queryKey ? draft.floor : submittedFloor;
   const read = view.domain?.planning?.contribution;
   const {settings, setSettings, orderResult} = useContributionOrderPlan(read?.orderBasis);
-  const [orderDraft, setOrderDraft] = useState<{key: string; settings: ContributionOrderSettings} | null>(null);
+  const [orderDraft, setOrderDraft] = useState<{key: string; settings: ContributionOrderSettings} | null>(
+    terms?.orders ? {key:queryKey, settings:terms.orders} : null);
   const orders = orderDraft?.key === queryKey ? orderDraft.settings : settings;
   const ordersChanged = orders !== settings;
   const [orderError, setOrderError] = useState("");
   const changedInputs = amount !== submitted || floor !== submittedFloor || JSON.stringify(excludedSales) !== JSON.stringify(committedKeys);
   const dirty = changedInputs || ordersChanged;
   const input = parseContributionInput(submitted);
-  const awaitingAmount = v16 && requestedAmount !== undefined && requestedAmount !== submitted && editorKey === null;
+  const awaitingAmount = context.mode === "domain" && v16 && requestedAmount !== undefined && requestedAmount !== submitted && editorKey === null;
   const pending = context.currency === "KRW" && (awaitingAmount || (input.state === "ready" &&
     (view.domain?.state === "loading" || (read != null && read.inputKrw !== input.amount))));
   const result = !dirty && !pending && read?.state === "ready" ? orderResult?.strategy ?? read.result : null;
@@ -94,16 +97,23 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
   const calculatedFloor = read?.result?.calculationParameters?.minimumExecutionRatioPct;
   const savedFloor = !submittedFloor ? calculatedFloor : undefined;
   const receiptRef = useRef<HTMLHeadingElement>(null);
+  const issueRef = useRef<HTMLParagraphElement>(null);
+  const scrollBeforeDrill = useRef(0);
   const focusAfterCalculate = useRef<string | null>(null);
   const focusOnFirstResult = useRef(v16 && !initialSettings);
   useEffect(() => {
-    if (asset) panelRef.current?.querySelector<HTMLButtonElement>("[data-v16-back]")?.focus();
+    const scroller = panelRef.current?.closest<HTMLElement>("[data-beta-panel-scroll]");
+    if (asset) {
+      if (scroller) scroller.scrollTop = 0;
+      panelRef.current?.querySelector<HTMLButtonElement>("[data-v16-back]")?.focus({preventScroll:true});
+    }
     else if (focusAsset.current) {
       const trigger = Array.from(panelRef.current?.querySelectorAll<HTMLButtonElement>("[data-holding-key]") ?? [])
         .find(button => button.dataset.holdingKey === focusAsset.current);
       const parent = trigger?.closest("details");
       if (parent) parent.open = true;
-      trigger?.focus();
+      if (scroller) scroller.scrollTop = scrollBeforeDrill.current;
+      trigger?.focus({preventScroll:true});
       focusAsset.current = null;
     }
   }, [asset]);
@@ -119,11 +129,12 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
 
   function edit(nextAmount: string, keys: string[], nextFloor = floor) {
     setDraft({ key: queryKey, amount: nextAmount, keys, floor: nextFloor });
+    if (mobileSheet) shared?.setTerms({key:queryKey,keys,floor:nextFloor,orders:ordersChanged ? orders : undefined});
     onEdit?.(ordersChanged || nextAmount !== submitted || nextFloor !== submittedFloor || JSON.stringify(keys) !== JSON.stringify(committedKeys));
   }
 
-  function calculate(event: FormEvent) {
-    event.preventDefault();
+  function calculate(event?: FormEvent) {
+    event?.preventDefault();
     if (parseContributionInput(amount).state !== "ready") {
       setValidate(true);
       document.getElementById(inputId)?.focus();
@@ -132,7 +143,8 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
     const parsedFloor = parseMinimumBuyPct(floor || undefined);
     if (!parsedFloor.ok) {
       setValidate(true);
-      document.getElementById(inputId + "-floor")?.focus();
+      setEditorKey(queryKey);
+      requestAnimationFrame(() => document.getElementById(inputId + "-floor")?.focus());
       return;
     }
     const invalidOption = read?.orderOptions?.find(option => {
@@ -140,25 +152,39 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
       return rule && !validContributionOrderRule(rule, option.currency, option.unit);
     });
     if (invalidOption) {
+      setEditorKey(queryKey);
       setOrderError(t(`${invalidOption.label}의 주문 단위, 최소 매수액과 수수료를 확인해 주세요.`, `Check order increments, minimum purchase and fees for ${invalidOption.label}.`));
+      requestAnimationFrame(() => issueRef.current?.focus());
       return;
     }
     if (ordersChanged) setSettings(orders);
     if (v16) setRequestedAmount(amount);
 
     setOrderDraft(null);
+    if (mobileSheet && context.mode === "domain") shared?.setTerms(null);
     setOrderError("");
     const minBuyPct = parsedFloor.value?.toString();
     const nextContext = { ...context, pnl: undefined, cashAmountKrw: amount, excludeSell: excludedSales.length ? excludedSales : undefined, minBuyPct };
     const nextKey = requestKey(nextContext);
-    setDraft({ key: nextKey, amount, keys: excludedSales, floor: minBuyPct ?? "" });
+    setDraft({ key: mobileSheet && context.mode !== "domain" ? queryKey : nextKey, amount, keys: excludedSales, floor: minBuyPct ?? "" });
     focusAfterCalculate.current = nextKey;
     setEditorKey(null);
     setValidate(false);
     onEdit?.(false);
+    if (mobileSheet && !changedInputs && read?.state === "ready" && !context.pnl) return;
     if (onCalculate) onCalculate(amount, excludedSales, minBuyPct);
     else setContext(nextContext);
   }
+
+  // The card and the form submit the same draft, including sale exclusions
+  // and order terms. A deep link or a restored result must never auto-submit.
+  const calculateOnce = useEffectEvent(() => calculate());
+  const cardRequest = useRef(mobileSheet?.calculateOnOpen);
+  useLayoutEffect(() => {
+    if (!cardRequest.current) return;
+    cardRequest.current = false;
+    calculateOnce();
+  }, []);
 
   const formatWon = (value: number) => locale === "en" ? `₩${krw(value)}` : `${krw(value)}원`;
   const journey: ContributionJourney = { scope: context.scope, amount, currency: "KRW", beta: true, excludeSell: excludedSales };
@@ -174,9 +200,12 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
     sum + (row.ruleSteps?.find(step => step.rule === "minimum")?.deltaKrw ?? 0), 0) ?? 0;
 
   const minimumPct = floor ? Number(floor) : savedFloor ?? read?.result?.effectiveMinimumRatioPct;
+  const hasMinimum = (submittedFloor !== "" && parseMinimumBuyPct(submittedFloor).ok)
+    || Number.isFinite(calculatedFloor ?? read?.result?.effectiveMinimumRatioPct);
   const setOrderOptions = <ContributionOrderOptions options={read?.orderOptions ?? []} settings={orders} excluded={excludedSales}
     onSettings={next => {
       setOrderDraft({key:queryKey, settings:next});
+      if (mobileSheet) shared?.setTerms({key:queryKey,keys:excludedSales,floor,orders:next});
       setOrderError("");
       onEdit?.(true);
     }}
@@ -186,12 +215,19 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
     requestAnimationFrame(() => document.getElementById(inputId)?.focus());
   }
   const receipt = result && <ContributionRuleReceipt mobileSheet={!!mobileSheet} result={result} basis={read?.orderBasis} showAccount={context.scope === "all"}
-    formatWon={formatWon} drill={v16 ? {asset, select: key => { if (key) focusAsset.current = key; setAsset(key); }} : undefined} />;
+    formatWon={formatWon} drill={v16 ? {asset, select: key => {
+      if (key) {
+        focusAsset.current = key;
+        scrollBeforeDrill.current = panelRef.current?.closest("[data-beta-panel-scroll]")?.scrollTop ?? 0;
+      }
+      setAsset(key);
+    }} : undefined} />;
   if (asset && !showForm && receipt) return <div data-invest-view={mobileSheet ? "result" : undefined} ref={panelRef} className={presentation.surface} data-v16-receipt-body>{receipt}</div>;
   return <div ref={panelRef} className={mobileSheet ? mobile.body : `${styles.planningDetail} ${presentation.surface}`} data-invest-view={mobileSheet ? showForm ? "settings" : "result" : undefined} data-v16-receipt-body={v16 || undefined} data-contribution-state={pending ? "loading" : dirty ? "edited" : read?.state ?? view.domain?.state}>
     {showForm && !pending && <CairnForm id={inputId + "-form"} className={mobileSheet ? mobile.form : presentation.form} noValidate onSubmit={calculate}>
       <CairnField htmlFor={inputId}>{mobileSheet ? t("이번에 더할 금액", "Amount to add") : t("얼마를 더 투자할까요?", "How much will you add?")}</CairnField>
-      <div className={mobileSheet ? mobile.amount : presentation.amountInput}>
+      <div className={mobileSheet ? mobile.amount : presentation.amountInput}
+        style={mobileSheet && shared ? {"--digits":Math.max(1,shared.text.length)} as CSSProperties : undefined}>
         {shared ? <Input presentation="amount" id={inputId} name="cashAmountManwon" inputMode="decimal" enterKeyHint="go" autoComplete="off" data-v16-initial-focus
           aria-label={t("신규 투자금 (만원)", "New investment (₩10,000)")} placeholder="0"
           value={shared.text} aria-invalid={invalid || undefined} aria-describedby={invalid ? inputId + "-error" : undefined}
@@ -211,13 +247,13 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
           {mobileSheet && locale !== "en" ? <>{value/10000}<small>만원</small></> : locale === "en" ? `₩${value / 1000000}M` : `${value / 10000}만`}
         </CairnButton>)}
       </div>
-      {mobileSheet && Number.isFinite(minimumPct) ? <div className={mobile.minimum}>
+      {mobileSheet && hasMinimum && !invalidFloor && Number.isFinite(minimumPct) ? <div className={mobile.minimum}>
         <CairnField htmlFor={inputId + "-floor"}>{t("최소 매수", "Minimum buy")}<b>{minimumPct}%</b></CairnField>
         <Input type="range" id={inputId + "-floor"} min={0} max={100} step={0.01} value={minimumPct}
           onChange={event => edit(amount, excludedSales, event.target.value)} />
         <div className={mobile.ends}><span>0%</span><span>100%</span></div>
         <div className={mobile.minimumMoney}><span>{t("신규 자금 매수 목표", "Minimum from new funds")}</span>
-          <b>{amount ? formatWon(Number(amount) * minimumPct! / 100) : "—"}</b></div>
+          <b>{amount && Number.isSafeInteger(Number(amount)) && Number(amount)>0 ? formatWon(minimumExecutionKrw(Number(amount), minimumPct!)) : "—"}</b></div>
       </div> : <div className={presentation.floorInput}>
         <CairnField htmlFor={inputId + "-floor"}>{t("이번 계산의 최소 매수비율 (%)", "Minimum buy ratio for this calculation (%)")}</CairnField>
         <Input id={inputId + "-floor"} inputMode="decimal" autoComplete="off"
@@ -232,9 +268,9 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
         <summary>{t("계산 기준", "Calculation settings")}</summary>
         <p>{t("0원으로 보유자산만 재배분할 수 있어요. 최소 매수비율은 이번 신규 투자금에 적용해요.", "Enter zero to rebalance existing holdings. The minimum applies to this plan’s new funds.")}</p>{setOrderOptions}
       </details> : setOrderOptions}
-      {orderError && <CairnStatus role="alert">{orderError}</CairnStatus>}
+      {orderError && <p role="alert" ref={issueRef} tabIndex={-1}>{orderError}</p>}
       {mobileSheet ? mobileSheet.footer && createPortal(<CairnButton variant="bare" form={inputId + "-form"} className={mobile.primary} type="submit"
-        disabled={context.currency !== "KRW" || parseContributionInput(amount).state !== "ready"}>{t("계산","Calculate")}</CairnButton>, mobileSheet.footer) : <CairnFormActions className={presentation.submitRow}>
+        disabled={context.currency !== "KRW"}>{t("배분 계산","Calculate allocation")}</CairnButton>, mobileSheet.footer) : <CairnFormActions className={presentation.submitRow}>
         <CairnButton variant="primary" className={presentation.calculate} type="submit" disabled={context.currency !== "KRW"}>{t("배분 계산", "Calculate allocation")}</CairnButton>
         {read?.state === "ready" && <CairnButton variant="bare" type="button" onClick={() => {
 
@@ -252,6 +288,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
 
     {context.currency !== "KRW" ? <CairnStatus as="p" role="status" className={styles.muted}>{t("이 화면에서 계산하려면 표시 통화를 원화로 바꿔 주세요.", "Switch the display currency to KRW to calculate here.")}</CairnStatus>
       : pending ? <CairnStatus as="p" role="status" className={styles.muted}>{t(`${formatWon(awaitingAmount ? Number(requestedAmount) : input.amount!)} 배분을 계산 중이에요.`, `Calculating the allocation for ${formatWon(awaitingAmount ? Number(requestedAmount) : input.amount!)}.`)}</CairnStatus>
+      : mobileSheet && context.mode !== "domain" && !read ? <CairnStatus as="p" role="status" className={styles.muted}>{t("예시 화면에는 배분 계산 자료가 없어요.", "Allocation data is unavailable in this preview.")}</CairnStatus>
       : !read && v16 && view.domain?.state !== "loading" ? <RecoveryNotice beta allowResolve={available} kind="retry" scope={context.scope} />
       : (read?.state === "blocked" || read?.state === "unavailable") ? <RecoveryNotice beta allowResolve={available && context.mode === "domain"} scope={context.scope} reasons={read.blockers} kind={read.state === "unavailable" ? "retry" : undefined} returnHref={betaHref("/beta", { ...context, cashAmountKrw: amount, excludeSell: excludedSales }) + "#beta-contribution"} />
       : !dirty && !result && read?.state !== "idle" && <CairnStatus as="p" role="status" className={styles.muted}>{read?.message ?? t("계산 조건 확인 중", "Checking inputs")}</CairnStatus>}

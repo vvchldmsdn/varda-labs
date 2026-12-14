@@ -69,3 +69,7 @@ textarea {
   outline: 2px solid var(--brand);
   outline-offset: 4px;
 }
+
+/* The beta layout owns this marker before hydration and removes it on exit. */
+html:has(#cairn-theme-init[data-dark="false"]) {color-scheme:only light;background:#e9f1f9}
+html:has(#cairn-theme-init[data-dark="true"]) {color-scheme:dark;background:#191f28}
