@@ -221,7 +221,7 @@ export async function runOnboardingQaCases({page,check,admin,setIdentity,token,o
     }
   });
 
-  await check('fullapp-cancel-remainder-after-hiding-saved-rows-unlocks-account-without-deleting-assets',async()=>{
+  await check('fullapp-undo-removal-and-switch-account-after-saving-only-retained-holdings',async()=>{
     await page.goto(url+'/portfolio/holdings/new?'+new URLSearchParams({accountId:alternate,scope:'account:'+alternate}));
     const form=page.getByRole('main').locator('form.varda-holding-onboarding:visible');
     await form.getByRole("radio",{name:"직접 입력하기",exact:false}).click();
@@ -240,31 +240,27 @@ export async function runOnboardingQaCases({page,check,admin,setIdentity,token,o
     const firstRow=form.locator("ol > li").filter({hasText:"QA 취소 0"});
     await firstRow.locator("summary").click();
     await firstRow.getByLabel("현재 1주 가격 · 자동 조회가 안 될 때",{exact:true}).fill("100");
-    // Replay an older partially saved draft against one genuine persisted row.
-    // New dated submissions cannot create a partial batch.
-    const legacy=await page.evaluate(id=>{
-      const key=Object.keys(sessionStorage).find(k=>k.startsWith('cairn:holding-draft:v2:')&&k.endsWith(':'+id));
-      return {key,draft:JSON.parse(sessionStorage.getItem(key))};
-    },alternate);
-    assert.equal(legacy.draft.rows.length,2);
-    await form.getByRole('button',{name:'QA 취소 1 목록에서 제거',exact:true}).click();
-    await form.getByRole('button',{name:'1종목 저장',exact:true}).click();
-    await expect(form.locator('li[data-saved="true"]')).toHaveCount(1);
-    await page.evaluate(({key,draft})=>{
-      const first=draft.rows[0];
-      draft.saved={[first.key]:first.market+':'+first.ticker};
-      draft.hasSubmitted=true;
-      sessionStorage.setItem(key,JSON.stringify(draft));
-    },legacy);
+    // Dated submissions are atomic. Use the real cancel/undo path before saving,
+    // leaving legacy partial-response recovery to the holding-batch contract tests.
+    const remove=form.getByRole('button',{name:'QA 취소 1 목록에서 제거',exact:true});
+    await remove.click();
+    await form.getByRole('button',{name:'900201 제외 취소',exact:true}).click();
+    await expect(form.getByLabel('QA 취소 1 보유 수량',{exact:true})).toHaveValue('2');
+    await expect(form.getByRole('button',{name:'2종목 저장',exact:true})).toBeEnabled();
+    await remove.click();
+    await expect(form.getByRole('button',{name:'1종목 저장',exact:true})).toBeEnabled();
     await page.reload();
+    await expect(firstRow.getByLabel('현재 1주 가격 · 자동 조회가 안 될 때',{exact:true})).toHaveValue('100');
+    await expect(remove).toHaveCount(0);
+    await form.getByRole('button',{name:'1종목 저장',exact:true}).click();
+    await expect(form.getByRole('heading',{name:'보유종목을 등록했어요',exact:true})).toBeVisible();
     await expect(form.locator('li[data-saved="true"]')).toHaveCount(1);
-    await form.getByRole('button',{name:'저장된 목록 접고 더 추가하기',exact:true}).click();
-    await form.getByRole('button',{name:'QA 취소 1 목록에서 제거',exact:true}).click();
     await form.getByRole('button',{name:'저장된 목록 접고 더 추가하기',exact:true}).click();
     await expect(form.getByRole('combobox',{name:'보유 계좌',exact:true})).toBeEnabled();
     await form.getByRole('combobox',{name:'보유 계좌',exact:true}).selectOption(account);
     assert.equal(await count(),6);
-    assert.equal(Number((await admin.query('select count(*)::int n from assets where canonical_owner_user_id=$1 and account_id=$2',[owner,alternate])).rows[0].n),1);
+    assert.deepEqual((await admin.query('select ticker,quantity::float8 as quantity,current_price::float8 as price from assets where canonical_owner_user_id=$1 and account_id=$2',[owner,alternate])).rows,
+      [{ticker:'900200',quantity:2,price:100}]);
     await expect(form.getByRole('button',{name:'자료 입력하기',exact:true})).toBeEnabled();
     await expect(form.locator('ol > li')).toHaveCount(0);
     await capture('onboarding-cancelled-remainder',form.getByRole('combobox',{name:'보유 계좌',exact:true}));

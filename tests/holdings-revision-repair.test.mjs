@@ -307,7 +307,12 @@ it('rolls back archive, position replacement and portfolio change together after
 it('keeps repair archives immutable and inaccessible to the ordinary tenant role',async()=>{
   const f=await fixture();await f.run();
   await assert.rejects(pg.query('update holdings_snapshot_repair_archive set revision=99 where account_id=$1',[f.account]),/snapshot_archive_immutable/);
-  await assert.rejects(pg.query('delete from holdings_snapshot_repair_archive where account_id=$1',[f.account]),/snapshot_archive_immutable/);
+  const before=(await pg.query('select * from holdings_snapshot_repair_archive where account_id=$1',[f.account])).rows;
+  assert.ok(before.length>0);
+  // Since 0075 deletion requires the same transaction's verified member closure.
+  await assert.rejects(pg.query('delete from holdings_snapshot_repair_archive where account_id=$1',[f.account]),
+    {code:'N0002',message:'member_evidence_required'});
+  assert.deepEqual((await pg.query('select * from holdings_snapshot_repair_archive where account_id=$1',[f.account])).rows,before);
   await assert.rejects(pg.transaction(async tx=>{await tx.exec('set local role varda_tenant_app');await tx.query('select * from holdings_snapshot_repair_archive');}),/permission denied/);
 });
 

@@ -64,7 +64,7 @@ describe("plan to holding handoff", () => {
     const [form] = await importUiWithPorts(["src/components/holding-onboarding-form.tsx"], {
       "@/components/native-ledger-notice": { NativeLedgerNotice: () => null },
       "@/db/queries/native-account-management": { readNativeManagementAccounts: async () => [] },
-      react: { useState: initial => [initial, () => {}], useRef: initial => ({current:initial}), useEffect: () => {}, useActionState: (fn, initial) => { submit = fn; return [initial, () => {}, false]; } },
+      react: { useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}], useRef: initial => ({current:initial}), useEffect: () => {}, useActionState: (fn, initial) => { submit = fn; return [initial, () => {}, false]; } },
       "next/link": { default: () => null },
       "next/navigation": { usePathname: () => "/portfolio/holdings/new", useSearchParams: () => new URLSearchParams(), useRouter: () => ({}) },
       "@/components/use-market-collection-polling": { useMarketCollectionPolling: () => null },
@@ -77,8 +77,10 @@ describe("plan to holding handoff", () => {
       "@/components/first-visit/quick-holding-reference": { QuickHoldingReference: () => null },
       "@/lib/first-visit-events": { trackFirstVisit: (...args) => events.push(args) },
     });
-    const options = { accounts: [{ id: "fixture", name: "Fixture" }], portfolioGroups: [] };
-    const data = new FormData(); data.set("holdings", "[]");
+    const options = { accounts: [{ id: "11111111-1111-4111-8111-111111111111", name: "Fixture" }], portfolioGroups: [] };
+    const data = new FormData();
+    data.set("accountId",options.accounts[0].id);
+    data.set("holdings",JSON.stringify([{key:"row",market:"us",ticker:"QA",assetType:"stock",name:"QA",quantity:"1",currentPrice:"100"}]));
     form.HoldingOnboardingWorkspace({ options });
     await submit({}, data);
     assert.deepEqual(events, [["first_holding_created", "saved-id"]]);
