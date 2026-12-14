@@ -79,7 +79,7 @@ export function BetaHome({
   if (mobile === false && mobileOverlay) setMobileOverlay(null);
   // One history entry owns the entire handoff. Only a local close returns to
   // the underlying dialog, which keeps its selection, scroll and focus target.
-  useTransientBack(!!(mobileOverlay || investment || holdingsOrigin || expanded), () => {
+  const dismissHome = useTransientBack(!!(mobileOverlay || investment || holdingsOrigin || expanded), () => {
     const trigger = (mobileOverlay?.origin ?? expanded?.origin ?? holdingsOrigin ?? investment?.origin)?.trigger;
     setInvestment(null);
     setMobileOverlay(null);
@@ -246,7 +246,9 @@ export function BetaHome({
           onBack={expanded.kind === "drift" ? () => setExpanded({...expanded, kind:"structure"}) : undefined}
           label={t(cardTitles[expanded.kind], cardEnglishTitles[expanded.kind])}
           origin={expanded.origin}
-          onClosed={() => setExpanded(null)}
+          onClosed={() => {
+            if (!dismissHome()) setExpanded(null);
+          }}
         >
           {mobile && expanded.kind==="value" && <PerformanceStrip view={view} currency={context.currency} context={context}/>}
           {expanded.kind === "history" && history.error ? <CairnStatus as="div" role="status">

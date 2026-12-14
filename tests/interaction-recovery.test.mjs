@@ -325,7 +325,7 @@ test('beta expanded chart shares path, step and unit with the original graph and
 test('beta Back preserves only local research drafts and never skips a pending owner check', async t=>{
   const location=new URL('https://cairn.invalid/beta/investment-lab?mode=domain&scope=all');
   const window=new EventTarget();
-  const stack=[{href:location.href,state:{}}];
+  const stack=[{href:location.href,state:{route:true}}];
   const history={
     get state(){return stack.at(-1).state;},
     replaceState(state,_,href){location.href=href;stack[stack.length-1]={href,state};},
@@ -341,8 +341,8 @@ test('beta Back preserves only local research drafts and never skips a pending o
   const [ui]=await importUiWithPorts(['src/components/cairn-v2/use-transient-back.ts'],{
     react:{...h.react,useLayoutEffect:fn=>effects.push(fn)}
   });
-  let locked=true,closed=0,dialogFragment;
-  const render=()=>{h.begin();effects.length=0;ui.useTransientBack(true,()=>{if(locked)return false;closed++;},dialogFragment);effects[0]();};
+  let locked=true,closed=0,dialogFragment,dismiss;
+  const render=()=>{h.begin();effects.length=0;dismiss=ui.useTransientBack(true,()=>{if(locked)return false;closed++;},dialogFragment);effects[0]();};
   const open=async()=>{render();const cleanup=effects[1]();await Promise.resolve();return cleanup;};
   const back=pending=>{
     history.back();
@@ -364,27 +364,32 @@ test('beta Back preserves only local research drafts and never skips a pending o
   assert.equal(back(true),false);
   cleanup();
   cleanup=await open();
-  history.replaceState({},'',location.href+'&_betaRead=different');
+  history.replaceState({route:true},'',location.href+'&_betaRead=different');
   render();
   assert.equal(back(false),false);
   cleanup();
 
   const home='https://cairn.invalid/beta?mode=domain&scope=all&cashAmountKrw=246800&excludeSell=a&excludeSell=b';
   dialogFragment='#beta-contribution';
-  history.replaceState({},'',home+dialogFragment);
+  history.replaceState({route:true},'',home+dialogFragment);
   cleanup=await open();
   assert.equal(location.href,home+dialogFragment);
   assert.equal(ui.ownsTransientEntry(),true);
   assert.equal(back(false),true);
   assert.equal(location.href,home);
   cleanup();
-  history.replaceState({},'',home+dialogFragment);
+  history.replaceState({route:true},'',home+dialogFragment);
   cleanup=await open();
-  cleanup(); // Explicit close uses the same clean return entry.
+  const beforeClose=closed;
+  assert.equal(dismiss(),true);
   assert.equal(location.href,home);
+  assert.equal(closed,beforeClose,'keep the modal until the queued traversal completes');
   assert.equal(ui.closeTransientEntry({isTrusted:true,state:history.state,stopImmediatePropagation(){}},false),true);
+  assert.equal(closed,beforeClose+1);
+  cleanup();
+  assert.equal(stack.length,1,'unmount must not schedule another Back');
   assert.equal(location.href,home);
-  history.replaceState({},'',home+'#unrelated');
+  history.replaceState({route:true},'',home+'#unrelated');
   cleanup=await open();
   assert.equal(back(false),true);
   assert.equal(location.href,home+'#unrelated');

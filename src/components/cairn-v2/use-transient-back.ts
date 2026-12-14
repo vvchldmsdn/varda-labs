@@ -108,9 +108,17 @@ export function useTransientBack(active: boolean, onBack: Close, dialogFragment?
         window.addEventListener("cairn:ui-draft", update);
       } catch { /* Browser history can be unavailable. */ }
     }
-    queueMicrotask(register);
+    // A native hash change starts with null state. Let the router attach its
+    // history state before pairing, so Back does not force a document reload.
+    let frame: number | undefined;
+    const hasRoute = () => history.state && Object.keys(history.state).length > 0;
+    if (hasRoute()) queueMicrotask(register);
+    else frame = requestAnimationFrame(() => {
+      if (hasRoute()) register();
+    });
     return () => {
       live = false;
+      if (frame !== undefined) cancelAnimationFrame(frame);
       waiting.delete(register);
       window.removeEventListener("cairn:ui-draft", update);
       const layer=entry.current;
@@ -127,4 +135,19 @@ export function useTransientBack(active: boolean, onBack: Close, dialogFragment?
       }
     };
   }, [active, dialogFragment]);
+
+  // Keep the dialog modal until popstate. Returning focus first would let
+  // the queued history.back() cancel an immediate follow-up navigation.
+  return function dismissViaBack() {
+    const layer = entry.current;
+    if (!layer || layer !== top || !ownsTransientEntry() ||
+        withoutDraft(layer.base) !== withoutDraft(returnUrl(layer))) return false;
+    try {
+      history.back();
+      return true;
+    } catch {
+      layer.paired = false;
+      return false;
+    }
+  };
 }

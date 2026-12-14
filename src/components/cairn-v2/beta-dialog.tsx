@@ -90,7 +90,8 @@ export function BetaDialog({
       closedRef.current = true;
       // Hide before cancel/unmount so no frame can reveal the full-size panel again.
       dialog.style.visibility = "hidden";
-      dialog.close();
+      // The layout cleanup closes the native dialog and restores focus
+      // once its owner has finished any pending Back traversal.
       closeRef.current();
     };
     finishCloseRef.current = finish;
@@ -252,7 +253,16 @@ export function BetaDialog({
         if (event.target === event.currentTarget) close();
       }}
       onKeyDown={(event) => {
-        if (event.key !== "Tab" || (event.target as Element).closest("dialog") !== event.currentTarget) return;
+        if ((event.target as Element).closest("dialog") !== event.currentTarget) return;
+        // Keep the native dialog open throughout the exit animation. On
+        // some platforms the close request after Escape cannot be canceled.
+        if (event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+          return;
+        }
+        if (event.key !== "Tab") return;
         const items = Array.from(
           event.currentTarget.querySelectorAll<HTMLElement>(
             "a[href],button,input,select,textarea,summary,[tabindex]",
