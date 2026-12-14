@@ -10,6 +10,7 @@ type Layer = {
   url: string;
   close: Close | null;
   paired: boolean;
+  dismissal?: { afterLocal?: () => void };
 };
 let top: Layer | undefined;
 const waiting = new Set<() => void>();
@@ -45,7 +46,17 @@ export function closeTransientEntry(event: PopStateEvent, pending: boolean) {
   const layer = top;
   if (!layer || !event?.isTrusted) return false;
   top = undefined;
-  if (event.state?.cairnReturn !== layer.token || location.href !== layer.base) return false;
+  const dismissal = layer.dismissal;
+  layer.dismissal = undefined;
+  if (event.state?.cairnReturn !== layer.token || location.href !== layer.base) {
+    // A different destination won. Close the departing menu without
+    // applying its selection or suppressing the provider's access check.
+    if (dismissal) {
+      layer.close?.();
+      wake();
+    }
+    return false;
+  }
   const local = !pending && layer.paired && document.visibilityState === "visible" &&
     withoutDraft(layer.base) === withoutDraft(returnUrl(layer));
   if (local) {
@@ -66,6 +77,10 @@ export function closeTransientEntry(event: PopStateEvent, pending: boolean) {
       history.pushState({...history.state, cairnReturn:null, cairnLayer:layer.token}, "", layer.base);
       top = layer;
     } catch { /* Native close controls remain available. */ }
+  } else if (local && layer.close) {
+    // Never replay a scope switch across a pending session check or a
+    // different route. The destination still performs its normal owned read.
+    dismissal?.afterLocal?.();
   }
   wake();
   return local;
@@ -125,6 +140,11 @@ export function useTransientBack(active: boolean, onBack: Close, dialogFragment?
       entry.current=undefined;
       if (!layer || layer !== top) return;
       layer.close = null;
+      if (layer.dismissal) {
+        // A Back is already in flight. Drop its action on unmount.
+        layer.dismissal.afterLocal = undefined;
+        return;
+      }
       if (layer.paired && history.state?.cairnLayer === layer.token && location.href === layer.url &&
           withoutDraft(layer.base) === withoutDraft(returnUrl(layer))) {
         history.back();
@@ -138,14 +158,23 @@ export function useTransientBack(active: boolean, onBack: Close, dialogFragment?
 
   // Keep the dialog modal until popstate. Returning focus first would let
   // the queued history.back() cancel an immediate follow-up navigation.
-  return function dismissViaBack() {
+  return function dismissViaBack(afterLocal?: () => void) {
     const layer = entry.current;
-    if (!layer || layer !== top || !ownsTransientEntry() ||
-        withoutDraft(layer.base) !== withoutDraft(returnUrl(layer))) return false;
+    if (!layer) return false;
+    if (layer.dismissal) return true;
+    if (layer !== top || !ownsTransientEntry() ||
+        withoutDraft(layer.base) !== withoutDraft(returnUrl(layer))) {
+      if (!afterLocal) return false;
+      // The originating menu no longer owns the current address.
+      callback.current();
+      return true;
+    }
     try {
+      layer.dismissal = { afterLocal };
       history.back();
       return true;
     } catch {
+      layer.dismissal = undefined;
       layer.paired = false;
       return false;
     }

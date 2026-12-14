@@ -394,6 +394,40 @@ test('beta Back preserves only local research drafts and never skips a pending o
   assert.equal(back(false),true);
   assert.equal(location.href,home+'#unrelated');
   cleanup();
+
+  // A menu must finish its local Back before handing off to router.push.
+  // A delayed session check, rejected close or another route cancels the handoff.
+  const destinations=[];
+  for (const mode of ['local','pending','unmount','token','address','stale','locked']) {
+    const start='https://cairn.invalid/beta/portfolio/holdings/new?scope=account%3Aa';
+    history.replaceState({route:true},'',start);
+    cleanup=await open();
+    const previous=destinations.length;
+    locked=mode==='locked';
+    if(mode==='stale') {
+      history.replaceState({route:true},'',start+'&_betaRead=changed');
+      render();
+      assert.equal(dismiss(()=>destinations.push('stale')),true);
+      cleanup();
+      stack.pop();
+    } else {
+      assert.equal(dismiss(()=>destinations.push('B')),true);
+      assert.equal(dismiss(()=>destinations.push('double')),true);
+      assert.equal(stack.length,1);
+      assert.equal(destinations.length,previous);
+      if(mode==='unmount') cleanup();
+      if(mode==='address') location.searchParams.set('_betaRead','changed');
+      const state=mode==='token'?{cairnReturn:'other'}:history.state;
+      const closedBeforePop=closed;
+      const local=ui.closeTransientEntry({isTrusted:true,state,stopImmediatePropagation(){}},mode==='pending');
+      assert.equal(local,!['pending','token','address'].includes(mode));
+      if(mode==='token'||mode==='address') assert.equal(closed,closedBeforePop+1,'drop the stale menu before rechecking');
+      if(locked) {locked=false;assert.equal(back(false),true);}
+      cleanup();
+    }
+    assert.equal(stack.length,1);
+    assert.deepEqual(destinations,['B'],mode);
+  }
 });
 
 test('navigation restores list scroll once and only within the matching read context',async()=>{

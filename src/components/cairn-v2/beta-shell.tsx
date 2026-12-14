@@ -76,7 +76,16 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
   const freshness = useBetaReadFreshness();
   const readHref = (href: string) => { const epoch = context.mode === "domain" ? freshness?.store.pendingEpoch() : undefined; return betaReadHref(href, epoch); };
   const [popover, setPopover] = useState<{kind: 'scope' | 'settings' | 'menu'; origin: ExpansionOrigin} | null>(null);
-  useTransientBack(!!popover, () => setPopover(null));
+  const dismissPopover = useTransientBack(!!popover, () => setPopover(null));
+  function selectScope(scope: string) {
+    const navigate = () => {
+      if (scope !== context.scope) setContext({ ...context, scope });
+    };
+    if (dismissPopover(navigate)) return;
+    // No transient entry (for example, browser history is unavailable).
+    setPopover(null);
+    navigate();
+  }
   const scopeOrigin = popover?.kind === 'scope' ? popover.origin : null;
   const settingsOrigin = popover?.kind === 'settings' ? popover.origin : null;
   const setScopeOrigin = (origin: ExpansionOrigin | null) => setPopover(origin ? {kind:'scope',origin} : null);
@@ -272,7 +281,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
     {scopeOrigin && <BetaDialog v16={v28} homeMotion={v28} popover={!v28} compactScope={v28} label="조회 범위" origin={scopeOrigin} onClosed={() => setScopeOrigin(null)}>
       <div data-scope-content className={`${styles.scopeContent} ${v28 ? homeDesign.scopeMenu : ""}`}><CairnSectionTitle level="h2">조회 범위</CairnSectionTitle>{(!v28 || scopes.length > 6) && <CairnField><span className={styles.visuallyHidden}>계좌 또는 범위 찾기</span><CairnInput type="search" placeholder="계좌 또는 범위 찾기" value={search} onChange={(e) => setSearch(e.target.value)} /></CairnField>}
         {(v28 || isMobile) && !fixedAnalysisCurrency && <div className={v16.currency} role="group" aria-label="표시 통화">{(["KRW","USD"] as const).map(currency=><CairnButton variant="bare" key={currency} type="button" aria-pressed={context.currency === currency} onClick={()=>setContext({...context,currency})}>{currency}</CairnButton>)}</div>}
-        <div className={styles.scopeOptions} role="group" aria-label={context.mode === "domain" ? "소유 조회 범위" : "가상 조회 범위"}>{scopes.filter((s) => `${s.label} ${s.detail}`.toLowerCase().includes(search.toLowerCase())).map((s) => <CairnButton variant="selection" type="button" key={s.key} aria-pressed={s.key === context.scope} onClick={() => { setContext({ ...context, scope: s.key }); setScopeOrigin(null); }}><span>{s.label}<small>{!workspace && s.key === context.scope && homeSummary?.balance ? homeSummary.balance : s.detail}</small></span><span className={workspace ? undefined : homeDesign.scopeSelection}>{!workspace && s.key === context.scope && homeSummary?.change && <small>{homeSummary.change}</small>}{s.key === context.scope && <Check size={14} aria-hidden />}</span></CairnButton>)}{scopes.filter((s) => `${s.label} ${s.detail}`.toLowerCase().includes(search.toLowerCase())).length === 0 && <p className={styles.empty}>일치하는 범위 없음</p>}</div>
+        <div className={styles.scopeOptions} role="group" aria-label={context.mode === "domain" ? "소유 조회 범위" : "가상 조회 범위"}>{scopes.filter((s) => `${s.label} ${s.detail}`.toLowerCase().includes(search.toLowerCase())).map((s) => <CairnButton variant="selection" type="button" key={s.key} aria-pressed={s.key === context.scope} onClick={() => selectScope(s.key)}><span>{s.label}<small>{!workspace && s.key === context.scope && homeSummary?.balance ? homeSummary.balance : s.detail}</small></span><span className={workspace ? undefined : homeDesign.scopeSelection}>{!workspace && s.key === context.scope && homeSummary?.change && <small>{homeSummary.change}</small>}{s.key === context.scope && <Check size={14} aria-hidden />}</span></CairnButton>)}{scopes.filter((s) => `${s.label} ${s.detail}`.toLowerCase().includes(search.toLowerCase())).length === 0 && <p className={styles.empty}>일치하는 범위 없음</p>}</div>
         {context.mode === "domain" ? existingCrudAvailable ? <Link prefetch={false} className={styles.scopeManage} href={readHref(ownedManagementHref("groups",context))} onClick={()=>setScopeOrigin(null)}>분석 범위 관리 ↗</Link> : <p className={styles.scopeManage}>기존 조회 범위 선택만 지원 · 계좌·범위 생성/편집 미연결</p> : <a className={styles.scopeManage} href={originalHref("/portfolio/groups", context)}>분석 범위 관리 · 기존 화면에서 계속 ↗</a>}
       </div>
     </BetaDialog>}
