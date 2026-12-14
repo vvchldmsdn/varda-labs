@@ -19,7 +19,12 @@ async function fixture(outcomes = []) {
   const revalidated = [];
   const [actions] = await importWithPorts(["src/app/portfolio/holdings/new/actions.ts"], {
     "next/cache": { revalidatePath: (path) => revalidated.push(path) },
-    "@/lib/holding-onboarding-write": { writeSessionHoldingOnboarding: async (data) => {
+    "@/lib/holding-onboarding-write": {
+      writeSessionOpeningBatch: async (items,date) => {
+        writes.push({keys:items.map(row=>row.key),date});
+        return {status:"complete",results:items.map(({key})=>({key,result:success}))};
+      },
+      writeSessionHoldingOnboarding: async (data) => {
       writes.push(Object.fromEntries(data));
       const outcome = outcomes[writes.length - 1] ?? success;
       if (outcome instanceof Error) throw outcome;
@@ -30,6 +35,17 @@ async function fixture(outcomes = []) {
 }
 
 describe("holding batch saves", () => {
+  it("routes a dated review as one batch and revalidates only on commit",async()=>{
+    const f=await fixture();
+    const data=request([draft("A"),draft("B")]);
+    data.set("balanceDate","2026-10-10");
+    const result=await f.createHoldingBatch(idle,data);
+    assert.equal(result.status,"complete");
+    assert.equal(f.writes.length,1);
+    assert.equal(f.writes[0].keys.length,2);
+    assert.equal(f.writes[0].date,"2026-10-10");
+    assert.ok(f.revalidated.includes("/beta"));
+  });
   it("rejects malformed or oversized payloads and more than twelve rows before any write", async () => {
     const f = await fixture();
     for (const rows of ["{broken", " ".repeat(32_001), {}, [], Array.from({ length: 13 }, (_, i) => draft(`A${i}`))]) {

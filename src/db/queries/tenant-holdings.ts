@@ -93,7 +93,7 @@ function projectTenantHoldingSqlRow(
     currency: requiredString(row.currency),
     quantity: requiredString(row.quantity),
     averageCost: nullableString(row.average_cost),
-    currentPrice: requiredString(row.current_price),
+    currentPrice: nullableString(row.current_price),
     priceSource: nullableString(row.price_source),
     priceAsOf: nullableTimestamp(row.price_as_of),
     priceStatus: nullableString(row.price_status),

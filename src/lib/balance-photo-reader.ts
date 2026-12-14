@@ -49,8 +49,12 @@ export async function readBrokeragePhotoText(file: File, signal: AbortSignal, pr
       const top = header.bbox.y1;
       await activeWorker.setParameters({ tessedit_pageseg_mode: "6" as import("tesseract.js").PSM, tessedit_char_whitelist: "0123456789.," });
       const numbers = await abortable(activeWorker.recognize(canvas, { rectangle: { left, top, width: right - left, height: bitmap.height - top } }, { text: true, blocks: true }), signal);
-      // Replace the column, keeping layout/text from the first pass.
-      lines = lines.filter(line => !(line.bbox.y0 > top && line.bbox.x0 >= left && line.bbox.x1 <= right)).concat(flatten(numbers.data));
+      // A digit whitelist silently drops a misread unit (for example 5쥬).
+      // Never treat that pass as evidence that the original unit was valid.
+      const column=lines.filter(line=>line.bbox.y0>top && line.bbox.x0>=left && line.bbox.x1<=right);
+      const additions=flatten(numbers.data).filter(candidate=>!column.some(line=>
+        line.bbox.y0<candidate.bbox.y1 && line.bbox.y1>candidate.bbox.y0));
+      lines=lines.concat(additions);
     }
     if (options.tradeNumbers) {
       const { tradeQuantityRegions } = await import("./trade-photo");
@@ -62,12 +66,13 @@ export async function readBrokeragePhotoText(file: File, signal: AbortSignal, pr
         const numbers = await abortable(activeWorker.recognize(canvas, { rectangle }, { text: true, blocks: true }), signal);
         const numericLines = flatten(numbers.data);
         if (numericLines.length !== 1 || !/^\d+(?:\.\d{1,6})?$/.test(numericLines[0].text)) continue;
-        lines = lines.filter(line => !(line.bbox.x0 >= rectangle.left && line.bbox.x1 <= rectangle.left + rectangle.width && line.bbox.y0 >= rectangle.top && line.bbox.y1 <= rectangle.top + rectangle.height)).concat(numericLines);
+        if(lines.some(line=>line.bbox.x1>rectangle.left&&line.bbox.x0<rectangle.left+rectangle.width&&line.bbox.y1>rectangle.top&&line.bbox.y0<rectangle.top+rectangle.height))continue;
+        lines=lines.concat(numericLines);
       }
     }
     canvas.width = canvas.height = 0;
     if (signal.aborted) throw new DOMException("Cancelled", "AbortError");
-    return { lines, width: bitmap.width, height: bitmap.height };
+    return { lines, width: bitmap.width, height: bitmap.height, text:data.text };
   } finally {
     signal.removeEventListener("abort", stop); bitmap.close();
     if (canvas) canvas.width = canvas.height = 0;

@@ -16,7 +16,7 @@ export type TenantHoldingReadRow = Readonly<{
   currency: string;
   quantity: string;
   averageCost: string | null;
-  currentPrice: string;
+  currentPrice: string | null;
   priceSource: string | null;
   priceAsOf: Date | null;
   priceStatus: string | null;
@@ -35,7 +35,7 @@ export type TenantHoldingDto = Readonly<{
   currency: string;
   quantity: string;
   averageCost: string | null;
-  currentPrice: string;
+  currentPrice: string | null;
   priceSource: string | null;
   priceAsOf: string | null;
   priceStatus: string | null;
@@ -103,7 +103,7 @@ export function projectTenantHoldingRows(
     }
     if (
       !isCanonicalNonnegativeDecimal(row.quantity) ||
-      !isCanonicalNonnegativeDecimal(row.currentPrice)
+      (row.currentPrice===null ? row.priceStatus!=="pending" || row.priceSource!=="pending_onboarding" : !isCanonicalNonnegativeDecimal(row.currentPrice))
     ) {
       excludedHoldingCount += 1;
       continue;

@@ -2,14 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseTradePhoto, tradePhotoNumber, tradePhotoDate } from '../src/lib/trade-photo.ts';
 import { normalizeBrokerageContrast } from '../src/lib/brokerage-photo-contrast.ts';
-import { importIssue, preparePhotoTrade, samePhotoTrade, savePhotoTrades, PhotoSaveError, photoOrderingEntries } from '../src/lib/trade-photo-import.ts';
+import { importIssue, preparePhotoTrade, samePhotoTrade, savePhotoTrades, photoCommands, validPhotoCommands, PhotoSaveError, photoOrderingEntries } from '../src/lib/trade-photo-import.ts';
 import { applyNativeEvent, projectNativeInvestmentEvent, resolveNativeTrade } from '../src/lib/native-portfolio-ledger.ts';
 import { Decimal } from '../src/lib/money.ts';
 const line=(text,x,y,w=130)=>({text,confidence:95,bbox:{x0:x,y0:y,x1:x+w,y1:y+25}});
 const detail=()=>[line('매수 소수점',50,200),line('마이크로소프트',50,270,300),line('주문일시',50,500),line('2026.10.26 12:47',580,500,300),line('주문수량',50,600),line('0.637204주',700,600),line('체결가격',50,700),line('527.92USD',700,700),line('체결수량',50,800),line('0.633088주',700,800),line('체결금액',50,900),line('334.22USD',700,900),line('결제금액',50,1100),line('467,000원',700,1100)];
 test('detail reads actual fill quantity/price, not order quantity or settlement cash',()=>{
  const {rows}=parseTradePhoto([...detail(),line('10월 28일 체결금액의 결제가 완료됩니다.',100,400,700)],1000,2000);assert.equal(rows.length,1);
- assert.deepEqual(rows[0],{label:'마이크로소프트',side:'buy',date:'2026-10-26',quantity:'0.633088',price:'527.92',currency:'USD',gross:'334.22',priceSource:'reported'});
+ assert.deepEqual(rows[0],{label:'마이크로소프트',side:'buy',fractional:true,orderKrw:'',date:'',quantity:'0.633088',price:'527.92',currency:'USD',gross:'334.22',priceSource:'reported'});
 });
 test('local screenshot preparation keeps gray text visible on dark and light app backgrounds',()=>{
  for (const [background,ink] of [[30,180],[248,180]]) {
@@ -137,7 +137,7 @@ test('flat-price investment projection keeps buy and sell principal out of profi
  assert.deepEqual(sell.next.cash,state.cash);
 });
 test('duplicates compare exact quantity across screenshots and complete saved history',()=>{
- const a=row(),b=row({key:'r2',operationId:'other',quantity:'0.0107090',price:'701.26'}),c=context();
+ const a=row(),b=row({key:'r2',operationId:'other',quantity:'0.0107090',price:'701.2638960'}),c=context();
  assert.equal(samePhotoTrade(a,b),true);assert.equal(importIssue(a,c,[a,b]),'duplicate_photo');
  c.entries=[{id:'old',operationId:'old',accountId,assetId,type:'buy',date:a.date,at:'2026-10-26T10:00:00Z',quantity:a.quantity}];
  assert.equal(importIssue(a,c,[a]),'duplicate_record');
@@ -147,42 +147,81 @@ test('same service-day ordering includes overnight exact fills and explicit queu
  const a=row(),b=row({key:'r2',operationId:'other',quantity:'2'}),c=context();
  c.entries=[{id:'night',operationId:'night',accountId,assetId,type:'sell',date:'2026-10-27',at:'2026-10-26T20:00:00Z',quantity:'1'}];
  assert.equal(photoOrderingEntries(a,c.entries).length,1);assert.equal(importIssue(a,c,[a]),'ordering_required');
- c.entries=[];assert.equal(importIssue(b,c,[a,b]),'ordering_required');b.afterEventId='queue:r1';assert.equal(importIssue(b,c,[a,b]),null);
+ c.entries=[];assert.equal(importIssue(b,c,[a,b]),null);
+ b.side='sell';assert.equal(importIssue(b,c,[a,b]),'ordering_required');b.afterEventId='queue:r1';assert.equal(importIssue(b,c,[a,b]),null);
+ const third={...b,key:"r3",quantity:"3",operationId:"third"};
+ assert.equal(importIssue(third,c,[a,b,third]),"duplicate_order_slot");
+ third.afterEventId="queue:r2";assert.equal(importIssue(third,c,[a,b,third]),null);
  assert.throws(()=>preparePhotoTrade(b,c,[a,b]),/ordering_required/);
 });
-function portFixture(failAt=0,definite=false){
- let c=context(),pending=null,posts=[],calls=0;const complete=[];
- return {complete,posts,getPending:()=>pending,context:c,port:{context:async()=>structuredClone(c),pending:()=>pending,remember:p=>{pending=structuredClone(p);},forget:id=>{if(pending?.mutation.operationId===id)pending=null;},lookup:async id=>c.entries.some(e=>e.operationId===id)?'committed':'unconfirmed',post:async m=>{posts.push(structuredClone(m));calls++;if(calls===failAt)throw new PhotoSaveError('unavailable',definite);c.entries.push({id:m.operationId,operationId:m.operationId,accountId,assetId,type:m.event.type,date:m.event.dateEvidence.reportedDate,dateOnly:true,at:m.event.at,quantity:m.event.quantity});c.accounts[0].state.sequence++;}},save:key=>complete.push(key)};
-}
-test('batch stops after partial success, uncertain retry reuses exact request, then resumes',async()=>{
- const rows=[row(),row({key:'r2',operationId:'44444444-4444-4444-8444-444444444444',date:'2026-10-27',quantity:'2'}),row({key:'r3',operationId:'55555555-5555-4555-8555-555555555555',date:'2026-10-28',quantity:'3'})];
- const f=portFixture(2);await assert.rejects(savePhotoTrades(rows,f.context.sessionKey,f.port,f.save),/unavailable/);
- assert.deepEqual(f.complete,['r1']);assert.equal(f.posts.length,2);assert.ok(f.getPending());
- const retained=structuredClone(f.getPending().mutation);rows[0].status='saved';
- await savePhotoTrades(rows,f.context.sessionKey,f.port,f.save);
- assert.deepEqual(f.posts[2],retained);assert.deepEqual(f.complete,['r1','r2','r3']);assert.equal(f.getPending(),null);assert.equal(f.posts[3].expectedSequence,2);
-});
-test('complete-on-server unknown-response recovery does not send a second write',async()=>{
- const r=row(),f=portFixture();f.port.remember({sessionKey:f.context.sessionKey,mutation:preparePhotoTrade(r,f.context,[r]),savedAt:Date.now()});
- f.context.entries.push({id:'done',operationId:r.operationId,accountId,assetId,type:'buy',date:r.date,at:'2026-10-26T10:00:00Z',quantity:r.quantity});
- await savePhotoTrades([r],f.context.sessionKey,f.port,f.save);assert.equal(f.posts.length,0);assert.deepEqual(f.complete,['r1']);assert.equal(f.getPending(),null);
-});
-test('preflight rejects invalid whole queue before any write; another pending trade blocks it',async()=>{
- const f=portFixture();await assert.rejects(savePhotoTrades([row(),row({key:'r2',operationId:'other',verified:false,quantity:'2'})],f.context.sessionKey,f.port,f.save),/review_required/);assert.equal(f.posts.length,0);
- f.port.remember({sessionKey:f.context.sessionKey,mutation:{operationId:'another'},savedAt:Date.now()});
- await assert.rejects(savePhotoTrades([row()],f.context.sessionKey,f.port,f.save),/recovery_pending/);assert.equal(f.posts.length,0);
-});
-test('session switch prevents all writes; definitive rejection clears only its pending request',async()=>{
- const f=portFixture(1,true);await assert.rejects(savePhotoTrades([row()],'different',f.port,f.save),/account_changed/);assert.equal(f.posts.length,0);
- await assert.rejects(savePhotoTrades([row()],f.context.sessionKey,f.port,f.save),/unavailable/);assert.equal(f.getPending(),null);assert.equal(f.complete.length,0);
-});
 
-test('each reviewed account loads its own complete history, and scope mismatch cannot authorize a write',async()=>{
- const a=row(),b=row({key:'r2',operationId:'44444444-4444-4444-8444-444444444444',accountId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'}),base=context(),reads=[],writes=[];
+const second=()=>row({key:'r2',operationId:'44444444-4444-4444-8444-444444444444',date:'2026-10-27',quantity:'2'});
+function portFixture() {
+ let retained=null,committed=false,failed=false;const posts=[],lookups=[];
+ return {posts,lookups,get pending(){return retained}, set committed(value){committed=value},set failed(value){failed=value},
+   port:{pending:()=>retained,remember:v=>{retained=structuredClone(v)},forget:()=>{retained=null},
+    lookup:async v=>{lookups.push(v);return committed?'existing':'unconfirmed';},
+    post:async v=>{posts.push(structuredClone(v));if(failed)throw new PhotoSaveError('unavailable',failed==='definite');}}};
+}
+test('photo processing retains KRW budget but never order or settlement dates as a fill date',()=>{
+ const lines=[...detail(),line("원 화 주 문 금 액 100,000 원",50,410),line("결제일 2026.10.28",50,1200)];
+ const [draft]=parseTradePhoto(lines,1000,2000).rows;
+ assert.equal(draft.date,'');assert.equal(draft.orderKrw,'100000');
+ const r=row({...draft,date:"2026-10-27"});
+ const trade=preparePhotoTrade(r,context(),[r]).event;
+ assert.deepEqual(trade.fractionalOrder,{amountKrw:'100000'});
+ assert.equal(trade.settlementStatus,'unconfirmed');assert.equal(trade.settlement,undefined);
+ assert.equal(importIssue({...r,orderKrw:""},context()),'invalid_fractional_order');
+ assert.equal(importIssue({...r,orderKrw:"0"},context()),'invalid_fractional_order');
+ assert.equal(importIssue({...r,orderKrw:"12.1"},context()),'invalid_fractional_order');
+ assert.equal(importIssue({...r,orderKrw:"1,000"},context()),null);
+ const c=context();c.serverNow='2026-10-27T00:00:00Z';
+ assert.equal(importIssue(r,c),null,'date-only does not require a time after 07:00 KST');
+});
+test('one batch is retained before writing and retransmitted unchanged only after a negative lookup',async()=>{
+ const f=portFixture(),commands=photoCommands([row(),second()],context);
+ f.failed=true;
+ await assert.rejects(savePhotoTrades(commands,f.port),/unavailable/);
+ assert.deepEqual(f.pending,commands);assert.equal(f.posts.length,1);assert.equal(f.posts[0].length,2);
+ await assert.rejects(savePhotoTrades([commands[0]],f.port),/recovery_pending/);
+ f.failed=false;await savePhotoTrades(commands,f.port);
+ assert.deepEqual(f.posts[1],f.posts[0]);assert.deepEqual(f.lookups,[commands]);assert.equal(f.pending,null);
+});
+test('complete-on-server unknown-response recovery checks all commands and avoids another write',async()=>{
+ const f=portFixture(),commands=photoCommands([row(),second()],context);
+ f.port.remember(commands);f.committed=true;await savePhotoTrades(commands,f.port);
+ assert.equal(f.posts.length,0);assert.deepEqual(f.lookups,[commands]);assert.equal(f.pending,null);
+});
+test('whole-queue preflight refuses incomplete evidence, forged fields, repeated ids or invalid scopes',async()=>{
+ assert.throws(()=>photoCommands([row(),{...second(),verified:false}],context),/review_required/);
+ const commands=photoCommands([row(),second()],context),f=portFixture();
+ for(const forged of [{verified:false},{quantity:'1e4'},{currency:"EUR"},{operationId:commands[0].operationId},{ownerId:accountId},{rawText:"private"},{orderKrw:"1.5"}]){
+   const invalid=[commands[0],{...commands[1],...forged}];
+   assert.equal(validPhotoCommands(invalid),false);
+   await assert.rejects(savePhotoTrades(invalid,f.port),/invalid_request/);
+ }
+ assert.equal(f.posts.length,0);
+ const b={...second(),accountId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'},base=context();
  const accounts=[base.accounts[0],{...base.accounts[0],id:b.accountId,state:{...base.accounts[0].state,accountId:b.accountId}}];
- const port={context:async id=>{reads.push(id);return {...base,scopeAccountId:id,accounts,entries:[]};},pending:()=>null,remember:()=>{},forget:()=>{},lookup:async()=> 'unconfirmed',post:async m=>writes.push(m.accountId)};
- await savePhotoTrades([a,b],base.sessionKey,port,()=>{});assert.deepEqual(writes,[a.accountId,b.accountId]);assert.ok(reads.includes(b.accountId));
- assert.equal(importIssue(b,{...base,scopeAccountId:a.accountId},[b]),'history_not_loaded');
- writes.length=0;port.context=async id=>({...base,scopeAccountId:id,accounts,complete:id!==b.accountId});
- await assert.rejects(savePhotoTrades([a,b],base.sessionKey,port,()=>{}),/incomplete_history/);assert.equal(writes.length,0);
+ assert.throws(()=>photoCommands([row(),b],()=>({...base,scopeAccountId:accountId,accounts})),/history_not_loaded/);
+ assert.throws(()=>photoCommands([row(),b],id=>({...base,scopeAccountId:id,accounts,complete:id!==b.accountId})),/incomplete_history/);
+ assert.equal(photoCommands([row(),b],id=>({...base,scopeAccountId:id,accounts})).length,2);
+});
+test('definitive rejection clears only the current request and retains editable input',async()=>{
+ const f=portFixture(),commands=photoCommands([row(),second()],context),before=JSON.stringify(commands);
+ f.failed='definite';await assert.rejects(savePhotoTrades(commands,f.port),/unavailable/);
+ assert.equal(f.pending,null);assert.equal(JSON.stringify(commands),before);
+});
+test('write admission denial releases editable rows, but denied status checks and unknown outcomes retain the request',async()=>{
+ const f=portFixture(),commands=photoCommands([row()],context);
+ const denied=()=>{throw PhotoSaveError.fromResponse(403,"write_unavailable");};
+ await assert.rejects(savePhotoTrades(commands,{...f.port,post:denied}),/write_unavailable/);
+ assert.equal(f.pending,null);
+ await assert.rejects(savePhotoTrades(commands,{...f.port,post:()=>{throw PhotoSaveError.fromResponse(503);}}),/unavailable/);
+ assert.deepEqual(f.pending,commands);
+ await assert.rejects(savePhotoTrades(commands,{...f.port,lookup:denied}),/write_unavailable/);
+ assert.deepEqual(f.pending,commands);
+ assert.equal(f.posts.length,0);
+ await assert.rejects(savePhotoTrades(commands,{...f.port,post:denied}),/write_unavailable/);
+ assert.equal(f.pending,null);
 });

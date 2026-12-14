@@ -4,6 +4,7 @@ import type { BalanceTextLine } from "./balance-photo";
 export type TradePhotoCandidate = {
   label: string; side: "buy" | "sell"; date: string; quantity: string;
   price: string; currency: "USD" | "KRW" | ""; gross: string;
+  fractional?: boolean; orderKrw?: string;
   priceSource: "reported" | "derived" | "missing";
 };
 const compact = (text: string) => text.replace(/\s/g, "");
@@ -13,9 +14,9 @@ export function tradePhotoNumber(value: string, scale = 12): string | null {
   try { const number = Decimal.from(text.replaceAll(",", "")); return number.compare(0) > 0 && number.compare("1000000000000") <= 0 ? number.toExactString() : null; } catch { return null; }
 }
 export function tradePhotoDate(text: string): string {
-  const match = /\b(20\d{2})[.\-/](\d{2})[.\-/](\d{2})\b/.exec(text);
+  const match = /\b(20\d{2})[.\-/](\d{1,2})[.\-/](\d{1,2})(?!\d)/.exec(text);
   if (!match) return "";
-  const date = `${match[1]}-${match[2]}-${match[3]}`;
+  const date = `${match[1]}-${match[2].padStart(2, "0")}-${match[3].padStart(2, "0")}`;
   return Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date ? date : "";
 }
 const center = (line: BalanceTextLine) => (line.bbox.y0 + line.bbox.y1) / 2;
@@ -43,7 +44,7 @@ function quantityLabel(lines: BalanceTextLine[]) {
 
 /** Only the explicitly labeled fill-quantity cells get a numeric OCR pass. */
 export function tradeQuantityRegions(lines: BalanceTextLine[], width: number, height: number) {
-  const detail = lines.some(line => /체결가격|체결단가|주문일시/.test(compact(line.text)));
+  const detail = lines.some(line => /체결가격|체결단가|평균체결단가|평균체결가|주문일시/.test(compact(line.text)));
   const pattern = quantityLabel(lines);
   return lines.filter(line => compact(line.text).length === 4 && pattern.test(compact(line.text))).slice(0, 50).map(label => {
     const h = label.bbox.y1 - label.bbox.y0;
@@ -56,12 +57,17 @@ export function tradeQuantityRegions(lines: BalanceTextLine[], width: number, he
 }
 
 /** Layout evidence only. Order amounts/prices/quantities and settlement cash are never fills.
- * Dates are candidates, even when an order timestamp is printed. The review must confirm them. */
+ * Dates require explicit execution evidence. Order and settlement times are unrelated. */
 export function parseTradePhoto(lines: BalanceTextLine[], width: number, height: number) {
   const rows: TradePhotoCandidate[] = []; let excluded = 0;
   if (width <= 0 || height <= 0 || lines.length > 4000) return { rows, excluded };
   const sorted = lines.filter(line => line.text.trim()).toSorted((a, b) => center(a) - center(b) || a.bbox.x0 - b.bbox.x0);
-  const markers = sorted.filter(line => /^(매수|매도)(?:\s|$|(?=접수|처리|완료|체결|가능|취소|미체결))/.test(line.text.trim()));
+  const markers = sorted.filter(line => /^(매수|매도)(?:$|(?=접수|처리|완료|체결|가능|취소|미체결|소수점|정정|일부|부분|자동|예약|대기|일반))/.test(compact(line.text)));
+  if (markers.length === 1 && sorted[0] !== markers[0]) {
+    // A single detail sheet can place the security name above the side.
+    const marker = markers[0];
+    markers[0] = { ...marker, bbox: { ...marker.bbox, y0: sorted[0].bbox.y0 } };
+  }
   // The receipt -> processing -> completed strip describes ONE order. Keep its
   // same-row markers together; pending cards still bound the preceding card.
   const groups: BalanceTextLine[][] = [];
@@ -70,25 +76,29 @@ export function parseTradePhoto(lines: BalanceTextLine[], width: number, height:
     if (prior && Math.abs(center(marker) - center(prior[0])) <= Math.max(12, (prior[0].bbox.y1 - prior[0].bbox.y0) * .65)) prior.push(marker);
     else groups.push([marker]);
   }
-  for (let index = 0; index < groups.length && rows.length < 50; index++) {
+  for (let index = 0; index < groups.length; index++) {
     const group = groups[index];
     if (new Set(group.map(line => compact(line.text).slice(0, 2))).size !== 1) continue;
     const candidates = group.filter(line => !/접수|처리|가능|예약|대기/.test(compact(line.text)));
     const start = candidates.find(line => /완료|체결/.test(line.text)) ?? candidates[0];
-    if (!start) continue;
+    if (!start) { excluded++; continue; }
     const top = Math.min(...group.map(line => line.bbox.y0)), end = groups[index + 1]?.[0].bbox.y0 ?? height;
     const block = sorted.filter(line => center(line) >= top && center(line) < end);
-    const cancelled = /취소/.test(start.text) || block.some(line => /자동취소|취소완료/.test(compact(line.text)));
+    const cancelled = block.some(line => /취소/.test(compact(line.text).replace(/취소(?:수량|금액)/g,"")));
     const partialCancellation = cancelled && block.some(line => /부분체결|일부체결/.test(compact(line.text)));
     const unfilled = block.some(line => /미체결/.test(compact(line.text).replace(/미체결(?:수량|금액|잔량)/g, "")));
-    if (unfilled || (cancelled && !partialCancellation)) { excluded++; continue; }
+    const pending = block.some(line=>/^(?:주문)?(?:접수|예약|대기|처리중)$/.test(compact(line.text))) &&
+      !block.some(line=>/완료|부분체결|일부체결/.test(compact(line.text)));
+    if (pending || unfilled || (cancelled && !partialCancellation)) { excluded++; continue; }
     const quantityPattern = quantityLabel(block);
     const quantityHeader = block.find(line => quantityPattern.test(compact(line.text)));
     if (!quantityHeader) continue;
-    const detail = block.some(line => /체결가격|체결단가|주문일시/.test(compact(line.text)));
+    const detail = block.some(line => /체결가격|체결단가|평균체결단가|평균체결가|주문일시/.test(compact(line.text)));
     function field(pattern: RegExp) {
-      const label = block.find(line => compact(line.text).match(pattern)?.index === 0); if (!label) return "";
-      const inline = compact(label.text).replace(pattern, "");
+      const labels = block.filter(line => compact(line.text).match(pattern)?.index === 0);
+      if (labels.length !== 1) return "";
+      const label=labels[0];
+      const inline = compact(label.text).replace(pattern, "").replace(/^[:：]/, "");
       if (startsValue(inline)) return inline;
       const candidates = block.filter(line => line !== label && startsValue(line.text));
       const near = detail ? candidates.filter(line => line.bbox.x0 > label.bbox.x1 && Math.abs(center(line) - center(label)) <= Math.max(24, label.bbox.y1 - label.bbox.y0))
@@ -98,7 +108,7 @@ export function parseTradePhoto(lines: BalanceTextLine[], width: number, height:
     const rawQuantity = field(quantityPattern);
     if (/^0(?:\.0+)?(?:주)?$/.test(compact(rawQuantity))) { excluded++; continue; }
     const quantity = /^[\d,.]+\s*주?$/.test(rawQuantity.trim()) ? tradePhotoNumber(rawQuantity, 6) ?? "" : "";
-    const rawPrice = detail ? field(/체결가격|체결단가/) : "";
+    const rawPrice = detail ? field(/체결가격|체결단가|평균체결단가|평균체결가/) : "";
     const unit = fillMoney(rawPrice), total = fillMoney(field(/체결금액/));
     // A total in another currency cannot be used as the execution price's total.
     const mixedCurrency = unit.currency && total.currency && unit.currency !== total.currency &&
@@ -117,18 +127,21 @@ export function parseTradePhoto(lines: BalanceTextLine[], width: number, height:
     if (!detail && quantity && gross) {
       try { price = tradePhotoNumber(Decimal.from(gross).div(quantity).toExactString()) ?? ""; if (price) priceSource = "derived"; } catch { /* Recurring averages need an explicit price; never round it. */ }
     }
-    const executionDateLabel = /^체결일(?:시|자)?/;
-    const date = block.some(line => executionDateLabel.test(compact(line.text)))
-      ? tradePhotoDate(field(executionDateLabel))
-      : block.map(line => tradePhotoDate(line.text)).find(Boolean) ?? "";
-    const firstField = block.find(line => /주문일시|주문금액|체결가격|체결단가/.test(compact(line.text)))?.bbox.y0 ?? quantityHeader.bbox.y0;
-    const labels = block.filter(line => !group.includes(line) && line.bbox.y0 < firstField && line.bbox.x0 < width * .7 &&
+    const executionDateLabel = /^(?:체결일(?:시|자)?|거래일자?|매매일)/;
+    const dateLabels = block.filter(line => executionDateLabel.test(compact(line.text)));
+    const date = dateLabels.length === 1 ? tradePhotoDate(dateLabels[0].text) || tradePhotoDate(field(executionDateLabel)) : "";
+    const fractional = block.some(line => /소수점/.test(compact(line.text)));
+    const krwOrder = block.some(line => /^원화주문금액/.test(compact(line.text)));
+    const order = fillMoney(field(krwOrder ? /^원화주문금액/ : /^주문금액/));
+    const orderKrw = order.currency === "KRW" || (!order.currency && krwOrder) ? order.amount : "";
+    const firstField = block.find(line => /주문일시|주문금액|체결가격|체결단가|평균체결단가|평균체결가/.test(compact(line.text)))?.bbox.y0 ?? quantityHeader.bbox.y0;
+    const labels = block.filter(line => !group.includes(line) && !/^(매수|매도)/.test(compact(line.text)) && line.bbox.y0 < firstField && line.bbox.x0 < width * .7 &&
       /[가-힣A-Za-z]/.test(line.text) && !/^(접수|처리|대기|가능)$/.test(compact(line.text)) && !/예약|주문|체결|결제|소수점|완료|정정|취소|USD|KRW|계좌|확인|국내|해외|일반/.test(compact(line.text)) && !tradePhotoDate(line.text));
     const nameLines = detail && labels.length ? labels.filter(line => line.bbox.y0 <= labels[0].bbox.y1) : labels;
-    const label = nameLines.map(line => line.text.trim()).join(" · ").slice(0, 120);
+    const label = nameLines.map(line => line.text.trim().replace(/^(?:종\s*목\s*명|상\s*품\s*명)\s*[:：]?\s*/, "")).filter(Boolean).join(" · ").slice(0, 120);
     // No usable fill evidence: don't fabricate a blank transaction from a clipped card.
     if (!quantity && !gross && !price) continue;
-    rows.push({ label: label || "종목 확인 필요", side: start.text.trim().startsWith("매수") ? "buy" : "sell", date, quantity, price, currency, gross, priceSource });
+    rows.push({ label: label || "종목 확인 필요", ...(fractional ? {fractional, orderKrw} : {}), side: compact(start.text).startsWith("매수") ? "buy" : "sell", date, quantity, price, currency, gross, priceSource });
   }
   return { rows, excluded };
 }

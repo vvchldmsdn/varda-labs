@@ -170,7 +170,7 @@ async function loadPortfolioTargetPolicyModel({
     currentValueKrw: ambiguousValues.has(portfolioStructureHoldingIdentityKey(row)) || ambiguousAssets.has(portfolioStructureHoldingIdentityKey(row))
       ? null
       : currentValues.get(portfolioStructureHoldingIdentityKey(row)) ??
-        additionalContributionFallbackValueKrw(row, structure.usdKrwRate),
+        (row.currentPrice===null ? null : additionalContributionFallbackValueKrw({...row,currentPrice:row.currentPrice}, structure.usdKrwRate)),
   }));
   const currentPolicyRows = approvedPolicy.policy?.rows ?? [];
   const buyHoldsByAccount = new Map(ownedAccounts.map(account => [account.id, account.buyHolds]));
@@ -234,6 +234,7 @@ async function loadPortfolioTargetPolicyModel({
     serviceDate,
     universe: universe.rows,
   });
+  const missingPrices = policyValidation.status!=="available" && universe.rows.some(row=>row.currentValueKrw===null && row.heldAssetId!==null);
   const startingWeights = policyValidation.status === "available"
     ? new Map(currentPolicyRows.map((row) => [row.assetId, row.targetWeightBps]))
     : buildCurrentAllocationStartingWeights(universe.rows);
@@ -279,7 +280,7 @@ async function loadPortfolioTargetPolicyModel({
     plannedMaRows: Object.freeze(candidateMaRows),
     startingWeightSource: policyValidation.status === "available"
       ? ("approved_policy" as const)
-      : ("current_allocation_starting_point" as const),
+      : missingPrices ? ("awaiting_valuation" as const) : ("current_allocation_starting_point" as const),
     rows: Object.freeze(
       universe.rows.map((row) =>
         Object.freeze({
@@ -292,7 +293,7 @@ async function loadPortfolioTargetPolicyModel({
           buyHold: readContributionBuyHold(buyHoldsByAccount.get(row.accountId), row),
           targetExplicit: policyValidation.status === 'available' && startingWeights.has(row.assetId),
           targetWeightBps: startingWeights.get(row.assetId) ?? 0,
-          editorTargetWeightBps: retainedDraft ? retainedDraft.get(row.assetId) ?? null : startingWeights.get(row.assetId) ?? 0,
+          editorTargetWeightBps: retainedDraft ? retainedDraft.get(row.assetId) ?? null : missingPrices ? null : startingWeights.get(row.assetId) ?? 0,
         }),
       ),
     ),

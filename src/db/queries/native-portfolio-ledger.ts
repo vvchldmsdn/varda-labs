@@ -50,12 +50,13 @@ const REPLAY_SCOPE = `with recursive connected(id) as (
     from effective_native_ledger_entries e join connected on connected.id=e.account_id
     where e.canonical_owner_user_id=$1::uuid and e.native_data#>>'{event,type}'='transfer'
 ), scoped as materialized (select id from connected limit ${NATIVE_REPLAY_ACCOUNT_LIMIT+1})`;
-async function readReplayScope(tenant: TenantContext, accountId: string) {
+export async function readReplayScope(tenant: TenantContext, accountId: string | string[]) {
   const args = [tenant.ownerUserId, accountId];
+  const scope = Array.isArray(accountId) ? REPLAY_SCOPE.replace("select $2::uuid union", "select unnest($2::uuid[]) union") : REPLAY_SCOPE;
   const [, accounts, coverage] = await getTenantSqlClient().transaction(tx => [
     tx.query("select set_config('app.current_user_id',$1,true)", [tenant.ownerUserId]),
-    tx.query(REPLAY_SCOPE + " " + NATIVE_ACCOUNTS_QUERY.replace("($2::uuid[] is null or a.id=any($2::uuid[]))", "a.id in (select id from scoped)"), args),
-    tx.query(REPLAY_SCOPE + ", " + NATIVE_ENTRIES_QUERY.replace(/^with /, "")
+    tx.query(scope + " " + NATIVE_ACCOUNTS_QUERY.replace("($2::uuid[] is null or a.id=any($2::uuid[]))", "a.id in (select id from scoped)"), args),
+    tx.query(scope + ", " + NATIVE_ENTRIES_QUERY.replace(/^with /, "")
       .replace("($2::uuid is null or e.account_id=$2::uuid)", "e.account_id in (select id from scoped)"), args),
   ], { isolationLevel: "RepeatableRead", readOnly: true });
   const entries = coverage[0]?.rows as NativeStoredEntry[];

@@ -1,123 +1,414 @@
 import { Decimal, isCurrency } from "./money.ts";
-import { nativeDateOnlyAt, resolveNativeTrade } from "./native-portfolio-ledger.ts";
+import { nativeDateOnlyAt, nativeTradeServiceDate, resolveNativeTrade } from "./native-portfolio-ledger.ts";
 import { tradePhotoDate, tradePhotoNumber, type TradePhotoCandidate } from "./trade-photo.ts";
 import type { NativeMutation, NativeStoredAccount, NativeStoredEntry } from "@/db/queries/native-portfolio-ledger";
-import type { PendingTrade } from "./trade-operation-recovery";
 
-export type ImportEntry = { id: string; operationId: string; accountId: string; type: string; at: string; date: string; dateOnly?: boolean; assetId?: string; quantity?: string };
-export type TradeImportContext = { sessionKey: string; serverNow: string; canWrite: boolean; complete: boolean; scopeAccountId?: string; accounts: NativeStoredAccount[]; entries: ImportEntry[] };
-export type ReviewedPhotoTrade = TradePhotoCandidate & { key: string; operationId: string; accountId: string; assetId: string; verified: boolean; afterEventId: string; status: "review" | "saved" | "excluded" };
+export type ImportEntry = {
+  id: string;
+  operationId: string;
+  accountId: string;
+  type: string;
+  at: string;
+  date: string;
+  dateOnly?: boolean;
+  assetId?: string;
+  quantity?: string;
+  sequence?: number;
+  price?: string;
+};
+export type TradeImportContext = {
+  sessionKey: string;
+  serverNow: string;
+  canWrite: boolean;
+  complete: boolean;
+  scopeAccountId?: string;
+  accounts: NativeStoredAccount[];
+  entries: ImportEntry[];
+};
+export type ReviewedPhotoTrade = TradePhotoCandidate & {
+  manual?: boolean;
+  key: string;
+  operationId: string;
+  accountId: string;
+  assetId: string;
+  verified: boolean;
+  afterEventId: string;
+  status: "review" | "saved" | "excluded";
+};
 export const koreaTradeDay = (at: string) => new Date(Date.parse(at) + 9 * 3600000).toISOString().slice(0, 10);
 export function photoImportEntries(entries: NativeStoredEntry[]): ImportEntry[] {
-  return entries.map(e => {
+  return entries.map((e) => {
     const event = e.data.event;
     const dateOnly = "dateEvidence" in event && event.dateEvidence?.precision === "date_only";
-    return { id: e.id, operationId: e.operationId, accountId: e.accountId, type: event.type, at: event.at,
-      date: dateOnly ? event.dateEvidence!.reportedDate : koreaTradeDay(event.at), dateOnly: !!dateOnly,
-      ...("assetId" in event ? { assetId: event.assetId } : {}), ...("quantity" in event ? { quantity: event.quantity } : {}) };
+    return {
+      id: e.id,
+      operationId: e.operationId,
+      accountId: e.accountId,
+      type: event.type,
+      at: event.at,
+      sequence: e.data.state.sequence,
+      ...(event.type === "buy" || event.type === "sell" ? { price: event.executionUnitPrice?.amount ?? event.price } : {}),
+      date: dateOnly ? event.dateEvidence!.reportedDate : nativeTradeServiceDate(Date.parse(event.at)),
+      dateOnly: !!dateOnly,
+      ...("assetId" in event ? { assetId: event.assetId } : {}),
+      ...("quantity" in event ? { quantity: event.quantity } : {}),
+    };
   });
 }
 /** Match the ledger's date-only service day [07:00 KST, next 07:00), including overnight fills. */
 export function photoOrderingEntries(row: ReviewedPhotoTrade, entries: ImportEntry[]) {
   if (!row.date || tradePhotoDate(row.date) !== row.date) return [];
   const midpoint = Date.parse(nativeDateOnlyAt(row.date));
-  return entries.filter(e => e.accountId === row.accountId && e.operationId !== row.operationId && (e.dateOnly ? e.date === row.date : Date.parse(e.at) >= midpoint - 12 * 3600000 && Date.parse(e.at) < midpoint + 12 * 3600000));
+  return entries.filter(
+    (e) =>
+      e.accountId === row.accountId &&
+      e.operationId !== row.operationId &&
+      (e.dateOnly ? e.date === row.date : Date.parse(e.at) >= midpoint - 12 * 3600000 && Date.parse(e.at) < midpoint + 12 * 3600000),
+  );
 }
-export function samePhotoTrade(a: Pick<ReviewedPhotoTrade, "accountId" | "assetId" | "side" | "date" | "quantity">, b: Pick<ReviewedPhotoTrade, "accountId" | "assetId" | "side" | "date" | "quantity">) {
-  try { return !!a.assetId && a.accountId === b.accountId && a.assetId === b.assetId && a.side === b.side && a.date === b.date && Decimal.from(a.quantity).compare(b.quantity) === 0; } catch { return false; }
+export function samePhotoTrade(
+  a: Pick<ReviewedPhotoTrade, "accountId" | "assetId" | "side" | "date" | "quantity">,
+  b: Pick<ReviewedPhotoTrade, "accountId" | "assetId" | "side" | "date" | "quantity">,
+) {
+  try {
+    return (
+      !!a.assetId &&
+      a.accountId === b.accountId &&
+      a.assetId === b.assetId &&
+      a.side === b.side &&
+      a.date === b.date &&
+      Decimal.from(a.quantity.replaceAll(",", "")).compare(b.quantity.replaceAll(",", "")) === 0
+    );
+  } catch {
+    return false;
+  }
 }
 export function importIssue(row: ReviewedPhotoTrade, context: TradeImportContext, queue: ReviewedPhotoTrade[] = []): string | null {
-  if (context.scopeAccountId && context.scopeAccountId !== row.accountId) return 'history_not_loaded';
+  if (context.scopeAccountId && context.scopeAccountId !== row.accountId) return "history_not_loaded";
   if (!context.complete) return "incomplete_history";
   if (!context.canWrite) return "write_unavailable";
-  const account = context.accounts.find(a => a.id === row.accountId && a.active !== false);
+  const account = context.accounts.find((a) => a.id === row.accountId && a.active !== false);
   if (!account?.state) return "opening_required";
-  const asset = account.assets.find(a => a.id === row.assetId);
+  const asset = account.assets.find((a) => a.id === row.assetId);
   if (!asset || !isCurrency(asset.currency)) return "instrument_required";
   if (row.currency !== asset.currency) return "currency_mismatch";
-  if (!tradePhotoNumber(row.quantity, 6) || !tradePhotoNumber(row.price)) return "invalid_amount";
-  if (!row.date || tradePhotoDate(row.date) !== row.date || Date.parse(nativeDateOnlyAt(row.date)) > Date.parse(context.serverNow)) return "invalid_date";
-  if (row.date <= koreaTradeDay(account.state.startedAt)) return "included_in_opening";
-  if (context.entries.some(e => e.operationId !== row.operationId && e.accountId === row.accountId && e.assetId === row.assetId && e.type === row.side && e.date === row.date && e.quantity && Decimal.from(e.quantity).compare(row.quantity) === 0)) return "duplicate_record";
-  if (queue.some(other => other.key !== row.key && other.status !== "excluded" && samePhotoTrade(row, other))) return "duplicate_photo";
+  if (!/^[\d,.]+$/.test(row.quantity) || !tradePhotoNumber(row.quantity, 6)) return "invalid_quantity";
+  if (!/^[\d,.]+$/.test(row.price) || !tradePhotoNumber(row.price)) return "invalid_amount";
+  if (row.fractional && (row.currency !== "USD" || !/^[\d,]+$/.test(row.orderKrw ?? "") || !tradePhotoNumber(row.orderKrw ?? "", 0)))
+    return "invalid_fractional_order";
+  if (
+    !row.date ||
+    tradePhotoDate(row.date) !== row.date ||
+    !Number.isFinite(Date.parse(context.serverNow)) ||
+    row.date > nativeTradeServiceDate(Date.parse(context.serverNow))
+  )
+    return "invalid_date";
+  if (row.date <= nativeTradeServiceDate(Date.parse(account.state.startedAt))) return "included_in_opening";
+  if (
+    context.entries.some(
+      (e) =>
+        e.operationId !== row.operationId &&
+        e.accountId === row.accountId &&
+        e.assetId === row.assetId &&
+        e.type === row.side &&
+        e.date === row.date &&
+        e.quantity &&
+        Decimal.from(e.quantity).compare(tradePhotoNumber(row.quantity, 6)!) === 0 &&
+        (!e.price || Decimal.from(e.price).compare(tradePhotoNumber(row.price)!) === 0),
+    )
+  )
+    return "duplicate_record";
+  if (
+    queue.some(
+      (other) =>
+        other.key !== row.key &&
+        other.status === "review" &&
+        samePhotoTrade(row, other) &&
+        tradePhotoNumber(other.price) === tradePhotoNumber(row.price),
+    )
+  )
+    return "duplicate_photo";
   if (!row.verified) return "review_required";
   const sameDay = photoOrderingEntries(row, context.entries);
-  const earlier = queue.slice(0, queue.findIndex(other => other.key === row.key)).some(other => other.status !== "excluded" && other.accountId === row.accountId && other.date === row.date);
-  if ((sameDay.length || earlier) && !row.afterEventId) return "ordering_required";
-  if (row.afterEventId.startsWith("queue:")) {
-    const priorIndex = queue.findIndex(other => `queue:${other.key}` === row.afterEventId);
-    const ownIndex = queue.findIndex(other => other.key === row.key);
+  const earlier = queue
+    .slice(
+      0,
+      queue.findIndex((other) => other.key === row.key),
+    )
+    .some(
+      (other) =>
+        other.status !== "excluded" &&
+        other.accountId === row.accountId &&
+        other.date === row.date &&
+        other.assetId === row.assetId &&
+        other.side !== row.side,
+    );
+  if (
+    (sameDay.some((e) => e.assetId === row.assetId && [row.side === "buy" ? "sell" : "buy", "split", "cost_basis"].includes(e.type)) ||
+      earlier) &&
+    !row.afterEventId
+  )
+    return "ordering_required";
+  const currentIndex = queue.findIndex((other) => other.key === row.key);
+  if (
+    row.afterEventId &&
+    currentIndex > 0 &&
+    queue
+      .slice(0, currentIndex)
+      .some(
+        (other) =>
+          other.status === "review" && other.accountId === row.accountId && other.date === row.date && other.afterEventId === row.afterEventId,
+      )
+  )
+    return "duplicate_order_slot";
+  if (row.afterEventId === "first") {
+    // The immediate predecessor may itself be an earlier date in this
+    // import. Resolve the date boundary only against the current replay.
+    if (!context.entries.some((e) => e.accountId === row.accountId && e.date < row.date)) return "ordering_required";
+  } else if (row.afterEventId.startsWith("queue:")) {
+    const priorIndex = queue.findIndex((other) => `queue:${other.key}` === row.afterEventId);
+    const ownIndex = queue.findIndex((other) => other.key === row.key);
     const prior = queue[priorIndex];
-    if (!prior || priorIndex >= ownIndex || prior.status === "excluded" || prior.accountId !== row.accountId || prior.date !== row.date) return "ordering_required";
-  } else if (row.afterEventId && !context.entries.some(e => e.id === row.afterEventId && e.accountId === row.accountId)) return "ordering_required";
+    if (!prior || priorIndex >= ownIndex || prior.status === "excluded" || prior.accountId !== row.accountId || prior.date !== row.date)
+      return "ordering_required";
+  } else if (row.afterEventId && !context.entries.some((e) => e.id === row.afterEventId && e.accountId === row.accountId))
+    return "ordering_required";
   return null;
 }
 export function preparePhotoTrade(row: ReviewedPhotoTrade, context: TradeImportContext, queue: ReviewedPhotoTrade[]): NativeMutation {
-  const issue = importIssue(row, context, queue); if (issue) throw new Error(issue);
-  const account = context.accounts.find(a => a.id === row.accountId)!;
+  const issue = importIssue(row, context, queue);
+  if (issue) throw new Error(issue);
+  const account = context.accounts.find((a) => a.id === row.accountId)!;
   let afterEventId = row.afterEventId;
-  if (afterEventId.startsWith("queue:")) {
-    const prior = queue.find(other => `queue:${other.key}` === afterEventId)!;
-    afterEventId = context.entries.find(e => e.operationId === prior.operationId)?.id ?? "";
+  if (afterEventId === "first") {
+    afterEventId =
+      context.entries
+        .filter((e) => e.accountId === row.accountId && e.date < row.date)
+        .toSorted((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
+        .at(-1)?.id ?? "";
     if (!afterEventId) throw new Error("ordering_required");
   }
-  const event = { type: row.side, at: nativeDateOnlyAt(row.date), assetId: row.assetId, currency: row.currency as "USD" | "KRW", quantity: tradePhotoNumber(row.quantity, 6)!, price: tradePhotoNumber(row.price)!, settlementStatus: "unconfirmed" as const,
-    dateEvidence: { precision: "date_only" as const, reportedDate: row.date, timeZone: "Asia/Seoul" as const, policy: "service_day_midpoint" as const } };
+  if (afterEventId.startsWith("queue:")) {
+    const prior = queue.find((other) => `queue:${other.key}` === afterEventId)!;
+    afterEventId = context.entries.find((e) => e.operationId === prior.operationId)?.id ?? "";
+    if (!afterEventId) throw new Error("ordering_required");
+  }
+  const event = {
+    type: row.side,
+    at: nativeDateOnlyAt(row.date),
+    assetId: row.assetId,
+    currency: row.currency as "USD" | "KRW",
+    quantity: tradePhotoNumber(row.quantity, 6)!,
+    price: tradePhotoNumber(row.price)!,
+    settlementStatus: "unconfirmed" as const,
+    ...(row.fractional ? { fractionalOrder: { amountKrw: tradePhotoNumber(row.orderKrw!, 0)! } } : {}),
+    dateEvidence: {
+      precision: "date_only" as const,
+      reportedDate: row.date,
+      timeZone: "Asia/Seoul" as const,
+      policy: "service_day_midpoint" as const,
+    },
+  };
   resolveNativeTrade(event);
-  return { operationId: row.operationId, accountId: account.id, expectedSequence: account.state!.sequence, event,
-    history: { reason: "거래 사진에서 체결 내역 확인 후 등록", notInOpening: true, ...(afterEventId ? { afterEventId } : {}) } };
+  return {
+    operationId: row.operationId,
+    accountId: account.id,
+    expectedSequence: account.state!.sequence,
+    event,
+    history: { reason: "거래 사진에서 체결 내역 확인 후 등록", notInOpening: true, ...(afterEventId ? { afterEventId } : {}) },
+  };
 }
 
 export class PhotoSaveError extends Error {
   readonly definite: boolean;
-  constructor(code: string, definite = false) { super(code); this.definite = definite; }
+  readonly index?: number;
+  constructor(code: string, definite = false, index?: number) {
+    super(code);
+    this.definite = definite;
+    this.index = index;
+  }
+  static fromResponse(status: number, code?: string, index?: number) {
+    const reason = code ?? (status === 403 ? "write_unavailable" : "unavailable");
+    return new PhotoSaveError(
+      reason,
+      [400, 403, 409, 413, 422].includes(status) && !["account_changed", "account_unavailable"].includes(reason),
+      index,
+    );
+  }
 }
-export type PhotoSavePort = {
-  context(accountId?: string): Promise<TradeImportContext>;
-  pending(): PendingTrade | { operationId: string } | null;
-  remember(value: PendingTrade): void; forget(operationId: string): void;
-  lookup(operationId: string): Promise<"committed" | "cancelled" | "unconfirmed">;
-  post(mutation: NativeMutation): Promise<void>;
+/** Only reviewed, normalized fields enter the request. No OCR, filenames, or account owner. */
+export type PhotoCommand = Pick<
+  ReviewedPhotoTrade,
+  "operationId" | "accountId" | "assetId" | "side" | "date" | "price" | "quantity" | "currency" | "afterEventId"
+> & {
+  verified: true;
+  expectedSequence: number;
+  orderKrw?: string;
 };
-/** Called inside the SAME Web Lock as manual trading. Stop on the first uncertain or invalid save.
- * A retry sends the retained exact payload, never a new financial operation. */
-export async function savePhotoTrades(queue: ReviewedPhotoTrade[], sessionKey: string, port: PhotoSavePort, saved: (key: string) => void) {
-  const selected = queue.filter(row => row.status === "review");
-  if (!selected.length) return;
-  let context = await port.context(selected[0].accountId);
-  if (context.sessionKey !== sessionKey) throw new Error("account_changed");
-  const pending = port.pending();
-  if (pending && !selected.some(row => row.operationId === ("mutation" in pending ? pending.mutation.operationId : pending.operationId))) throw new Error("recovery_pending");
-  for (const row of selected) {
-    context = await port.context(row.accountId);
-    if (context.sessionKey !== sessionKey) throw new Error('account_changed');
-    if (context.entries.some(e => e.operationId === row.operationId)) continue;
-    const issue = importIssue(row, context, queue); if (issue) throw new Error(issue);
-  }
-  for (const row of selected) {
-    context = await port.context(row.accountId);
-    if (context.sessionKey !== sessionKey) throw new Error("account_changed");
-    if (!context.complete || (context.scopeAccountId && context.scopeAccountId !== row.accountId)) throw new Error('incomplete_history');
-    if (!context.canWrite) throw new Error('write_unavailable');
-    if (context.entries.some(e => e.operationId === row.operationId)) { port.forget(row.operationId); saved(row.key); continue; }
-    const retained = port.pending();
-    let mutation: NativeMutation;
-    if (retained) {
-      if (!("mutation" in retained) || retained.mutation.operationId !== row.operationId) throw new Error("recovery_pending");
-      const status = await port.lookup(row.operationId);
-      if (status === "committed") { port.forget(row.operationId); saved(row.key); continue; }
-      if (status === "cancelled") { port.forget(row.operationId); throw new Error("operation_cancelled"); }
-      mutation = retained.mutation;
-    } else {
-      mutation = preparePhotoTrade(row, context, queue);
-      port.remember({ sessionKey, mutation, savedAt: Date.now() });
-    }
-    try { await port.post(mutation); }
-    catch (error) { if (error instanceof PhotoSaveError && error.definite) port.forget(row.operationId); throw error; }
-    port.forget(row.operationId); saved(row.key);
-  }
+export function photoCommands(rows: ReviewedPhotoTrade[], context: (id: string) => TradeImportContext) {
+  const selected = rows.filter((row) => row.status === "review");
+  if (!selected.length || selected.length > 50) throw new Error("invalid_request");
+  return selected.map((row): PhotoCommand => {
+    const current = context(row.accountId);
+    const issue = importIssue(row, current, rows);
+    if (issue) throw new Error(issue);
+    const afterEventId = row.afterEventId.startsWith("queue:")
+      ? selected.find((r) => "queue:" + r.key === row.afterEventId)!.operationId
+      : row.afterEventId;
+    return {
+      accountId: row.accountId,
+      assetId: row.assetId,
+      operationId: row.operationId,
+      verified: true,
+      expectedSequence: current.accounts.find((a) => a.id === row.accountId)!.state!.sequence,
+      date: row.date,
+      side: row.side,
+      currency: row.currency,
+      afterEventId,
+      quantity: tradePhotoNumber(row.quantity, 6)!,
+      price: tradePhotoNumber(row.price)!,
+      ...(row.fractional ? { orderKrw: tradePhotoNumber(row.orderKrw!, 0)! } : {}),
+    };
+  });
+}
+export function validPhotoCommands(values: unknown): values is PhotoCommand[] {
+  const id = (s: unknown) => typeof s === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(s);
+  const decimal = (s: unknown, scale: number) => typeof s === "string" && tradePhotoNumber(s, scale) === s;
+  return (
+    Array.isArray(values) &&
+    values.length > 0 &&
+    values.length <= 50 &&
+    values.every(
+      (row) =>
+        row &&
+        typeof row === "object" &&
+        !Array.isArray(row) &&
+        Object.keys(row).every((k) =>
+          [
+            "accountId",
+            "assetId",
+            "operationId",
+            "verified",
+            "expectedSequence",
+            "date",
+            "side",
+            "currency",
+            "afterEventId",
+            "quantity",
+            "price",
+            "orderKrw",
+          ].includes(k),
+        ) &&
+        [row.accountId, row.assetId, row.operationId].every(id) &&
+        row.verified === true &&
+        Number.isSafeInteger(row.expectedSequence) &&
+        row.expectedSequence >= 0 &&
+        typeof row.date === "string" &&
+        !!row.date &&
+        tradePhotoDate(row.date) === row.date &&
+        ["buy", "sell"].includes(row.side) &&
+        isCurrency(row.currency) &&
+        (row.afterEventId === "" || row.afterEventId === "first" || id(row.afterEventId)) &&
+        decimal(row.quantity, 6) &&
+        decimal(row.price, 12) &&
+        (row.orderKrw === undefined || (row.currency === "USD" && decimal(row.orderKrw, 0))),
+    ) &&
+    new Set(values.map((row) => row.operationId)).size === values.length
+  );
 }
 
-export function photoImportMessage(code: string): string {
-  return ({ history_not_loaded: "선택한 계좌의 이력을 확인해 주세요.", incomplete_history: "이 계좌의 전체 이력이 확인 범위를 넘었어요. 사진 저장은 중복 검사를 마친 뒤 가능하며, 직접 입력에서 기록을 대조할 수 있어요.", write_unavailable: "현재 이 계좌의 거래 저장을 사용할 수 없어요.", opening_required: "시작 잔고를 확인한 계좌를 선택해 주세요.", instrument_required: "이 계좌에 등록된 종목을 선택해 주세요. 새 종목은 직접 거래 입력에서 등록할 수 있어요.", currency_mismatch: "체결 단가의 통화와 선택한 종목의 통화가 달라요. 사진에서 확인해 주세요.", invalid_amount: "체결 수량과 단가를 확인해 주세요. 수량은 소수점 6자리까지 입력합니다.", invalid_date: "실제 체결일을 확인해 주세요. 오늘 거래는 날짜만으로 처리할 수 있는 시점 이후에 등록하거나 직접 입력에서 정확한 시각을 입력해 주세요.", included_in_opening: "시작 잔고 날짜 이전·당일 거래입니다. 시작 잔고에 이미 포함된 거래를 추가하면 수량이 중복돼요.", duplicate_record: "같은 계좌·종목·날짜·수량의 거래가 이미 있어요. 중복이 아닌 별도 체결이라면 직접 입력에서 기록을 대조해 주세요.", duplicate_photo: "목록에 같은 거래가 있어요. 사진이 겹쳤는지 확인하고 하나를 제외해 주세요.", review_required: "사진과 종목·체결일·수량·단가를 대조한 뒤 확인해 주세요.", ordering_required: "같은 날 거래 순서를 지정해 주세요. 순서를 알 수 없다면 정확한 체결 시각을 확인해 주세요.", recovery_pending: "저장 여부를 확인 중인 거래가 있어요. 직접 거래 입력 화면에서 먼저 확인해 주세요.", operation_cancelled: "종료된 저장 요청입니다. 사진을 다시 읽고 기록 여부를 확인해 주세요.", conflict: "다른 창에서 계좌 정보가 바뀌었어요. 다시 확인한 후 저장해 주세요.", account_changed: "로그인 또는 계좌 상태가 바뀌었어요. 새로고침 후 다시 확인해 주세요.", historical_replay_invalid: "이후 기록과 수량이 맞지 않아요. 체결일과 같은 날 거래 순서를 확인해 주세요.", historical_order_required: "같은 날 거래 순서를 확인해 주세요.", historical_order_invalid: "선택한 거래 순서가 기존 기록과 맞지 않아요.", historical_scope_too_large: "재계산 범위가 거래 500건 또는 연결 계좌 8개를 넘었어요. 기존 기록은 유지됩니다.", event_precedes_recorded_snapshot: "과거 평가 이후 거래를 재계산하지 못했어요. 직접 거래 입력에서 확인해 주세요." } as Record<string, string>)[code] ?? "저장을 완료하지 못했어요. 완료된 건은 유지되며, 저장 여부 확인 후 같은 요청으로 이어갑니다.";
+export type PhotoSavePort = {
+  pending(): PhotoCommand[] | null;
+  remember(commands: PhotoCommand[]): void;
+  forget(): void;
+  lookup(commands: PhotoCommand[]): Promise<"existing" | "unconfirmed">;
+  post(commands: PhotoCommand[]): Promise<void>;
+};
+/** One immutable request per reviewed batch. Unknown outcomes are checked
+ * against every original operation before any retransmission. */
+export async function savePhotoTrades(commands: PhotoCommand[], port: PhotoSavePort) {
+  if (!validPhotoCommands(commands)) throw new Error("invalid_request");
+  const retained = port.pending();
+  if (retained && JSON.stringify(retained) !== JSON.stringify(commands)) throw new Error("recovery_pending");
+  if (retained) {
+    // A rejected status query cannot disprove an earlier commit.
+    const outcome = await port.lookup(retained);
+    if (outcome === "existing") {
+      port.forget();
+      return;
+    }
+    if (outcome !== "unconfirmed") throw new Error("unavailable");
+  } else port.remember(commands);
+  try {
+    await port.post(commands);
+  } catch (error) {
+    if (error instanceof PhotoSaveError && error.definite) port.forget();
+    throw error;
+  }
+  port.forget();
+}
+
+export function photoImportMessage(code: string, t: (ko: string, en: string) => string = (ko) => ko): string {
+  const english: Record<string, string> = {
+    invalid_quantity: "Check the filled quantity. Use up to six decimal places.",
+    invalid_amount: "Enter the actual positive execution price.",
+    invalid_fractional_order: "For fractional trades, check the KRW order budget and USD execution price.",
+    insufficient_quantity: "Insufficient historical holdings. Check the date and order of these fills.",
+    history_not_loaded: "Check this account's history.",
+    incomplete_history: "Complete account history is required for duplicate detection. Check the account and retry.",
+    write_unavailable: "Recording is currently unavailable.",
+    opening_required: "Select an account with an opening balance.",
+    instrument_required: "Select a security registered in this account. Use manual entry for new securities.",
+    currency_mismatch: "The price currency must match the selected listing.",
+    invalid_date: "Check the actual execution date.",
+    included_in_opening: "This fill is on or before the opening date. Check for overlap.",
+    duplicate_record: "A matching fill is already recorded. Compare it in manual entry before adding a distinct trade.",
+    duplicate_photo: "Duplicate fill in this list. Check for overlapping screenshots.",
+    review_required: "Verify the execution details and opening balance.",
+    ordering_required: "Select the immediately preceding transaction.",
+    duplicate_order_slot: "Another trade already has this position. Choose the immediately preceding trade.",
+    recovery_pending: "Check the outstanding trade before continuing.",
+    operation_cancelled: "This save was cancelled. Check your records.",
+    conflict: "The account changed. Refresh the history before trying again.",
+    account_changed: "Your login or account changed. Reload to continue.",
+    historical_replay_invalid: "Check later holdings, dates and same-day order.",
+    historical_order_required: "Check the same-day order.",
+    historical_order_invalid: "The predecessor conflicts with the existing transaction order.",
+    historical_scope_too_large: "Too much history to replay. Split the photos and retry.",
+    recovery_storage_unavailable: "Browser storage unavailable. Check storage permissions.",
+  };
+  const korean =
+    (
+      {
+        invalid_quantity: "체결 수량을 확인해 주세요. 소수점 6자리까지 지원합니다.",
+        invalid_fractional_order: "소수점 거래는 원화 주문금액과 달러 체결단가를 확인해 주세요.",
+        insufficient_quantity: "이 거래를 반영하면 보유 수량이 부족해요. 거래 날짜와 순서를 확인해 주세요.",
+        recovery_storage_unavailable: "저장 요청을 안전하게 보관하지 못했어요. 브라우저 저장 권한을 확인해 주세요.",
+        history_not_loaded: "선택한 계좌의 이력을 확인해 주세요.",
+        incomplete_history:
+          "이 계좌의 전체 이력이 확인 범위를 넘었어요. 사진 저장은 중복 검사를 마친 뒤 가능하며, 직접 입력에서 기록을 대조할 수 있어요.",
+        write_unavailable: "현재 이 계좌의 거래 저장을 사용할 수 없어요.",
+        opening_required: "시작 잔고를 확인한 계좌를 선택해 주세요.",
+        instrument_required: "이 계좌에 등록된 종목을 선택해 주세요. 새 종목은 직접 거래 입력에서 등록할 수 있어요.",
+        currency_mismatch: "체결 단가의 통화와 선택한 종목의 통화가 달라요. 사진에서 확인해 주세요.",
+        invalid_amount: "체결 수량과 단가를 확인해 주세요. 수량은 소수점 6자리까지 입력합니다.",
+        invalid_date: "실제 체결일을 확인해 주세요. 주문일이나 결제일은 체결일과 다를 수 있어요.",
+        included_in_opening: "시작 잔고 날짜 이전·당일 거래입니다. 시작 잔고에 이미 포함된 거래를 추가하면 수량이 중복돼요.",
+        duplicate_record: "같은 계좌·종목·날짜·수량의 거래가 이미 있어요. 중복이 아닌 별도 체결이라면 직접 입력에서 기록을 대조해 주세요.",
+        duplicate_photo: "목록에 같은 거래가 있어요. 사진이 겹쳤는지 확인하고 하나를 제외해 주세요.",
+        review_required: "사진과 종목·체결일·수량·단가를 대조한 뒤 확인해 주세요.",
+        ordering_required: "같은 날 거래 순서를 지정해 주세요. 순서를 알 수 없다면 정확한 체결 시각을 확인해 주세요.",
+        duplicate_order_slot: "같은 순서를 선택한 거래가 있어요. 이 거래 바로 앞에 체결된 내역을 다시 선택해 주세요.",
+        recovery_pending: "저장 여부를 확인 중인 거래가 있어요. 직접 거래 입력 화면에서 먼저 확인해 주세요.",
+        operation_cancelled: "종료된 저장 요청입니다. 사진을 다시 읽고 기록 여부를 확인해 주세요.",
+        conflict: "다른 창에서 계좌 정보가 바뀌었어요. 다시 확인한 후 저장해 주세요.",
+        account_changed: "로그인 또는 계좌 상태가 바뀌었어요. 새로고침 후 다시 확인해 주세요.",
+        historical_replay_invalid: "이후 기록과 수량이 맞지 않아요. 체결일과 같은 날 거래 순서를 확인해 주세요.",
+        historical_order_required: "같은 날 거래 순서를 확인해 주세요.",
+        historical_order_invalid: "선택한 거래 순서가 기존 기록과 맞지 않아요.",
+        historical_scope_too_large: "한 번에 다시 계산할 수 있는 이력 범위를 넘었어요. 사진을 나눠 등록해 주세요. 기존 기록은 유지됩니다.",
+        event_precedes_recorded_snapshot: "과거 평가 이후 거래를 재계산하지 못했어요. 직접 거래 입력에서 확인해 주세요.",
+      } as Record<string, string>
+    )[code] ?? "저장을 완료하지 못했어요. 검토 내용은 유지했어요. 저장 여부를 확인하고 다시 시도해 주세요.";
+  return t(korean, english[code] ?? "Could not complete this save. Your review is preserved. Check the outcome and retry.");
 }

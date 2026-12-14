@@ -1,0 +1,12 @@
+.intake,.evidence { display:grid; gap:12px; min-width:0; grid-template-columns:minmax(0,1fr); }
+.intake p { font-size:13px; line-height:1.5; margin:0; color:var(--muted); }
+.strip { display:flex; overflow-x:auto; gap:10px; padding:6px; }
+.thumb { position:relative; flex:none; }
+.thumb img { display:block; width:96px; height:116px; object-fit:cover; object-position:top; border-radius:12px; border:1px solid var(--line); }
+.thumb button,.thumb span { position:absolute; top:3px; right:3px; border-radius:50%; display:grid; place-items:center; width:44px; height:44px; padding:0; background:var(--paper); color:var(--ink); border:1px solid var(--line); font-size:12px; cursor:pointer; }
+.buttons { display:flex; flex-wrap:wrap; gap:10px; }
+.buttons button { min-height:48px; }
+.evidence button { justify-self:start; min-height:44px; white-space:normal; text-align:left; }
+.evidence img { display:block; width:100%; height:auto; max-height:68svh; object-fit:contain; }
+.evidence summary { display:flex; align-items:center; min-height:44px; font-size:14px; cursor:pointer; text-decoration:underline; }
+.evidence pre { margin:0; padding:12px; font-size:14px; line-height:1.6; background:var(--cairn-ui-surface,var(--paper)); white-space:pre-wrap; overflow-wrap:anywhere; }

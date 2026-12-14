@@ -9,6 +9,8 @@ export type CurrentSessionSubjectResult =
       state: "authenticated";
       provider: SessionIdentityProvider;
       providerSubject: string;
+      /** Auth.js signs this timestamp. Never take it from request parameters. */
+      signedInAt?: string;
     }>;
 
 export function verifiedProviderSession(

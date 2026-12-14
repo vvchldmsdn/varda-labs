@@ -34,12 +34,13 @@ test("missing evidence, cross-account holding and conflicting currency cannot be
     const result = preparePhotoFill(ready(patch), holdings); assert.equal(result.ok, false); assert.equal(result.issue.field, field);
   }
 });
-test("date-only before today's midpoint asks for actual Korean execution time without inventing it", () => {
+test("date-only fills require an exact time only before their service day begins", () => {
   const now = "2026-11-05T00:00:00Z";
-  assert.equal(photoFillNeedsTime("2026-11-05", now), true);
+  assert.equal(photoFillNeedsTime("2026-11-05", now), false);
+  assert.equal(photoFillNeedsTime("2026-11-05", "2026-11-04T21:59:00Z"), true);
   assert.equal(photoFillNeedsTime("2026-11-04", now), false);
   const row = ready({ date: "2026-11-05" });
-  assert.equal(preparePhotoFill(row, holdings, [], now).issue.reason, "time");
+  assert.equal(preparePhotoFill(row, holdings, [], now).value.fields.timePrecision, "date_only");
   assert.equal(preparePhotoFill({ ...row, time: "09:01" }, holdings, [], now).issue.reason, "future");
   const result = preparePhotoFill({ ...row, time: "08:59" }, holdings, [], now); assert.equal(result.ok, true);
   assert.equal(result.value.fields.timePrecision, "exact"); assert.equal(new Date(result.value.fields.at).getTime(), Date.parse("2026-11-05T08:59:00+09:00"));
@@ -54,7 +55,7 @@ test("duplicate review uses exact holding, side, date, quantity and amount with 
 const walk = node => node && typeof node === "object" ? Array.isArray(node) ? node.flatMap(walk) : [node, ...walk(node.props?.children)] : [];
 const text = node => node == null ? "" : typeof node !== "object" ? String(node) : Array.isArray(node) ? node.map(text).join("") : text(node.props?.children);
 const line = (text, x, y, w = 130) => ({ text, confidence: 95, bbox: { x0: x, y0: y, x1: x + w, y1: y + 25 } });
-const detail = () => [line("매수 소수점", 50, 200), line("마이크로소프트", 50, 270, 300), line("주문일시", 50, 500), line("2026.10.26 12:47", 580, 500, 300), line("체결가격", 50, 700), line("527.92USD", 700, 700), line("체결수량", 50, 800), line("0.633088주", 700, 800), line("체결금액", 50, 900), line("334.22USD", 700, 900)];
+const detail = () => [line("매수 소수점", 50, 200), line("마이크로소프트", 50, 270, 300), line("체결일시", 50, 500), line("2026.10.26 12:47", 580, 500, 300), line("체결가격", 50, 700), line("527.92USD", 700, 700), line("체결수량", 50, 800), line("0.633088주", 700, 800), line("체결금액", 50, 900), line("334.22USD", 700, 900)];
 function hooks() {
   const state = [], refs = [], dependencies = [], cleanups = []; let index = 0, refIndex = 0, effectIndex = 0, effects = [];
   return { begin() { index = 0; refIndex = 0; effectIndex = 0; effects = []; }, flush() { for (const [at, effect] of effects) { cleanups[at]?.(); cleanups[at] = effect(); } }, unmount() { for (const cleanup of cleanups) cleanup?.(); }, react: {
@@ -115,8 +116,8 @@ test("a photo with multiple fills requires choosing one and Escape cancels revie
     assert.equal(prevented, true); assert.equal(stopped, true); assert.equal(app.calls.length, 0); assert.deepEqual(app.revoked, ["blob:local-photo"]);
   } finally { app.cleanup(); }
 });
-test("today's photo requests execution time and validates it against the current observed server clock at application", async () => {
-  let now = "2026-11-05T00:00:00Z";
+test("before the service day, a photo asks for an explicit time and validates it against the observed clock", async () => {
+  let now = "2026-11-04T21:00:00Z";
   const lines = detail().map(row => row.text === "2026.10.26 12:47" ? { ...row, text: "2026.11.05 08:47" } : row);
   const app = await harness(async () => ({ lines, width: 1000, height: 2000 }), { readServerNow: () => now });
   try {

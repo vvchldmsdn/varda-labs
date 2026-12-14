@@ -147,7 +147,7 @@ it('renders transaction types in both languages and retains decimal display with
 it('hides stale account responses immediately and rejects session changes without leaking old rows',async t=>{
   const original=globalThis.fetch,requests=[];globalThis.fetch=(_url,options)=>new Promise(resolve=>requests.push({resolve,options}));t.after(()=>{globalThis.fetch=original;});
   const values=[];let cursor=0,effect;
-  const [view]=await importUiWithPorts(['src/components/native-ledger-records.tsx'],{react:{useState:initial=>{const i=cursor++;values[i]??=initial;return[values[i],next=>{values[i]=typeof next==='function'?next(values[i]):next;}];},useEffect:callback=>{effect=callback;}}});
+  const [view]=await importUiWithPorts(['src/components/native-ledger-records.tsx'],{react:{useRef:current=>({current}),useState:initial=>{const i=cursor++;values[i]??=initial;return[values[i],next=>{values[i]=typeof next==='function'?next(values[i]):next;}];},useEffect:(callback,deps)=>{if(deps.includes(sid))effect=callback;}}});
   let props={accountId:account,sessionKey:sid,locale:'en'};
   const render=()=>{cursor=0;return renderToStaticMarkup(view.NativeLedgerRecords(props));};
   render();const cleanup=effect();props={...props,accountId:peer};assert.doesNotMatch(render(),/VOO/);cleanup();const cleanupNext=effect();
@@ -160,7 +160,7 @@ it('completes the records anchor after account data mounts without scrolling ord
   globalThis.window={location:{hash:'#native-records'}};
   globalThis.document={getElementById:id=>{assert.equal(id,'native-records');return{scrollIntoView:options=>scrolls.push(options)};}};
   t.after(()=>{if(priorWindow===undefined)delete globalThis.window;else globalThis.window=priorWindow;if(priorDocument===undefined)delete globalThis.document;else globalThis.document=priorDocument;});
-  const [view]=await importUiWithPorts(['src/components/native-ledger-records.tsx'],{react:{useState:initial=>[initial,()=>{}],useEffect:callback=>{effects.push(callback);}}});
+  const [view]=await importUiWithPorts(['src/components/native-ledger-records.tsx'],{react:{useRef:current=>({current}),useState:initial=>[initial,()=>{}],useEffect:callback=>{effects.push(callback);}}});
   view.NativeLedgerRecords({accountId:account,sessionKey:sid});effects[0]();assert.deepEqual(scrolls,[{block:'start'}]);
   globalThis.window.location.hash='';effects[0]();assert.equal(scrolls.length,1);
 });
@@ -170,7 +170,8 @@ it('keeps dates, count and results together on invalid criteria while side filte
   let cursor=0,read;
   const [view]=await importUiWithPorts(['src/components/native-ledger-records.tsx'],{react:{
     useState(initial){const i=cursor++;if(!(i in values))values[i]=initial;return[values[i],next=>{values[i]=typeof next==='function'?next(values[i]):next;}];},
-    useEffect(callback){read=callback;},
+    useRef:current=>({current}),
+    useEffect(callback,deps){if(deps.includes(sid))read=callback;},
   }});
   const props={accountId:account,sessionKey:sid,locale:'en',journal:true};
   const render=()=>{cursor=0;return view.NativeLedgerRecords(props);};

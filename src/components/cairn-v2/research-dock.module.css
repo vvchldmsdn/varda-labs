@@ -74,3 +74,30 @@
  .dock .bottom{min-height:46px}
  .dock .bottom button{min-height:44px;padding-block:8px!important;margin-bottom:0}
 }
+
+.content{display:contents}
+@media(min-width:1024px){
+ :global(section):has(>.dock[data-panel]){
+   display:grid;grid-template-columns:minmax(0,1fr) 296px;align-items:start;gap:clamp(16px,2vw,30px);max-width:1240px;margin:auto;padding-top:8px
+ }
+ .content:has(+.dock[data-panel]){display:flex;flex-direction:column;min-width:0}
+ .dock[data-panel]{margin:0;padding:0 0 12px 20px;box-sizing:border-box;min-width:0;border:none;border-inline-start:1px solid var(--mobile-line,var(--cairn-v2-line));border-radius:0;box-shadow:none;background:none;backdrop-filter:none;overflow:visible;transform:none}
+ .dock[data-panel] .top,.dock[data-panel] .bottom{margin:0;padding:0;gap:8px}
+ .dock[data-panel] .bottom{align-items:stretch;flex-wrap:wrap}
+ .dock[data-panel][data-research-dock=future] .bottom{flex-direction:column}
+ .dock[data-panel] .info{padding:8px 0!important;text-align:left}
+ .dock[data-panel] .info:before{display:none}
+ .dock[data-panel] .bottom>div>div{display:grid;grid-template-columns:1fr;gap:10px;width:100%;margin:12px 0}
+ .dock[data-panel] input{max-width:100%;min-width:0;width:100%;color:inherit}
+ .period h2{font-size:16px;margin:10px 0}
+ .period form{display:grid;grid-template-columns:minmax(0,1fr);margin:12px 0;gap:10px}
+ .period form button{min-height:44px;border-radius:24px;border:1px solid var(--mobile-line)}
+ .period form button:first-of-type{background:var(--mobile-ink,var(--cairn-v2-ink));color:var(--mobile-solid,var(--cairn-v2-paper))}
+ .period p{font:400 13px/1.55 SUIT,sans-serif;margin:10px 0}
+}
+@media(min-width:1024px) and (max-width:1199px){
+ :global(section):has(>.dock[data-panel]){grid-template-columns:minmax(0,1fr) 278px}
+}
+
+.alternatives{display:flex;flex-wrap:wrap;gap:0 20px;margin:0 6px 12px}
+.alternatives a{display:inline-flex;align-items:center;min-height:44px;color:inherit;font-size:14px;text-decoration:underline;text-underline-offset:4px}

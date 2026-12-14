@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Field, Form, Input, Select, SectionTitle, Status } from "@/components/cairn-ui";
 import { nativeRecordAmountLabel, nativeRecordNumber, nativeRecordTypeLabel, type NativeLedgerRecord, type NativeLedgerRecordsRead } from "@/lib/native-ledger-records";
 import { Plus } from "lucide-react";
@@ -80,12 +80,33 @@ export function NativeLedgerRecords({ accountId, sessionKey, refreshKey = "", lo
     (!filters.assetId || record.assetId === filters.assetId)
     && (!filters.month || recordMonth(record) === filters.month)
     && (filters.side === "all" || record.type === filters.side)) : pageRecords;
+  const returnTo = useRef<{ids:string[];refresh:typeof refreshKey}|null>(null);
+  const edit:EditRecord|undefined = onEdit ? (id,account,retain,intent,trigger)=>{
+    const index = records.findIndex(record => record.id === id);
+    const nearby = index < 0 ? [] : [...records.slice(index + 1), ...records.slice(0,index).reverse()];
+    returnTo.current = {ids:[id, ...nearby.map(record => record.id)], refresh:refreshKey};
+    onEdit(id,account,retain,intent,trigger);
+  } : undefined;
+  useEffect(()=>{
+    const previous=returnTo.current;
+    if (!previous || previous.refresh===refreshKey || !visible || editingDisabled) return;
+    returnTo.current=null;
+    const container=document.getElementById("native-records");
+    if (!container || document.querySelector("dialog[open]") ||
+      (document.activeElement!==document.body && !container.contains(document.activeElement))) return;
+    const targets = new Map(Array.from(container.querySelectorAll<HTMLElement>("[data-record-edit]:not(:disabled)"),
+      button => [button.dataset.recordEdit,button] as const));
+    const target = previous.ids.map(id => targets.get(id)).find(button => button?.getClientRects().length)
+      ?? container.querySelector<HTMLElement>("summary") ?? container;
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:"nearest"});
+  },[refreshKey,visible,editingDisabled]);
   const hasFilter = filters.searching || !!filters.month || !!filters.assetId || filters.side !== "all";
   const firstPage = () => setPage({cursors:[]});
   const reset = () => { filters.reset(); firstPage(); };
   const createAction = (icon: boolean) => <JournalCreateAction icon={icon} label={t("매수·매도 기록","Record a trade")} accountId={accountId} assetId={filters.assetId} side={filters.side} entryHref={entryHref} canWrite={!!onEdit}/>;
   const refreshButton = <Button type="button" variant="ghost" size="sm" onClick={() => { setPage({cursors:[]});setRetry(value => value + 1); }} disabled={!visible}>{t("새로고침", "Refresh")}</Button>;
-  return <section id="native-records" className={styles.section} data-mobile-journal={journal || undefined} aria-busy={!visible} aria-label={t("직접 기록한 거래", "Recorded transactions")}>
+  return <section id="native-records" tabIndex={-1} className={styles.section} data-mobile-journal={journal || undefined} aria-busy={!visible} aria-label={t("직접 기록한 거래", "Recorded transactions")}>
     {journal && <JournalHeading locale={locale} count={visible?.result ? records.length : undefined} limited={limited} action={createAction(true)}/>}
     <header className={styles.header}><div><SectionTitle>{t("직접 기록한 거래", "Recorded transactions")}</SectionTitle>
       {visible?.result && <p aria-live="polite">{visible.result.account.name}
@@ -103,7 +124,7 @@ export function NativeLedgerRecords({ accountId, sessionKey, refreshKey = "", lo
       ? t("다른 창에서 기록이 바뀌었어요. 새로고침하면 첫 페이지부터 볼 수 있어요.", "Records changed. Refresh to start from page one.")
       : t("기록을 불러오지 못했어요. 다시 시도해 주세요.", "Records could not be loaded. Try again.")}</Status> : visible.result && <>
       {journal ? <RecordJournal records={records} locale={locale} limited={visible.result.hasMore} reset={hasFilter ? reset : undefined}
-        createAction={createAction(false)} onEdit={onEdit} editingDisabled={editingDisabled}/> : records.length===0 ? <p>{t("해당 조건의 거래가 없어요.", "No transactions found.")}</p> : <ol className={styles.list}>{records.map(record => <NativeRecordItem key={record.id} record={record} locale={locale} onEdit={onEdit} editingDisabled={editingDisabled} />)}</ol>}
+        createAction={createAction(false)} onEdit={edit} editingDisabled={editingDisabled}/> : records.length===0 ? <p>{t("해당 조건의 거래가 없어요.", "No transactions found.")}</p> : <ol className={styles.list}>{records.map(record => <NativeRecordItem key={record.id} record={record} locale={locale} onEdit={edit} editingDisabled={editingDisabled} />)}</ol>}
       {(cursors.length > 0 || visible.result.hasMore) && <div className={styles.pages}>
         <Button variant="secondary" type="button" disabled={!cursors.length} onClick={()=>setPage({...page,cursors:cursors.slice(0,-1)})}>{t("이전 페이지","Previous page")}</Button>
         <Button variant="secondary" type="button" disabled={!visible.result.hasMore} onClick={()=>{
@@ -152,7 +173,7 @@ function RecordFilters({ filters, journal, records, locale, firstPage, reset }: 
       </div>}
     </aside></div>}
     <details className={styles.search}>
-      <summary>{t("날짜·종목으로 기록 찾기","Search by date or holding")}{(pending || error) && t(" · 미적용"," · Unapplied")}</summary>
+      <summary>{t("날짜·종목으로 기록 찾기","Search by date or holding")}{(pending || error) && t(" · 변경 중 · 미적용"," · Unapplied")}</summary>
       <Form noValidate onSubmit={event => {
         event.preventDefault();
         const form = event.currentTarget;
@@ -255,7 +276,7 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
   const action = (intent?: "void") => {
     if (!onEdit || (record.type !== "buy" && record.type !== "sell")) return null;
     const label = intent === "void" ? t("기록 삭제","Delete record") : t("기록 수정", "Edit record");
-    return <Button type="button" variant="secondary" size="sm" className={!intent && journal ? styles.editButton : undefined} disabled={editingDisabled}
+    return <Button type="button" variant="secondary" size="sm" data-record-edit={intent ? undefined : record.id} className={!intent && journal ? styles.editButton : undefined} disabled={editingDisabled}
       aria-label={[record.assetName || record.ticker, stamp, typeLabel, label].filter(Boolean).join(" ")} onClick={event => onEdit(record.id, record.accountId,false,intent,event.currentTarget)}>{intent ? label : t("수정","Edit")}</Button>;
   };
   const evidence = <>

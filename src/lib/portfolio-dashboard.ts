@@ -658,7 +658,7 @@ function buildHolding({
     (convertToKrw(localValue, asset.currency, usdKrwRate) ?? 0) +
     fractionalKrwValue;
   const costBasisKrw = returnMetrics.costBasisKrw;
-  const unrealizedPnlKrw = costBasisKrw === null ? null : valueKrw - costBasisKrw;
+  const unrealizedPnlKrw = costBasisKrw === null || asset.currentPrice === null ? null : valueKrw - costBasisKrw;
   const realizedPnlKrw = returnMetrics.realizedPnlKrw;
   const realizedCostBasisKrw = returnMetrics.realizedCostBasisKrw;
   const totalPnlKrw = sumComplete([unrealizedPnlKrw, realizedPnlKrw], value => value);

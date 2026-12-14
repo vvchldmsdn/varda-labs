@@ -2,10 +2,10 @@
 @media (max-width:760px), (max-width:1024px) and (max-height:500px) and (pointer:coarse) {
   .home {
     --rise:var(--mobile-up);--fall:var(--mobile-down);--ink:var(--mobile-ink);--muted:var(--mobile-muted);
-    --action-size:min(186px,calc((min(100vw,560px) - 13px)/2));
+    --action-size:min(186px,calc((min(100vw,560px) - 18px)/2));
     --movement-height:128px;
     --stage-height:clamp(320px,42svh,370px);
-    display:flex;flex-direction:column;gap:10px;min-width:0;padding-bottom:4px;color:var(--ink);font-family:SUIT,sans-serif;
+    display:flex;flex-direction:column;gap:10px;min-width:0;padding-bottom:0;color:var(--ink);font-family:SUIT,sans-serif;
   }
   .home button,.invest {cursor:pointer;-webkit-tap-highlight-color:transparent}
   .home :is(button,[tabindex]):focus-visible {outline:2px solid var(--fall);outline-offset:-3px}
@@ -42,7 +42,7 @@
   .pages button {display:grid;place-items:center;width:44px;height:44px;padding:0;background:transparent;border:0}
   .pages i {height:4px;width:4px;border-radius:4px;background:var(--ink);opacity:.22;transition:width .38s,opacity .26s}
   .pages [aria-current=true] i {width:16px;opacity:.62}
-  .dock {display:flex;flex-direction:column;gap:5px;min-width:0;flex-shrink:0}
+  .dock {display:flex;flex-direction:column;gap:6px;min-width:0;flex-shrink:0}
   .movement,.invest {padding:16px 23px;border:1px solid var(--mobile-border);background:var(--mobile-glass);border-radius:38px/34px;box-shadow:var(--mobile-shadow);backdrop-filter:blur(24px) saturate(.96);color:var(--ink)}
   .movement {min-height:var(--movement-height);display:flex;flex-direction:column;justify-content:space-between;text-align:left}
   .heading {display:flex;align-items:center;justify-content:space-between;font:550 15px/1.4 SUIT,sans-serif}
@@ -56,7 +56,7 @@
   .preview strong {grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:baseline;white-space:nowrap;font:600 min(clamp(17px,6vw,24px),calc(154cqi / var(--digits)))/1.2 SUIT,sans-serif;letter-spacing:-.04em}
   .preview small {font:400 11px/1 SUIT,sans-serif;margin-left:3px;white-space:nowrap}
   .empty {grid-column:1/-1;color:var(--muted);font-size:13px}
-  .actions {display:grid;grid-template-columns:minmax(0,1fr) var(--action-size);gap:5px;min-width:0}
+  .actions {display:grid;grid-template-columns:minmax(0,1fr) var(--action-size);gap:6px;min-width:0}
   .invest {
     display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr auto;
     min-height:var(--action-size);padding:0;border-radius:34px 40px 35px 32px / 36px 34px 40px 33px;

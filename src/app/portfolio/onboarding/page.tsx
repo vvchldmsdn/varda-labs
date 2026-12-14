@@ -1,3 +1,7 @@
+import { Welcome } from "@/components/cairn-v2/welcome";
+import { OnboardingAccountForm } from "@/components/auth/onboarding-account-form";
+import { SelfServiceTenantOnboardingForm } from "@/components/auth/self-service-tenant-onboarding-form";
+import { betaAccountManagementAvailable } from "@/lib/cairn-v2/server-management-access";
 import { localizedMetadata } from "@/lib/i18n/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -31,6 +35,9 @@ export default async function PortfolioOnboardingPage({
   const params = await searchParams;
   if (process.env.NODE_ENV === "development" && params.preview === "design") {
     if (params.step === "unavailable") return <OnboardingUnavailable preview />;
+    if (params.step==="welcome") return <Welcome step="portfolio"><SelfServiceTenantOnboardingForm preview/></Welcome>;
+    if (params.step==="holding") redirect("/portfolio/holdings/new?preview=design");
+    if (params.step==="account") return <Welcome step="account"><OnboardingAccountForm preview/></Welcome>;
     return <QuickEntry preview />;
   }
 
@@ -46,7 +53,10 @@ export default async function PortfolioOnboardingPage({
     if (resolution.failure.code === "unauthenticated")
       redirect("/auth/sign-in");
     if (resolution.failure.code === "identity_unlinked")
-      return <QuickEntry />;
+      return params.step==="quick" ? <QuickEntry /> : <Welcome step="portfolio">
+        <SelfServiceTenantOnboardingForm/>
+        <Link href="/auth/session?view=account">이전 기록 연결</Link>
+      </Welcome>;
     return <OnboardingUnavailable />;
   }
 
@@ -55,12 +65,23 @@ export default async function PortfolioOnboardingPage({
     tenantContext: resolution.tenantContext,
   });
   if (model.state !== "ready") return <OnboardingUnavailable />;
-  if (model.hasAssetHistory) redirect("/");
-  let hasDraft = false;
-  try { hasDraft = (await listPortfolioDrafts(resolution.tenantContext)).length > 0; }
-  catch { return <OnboardingUnavailable />; }
-  if (hasDraft) redirect("/");
-  return <QuickEntry />;
+  if (params.step==="quick") return <QuickEntry/>;
+  if (params.step!=="welcome") {
+    if (model.hasAssetHistory) redirect("/");
+    let hasDraft = false;
+    try { hasDraft = (await listPortfolioDrafts(resolution.tenantContext)).length > 0; }
+    catch { return <OnboardingUnavailable />; }
+    if (hasDraft) redirect("/");
+  }
+  const accounts = model.accounts.filter(a=>a.isActive);
+  if (!accounts.length) return <Welcome step="account"><OnboardingAccountForm/></Welcome>;
+  const beta=await betaAccountManagementAvailable();
+  return <Welcome step="holding">
+    {accounts.map(account=><Link data-primary key={account.id}
+      href={beta ? "/beta/portfolio/holdings/new?"+new URLSearchParams({mode:"domain",scope:"account:"+account.id,currency:"KRW"}) :
+        "/portfolio/holdings/new?accountId="+account.id}>{account.name} · 잔고 등록하기</Link>)}
+    {model.hasAssetHistory && <Link href={beta?"/beta?mode=domain&scope=all&currency=KRW":"/"}>홈에서 보기</Link>}
+  </Welcome>;
 }
 
 function QuickEntry({ preview = false }: { preview?: boolean }) {

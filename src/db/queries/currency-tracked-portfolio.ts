@@ -36,7 +36,7 @@ export async function getTrackedCurrencyEvidence(tenant: TenantContext, scope: P
     if (options.investmentsOnly && isKrxGoldManualAssetCandidate({...asset, accountCode:asset.account})) {
       const checkpoint = asset.priceSource === null
         ? await (await import("./manual-gold-checkpoint")).latestGoldCheckpoint(tenant, asset.accountId, asset.id, serviceDate) : [];
-      const observation = currentManualGold(asset, checkpoint, now);
+      const observation = asset.currentPrice===null ? null : currentManualGold({...asset,currentPrice:asset.currentPrice}, checkpoint, now);
       if (observation) return { ...base, observation };
     }
     if (!["stock", "etf"].includes(asset.assetType ?? "etf") || !["korea", "us"].includes(asset.market.toLowerCase()) || !isCurrency(asset.currency)) return { ...base, unsupportedReason: asset.assetType === "commodity" ? "manual_gold" : "unsupported_instrument" };
@@ -52,7 +52,9 @@ export async function getTrackedCurrencyEvidence(tenant: TenantContext, scope: P
     // Do not admit a new provider without the matching licensing/admission path.
     const enteredCurrentPrice = options.investmentsOnly && source === "user_entered_onboarding" && quoteType === "manual";
     if ((!enteredCurrentPrice && (!source?.startsWith("kis") || !["live", "close"].includes(quoteType ?? ""))) || !source || !observedAt || !fetchedAt || observedAt > now || fetchedAt > now || observedAt > fetchedAt || status !== "ok") return base;
-    return { ...base, observation: { quantity: asset.quantity, price: quote?.price ?? asset.currentPrice, currency: asset.currency, at, priceObservedAt: observedAt.toISOString(), priceFetchedAt: fetchedAt.toISOString(), timestampBasis: isCollectionPriceSource(source) ? 'collection' : 'provider', basis: "raw", source } };
+    const price = quote?.price ?? asset.currentPrice;
+    if (price===null) return base;
+    return { ...base, observation: { quantity: asset.quantity, price, currency: asset.currency, at, priceObservedAt: observedAt.toISOString(), priceFetchedAt: fetchedAt.toISOString(), timestampBasis: isCollectionPriceSource(source) ? 'collection' : 'provider', basis: "raw", source } };
   }));
   const evidence: TrackedPortfolioEvidence = { ownerId: tenant.ownerUserId, reporting, asOf: at,
     current: { at, source: "owned_native_asset_and_kis_quote", positions, scopeComplete: false },

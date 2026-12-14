@@ -87,12 +87,23 @@ async function fixture() {
     assert.equal(result.holdings.length, 1);
     return result.holdings[0];
   }
-  return { pg, correction, lifecycle, holding, sqlErrors };
+  return { pg, read, correction, lifecycle, holding, sqlErrors };
 }
 
 describe("holding mutation version SQL round trips", () => {
   after(async () => { await database?.close(); });
 
+  it("retains priced and pending holdings across accounts without a zero quote",async()=>{
+    const {pg,read}=await fixture();
+    await pg.exec("alter table assets alter column current_price drop not null");
+    await pg.query(`with a as (insert into accounts values(gen_random_uuid(),$1,'other','Other',2,true,null) returning id)
+      insert into assets(id,account_id,canonical_owner_user_id,account,name,ticker,asset_type,market,currency,quantity,price_source,price_status,updated_at)
+      select gen_random_uuid(),id,$1,'other','Pending','MSFT','stock','us','USD',3,'pending_onboarding','pending',now() from a`,[owner]);
+    const result=await read.getReadOnlyTenantHoldings({scope,tenantContext,serviceDate:"2026-09-10"});
+    assert.equal(result.state,"ready");
+    assert.equal(result.holdings.length,2);
+    assert.equal(result.holdings.find(row=>row.ticker==="MSFT").currentPrice,null);
+  });
   it("corrects quantity before cost is known, retains null audit evidence, then allows later cost entry", async () => {
     const f = await fixture();
     const before = await f.holding();

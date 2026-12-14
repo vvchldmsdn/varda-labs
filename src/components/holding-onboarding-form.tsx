@@ -18,9 +18,17 @@ import { QuickHoldingReference } from "@/components/first-visit/quick-holding-re
 import { PlanHoldingReference } from "@/components/onboarding/plan-holding-reference";
 import { trackFirstVisit } from "@/lib/first-visit-events";
 import type { HoldingOnboardingOptions } from "@/db/queries/holding-onboarding";
-import { MAX_HOLDING_BATCH, validateHoldingDrafts, unresolvedHoldingKeys, type HoldingBatchState, type HoldingDraft } from "@/lib/holding-batch";
+import { balanceToday, validBalanceDate, MAX_HOLDING_BATCH, validateHoldingDrafts, unresolvedHoldingKeys, type HoldingBatchState, type HoldingDraft } from "@/lib/holding-batch";
 import { Button as CairnButton, IconButton, Field as CairnField, Fieldset as CairnFieldset, Form as CairnForm, Input as CairnInput, Radio as CairnRadio, Select as CairnSelect, Status as CairnStatus } from "@/components/cairn-ui";
 
+
+function discardDraft(draftKey:string|null,ownerKey:string|undefined,accountId:string){
+    if(!draftKey)return;
+    sessionStorage.removeItem(draftKey);
+    const previous="cairn:holding-draft:v1:"+ownerKey;
+    const old = sessionStorage.getItem(previous);
+    if(old && JSON.parse(old)?.accountId===accountId)sessionStorage.removeItem(previous);
+  }
 
 const INITIAL_STATE: HoldingBatchState = { status: "idle", results: [] };
 const identity = (row: Pick<HoldingDraft, "market" | "ticker">) => `${row.market}:${row.ticker.trim().toUpperCase()}`;
@@ -36,6 +44,8 @@ export function HoldingOnboardingForm(props: HoldingFormProps) {
 }
 export function HoldingOnboardingWorkspace({ options, initialAccountId, accountSelectionProvided = false, nativeAccountIds = [], persistAccountContext = true, preview = false, fromPlan = false, fromQuick = false, action: submitBatch = createHoldingBatch, onAccountChange, onComplete }: HoldingFormProps & { onAccountChange?: (account: string) => void }) {
   const { t } = useI18n();
+  const [balanceDate,setBalanceDate]=useState(()=>balanceToday());
+  const [removed,setRemoved]=useState<{row:HoldingDraft;index:number}|null>(null);
   const [rows, setRows] = useState<HoldingDraft[]>([]);
   const [saved, setSaved] = useState<Record<string, string>>({});
   const [rowResults, setRowResults] = useState<HoldingBatchState["results"]>([]);
@@ -50,7 +60,7 @@ export function HoldingOnboardingWorkspace({ options, initialAccountId, accountS
   const [searchQuery, setSearchQuery] = useState("");
   const [quantity, setQuantity] = useState("");
   const [cost, setCost] = useState("");
-  const [manualMarket, setManualMarket] = useState<"korea" | "us">("korea");
+  const [manualMarket, setManualMarket] = useState<"" | "korea" | "us">("");
   const [manualType, setManualType] = useState<"etf" | "stock">("etf");
   const [manualTicker, setManualTicker] = useState("");
   const [manualName, setManualName] = useState("");
@@ -77,10 +87,12 @@ export function HoldingOnboardingWorkspace({ options, initialAccountId, accountS
   const hydratedKey = useRef<string | null>(null);
   function retainDraft(inFlight = uncertain, completed?: { saved: typeof saved; results: typeof rowResults }, submitted = hasSubmitted) {
     if (!draftKey) return true;
-    try { sessionStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), rows, hasSubmitted: submitted, saved: completed?.saved ?? saved, accountId, groupId, groupName, results: completed?.results ?? rowResults, uncertain: inFlight, workspace: { step, method, searchQuery, selected, quantity, cost, manualMarket, manualType, manualTicker, manualName, photoDraft, tableDraft } })); return true; }
+    try { sessionStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), balanceDate, rows, hasSubmitted: submitted, saved: completed?.saved ?? saved, accountId, groupId, groupName, results: completed?.results ?? rowResults, uncertain: inFlight, workspace: { step, method, searchQuery, selected, quantity, cost, manualMarket, manualType, manualTicker, manualName, photoDraft, tableDraft } })); return true; }
     catch { setDraftUnavailable(true); return false; }
   }
   const [state, action, pending] = useActionState(async (previous: HoldingBatchState, data: FormData) => {
+    if(!validBalanceDate(balanceDate)) return previous;
+    data.set("balanceDate",balanceDate);
     setHasSubmitted(true);
     const allRows: HoldingDraft[] = JSON.parse(String(data.get("holdings")));
     const submitted = data.get("retryKey") ? allRows.filter(row => row.key === data.get("retryKey")) : allRows;
@@ -111,7 +123,11 @@ export function HoldingOnboardingWorkspace({ options, initialAccountId, accountS
     }
     setSaved(nextSaved);
     retainDraft(nextUncertain, { saved: nextSaved, results: [...rowResults.filter(item => !result.results.some(next => next.key === item.key)), ...result.results] }, true);
-    if (rows.length > 0 && rows.every(row => nextSaved[row.key])) onComplete?.(accountId);
+    if (rows.length > 0 && rows.every(row => nextSaved[row.key])) {
+      try{discardDraft(draftKey,options.draftOwnerKey,accountId);}catch{setDraftUnavailable(true);}
+      setRemoved(null);
+      onComplete?.(accountId);
+    }
     return result;
   }, INITIAL_STATE);
   const awaitingPrice = rowResults.some(item => !saved[item.key] && item.result.status === "price_unavailable");
@@ -126,6 +142,7 @@ export function HoldingOnboardingWorkspace({ options, initialAccountId, accountS
       const text = sessionStorage.getItem(draftKey) ?? sessionStorage.getItem(`cairn:holding-draft:v1:${options.draftOwnerKey}`);
       const draft = text ? JSON.parse(text) : null;
       if (draft && Number.isFinite(draft.at) && draft.accountId === accountId && options.accounts.some(account => account.id === draft.accountId) && Array.isArray(draft.rows) && draft.rows.every((row: HoldingDraft) => typeof row.key === "string" && typeof row.ticker === "string" && typeof row.quantity === "string")) {
+        if(typeof draft.balanceDate==="string")setBalanceDate(draft.balanceDate);
         setRows(draft.rows); setSaved(draft.saved ?? {});
         setGroupId(draft.groupId ?? ""); setGroupName(draft.groupName ?? "");
         setRowResults(draft.results ?? []); setUncertain(draft.uncertain ?? []);
@@ -138,7 +155,7 @@ export function HoldingOnboardingWorkspace({ options, initialAccountId, accountS
           for (const [key, setter] of [["searchQuery", setSearchQuery], ["quantity", setQuantity], ["cost", setCost], ["manualTicker", setManualTicker], ["manualName", setManualName]] as const) if (typeof workspace[key] === "string") setter(workspace[key]);
           if (["korea", "us"].includes(workspace.manualMarket)) setManualMarket(workspace.manualMarket);
           if (["stock", "etf"].includes(workspace.manualType)) setManualType(workspace.manualType);
-          if (Array.isArray(workspace.photoDraft) && workspace.photoDraft.length <= 24 && workspace.photoDraft.every((row: BalanceReviewRow) => typeof row.key === "string" && typeof row.label === "string" && typeof row.quantity === "string")) setPhotoDraft(workspace.photoDraft);
+          if (Array.isArray(workspace.photoDraft) && workspace.photoDraft.length <= 50 && workspace.photoDraft.every((row: BalanceReviewRow) => typeof row.key === "string" && typeof row.label === "string" && typeof row.quantity === "string")) setPhotoDraft(workspace.photoDraft);
           if (typeof workspace.tableDraft?.text === "string" && workspace.tableDraft.text.length <= 64_000 && Array.isArray(workspace.tableDraft.rows) && workspace.tableDraft.rows.every((row: TableHoldingDraft["rows"][number]) => typeof row.label === "string" && typeof row.quantity === "string")) setTableDraft(workspace.tableDraft);
         }
       }
@@ -149,9 +166,14 @@ export function HoldingOnboardingWorkspace({ options, initialAccountId, accountS
   }, [draftKey, options.accounts, options.draftOwnerKey, accountId]);
   useEffect(() => {
     if (!draftLoaded || !draftKey) return;
-    try { sessionStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), rows, hasSubmitted, saved, accountId, groupId, groupName, results: rowResults, uncertain, workspace: { step, method, searchQuery, selected, quantity, cost, manualMarket, manualType, manualTicker, manualName, photoDraft, tableDraft } })); }
+    try {
+      if((rows.length && rows.every(row=>saved[row.key])) ||
+        (!rows.length && !searchQuery && !selected && !manualTicker && !manualName && !quantity && !cost && !tableDraft.text && !tableDraft.rows.length && !photoDraft.length)){
+        discardDraft(draftKey,options.draftOwnerKey,accountId);return;
+      }
+      sessionStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), balanceDate, rows, hasSubmitted, saved, accountId, groupId, groupName, results: rowResults, uncertain, workspace: { step, method, searchQuery, selected, quantity, cost, manualMarket, manualType, manualTicker, manualName, photoDraft, tableDraft } })); }
     catch { queueMicrotask(() => setDraftUnavailable(true)); }
-  }, [draftLoaded, draftKey, rows, saved, accountId, groupId, groupName, rowResults, uncertain, hasSubmitted, step, method, searchQuery, selected, quantity, cost, manualMarket, manualType, manualTicker, manualName, photoDraft, tableDraft]);
+  }, [draftLoaded, draftKey, options.draftOwnerKey, balanceDate, rows, saved, accountId, groupId, groupName, rowResults, uncertain, hasSubmitted, step, method, searchQuery, selected, quantity, cost, manualMarket, manualType, manualTicker, manualName, photoDraft, tableDraft]);
   const unsaved = rows.filter(row => !saved[row.key]);
   const hasSaved = Object.keys(saved).length > 0;
   const allSaved = rows.length > 0 && hasSaved && unsaved.length === 0;
@@ -181,14 +203,14 @@ export function HoldingOnboardingWorkspace({ options, initialAccountId, accountS
       if (seen.has(identity(draft))) { setError("duplicate"); return false; }
       seen.add(identity(draft));
     }
-    setRows(previous => [...previous, ...drafts]); setError(null); if (review) go(2); return true;
+    setRemoved(null);setRows(previous => [...previous, ...drafts]); setError(null); if (review) go(2); return true;
   }
   function addHolding() {
     if (!selected) return;
     if (!positive(quantity, 6)) { setError("quantity"); return; }
     if (cost && !positive(cost, 4)) { setError("cost"); return; }
     if (addDrafts([{ key: crypto.randomUUID(), instrumentId: selected.id, name: selected.name, ticker: selected.ticker, market: selected.market, assetType: selected.assetType, quantity, averageCost: cost, currentPrice: "" }], false)) {
-      setSelected(null); setQuantity(""); setCost(""); setManualTicker(""); setManualName(""); setSearchQuery("");
+      setSelected(null); setQuantity(""); setCost(""); setManualTicker(""); setManualMarket(""); setManualName(""); setSearchQuery("");
     }
   }
   function editRow(key: string, field: "quantity" | "averageCost" | "currentPrice", value: string) {
@@ -204,7 +226,13 @@ export function HoldingOnboardingWorkspace({ options, initialAccountId, accountS
     <NativeLedgerNotice accountId={accountId} action="buy" />
   </div>;
   // Action completion requests a native reset; retain React-managed account and retry selections.
-  return <CairnForm action={preview ? undefined : action} className="varda-holding-onboarding" noValidate data-entry-step={step} onReset={event => event.preventDefault()} onSubmit={event => { if (preview || !finalReview || unsaved.length === 0) event.preventDefault(); }}>
+  return <CairnForm onKeyDown={event=>{
+    if(event.key!=="Enter" || event.defaultPrevented || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement) || event.target.type==="file")return;
+    event.preventDefault();
+    if(event.target.getAttribute("role")==="combobox")return;
+    const fields = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("input:enabled:not([type=hidden]),button:enabled:not([type=submit]),select:enabled")).filter(el=>el.getClientRects().length);
+    fields[fields.indexOf(event.target)+1]?.focus();
+  }} action={preview ? undefined : action} className="varda-holding-onboarding" noValidate data-entry-step={step} onReset={event => event.preventDefault()} onSubmit={event => { if (preview || !finalReview || unsaved.length === 0) event.preventDefault(); }}>
     <input type="hidden" name="holdings" value={JSON.stringify(unsaved)} />
     <input type="hidden" name="accountId" value={accountId} />
     <input type="hidden" name="portfolioGroupId" value={groupId} />
@@ -214,6 +242,7 @@ export function HoldingOnboardingWorkspace({ options, initialAccountId, accountS
       <h2 ref={stepHeading} tabIndex={-1}>{step === 2 && allSaved ? t("보유종목을 등록했어요", "Your holdings are ready") : step === 0 ? t("보유 종목을 어떻게 가져올까요?", "How would you like to add your holdings?") : step === 2 ? t("내 보유 내역이 맞나요?", "Do these holdings look right?") : method === "photo" ? t("잔고가 보이는 캡처를 골라주세요", "Choose a screenshot of your holdings") : method === "text" ? t("종목과 수량을 붙여넣어 주세요", "Paste your holdings and quantities") : t("종목을 고르고 수량을 알려주세요", "Choose a holding and enter its quantity")}</h2>
       <p>{step === 2 ? t("현재 보유잔고를 등록해요. 새 매매는 거래 기록에서 입력해 주세요.", "Register your current holdings. Record new buys and sells separately.") : t("매입가를 몰라도 시작할 수 있어요.", "You can start without your purchase prices.")}</p>
     </header>
+          {draftUnavailable ? <CairnStatus as="p" tone="neutral" role="status" className="varda-onboarding-hint">{t("초안을 보관할 수 없어 입력이 이 화면에만 남아 있어요. 저장 권한을 확인해 주세요.", "This browser cannot retain the retry list. Check site storage permissions, then retry.")}</CairnStatus> : null}
     {resumedAccount ? <p className="varda-onboarding-hint">{t(`${resumedAccount}의 저장 중인 목록을 이어서 확인해 주세요.`, `Resume the pending list for ${resumedAccount}.`)}</p> : null}
     <div className="varda-onboarding-account-line" hidden={accountSelectionProvided && Boolean(accountId)}><CairnField>{t("담을 계좌", "Add to account")}<CairnSelect className="cairn-form-select" value={accountId} onChange={event => selectAccount(event.target.value)} disabled={pending || hasSaved || uncertain.length > 0} aria-label={t("보유 계좌", "Holding account")}>{!accountId ? <option value="">{t("보유 계좌를 선택해 주세요.", "Choose a holding account.")}</option> : null}{options.accounts.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}</CairnSelect></CairnField></div>
     <section hidden={step !== 0} className={motion.stage} data-direction={direction} aria-label={t("등록 방법", "Entry method")}>
@@ -224,12 +253,10 @@ export function HoldingOnboardingWorkspace({ options, initialAccountId, accountS
       ] as const).map(([value, Icon, title, description]) => <CairnField key={value} data-selected={method === value}><CairnRadio name="entryMethod" value={value} checked={method === value} onChange={() => setMethod(value)} /><Icon size={24} aria-hidden="true" /><span><strong>{title}</strong><small>{description}</small></span>{method === value ? <Check size={20} aria-hidden="true" /> : null}</CairnField>)}</CairnFieldset>
       <div className="varda-entry-footer"><CairnButton variant="primary" type="button" className="varda-onboarding-primary" disabled={!draftLoaded} onClick={() => go(1)}>{t("자료 입력하기", "Provide details")}<ArrowRight size={18} /></CairnButton>{rows.length > 0 && <CairnButton variant="ghost" type="button" onClick={() => { setMethod("manual"); go(2); }}>{t(`담아둔 ${rows.length}종목 확인`, `Review ${rows.length} queued holdings`)}</CairnButton>}</div>
     </section>
-    <div hidden={step === 0 || method !== "photo"} className={motion.stage} data-direction={direction} data-step={step}>{draftLoaded && <BalancePhotoPanel onProvide={() => go(1)} guided stage={step === 2 ? "review" : "provide"} onReview={() => go(2)} initialRows={photoDraft} onDraftChange={setPhotoDraft} onAdd={addDrafts} remaining={MAX_HOLDING_BATCH - unsaved.length} disabled={pending || step === 0 || method !== "photo"} preview={preview} />}</div>
+    <div hidden={step === 0 || method !== "photo"} className={motion.stage} data-direction={direction} data-step={step}>{draftLoaded && <BalancePhotoPanel onCancel={()=>{setPhotoDraft([]);setMethod("manual");go(rows.length?2:0);}} onProvide={() => go(1)} guided stage={step === 2 ? "review" : "provide"} onReview={() => go(2)} initialRows={photoDraft} onDraftChange={setPhotoDraft} onAdd={addDrafts} remaining={MAX_HOLDING_BATCH - unsaved.length} disabled={pending || step === 0 || method !== "photo"} preview={preview} />}</div>
 <div hidden={step === 0 || method !== "text"} className={motion.stage} data-direction={direction} data-step={step}>{draftLoaded && <HoldingImportPanel guided stage={step === 2 ? "review" : "provide"} onReview={() => go(2)} initialDraft={tableDraft} onDraftChange={setTableDraft} onAdd={addDrafts} remaining={MAX_HOLDING_BATCH - unsaved.length} disabled={pending || step === 0 || method !== "text"} preview={preview} />}</div>
     <div className="varda-onboarding-workspace">
-      <section hidden={step !== 1} className={`varda-onboarding-compose ${motion.stage}`} data-direction={direction} aria-label={t("보유 자료 입력", "Holding details")} onKeyDown={event => {
-        if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
-      }}>
+      <section hidden={step !== 1} className={`varda-onboarding-compose ${motion.stage}`} data-direction={direction} aria-label={t("보유 자료 입력", "Holding details")}>
 
         <div hidden={method !== "manual"}>
         {fromPlan ? <PlanHoldingReference disabled={pending || unsaved.length >= MAX_HOLDING_BATCH} onSearch={name => { setSelected(null); setQuantity(""); setCost(""); setError(null); setSearchQuery(name); }} /> : null}
@@ -245,8 +272,9 @@ export function HoldingOnboardingWorkspace({ options, initialAccountId, accountS
         {errorText ? <CairnStatus as="p" tone="danger" role="alert" className="varda-onboarding-error">{errorText}</CairnStatus> : null}
         <details className="varda-onboarding-disclosure"><summary>{t("검색되지 않는 종목 직접 입력", "Enter an unlisted ticker manually")}</summary>
           <p>{t("상장 시장과 티커를 확인해 주세요.", "Check the listing market and ticker.")}</p>
-          <div className="varda-onboarding-fields"><CairnField>{t("상장 시장", "Market")}<CairnSelect className="cairn-form-select" aria-label={t("상장 시장", "Market")} value={manualMarket} disabled={pending} onChange={event => setManualMarket(event.target.value as "korea" | "us")}><option value="korea">{t("한국 · KRW", "Korea · KRW")}</option><option value="us">{t("미국 · USD", "US · USD")}</option></CairnSelect></CairnField><CairnField>{t("유형", "Type")}<CairnSelect className="cairn-form-select" aria-label={t("유형", "Type")} value={manualType} disabled={pending} onChange={event => setManualType(event.target.value as "etf" | "stock")}><option value="etf">ETF</option><option value="stock">{t("주식", "Stock")}</option></CairnSelect></CairnField><CairnField>{t("티커", "Ticker")}<CairnInput value={manualTicker} onChange={event => setManualTicker(event.target.value.toUpperCase())} disabled={pending} maxLength={50} autoCapitalize="characters" autoComplete="off" placeholder={manualMarket === "korea" ? "069500" : "AAPL"} /></CairnField><CairnField>{t("이름 (선택)", "Name (optional)")}<CairnInput value={manualName} onChange={event => setManualName(event.target.value)} disabled={pending} maxLength={255} /></CairnField></div>
-          <CairnButton variant="secondary" type="button" className="varda-onboarding-text-button" disabled={pending} onClick={() => {
+          <div className="varda-onboarding-fields"><CairnField>{t("상장 시장", "Market")}<CairnSelect className="cairn-form-select" aria-label={t("상장 시장", "Market")} value={manualMarket} disabled={pending} onChange={event => {setManualMarket(event.target.value as "" | "korea" | "us");setCost("");setSelected(null);setQuantity("");}}><option value="">{t("시장·통화 선택", "Choose market and currency")}</option><option value="korea">{t("한국 · KRW", "Korea · KRW")}</option><option value="us">{t("미국 · USD", "US · USD")}</option></CairnSelect></CairnField><CairnField>{t("유형", "Type")}<CairnSelect className="cairn-form-select" aria-label={t("유형", "Type")} value={manualType} disabled={pending} onChange={event => setManualType(event.target.value as "etf" | "stock")}><option value="etf">ETF</option><option value="stock">{t("주식", "Stock")}</option></CairnSelect></CairnField><CairnField>{t("티커", "Ticker")}<CairnInput value={manualTicker} onChange={event => setManualTicker(event.target.value.toUpperCase())} disabled={pending} maxLength={50} autoCapitalize="characters" autoComplete="off" placeholder={manualMarket === "korea" ? "069500" : manualMarket === "us" ? "AAPL" : t("티커", "Ticker")} /></CairnField><CairnField>{t("이름 (선택)", "Name (optional)")}<CairnInput value={manualName} onChange={event => setManualName(event.target.value)} disabled={pending} maxLength={255} /></CairnField></div>
+          <CairnButton variant="secondary" type="button" className="varda-onboarding-text-button" disabled={pending || !manualMarket} onClick={() => {
+            if (!manualMarket) return;
             const ticker = manualTicker.trim().toUpperCase();
             if (!/^[A-Z0-9][A-Z0-9._-]{0,49}$/.test(ticker)) { setError("ticker"); return; }
             setSelected({ id: "", name: manualName.trim() || ticker, ticker, market: manualMarket, currency: manualMarket === "korea" ? "KRW" : "USD", assetType: manualType }); setQuantity(""); setCost(""); setError(null);
@@ -258,19 +286,31 @@ export function HoldingOnboardingWorkspace({ options, initialAccountId, accountS
       </section>
       <section hidden={!finalReview} className={`varda-onboarding-review ${motion.stage}`} data-direction={direction} aria-labelledby="holding-review-heading">
         {allSaved && completion}
+        {!allSaved && <CairnField>{t("보유 기준일","Balance as of")}<CairnInput type="date" required value={balanceDate} max={balanceToday()} disabled={pending||uncertain.length>0||hasSaved}
+          aria-invalid={!validBalanceDate(balanceDate)} onChange={e=>setBalanceDate(e.target.value)}/></CairnField>}
+        {!allSaved && !validBalanceDate(balanceDate) && <p role="alert">{t("오늘까지의 실제 날짜를 입력해 주세요.","Enter a valid date up to today.")}</p>}
+        {!allSaved && <p>{t("이 날짜까지의 잔고만 담아 주세요. 이미 포함된 매매는 다시 입력하지 마세요.","Include holdings through this date. Do not re-enter trades already included.")}</p>}
+        {removed && !pending && <CairnButton type="button" variant="ghost" onClick={()=>{
+          setRows(previous=>[...previous.slice(0,removed.index),removed.row,...previous.slice(removed.index)]);
+          setRemoved(null);
+        }}>{removed.row.ticker} {t("제외 취소","Undo removal")}</CairnButton>}
         <div hidden={allSaved} className="varda-onboarding-review-title"><p className="varda-onboarding-eyebrow" id="holding-review-heading">{t("저장할 종목", "Ready to save")}</p><span>{unsaved.length} / {MAX_HOLDING_BATCH}</span></div>
         <details className="varda-saved-holdings" open={!allSaved}><summary hidden={!allSaved}>{t(`등록한 ${rows.length}종목 보기`, `View ${rows.length} saved holdings`)}</summary>
-        {rows.length === 0 ? <div className="varda-onboarding-empty"><span>0</span><p>{t("한 종목부터 시작해 보세요.", "Start with a single holding.")}<small>{t("여러 종목을 담아 한 번에 저장할 수 있어요.", "Or add several and save them together.")}</small></p></div> : <ol className="varda-onboarding-queue">{rows.map((row, index) => {
+        {rows.length === 0 ? <div className="varda-onboarding-empty"><span>0</span><p>{t("한 종목부터 시작해 보세요.", "Start with a single holding.")}<small>{t("최대 "+MAX_HOLDING_BATCH+"종목을 한 번에 저장할 수 있어요.", "Save up to "+MAX_HOLDING_BATCH+" holdings at a time.")}</small></p></div> : <ol className="varda-onboarding-queue">{rows.map((row, index) => {
           const isSaved = Boolean(saved[row.key]);
           const result = rowResults.find(item => item.key === row.key)?.result;
           const locked = pending || isSaved || uncertain.includes(row.key);
           return <li key={row.key} data-saved={isSaved}>
-            <div className="varda-onboarding-row-heading"><span className="varda-onboarding-row-number">{isSaved ? <Check size={16} /> : String(index + 1).padStart(2, "0")}</span><div><strong>{row.name || row.ticker}</strong><small>{row.ticker} · {row.market === "korea" ? "KRW" : "USD"}{isSaved ? ` · ${t("저장 완료", "Saved")}` : ""}</small></div>{!isSaved ? <IconButton disabled={locked} label={t(`${row.name} 목록에서 제거`, `Remove ${row.name} from list`)} onClick={() => setRows(previous => previous.filter(item => item.key !== row.key))}><Trash2 size={18} /></IconButton> : null}</div>
+            <div className="varda-onboarding-row-heading"><span className="varda-onboarding-row-number">{isSaved ? <Check size={16} /> : String(index + 1).padStart(2, "0")}</span><div><strong>{row.name || row.ticker}</strong><small>{row.ticker} · {row.market === "korea" ? "KRW" : "USD"}{isSaved ? ` · ${t("저장 완료", "Saved")}` : ""}</small></div>{!isSaved ? <IconButton disabled={locked} label={t(`${row.name} 목록에서 제거`, `Remove ${row.name} from list`)} onClick={() => {
+              setRemoved({row,index});setRows(previous=>previous.filter(item=>item.key!==row.key));
+              setRowResults(previous=>previous.filter(item=>item.key!==row.key));
+              stepHeading.current?.focus({preventScroll:true});
+            }}><Trash2 size={18} /></IconButton> : null}</div>
             <CairnField className="varda-onboarding-row-quantity">{t("보유 수량", "Quantity")}<CairnInput type="number" inputMode="decimal" min="0.000001" step="0.000001" value={row.quantity} required disabled={locked} onChange={event => editRow(row.key, "quantity", event.target.value)} aria-label={t(`${row.name} 보유 수량`, `${row.name} quantity`)} /></CairnField>
-            {!isSaved ? <details className="varda-onboarding-disclosure"><summary>{t("매입가·가격 확인", "Cost & price lookup")}</summary><div className="varda-onboarding-fields"><CairnField>{t("평균 매입가 (선택)", "Average cost (optional)")}<CairnInput type="number" inputMode="decimal" min="0.0001" step="0.0001" value={row.averageCost} disabled={locked} onChange={event => editRow(row.key, "averageCost", event.target.value)} /></CairnField><CairnField>{t("현재 1주 가격 · 자동 조회가 안 될 때", "Current price if lookup is unavailable")}<CairnInput type="number" inputMode="decimal" min="0.0001" step="0.0001" value={row.currentPrice} disabled={locked} onChange={event => editRow(row.key, "currentPrice", event.target.value)} /></CairnField></div><p>{t("저장하려면 자동 조회 가격 또는 직접 입력한 현재가가 필요해요. 매입가는 비워도 됩니다.", "We look up the current price. If unavailable, you can enter it here.")}</p></details> : null}
+            {!isSaved ? <details className="varda-onboarding-disclosure"><summary>{t("매입가·가격 확인", "Cost & price lookup")}</summary><div className="varda-onboarding-fields"><CairnField>{t("평균 매입가 (선택)", "Average cost (optional)")}<CairnInput type="number" inputMode="decimal" min="0.0001" step="0.0001" value={row.averageCost} disabled={locked} onChange={event => editRow(row.key, "averageCost", event.target.value)} /></CairnField><CairnField>{t("현재 1주 가격 · 자동 조회가 안 될 때", "Current price if lookup is unavailable")}<CairnInput type="number" inputMode="decimal" min="0.0001" step="0.0001" value={row.currentPrice} disabled={locked} onChange={event => editRow(row.key, "currentPrice", event.target.value)} /></CairnField></div><p>{t("시세가 없어도 수량을 저장할 수 있어요. 가격·환율이 확인되면 평가액을 계산해요.", "Quantity can be saved while awaiting market data.")}</p></details> : null}
             {!isSaved ? <span className="varda-onboarding-hint">{uncertain.includes(row.key) ? t("저장 확인 필요", "Confirm save") : result?.status === "price_unavailable" ? result.retryAfterSeconds ? t("시세 조회 대기", "Price lookup pending") : t("가격 입력 필요", "Price required") : result && result.status !== "success" ? t("저장 실패 · 다시 확인", "Save failed · review") : t("저장 대기", "Ready to save")}</span> : null}
-            {!isSaved && (hasSubmitted || uncertain.includes(row.key)) && <CairnButton variant="secondary" type="submit" name="retryKey" value={row.key} disabled={pending || preview || !draftLoaded}>{uncertain.includes(row.key) ? t("저장 여부 확인·재시도", "Check save & retry") : t("이 종목 다시 저장", "Retry this holding")}</CairnButton>}
-            {result?.conflictReason && <Link href={`${typeof window !== "undefined" && window.location.pathname.startsWith("/beta") ? "/beta/portfolio/holdings/manage" : "/portfolio/holdings"}?scope=account:${accountId}`}>{t("기존 보유 기록 확인", "Review existing holding")}</Link>}
+            {!isSaved && (unsaved.length===1 || hasSaved) && (hasSubmitted || uncertain.includes(row.key)) && <CairnButton variant="secondary" type="submit" name="retryKey" value={row.key} disabled={pending || preview || !draftLoaded}>{uncertain.includes(row.key) ? t("저장 여부 확인·재시도", "Check save & retry") : t("이 종목 다시 저장", "Retry this holding")}</CairnButton>}
+            {result?.conflictReason && <Link href={persistAccountContext ? `/portfolio/holdings?scope=account:${accountId}` : `/beta/portfolio/holdings/manage?mode=domain&scope=account:${accountId}`}>{t("기존 보유 기록 확인", "Review existing holding")}</Link>}
             {result && !isSaved && result.message ? <CairnStatus as="p" tone="neutral" role="status" className="varda-onboarding-error"><ManagementText>{result.message}</ManagementText></CairnStatus> : null}
           </li>;
         })}</ol>}</details>
@@ -284,8 +324,7 @@ export function HoldingOnboardingWorkspace({ options, initialAccountId, accountS
             : awaitingPrice
               ? t("아직 저장된 종목이 없습니다. 가격 확인 후 다시 저장하거나 현재가를 직접 입력해 주세요.", "No holdings have been saved yet. Save again after prices are available, or enter current prices yourself.")
               : t("아직 저장된 종목이 없습니다. 각 종목의 안내를 확인한 뒤 다시 저장해 주세요.", "No holdings have been saved yet. Check each holding's message before trying again.")}</CairnStatus> : null}
-          {draftUnavailable ? <CairnStatus as="p" tone="neutral" role="status" className="varda-onboarding-hint">{t("이 브라우저에서 목록을 보관할 수 없어요. 사이트 저장 권한을 확인한 뒤 다시 저장해 주세요.", "This browser cannot retain the retry list. Check site storage permissions, then retry.")}</CairnStatus> : null}
-          {unsaved.length > 0 && <CairnButton variant="primary" type="submit" className="varda-onboarding-primary" disabled={preview || !finalReview || !draftLoaded || pending || unsaved.length === 0 || !accountId}>{pending ? t("종목을 확인하며 저장 중…", "Checking and saving holdings…") : t(`${unsaved.length}종목 저장`, `Save ${unsaved.length} holding${unsaved.length === 1 ? "" : "s"}`)}<ArrowRight size={18} /></CairnButton>}
+          {unsaved.length > 0 && <CairnButton variant="primary" type="submit" className="varda-onboarding-primary" disabled={!validBalanceDate(balanceDate) || preview || !finalReview || !draftLoaded || pending || unsaved.length === 0 || !accountId}>{pending ? t("종목을 확인하며 저장 중…", "Checking and saving holdings…") : t(`${unsaved.length}종목 저장`, `Save ${unsaved.length} holding${unsaved.length === 1 ? "" : "s"}`)}<ArrowRight size={18} /></CairnButton>}
           {!allSaved && <CairnButton variant="ghost" type="button" disabled={pending} onClick={() => go(0)}><ArrowLeft size={17} />{t("종목 더 추가하기", "Add more holdings")}</CairnButton>}
           <p className="varda-onboarding-hint">{preview ? t("예시 화면입니다. 편집은 가능하지만 저장하지 않습니다.", "Demo view. You can edit the list, but saving is disabled.") : t("실제 주문 없이 보유 내역만 기록해요.", "Records your holdings. No orders are placed.")}</p>
           {!allSaved && completion}

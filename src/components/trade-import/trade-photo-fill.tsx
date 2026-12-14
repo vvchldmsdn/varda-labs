@@ -46,7 +46,19 @@ export function TradePhotoFill({ accountId, holdings, selectedAssetId, side, dis
   const task = useRef<AbortController | null>(null), generation = useRef(0), photoUrl = useRef(""), mounted = useRef(true), opening = useRef(onOpenChange);
   const id = useId();
   useEffect(() => { opening.current = onOpenChange; }, [onOpenChange]);
-  useEffect(() => { mounted.current = true; return () => {
+  useEffect(() => { mounted.current = true;
+    const clear = () => {
+      discardPhoto();setPhoto(emptyPhoto());setShowTime(false);setApplied(false);opening.current?.(false);
+    };
+    if (typeof window !== "undefined") {
+      window.addEventListener("pagehide",clear);
+      window.addEventListener("cairn:clear-private-data",clear);
+    }
+    return () => {
+    if (typeof window !== "undefined") {
+      window.removeEventListener("pagehide",clear);
+      window.removeEventListener("cairn:clear-private-data",clear);
+    }
     mounted.current = false; task.current?.abort();
     if (photoUrl.current) URL.revokeObjectURL(photoUrl.current);
     opening.current?.(false);
@@ -72,6 +84,9 @@ export function TradePhotoFill({ accountId, holdings, selectedAssetId, side, dis
       }, { tradeNumbers: true });
       if (!current()) return;
       const parsed = parseTradePhoto(page.lines, page.width, page.height);
+      if(parsed.rows.length>50){
+        setPhoto(previous=>({...previous,progress:null,error:t("사진 1장에 50건이 넘어요. 화면을 나눠서 다시 선택해 주세요.","Over 50 trades. Select a smaller screenshot.")}));return;
+      }
       if (!parsed.rows.length) {
         setPhoto(previous => ({ ...previous, progress: null, error: t("체결 정보를 읽지 못했어요. 체결 수량과 단가 또는 체결금액이 보이는 상세 사진을 선택하거나 직접 입력해 주세요.", "No execution details were read. Choose fill details showing quantity and price or execution total, or enter them manually.") }));
         return;
@@ -89,7 +104,11 @@ export function TradePhotoFill({ accountId, holdings, selectedAssetId, side, dis
     } finally { if (current()) task.current = null; }
   }
   function change(patch: Partial<TradePhotoFillReview>) {
-    setPhoto(previous => ({ ...previous, review: previous.review ? { ...previous.review, verified: false, ...patch } : null, error: "" }));
+    const currency=patch.currency??holdings.find(h=>h.id===patch.assetId)?.currency;
+    const changed=photo.review?.currency && currency!==undefined && currency!==photo.review.currency;
+    const nextCurrency:TradePhotoFillReview["currency"]=currency==="USD"||currency==="KRW"?currency:"";
+    setPhoto(previous => ({ ...previous, review: previous.review ? { ...previous.review, verified: false,
+      ...(changed?{price:"",executionTotal:"",currency:nextCurrency}:{}), ...patch } : null, error: "" }));
   }
   const now = readServerNow?.() ?? serverNow;
   const result = photo.review ? preparePhotoFill(photo.review, holdings, existingTrades, now) : null;

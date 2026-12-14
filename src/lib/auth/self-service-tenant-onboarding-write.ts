@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { sqlClient } from "@/db/client";
 import { readCurrentSessionSubject } from "@/lib/auth/current-session-subject";
+import { readCurrentNeonSession } from "@/lib/auth/current-neon-session";
 import {
   classifySelfServiceTenantOnboardingWrite,
   parseSelfServiceTenantOnboardingInput,
@@ -41,6 +42,17 @@ export async function createCurrentSessionTenant(
     );
   }
 
+  // The signed session cache can outlive account closure on another device.
+  // Only check the remote session when creating a new Neon identity.
+  if (session.provider === "neon_auth") {
+    const current = await readCurrentNeonSession(true);
+    if (current.state !== "read" || current.data.user.id !== session.providerSubject ||
+        current.data.user.emailVerified !== true || !current.data.session?.id ||
+        current.data.session.userId !== session.providerSubject) {
+      return state("unauthorized", "Sign in again before creating a portfolio.");
+    }
+  }
+
   const appUserId = randomUUID();
   const authIdentityId = randomUUID();
   const now = new Date().toISOString();
@@ -49,6 +61,7 @@ export async function createCurrentSessionTenant(
     const row = await runAtomicOnboarding({
       provider: session.provider,
       providerSubject: session.providerSubject,
+      naverSignIn: session.provider === "naver" ? session.signedInAt : undefined,
       appUserId,
       authIdentityId,
       now,
@@ -79,6 +92,7 @@ export async function createCurrentSessionTenant(
 async function runAtomicOnboarding(input: Readonly<{
   provider: string;
   providerSubject: string;
+  naverSignIn?: string;
   appUserId: string;
   authIdentityId: string;
   now: string;
@@ -90,6 +104,7 @@ async function runAtomicOnboarding(input: Readonly<{
       "select pg_advisory_xact_lock(hashtextextended($1, 0))",
       [lockName(input.provider, input.providerSubject)],
     ),
+    transaction.query("select set_config('app.naver_signin_at', $1, true)", [input.naverSignIn ?? ""]),
     transaction.query(ATOMIC_ONBOARDING_QUERY, [
       input.provider,
       input.providerSubject,
@@ -101,10 +116,10 @@ async function runAtomicOnboarding(input: Readonly<{
       SELF_SERVICE_TENANT_ONBOARDING_POLICY.identityStatus,
     ]),
   ]);
-  return (results[3]?.[0] ?? {}) as WriteRow;
+  return (results[4]?.[0] ?? {}) as WriteRow;
 }
 
-function lockName(provider: string, providerSubject: string) {
+export function lockName(provider: string, providerSubject: string) {
   const digest = createHash("sha256")
     .update(provider, "utf8")
     .update("\u0000", "utf8")

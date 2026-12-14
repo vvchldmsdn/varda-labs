@@ -128,7 +128,10 @@ describe("owner-scoped holding state correction", () => {
   it("keeps the Server Action thin and the form explicit about non-trade semantics", () => {
     assert.match(actionSource, /writeSessionHoldingStateCorrection\(formData\)/);
     assert.match(actionSource, /revalidatePath\(path\)/);
-    assert.match(componentSource, /current_state|오입력 정정 전용|매수·매도 거래/);
+    assert.match(componentSource, /기존 매매와 과거 평가는 유지됩니다/);
+    assert.match(componentSource, /매매로 수량이 바뀌었다면 거래 기록에 입력/);
+    assert.match(componentSource, /<Checkbox required disabled=\{pending\}/);
+    assert.match(componentSource, /기존 수량 \$\{quantity\}/);
     assert.match(componentSource, /name="expectedUpdatedAt"/);
     assert.doesNotMatch(componentSource, /canonicalOwnerUserId|ownerUserId/);
   });

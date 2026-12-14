@@ -16,7 +16,7 @@ import {useRouter,useSearchParams} from 'next/navigation';
 import {BetaShell} from './beta-shell';
 import {MobileResearchTabs} from './mobile-research-tabs';
 import {useV38Mobile} from "./use-v38-mobile";
-import {ResearchDisclosure,ResearchDock,ResearchPending} from './research-disclosure';
+import {ResearchDisclosure,ResearchDock,ResearchPending,ResearchAlternatives} from './research-disclosure';
 import {useBetaReadFreshness,useBetaExistingCrudAvailable,useBetaPreferences} from './beta-provider';
 import {LabComparisonResult} from './lab-comparison-result';
 import {ObservedHistoryChart} from './reused/lab-observed-chart';
@@ -107,6 +107,9 @@ export function BetaLab({read}:{read:LabRead}){
   {(dirty||visible.state!=="ready")&&(visible.state==="loading" ? <ResearchPending message="과거 비교를 불러오고 있어요…" /> :
     <CairnStatus as="p" role="status" className={styles.status}>{dirty?(ready?'이전 기간의 결과입니다. 새 기간으로 비교해 주세요.':'새 기간으로 비교해 주세요.'):visible.message}</CairnStatus>)}
 
+  {crudAvailable && !dirty && !ready && visible===read && !model?.observedHistory.segments.length &&
+    ['partial','blocked','empty'].includes(visible.state) &&
+    <ResearchAlternatives context={context} epoch={freshness?.store.pendingEpoch()}/>}
   {!!model?.tradeEvidence?.blocked.length && <LabTradeNotice evidence={model.tradeEvidence} onRun={({start,end})=>nav({...p,start,end,run:'1'})} />}
   {crudAvailable&&!dirty&&visible.state!=='loading'&&visible.state!=='idle'&&!ready&&!model?.tradeEvidence?.blocked.length&&<RecoveryNotice source="current" beta scope={context.scope} reasons={c?.blockers} kind={!model?'retry':undefined} draft={{start:values.start,end:values.end}} />}
   {crudAvailable && !dirty && !ready && visible === read && !['loading','unauthorized','invalid','idle'].includes(visible.state) && <HoldingAnalysisRecovery key={`${context.scope}:${read.readReceipt}:${read.readEpoch}`} scope={context.scope} />}

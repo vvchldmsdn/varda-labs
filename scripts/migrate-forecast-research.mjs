@@ -19,17 +19,18 @@ const forecastColumns = {
 function reviewedRelease() {
   const { entries } = JSON.parse(readFile("meta/_journal.json"));
   const sql = readFile(migration + ".sql");
-  const localMigrations = entries.map(({ idx, tag, when }, index) => {
+  // This dedicated release can install only 0074. Pin the full reviewed
+  // prefix even after later application migrations have been added.
+  const localMigrations = entries.slice(0,75).map(({ idx, tag, when }, index) => {
     assert.ok(idx === index && /^\d{4}_[a-z0-9_]+$/.test(tag), "invalid_journal");
     const source = tag === migration ? sql : readFile(tag + ".sql");
     return { tag, createdAt: when, sha256: createHash("sha256").update(source).digest("hex") };
   });
   const artifact = policy.allowedPendingMigrations.find(row => row.tag === migration);
   assert.deepEqual(localMigrations.at(-1), artifact, "forecast_artifact_mismatch");
-  assert.deepEqual(artifact, policy.latestReviewedMigration, "forecast_frontier_mismatch");
   const ledger = localMigrations.map(({ createdAt, sha256 }) => ({ createdAt, sha256 }));
-  assert.equal(ledger.length, policy.reviewedMigrationLedger.entryCount, "journal_count_mismatch");
-  assert.equal(sha256Fingerprint(JSON.stringify(ledger)), policy.reviewedMigrationLedger.sha256, "journal_hash_mismatch");
+  assert.equal(ledger.length, 75, "journal_count_mismatch");
+  assert.equal(sha256Fingerprint(JSON.stringify(ledger)), "sha256:7f0e899f27e9b256d9ae475243d99d9aae6a51eac144bc2814efb2920100105e", "journal_hash_mismatch");
   return { sql, artifact, localMigrations };
 }
 

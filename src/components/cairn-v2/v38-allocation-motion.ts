@@ -1,3 +1,4 @@
+import { cancelCardReturn, returnCard } from "./card-return";
 import { lockBackground } from "./beta-dialog";
 import { V38_MOBILE_QUERY } from "./use-v38-mobile";
 
@@ -16,6 +17,7 @@ export function startAllocationMotion({sheet,hero,flight,detail,trigger,origin,r
   const movable = () => !reduceEffects && !reduced.matches && !document.hidden && typeof flight.animate === "function";
   const effects = new Set<Animation>();
   let closing = false, disposed = false;
+  cancelCardReturn();
   const unlock = lockBackground();
   const svg = (node: Element) => node.querySelector("svg")!;
   const label = (node: Element) => node.querySelector("strong")!;
@@ -33,6 +35,7 @@ export function startAllocationMotion({sheet,hero,flight,detail,trigger,origin,r
     if (disposed) return;
     disposed = true;
     sheet.close(); cancel(); trigger.style.visibility = ""; unlock();
+    if (trigger.isConnected) trigger.focus({preventScroll:true});
     window.removeEventListener("resize", interrupt); desktop.removeEventListener("change", interrupt);
     reduced.removeEventListener("change", interrupt); document.removeEventListener("visibilitychange", interrupt);
     if (desktop.matches && trigger.isConnected) trigger.focus({preventScroll:true});
@@ -49,17 +52,9 @@ export function startAllocationMotion({sheet,hero,flight,detail,trigger,origin,r
     if (closing || disposed) return;
     closing = true;
     if (!movable() || !trigger.isConnected) {finish(); return;}
-    const current = flight.hidden ? hero : flight, from = current.getBoundingClientRect(), to = trigger.getBoundingClientRect();
-    const matrix = new DOMMatrixReadOnly(getComputedStyle(svg(current)).transform);
-    const angle = Math.max(0,Math.atan2(matrix.b,matrix.a)*180/Math.PI);
-    const font = getComputedStyle(label(current)).fontSize, endFont = getComputedStyle(label(trigger)).fontSize;
-    cancel();
-    sheet.dataset.returning = ""; detail.inert = true; hero.style.visibility = "hidden"; flight.hidden = false;
-    Object.assign(flight.style,geometry(to));
-    const returning = animate(flight,[geometry(from),geometry(to)],300);
-    animate(svg(flight),[{transform:"rotate("+angle+"deg)"},{transform:"rotate(0deg)"}],300,{fill:"forwards"});
-    animate(label(flight),[{fontSize:font},{fontSize:endFont}],300);
-    sheet.focus({preventScroll:true}); returning.finished.then(finish,()=>{});
+    const current = flight.hidden ? hero : flight;
+    returnCard(current,trigger,current.getBoundingClientRect());
+    finish();
   }
   delete sheet.dataset.returning;
   detail.inert = false;

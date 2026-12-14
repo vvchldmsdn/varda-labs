@@ -62,7 +62,7 @@ test('Preview preservation detects edited content even when every row count is u
   } finally { await db.close(); }
 });
 
-test('trade release verifies both migration boundaries and refuses leaked trigger privileges', async () => {
+test('trade release verifies 0071–0076, preserves existing holdings and refuses schema or privilege drift', async () => {
   const {verifyTradeRelease} = await import('../scripts/lib/trade-release-evidence.mjs');
   const {verifyPublishedIdentityGuard} = await import('../scripts/migrate-reviewed-archived-identity.mjs');
   const db = new PGlite();
@@ -70,15 +70,49 @@ test('trade release verifies both migration boundaries and refuses leaked trigge
     await db.exec('create role varda_tenant_app');
     const query = async text => (await db.query(text)).rows;
     const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8'));
+    let beforeClosure;
     for (const {tag,idx} of journal.entries) {
       await db.exec(readFileSync('drizzle/' + tag + '.sql','utf8'));
-      if (idx < 71 || idx > 74) continue;
+      if (idx < 71 || idx > 76) continue;
       await verifyPublishedIdentityGuard(db, tag);
       const catalog = await verifyTradeRelease(query, tag);
       assertPreviewReleaseCatalog(await readPreviewReleaseCatalog(query),catalog);
+      if (idx === 74) {
+        await db.exec(`with member as (
+            insert into app_users(id,status) values(gen_random_uuid(),'active') returning id
+          ), account as (
+            insert into accounts(canonical_owner_user_id,code,name,account_type)
+            select id,'fixture','Example','brokerage' from member returning id,canonical_owner_user_id
+          ), asset as (
+            insert into assets(canonical_owner_user_id,account_id,account,name,ticker,market,currency,quantity,current_price)
+            select canonical_owner_user_id,id,'fixture','Example','SYN','us','USD',2.123456,30 from account
+            returning id,canonical_owner_user_id,account_id,quantity,current_price,currency
+          )
+          insert into holding_onboarding_evidence(canonical_owner_user_id,account_id,asset_id,quantity,current_price,currency,price_source,recorded_at)
+          select canonical_owner_user_id,account_id,id,quantity,current_price,currency,'manual','2025-02-01T00:00:00Z' from asset`);
+        beforeClosure = await readPreviewProtectedContent(query);
+        assert.equal(beforeClosure.find(r => r.table_name === 'holding_onboarding_evidence').row_count, '1');
+      }
+      if (idx >= 75) assertPreviewProtectedContentPreserved(beforeClosure, await readPreviewProtectedContent(query));
     }
+    await db.exec("update holding_onboarding_evidence set balance_date = date '2025-01-31'");
+    const dated = await readPreviewProtectedContent(query);
+    assert.throws(() => assertPreviewProtectedContentPreserved(beforeClosure, dated), /changed protected row content/);
+    await db.exec('update holding_onboarding_evidence set balance_date = null, current_price = 31');
+    const repriced = await readPreviewProtectedContent(query);
+    assert.throws(() => assertPreviewProtectedContentPreserved(beforeClosure, repriced), /changed protected row content/);
+
+    const latest = '0076_opening_balance';
+    const catalog = await verifyTradeRelease(query, latest);
+    await db.exec('alter function public.preserve_account_history_review() reset search_path');
+    const changed = await readPreviewReleaseCatalog(query);
+    assert.throws(() => assertPreviewReleaseCatalog(changed, catalog), /schema evidence differs: functions/);
+    await db.exec('alter table holding_onboarding_evidence drop column balance_date');
+    await assert.rejects(verifyTradeRelease(query, latest), /opening_balance_schema_mismatch/);
     await db.exec('grant execute on function enqueue_holdings_snapshot_revision() to public');
     await assert.rejects(verifyTradeRelease(query,'0073_holdings_cutoff_boundary'), /trade_function_mismatch/);
     await assert.rejects(verifyTradeRelease(query,'0074_forecast_research'), /trade_function_mismatch/);
+    await assert.rejects(verifyTradeRelease(query,'0075_member_closure'), /trade_function_mismatch/);
+    await assert.rejects(verifyTradeRelease(query,latest), /trade_function_mismatch/);
   } finally { await db.close(); }
 });

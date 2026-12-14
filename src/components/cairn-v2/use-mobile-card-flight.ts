@@ -1,5 +1,6 @@
 "use client";
 
+import { cancelCardReturn, returnCard } from "./card-return";
 import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 import { lockBackground } from "./beta-dialog";
 import { useReducedEffects } from "./use-home-theme";
@@ -31,6 +32,7 @@ export function useMobileCardFlight({dialog, origin, source, kind, ready=true, o
     const cardSource=!investor || source.matches("[data-beta-card=contribution]");
     const mq=matchMedia("(prefers-reduced-motion:reduce)");
     const motion=()=>cardSource && !mq.matches && !host.closest("[data-reduced=true]") && document.documentElement.dataset.motion!=="reduced" && !document.hidden;
+    cancelCardReturn();
     const lock=lockBackground();
     const oldVisibility=source.style.visibility;
     const activeCard=()=>host.querySelector<HTMLElement>('[data-flight-card][data-current="true"]');
@@ -75,20 +77,9 @@ export function useMobileCardFlight({dialog, origin, source, kind, ready=true, o
       closing=true;
       const card=activeCard();
       const current=proxy?.getBoundingClientRect() ?? card?.getBoundingClientRect();
-      settle();host!.dataset.returning="true";
-      const end=source.getBoundingClientRect();
-      if(!card||!current||!end.width||!motion()){finish();return;}
-      const flight=layer(card),duration=300;
-      const startRadius=getComputedStyle(card).borderRadius;
-      const endRadius=getComputedStyle(source).borderRadius;
-      Object.assign(flight.style,box(end),{borderRadius:endRadius});
-      for(const child of flight.children)animate(child,[{opacity:1},{opacity:0}],{duration:150,fill:"forwards"});
-      const preview=echo(flight,end);
-      animate(preview,[{opacity:0},{opacity:0,offset:investor?.28:.25},{opacity:1,offset:investor?.78:.8},{opacity:1}],{duration,easing:"linear",fill:"both"});
-      const remaining=host!.querySelector('[data-flight-scene]');
-      if(remaining)animate(remaining,[{opacity:1},{opacity:0}],{duration:160,fill:"both"});
-      const result=animate(flight,[{...box(current),borderRadius:startRadius},{...box(end),borderRadius:endRadius}],{duration,easing:"cubic-bezier(.22,.8,.25,1)",fill:"both"});
-      result.onfinish=finish;
+      settle();
+      if(card && current && motion()) returnCard(card,source,current);
+      finish();
     }
     host.removeAttribute("data-returning");
     host.showModal();

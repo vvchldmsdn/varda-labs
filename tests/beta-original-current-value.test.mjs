@@ -450,3 +450,13 @@ test('home policy and preview can finish while history is pending, with both bas
   await request;
   assert.deepEqual(beforeHistory,['policy','preview','policy']);
 });
+
+test("pending onboarding prices keep cost evidence and never imply a total loss",()=>{
+  const row={id:"unpriced",quantity:2,priceStatus:"pending",priceSource:"pending_onboarding",currency:"KRW",costBasisKrw:20000,valueKrw:0};
+  const result=investmentHoldingReturn([row],{positions:[]});
+  assert.equal(result.returnPct,null);
+  assert.equal(result.pnlKrw,null);
+  assert.equal(result.coverage.confirmed,0);
+  assert.equal(result.rows[0].valueKrw,null);
+  assert.equal(result.rows[0].costKrw,20000);
+});

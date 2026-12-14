@@ -323,13 +323,13 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
       </div>
       {(mode === "paths" || (mobileReading && selectedPath !== null)) && pathCount > 0 && !compact && !preview ? <div className={chartStyles.pathControls} data-fan-path-controls aria-label={t("경로 선택", "Choose a path")}>
         <CairnButton variant="ghost" type="button" disabled={selectedPath === 0} onClick={() => selectPath(selectedPath === null ? 0 : selectedPath - 1)} aria-label={t("이전 경로","Previous path")}><ChevronLeft size={14} aria-hidden="true"/></CairnButton>
-        {expansion ? <span>{focusedIdentity == null ? t("경로 선택", "Choose a path") : t(`경로 ${focusedIdentity + 1}`, `Path ${focusedIdentity + 1}`)}</span>
+        {expansion || PointSheet ? <span>{focusedIdentity == null ? t("경로 선택", "Choose a path") : t(`경로 ${focusedIdentity + 1}`, `Path ${focusedIdentity + 1}`)}</span>
           : <CairnField><span>{source.kind === "all" ? t("경로", "Path") : t("표본 순번", "Sample no.")}</span><PathNumber label={source.kind === "all" ? t("경로 번호", "Path number") : t("표본 순번", "Sample number")} path={selectedPath} count={pathCount} select={selectPath}/></CairnField>}
         <CairnButton variant="ghost" type="button" disabled={selectedPath === pathCount - 1} onClick={() => selectPath(selectedPath === null ? 0 : selectedPath + 1)} aria-label={t("다음 경로","Next path")}><ChevronRight size={14} aria-hidden="true"/></CairnButton>
         {selectedPath !== null ? <CairnButton variant="ghost" type="button" onClick={() => selectPath(null)} aria-label={t("경로 선택 해제","Clear path selection")}><X size={13} aria-hidden="true"/></CairnButton> : null}
         <span className={chartStyles.pathCount}>{t(`${source.kind === "all" ? "전체" : "표본"} ${pathCount.toLocaleString()}개`,`${source.kind === "all" ? "All" : "Sample"} · ${pathCount.toLocaleString()}`)}</span>
       </div> : null}
-      {!preview && !expansion && !mobileReading && <div className={styles.scrubberRow}>
+      {!preview && !expansion && !mobileReading && (!PointSheet || !pathCount) && <div className={styles.scrubberRow}>
         <CairnInput className={styles.scrubber} type="range" aria-label={t(`${executionName} 경로 시점`,`${executionName} path step`)} min={0} max={execution.assumptions.horizon} value={Math.round(step)} onChange={(event) => inspectStep(Number(event.target.value))} aria-valuetext={band
             ? pathPoint ? t(`${pathPoint.stepIndex}단계, 경로 ${(focusedIdentity ?? 0) + 1}, ${format(pathPoint.indexValue)}`,`Step ${pathPoint.stepIndex}, path ${(focusedIdentity??0)+1}, ${format(pathPoint.indexValue)}`) : t(`${band.stepIndex}단계, 중앙값 ${format(band.p50)}`,`Step ${band.stepIndex}, median ${format(band.p50)}`)
             : t(`${execution.assumptions.horizon}단계`,`Step ${execution.assumptions.horizon}`)}/>
@@ -390,7 +390,7 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
         <span>{selected ? t("상세 보기","Details") : t("살펴보기","Explore")}</span>
       </CairnButton>}
       {PointSheet && !expansion && pathCount > 0 && <PointSheet slot="point" title={t("종목별 시점 정보","Holdings at a point in time")}
-        buttonLabel={selected ? pointLabel : undefined}>
+        buttonLabel={selected ? pointLabel : undefined} tools={
         <div className={styles.pointTools}>
           <CairnField label={pathLabel}>
             <PathNumber label={t("살펴볼 경로 번호","Path to inspect")} path={selectedPath} count={pathCount} select={selectPath}/>
@@ -399,7 +399,7 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
             <CairnInput aria-label={t("경로 시점","Path step")} type="range" min={0} max={execution.assumptions.horizon}
               value={displayedStep} onChange={event=>inspectStep(Number(event.target.value))}/>
           </CairnField>
-        </div>
+        </div>}>
           {selected ? <VisiblePoint key={focusedIdentity}>{inspector}</VisiblePoint> : <p>{t("경로 번호를 입력하거나 전체 경로에서 선을 선택해 주세요.","Enter a path number or choose a line in All paths.")}</p>}
         {band && <div className={styles.pointBand}><small>{t("이 시점의 분포","Distribution at this step")}</small>
           <span>P10 {format(band.p10)}</span><span>P50 {format(band.p50)}</span><span>P90 {format(band.p90)}</span></div>}

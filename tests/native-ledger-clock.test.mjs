@@ -127,6 +127,24 @@ for (const pendingResult of ['committed','cancelled']) it('compact reload after 
   assert.equal(h.findTime(),undefined);
 });
 
+it('manual buy waits for an unresolved photo import including expired payloads, without issuing a new trade',async t=>{
+  const h=await harness(t,0,{entry:"src/components/cairn-v2/reused/native-ledger-view.tsx"});
+  const key="cairn:trade-photo:v1:"+"a".repeat(64)+":pending";
+  const operationId="55555555-5555-4555-8555-555555555555";
+  const command={operationId,accountId,assetId,side:"buy",price:"100",quantity:"1",date:"2026-09-26",currency:"USD",verified:true,expectedSequence:0,afterEventId:""};
+  for(const at of [Date.now(),Date.now()-86400000]){
+    localStorage.setItem(key,JSON.stringify({at,commands:[command]}));
+    await h.submit();
+    assert.equal(h.sent.length,0);
+    assert.match(text(h.render()),/Check photo import/);
+    assert.ok(h.render().some(el=>el.props?.href?.startsWith("/portfolio/trades/import?")));
+  }
+  assert.deepEqual(JSON.parse(localStorage.getItem(key)),{operationIds:[operationId]});
+  localStorage.removeItem(key);
+  await h.submit();
+  assert.equal(h.sent.length,1);
+});
+
 it('trade review starts at its heading when the keyboard hands scrolling back to the form',async t=>{
   const entrySheet={current:{acceptsSubmission:()=>true}};
   const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',entrySheet});

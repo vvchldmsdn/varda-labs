@@ -6,7 +6,7 @@ import { instrumentLabel } from "@/lib/instrument-display";
 import { useActionFormReset } from "@/components/cairn-ui/client";
 
 import { ManagementText } from "@/components/i18n/management-text";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 
 import {
   archivePortfolioGroup,
@@ -35,6 +35,7 @@ export function PortfolioGroupCreateForm({
   assets: readonly AssetOption[];
   action?: typeof savePortfolioGroup;
 }) {
+  const [edited,setEdited]=useState(false);
   const [state, action, pending] = useActionState(
     submitAction,
     INITIAL_STATE,
@@ -42,14 +43,14 @@ export function PortfolioGroupCreateForm({
   const {formRef: actionFormRef, onReset: actionFormOnReset} = useActionFormReset(state, { resetOnSuccess: true });
 
   return (
-    <CairnForm action={action} className="space-y-4" ref={actionFormRef} onReset={actionFormOnReset}>
+    <CairnForm onChange={()=>setEdited(true)} onSubmit={()=>setEdited(false)} action={action} className="space-y-4" ref={actionFormRef} onReset={actionFormOnReset}>
       <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <TextFields />
         <MembershipFields accounts={accounts} assets={assets} />
       </div>
       <FormFooter
         pending={pending}
-        state={state}
+        state={edited ? INITIAL_STATE : state}
         submitLabel="분석 범위 만들기"
       />
     </CairnForm>
@@ -69,6 +70,7 @@ export function PortfolioGroupEditor({
   saveAction?: typeof savePortfolioGroup;
   archiveAction?: typeof archivePortfolioGroup;
 }) {
+  const [edited,setEdited]=useState(false);
   const [saveState, saveAction, savePending] = useActionState(
     submitSave,
     INITIAL_STATE,
@@ -82,7 +84,7 @@ export function PortfolioGroupEditor({
 
   return (
     <article className="rounded-md border border-[var(--line)] bg-white p-4">
-      <CairnForm action={saveAction} className="space-y-4" onReset={saveActionFormOnReset} ref={saveActionFormRef}>
+      <CairnForm onChange={()=>setEdited(true)} onSubmit={()=>setEdited(false)} action={saveAction} className="space-y-4" onReset={saveActionFormOnReset} ref={saveActionFormRef}>
         <input name="groupId" type="hidden" value={group.id} />
         <input
           name="expectedUpdatedAt"
@@ -103,8 +105,8 @@ export function PortfolioGroupEditor({
         </div>
         <FormFooter
           pending={savePending}
-          state={saveState}
-          submitLabel="변경 저장"
+          state={edited ? INITIAL_STATE : saveState}
+        submitLabel="변경 저장"
         />
       </CairnForm>
 

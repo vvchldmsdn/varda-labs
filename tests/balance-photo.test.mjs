@@ -38,3 +38,18 @@ test('a reviewed photo quantity reaches onboarding without invented cost or valu
  assert.equal(result.input.reportedReturnPct,null);
  assert.equal(result.input.currency,'USD');
 });
+test('card holdings split valuation and exact share units; ambiguous units stay empty',()=>{
+ const result=parseBalancePhoto([line('내 주식',10,20),line('마 이 크 로 소 프 트 15,123원',60,180),line('0.123456 주',60,230),
+  line('TSMC 33,000원',60,300),line('2쥬',60,340),line('뱅가드 S&P 500 ETF 200 달러',60,400),line('2주',60,450),
+  line('평균 매입단가 93.2달러',60,500),line('최근 조회 종목',60,570),line('TMDX',60,600),line('2주',60,620)],1000,2000);
+ assert.deepEqual(result.rows.map(r=>[r.label,r.quantity,r.averageCost]),[['마 이 크 로 소 프 트','0.123456',undefined],['TSMC','',undefined],['뱅가드 S&P 500 ETF','2','93.2']]);
+});
+test('aliases suggest an issuer without confusing ordinary shares and the ADR',async()=>{
+ const {exactPhotoInstrument,photoInstrumentHint}=await import('../src/lib/photo-instruments.ts');
+ const tsm={id:'adr',name:'TSMC',ticker:'TSM',currency:'USD',market:'us'};
+ assert.equal(exactPhotoInstrument('TSMC',[tsm]),'');
+ assert.equal(photoInstrumentHint('TSMC').ticker,'TSM');
+ assert.equal(exactPhotoInstrument('TSMC (ADR)',[tsm]),'adr');
+ assert.equal(exactPhotoInstrument('마 이 크 로 소 프 트',[{...tsm,id:'ms',ticker:'MSFT',name:'MSFT'}]),'ms');
+ assert.equal(exactPhotoInstrument('뱅가드 S&P 500',[{...tsm,id:'voo',ticker:'VOO',name:'VOO'}]),'');
+});

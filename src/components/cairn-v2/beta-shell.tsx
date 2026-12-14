@@ -260,6 +260,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
       onClosed={()=>setTrade(null)} onSaved={refreshTrade}/>}
     {popover?.kind === "menu" && <BetaDialog v16 homeMotion label="조회 범위와 메뉴" origin={popover.origin} onClosed={()=>setPopover(null)}>
       <div className={mobile.tools}>
+        {context.mode==="domain" && <Link prefetch={false} href={"/beta/profile?"+new URLSearchParams({mode:"domain",scope:context.scope,currency:context.currency})} onClick={()=>setPopover(null)}><T ko="계정 및 설정" en="Account and settings"/></Link>}
         {!workspace && <V16WealthRefresh/>}
         <CairnButton type="button" variant="secondary" onClick={()=>setPopover({kind:"scope",origin:popover.origin})}><span>조회 범위</span><strong>{selectedScope.label} · {context.currency}</strong></CairnButton>
         <CairnButton type="button" variant="secondary" onClick={()=>setPopover({kind:"settings",origin:popover.origin})}>화면 설정</CairnButton>
@@ -269,6 +270,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
     </BetaDialog>}
     {settingsOrigin && <BetaDialog v16={v28} homeMotion={v28} popover={!v28} label="화면 설정" origin={settingsOrigin} onClosed={()=>setPopover(null)}>
       <div className={controls.settingsContent}>
+        {context.mode==="domain" && <Link prefetch={false} href={"/beta/profile?"+new URLSearchParams({mode:"domain",scope:context.scope,currency:context.currency})} onClick={()=>setPopover(null)}><T ko="계정 및 설정" en="Account and settings"/></Link>}
         <CairnSectionTitle level="h2">화면 설정</CairnSectionTitle>
         {!v28 && <CairnField className={`${controls.effectSetting} ${controls.mobileThemeSetting}`}><CairnCheckbox checked={dark} onChange={toggle} /><span>다크 모드</span></CairnField>}
         <CairnField className={controls.effectSetting}><CairnCheckbox checked={reduceEffects} onChange={e=>setReduceEffects(e.target.checked)} /><span>모션·투명 효과 줄이기<small>기기의 효과 감소 설정도 함께 적용합니다.</small></span></CairnField>

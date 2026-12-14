@@ -5,7 +5,7 @@ import { cookies } from "next/headers";
 import { getAuthTransportRuntime } from "./auth-transport-runtime";
 
 /** Request-local only. Never cache a user's session across requests or tenants. */
-export const readCurrentNeonSession = cache(async () => {
+export const readCurrentNeonSession = cache(async (fresh = false) => {
   try {
     const runtime = getAuthTransportRuntime();
     // Configuration failures remain unavailable, including anonymous requests.
@@ -17,7 +17,10 @@ export const readCurrentNeonSession = cache(async () => {
     if (!jar.getAll().some(({ name }) => name.startsWith("__Secure-neon-auth"))) {
       return { state: "unauthenticated" } as const;
     }
-    const result = await runtime.auth.getSession();
+    // Neon inspects the serialized query (strict string comparison) before its
+    // Better Auth adapter coerces the public boolean query type.
+    const result = fresh ? await runtime.auth.getSession({query:{disableCookieCache:"true" as unknown as boolean}})
+      : await runtime.auth.getSession();
     if (result.error) return { state: "unavailable" } as const;
     // An absent session is normal. A non-null response without the expected
     // user envelope is a transport failure, not evidence of a signed-out user.

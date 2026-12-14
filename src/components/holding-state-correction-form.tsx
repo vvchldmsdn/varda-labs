@@ -13,7 +13,7 @@ import {
   HOLDING_STATE_CORRECTION_POLICY,
   type HoldingStateCorrectionActionState,
 } from "@/lib/holding-state-correction";
-import { Button as CairnButton, Field as CairnField, Form as CairnForm, InfoDisclosure, Input as CairnInput , Status as CairnStatus } from "@/components/cairn-ui";
+import { Button as CairnButton, Checkbox, Field as CairnField, Form as CairnForm, InfoDisclosure, Input as CairnInput , Status as CairnStatus } from "@/components/cairn-ui";
 import styles from "@/components/portfolio/management-forms.module.css";
 
 
@@ -90,7 +90,11 @@ export function HoldingStateCorrectionForm({
         </CairnField>
         </details>
 
-        <p className="text-xs leading-5 text-[var(--muted)]"><T ko="오입력 정정 전용 · 매매·입출금 기록 아님" en="Input corrections only · not a trade or cash-flow record" /></p>
+        <p className="text-xs leading-5 text-[var(--muted)]"><T ko="기존 매매와 과거 평가는 유지됩니다. 매매로 수량이 바뀌었다면 거래 기록에 입력해 주세요." en="Trades and past valuations stay unchanged. Use trade entry for buys and sells." /></p>
+        <CairnField className="flex min-h-11 items-center gap-2 text-sm">
+          <Checkbox required disabled={pending} />
+          <span><T ko={`기존 수량 ${quantity}을 확인했고, 입력한 값으로 현재 보유 정보를 정정합니다.`} en={`I reviewed the current quantity (${quantity}) and confirm this correction.`} /></span>
+        </CairnField>
         <CairnButton variant="primary"
           size="lg"
           disabled={pending}

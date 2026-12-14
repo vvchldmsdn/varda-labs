@@ -49,11 +49,20 @@ export const PREVIEW_PROTECTED_TABLES = Object.freeze([
   'broker_recovery_batches', 'portfolio_target_plan_rows', 'account_history_reviews',
   'member_activity_daily', 'member_activity_profiles', 'daily_valuation_fx', 'account_realized_profit_reviews',
 ]);
+
+// Ignore only newly added fields at their historical defaults. A recorded
+// balance date, any other evidence field and nested nulls stay in the hash.
+function protectedRow(name) {
+  if (name === 'accounts') return "case when to_jsonb(t)->'contribution_buy_holds'='{}'::jsonb then to_jsonb(t)-'contribution_buy_holds' else to_jsonb(t) end";
+  if (name === 'holding_onboarding_evidence') return "case when to_jsonb(t)->'balance_date'='null'::jsonb then to_jsonb(t)-'balance_date' else to_jsonb(t) end";
+  return 'to_jsonb(t)';
+}
+
 export async function readPreviewProtectedContent(query, realizedReviewsInstalled = true) {
   const rows = await query(PREVIEW_PROTECTED_TABLES.map(name =>
     name === 'account_realized_profit_reviews' && !realizedReviewsInstalled
       ? `select '${name}' as table_name, '0' as row_count, md5('') as content_hash`
-      : `select '${name}' as table_name, count(*)::text as row_count, md5(coalesce(string_agg(row_hash, '' order by row_hash),'')) as content_hash from (select md5((${name === 'accounts' ? "case when to_jsonb(t)->'contribution_buy_holds'='{}'::jsonb then to_jsonb(t)-'contribution_buy_holds' else to_jsonb(t) end" : "to_jsonb(t)"})::text) as row_hash from public.${name} t) protected_rows`
+      : `select '${name}' as table_name, count(*)::text as row_count, md5(coalesce(string_agg(row_hash, '' order by row_hash),'')) as content_hash from (select md5((${protectedRow(name)})::text) as row_hash from public.${name} t) protected_rows`
   ).join(' union all ') + ' order by table_name');
   return rows;
 }

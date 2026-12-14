@@ -1,91 +1,409 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import Image from "next/image";
-import { Check, ImagePlus } from "lucide-react";
-import { Button, Field, InfoDisclosure, Input, SectionHeading, Status } from "@/components/cairn-ui";
+import { useEffect, useState } from "react";
+import { Button, Field, Input, Status } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { InstrumentSearch, type InstrumentChoice } from "./instrument-search";
-import { balanceQuantity, type BalancePhotoRow } from "@/lib/balance-photo";
+import { balanceQuantity, parseBalancePhoto, type BalancePhotoRow } from "@/lib/balance-photo";
+import { photoInstrumentHint } from "@/lib/photo-instruments";
+import { tradePhotoNumber } from "@/lib/trade-photo";
+import { PhotoIntake, PhotoEvidence, useLocalPhotos, focusReviewError, type PhotoPage } from "../trade-import/photo-intake";
 import type { HoldingDraft } from "@/lib/holding-batch";
 import styles from "./balance-photo-panel.module.css";
 
-export type BalanceReviewRow = BalancePhotoRow & { key: string; instrument?: InstrumentChoice; manualMatch?: boolean; searchQuery?: string; verified: boolean };
-export function BalancePhotoPanel({ onAdd, remaining, disabled, preview = false, guided = false, initialRows = [], onDraftChange, onReview, onProvide, stage }: {
-  onAdd: (rows: HoldingDraft[]) => boolean; remaining: number; disabled: boolean; preview?: boolean; guided?: boolean;
-  initialRows?: BalanceReviewRow[]; onDraftChange?: (rows: BalanceReviewRow[]) => void;
-  onReview?: () => void; onProvide?: () => void; stage?: "provide" | "review";
+export type BalanceReviewRow = BalancePhotoRow & {
+  key: string;
+  instrument?: InstrumentChoice;
+  manualMatch?: boolean;
+  searchQuery?: string;
+  verified: boolean;
+  sourceId?: string;
+  manual?: boolean;
+};
+export function BalancePhotoPanel({
+  onAdd,
+  remaining,
+  disabled,
+  preview = false,
+  guided = false,
+  initialRows = [],
+  onDraftChange,
+  onReview,
+  onProvide,
+  onCancel,
+  stage,
+}: {
+  onAdd: (rows: HoldingDraft[]) => boolean;
+  remaining: number;
+  disabled: boolean;
+  preview?: boolean;
+  guided?: boolean;
+  initialRows?: BalanceReviewRow[];
+  onDraftChange?: (rows: BalanceReviewRow[]) => void;
+  onReview?: () => void;
+  onProvide?: () => void;
+  onCancel?: () => void;
+  stage?: "provide" | "review";
 }) {
   const { t } = useI18n();
-  const [rows, setRows] = useState<BalanceReviewRow[]>(initialRows), [active, setActive] = useState(initialRows[0]?.key ?? "");
-  const [photo, setPhoto] = useState<string>(), [progress, setProgress] = useState<number | null>(null);
-  const [replacing, setReplacing] = useState(false);
-  const [message, setMessage] = useState(""), [error, setError] = useState("");
-  const task = useRef<AbortController | null>(null), previewUrl = useRef<string | undefined>(undefined);
-  const fileInput = useRef<HTMLInputElement>(null);
-  const generation = useRef(0);
-  useEffect(() => () => { generation.current++; task.current?.abort(); if (previewUrl.current) URL.revokeObjectURL(previewUrl.current); }, []);
-  const current = rows.find(row => row.key === active);
-  const busy = progress !== null || disabled;
-  // Persist only parsed fields. The image and its object URL never leave this component.
-  useEffect(() => { onDraftChange?.(rows); }, [rows, onDraftChange]);
-  useEffect(() => { if (disabled && task.current) { generation.current++; task.current.abort(); task.current = null; queueMicrotask(() => setProgress(null)); } }, [disabled]);
-  function update(key: string, change: Partial<BalanceReviewRow>) { setRows(previous => previous.map(row => row.key === key ? { ...row, verified: false, ...change } : row)); setError(""); }
-  function clearPreview() { if (previewUrl.current) URL.revokeObjectURL(previewUrl.current); previewUrl.current = undefined; setPhoto(undefined); }
-  function clear() { clearPreview(); onDraftChange?.([]); setRows([]); setActive(""); setReplacing(false); }
-  function remove(key: string) { const next = rows.filter(row => row.key !== key); setRows(next); if (active === key) setActive(next[0]?.key ?? ""); if (!next.length) onProvide?.(); }
-  async function recognize(file: File) {
-    const request = ++generation.current; task.current?.abort(); const controller = new AbortController(); task.current = controller;
-    setError(""); setMessage(""); setProgress(0);
-    try {
-      const { readBalancePhoto } = await import("@/lib/balance-photo-reader");
-      const result = await readBalancePhoto(file, controller.signal, value => { if (request === generation.current) setProgress(value); });
-      if (request !== generation.current || controller.signal.aborted) return;
-      if (result.state !== "review") { setError(result.state === "not_balance" ? t("거래 내역 사진이에요. 종목명과 보유 수량이 보이는 잔고 사진을 선택해 주세요.", "This is a transaction photo. Choose a balance photo showing holding names and quantities.") : t("잔고 표를 읽지 못했어요. 종목명·보유 수량 제목까지 포함하거나 직접 입력해 주세요.", "The balance table could not be read. Include the name and quantity headers, or enter holdings manually.")); return; }
-      const next = result.rows.map(row => ({ ...row, key: crypto.randomUUID(), verified: false }));
-      clearPreview(); setReplacing(false); setRows(next); onDraftChange?.(next); setActive(next[0].key); previewUrl.current = URL.createObjectURL(file); setPhoto(previewUrl.current);
-      setMessage(t(`${next.length}종목을 읽었어요. 사진과 맞는지 확인해 주세요.`, `${next.length} possible holdings found. Check them against the photo.`));
-      onReview?.();
-    } catch { if (request === generation.current && !controller.signal.aborted) setError(t("사진을 읽지 못했어요. JPG·PNG·WebP, 12MB·1,600만 픽셀 이하로 다시 선택하거나 직접 입력해 주세요.", "Could not read the photo. Choose JPG, PNG or WebP under 12 MB and 16 megapixels, or enter manually.")); }
-    finally { if (request === generation.current) { setProgress(null); task.current = null; } }
+  const [rows, setRows] = useState<BalanceReviewRow[]>(initialRows);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(initialRows.slice(0, 1).map((r) => r.key)));
+  const [message, setMessage] = useState(""),
+    [error, setError] = useState(""),
+    [issueKey, setIssueKey] = useState("");
+  const photos = useLocalPhotos(disabled);
+  const busy = disabled || !!photos.progress;
+  useEffect(() => {
+    onDraftChange?.(rows);
+  }, [rows, onDraftChange]);
+  useEffect(() => {
+    function forget() {
+      setRows([]);
+      setExpanded(new Set());
+      setMessage("");
+      setError("");
+    }
+    window.addEventListener("cairn:clear-private-data", forget);
+    return () => window.removeEventListener("cairn:clear-private-data", forget);
+  }, []);
+  function update(key: string, patch: Partial<BalanceReviewRow>) {
+    setRows((prev) => prev.map((row) => (row.key === key ? { ...row, verified: false, ...patch } : row)));
+    setError("");
+    if (issueKey === key) setIssueKey("");
   }
-  const valid = rows.length > 0 && rows.length <= remaining && rows.every(row => row.instrument && row.verified && balanceQuantity(row.quantity));
-  const verifiedCount = rows.filter(row => row.verified && row.instrument && balanceQuantity(row.quantity)).length;
-  return <section className={styles.panel} data-guided={guided || undefined} aria-label={t("잔고 사진으로 시작하기", "Start with a balance photo")}>
-    {!guided && <div className={styles.intro}>
-      <span className={styles.icon} aria-hidden="true"><ImagePlus size={26} /></span>
-      <SectionHeading title={t("잔고 사진으로 간편하게", "Start with a balance photo")} description={t("기기에서 읽고, 확인한 종목만 담아요.", "Read on your device. Add only what you verify.")} />
-    </div>}
-    <div className={styles.choose} hidden={stage === "review"}><Button type="button" variant={guided ? "primary" : "secondary"} disabled={busy || (rows.length > 0 && !replacing) || remaining < 1} onClick={() => fileInput.current?.click()}><ImagePlus size={19} aria-hidden="true" />{t("잔고 사진 선택", "Choose balance photo")}</Button>{rows.length > 0 && <Button type="button" variant="secondary" onClick={onReview}>{t("읽어둔 내용 확인", "Review saved details")}</Button>}</div>
-    <Input ref={fileInput} type="file" hidden aria-label={t("잔고 사진 파일", "Balance photo file")} accept="image/jpeg,image/png,image/webp" disabled={busy || (rows.length > 0 && !replacing) || remaining < 1} onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void recognize(file); }} />
-    {stage !== "review" && <InfoDisclosure summary={t("어떤 사진을 올리나요?", "Which photo should I use?")}>
-      <p>{t("종목명·보유 수량 제목까지 포함해 주세요. 사진은 기기에서만 읽으며 전송·보관하지 않습니다.", "Include the holding name and quantity headers. Photos are read only on this device, without upload or storage.")}</p>
-      <p>{t("수량은 소수점 6자리까지 지원해요. 매입가·평가금액은 자동 등록하지 않으며 중복 사진이나 일반·소수점 잔고도 자동 합산하지 않아요. 종목과 수량을 확인한 뒤 목록에서 저장해 주세요.", "Quantities support up to six decimal places. Purchase prices and values are not added automatically. Duplicate photos and whole/fractional holdings are not merged. Review holdings and quantities before saving the list.")}</p>
-    </InfoDisclosure>}
-    {progress !== null && <><Status as="p" role="status">{progress < 30 ? t("사진 읽기를 준비하고 있어요…", "Preparing to read your photo…") : t(`사진을 읽고 있어요 · ${progress}%`, `Reading your photo · ${progress}%`)}</Status><progress className={styles.progress} max={100} value={progress} aria-label={t("사진 인식 진행", "Photo reading progress")} /><Button type="button" variant="ghost" onClick={() => { generation.current++; task.current?.abort(); task.current = null; setProgress(null); setMessage(t("인식을 취소했어요.", "Reading cancelled.")); }}>{t("취소", "Cancel")}</Button></>}
-    {message && rows.length > 0 && <Status as="p" role="status">{message}</Status>}
-    {error && <Status as="p" tone="danger" role="alert">{error}</Status>}
-    {rows.length > 0 && stage !== "provide" && <div className={styles.review}>
-      {rows.length > 1 && <div className={styles.reviewHeading}><strong>{t("종목·수량 확인", "Review holdings and quantities")}</strong><span>{verifiedCount}/{rows.length}</span></div>}
-      <InfoDisclosure summary={t("선택한 사진 보기", "View selected photo")}>{/* Keep the local blob on this device; never send it to the optimizer. */}{photo && <Image unoptimized width={945} height={2048} src={photo} className={styles.photo} alt={t("선택한 잔고 사진, 저장 전 수량 대조용", "Selected balance photo for quantity verification")} />}</InfoDisclosure>
-      {rows.length > 1 && <div className={styles.rows}>{rows.map(row => <div className={styles.row} key={row.key} data-active={active === row.key}>
-        <div><strong>{row.instrument?.name ?? row.label}</strong><small>{row.quantity ? t(`${row.quantity}주`, `${row.quantity} shares`) : t("수량 확인 필요", "Quantity needed")} · {row.verified ? t("확인 완료", "Verified") : t("확인 필요", "Review needed")}</small></div>
-        <div className={styles.actions}><Button variant="secondary" type="button" disabled={busy} aria-pressed={active === row.key} onClick={() => setActive(row.key)}>{row.verified && <Check size={16} aria-hidden="true" />}{t("확인", "Review")}</Button><Button variant="ghost" type="button" disabled={busy} aria-label={t(`${row.label} 제외`, `Remove ${row.label}`)} onClick={() => remove(row.key)}>{t("제외", "Remove")}</Button></div>
-      </div>)}</div>}
-      {current && <div className={styles.editor} key={current.key}>
-        <div className={styles.editorHeading}><strong>{current.instrument?.name ?? current.label}</strong>{rows.length === 1 && <Button variant="ghost" type="button" disabled={busy} aria-label={t(`${current.label} 제외`, `Remove ${current.label}`)} onClick={() => remove(current.key)}>{t("제외", "Remove")}</Button>}</div>
-        {current.instrument ? <><p className={styles.note}>{current.instrument.ticker} · {current.instrument.currency}</p><Button variant="ghost" type="button" disabled={busy} onClick={() => update(current.key, { instrument: undefined, manualMatch: true })}>{t("종목 다시 선택", "Choose again")}</Button></> : <InstrumentSearch queryValue={current.searchQuery ?? current.label} onQueryChange={searchQuery => update(current.key, { searchQuery })} privateQuery autoMatchExact={!current.manualMatch} preview={preview} disabled={busy} manualEntryAvailable={false} onSelect={instrument => {
-          if (rows.some(row => row.key !== current.key && row.instrument?.market === instrument.market && row.instrument.ticker === instrument.ticker)) { setError(t("같은 종목이 있어요. 사진이 겹쳤는지 확인하고, 합산하려면 목록에서 수량을 직접 수정해 주세요.", "This holding already exists. Check for overlapping photos. To combine holdings, edit the quantity in the review list.")); return; }
-          update(current.key, { instrument });
-        }} />}
-        <Field>{t("보유 수량", "Quantity")}<Input inputMode="decimal" value={current.quantity} maxLength={24} disabled={busy} onChange={event => update(current.key, { quantity: event.target.value })} /></Field>
-        <Field className={styles.check}><Input type="checkbox" checked={current.verified} disabled={busy || !current.instrument || !balanceQuantity(current.quantity)} onChange={event => update(current.key, { verified: event.target.checked })} />{t("사진의 종목과 수량을 확인했어요.", "I verified the holding and quantity against the photo.")}</Field>
-      </div>}
-      <div className={styles.actions}><Button variant="primary" type="button" disabled={busy || !valid} onClick={() => {
-        const accepted = onAdd(rows.map(row => ({ key: row.key, instrumentId: row.instrument!.id, name: row.instrument!.name, ticker: row.instrument!.ticker, market: row.instrument!.market, assetType: row.instrument!.assetType, quantity: balanceQuantity(row.quantity)!, averageCost: "", currentPrice: "" })));
-        if (accepted) { clear(); setMessage(t("목록에 담았어요. 계좌·수량 확인 후 목록을 저장해 주세요.", "Added to your review list. Check the account and quantities, then save the list.")); } else setError(t("같은 종목이 있거나 등록 한도를 넘었어요. 기존 목록을 확인해 주세요.", "A holding is already in the list, or the limit was exceeded. Check your review list."));
-      }}>{t(`${rows.length}종목 확인 목록에 담기`, `Add ${rows.length} holdings to review`)}</Button><Button variant="ghost" type="button" disabled={busy} onClick={() => { setReplacing(true); setMessage(""); setError(""); onProvide?.(); }}>{t("다른 사진 선택", "Choose another photo")}</Button></div>
-      {rows.length > remaining && <p className={styles.note}>{t(`${remaining}종목을 더 담을 수 있어요. 일부를 제외하고 나누어 등록해 주세요.`, `You can add ${remaining} more holdings. Remove some to add them separately.`)}</p>}
-    </div>}
-  </section>;
+  function append(next: BalanceReviewRow[]) {
+    if (!next.length) return;
+    const all = [...rows, ...next];
+    setRows(all);
+    onDraftChange?.(all);
+    setError("");
+    setExpanded((old) => new Set([...old, next[0].key]));
+    onReview?.();
+  }
+  function read(pages: PhotoPage[]) {
+    const next: BalanceReviewRow[] = [];
+    const accepted: string[] = [];
+    let wrong = 0;
+    for (const page of pages) {
+      const result = parseBalancePhoto(page.lines, page.width, page.height);
+      if (result.state === "not_balance") wrong++;
+      if (!result.rows.length) continue;
+      if (rows.length + next.length + result.rows.length > 50) {
+        setError(
+          t(
+            "검토 목록이 50건을 넘어요. 이번 사진은 추가하지 않았어요. 사진을 나눠 읽어 주세요.",
+            "Over 50 rows. No new photos were added. Select a smaller batch.",
+          ),
+        );
+        return [];
+      }
+      accepted.push(page.id);
+      next.push(...result.rows.map((row) => ({ ...row, key: crypto.randomUUID(), sourceId: page.id, verified: false })));
+    }
+    setError("");
+    setMessage(
+      wrong
+        ? t("주문·체결 사진은 제외했어요. 잔고 화면을 선택해 주세요.", "Order or fill screenshots were excluded. Choose a balance screen.")
+        : accepted.length < pages.length
+          ? t(
+              "읽지 못한 사진이 있어요. 원본을 확인하고 빠진 종목을 직접 추가해 주세요.",
+              "Some photos were unreadable. Check the original and add missing holdings manually.",
+            )
+          : t("원본과 대조해 주세요. 빠진 종목은 직접 추가할 수 있어요.", "Compare with the original and add any missing holdings."),
+    );
+    append(next);
+    return accepted;
+  }
+  function issue(row: BalanceReviewRow) {
+    if (!row.instrument) return t("종목을 검색해 선택해 주세요.", "Search for and choose the holding.");
+    if (
+      rows.some(
+        (other) =>
+          other.key !== row.key && other.instrument?.market === row.instrument!.market && other.instrument.ticker === row.instrument!.ticker,
+      )
+    )
+      return t("같은 종목이 있어요. 사진이 겹쳤다면 한 항목을 제외해 주세요.", "Duplicate holding. Remove any overlapping row.");
+    if (!balanceQuantity(row.quantity))
+      return t("보유 수량을 입력해 주세요. 소수점 6자리까지 지원해요.", "Enter quantity with up to six decimal places.");
+    if (row.averageCost && (!/^[\d,.]+$/.test(row.averageCost) || !tradePhotoNumber(row.averageCost, 4)))
+      return t(
+        "평균 매입단가는 소수점 4자리까지 입력하거나 비워 주세요.",
+        "Enter up to four decimal places for average cost or leave it blank.",
+      );
+    if (!row.verified) return t("종목과 수량을 확인해 주세요.", "Verify this holding and quantity.");
+    return "";
+  }
+  function submit() {
+    const invalid = rows.find((row) => issue(row));
+    if (invalid) {
+      setIssueKey(invalid.key);
+      setExpanded((old) => new Set([...old, invalid.key]));
+      focusReviewError("balance-error-" + invalid.key);
+      return;
+    }
+    const accepted = onAdd(
+      rows.map((row) => ({
+        key: row.key,
+        instrumentId: row.instrument!.id,
+        name: row.instrument!.name,
+        ticker: row.instrument!.ticker,
+        market: row.instrument!.market,
+        assetType: row.instrument!.assetType,
+        quantity: balanceQuantity(row.quantity)!,
+        averageCost: row.averageCost ? tradePhotoNumber(row.averageCost, 4)! : "",
+        currentPrice: "",
+      })),
+    );
+    if (accepted) {
+      setRows([]);
+      onDraftChange?.([]);
+      photos.clear();
+      setExpanded(new Set());
+      setMessage("");
+      setError("");
+    } else setError(t("기존 목록의 종목과 등록 한도를 확인해 주세요.", "Check existing holdings and available capacity."));
+  }
+  function exclude(row: BalanceReviewRow) {
+    const next = rows.filter((r) => r.key !== row.key);
+    setRows(next);
+    setError("");
+    if (row.sourceId && !next.some((r) => r.sourceId === row.sourceId)) {
+      const photo = photos.photos.find((p) => p.id === row.sourceId);
+      if (photo) photos.remove(photo);
+    }
+    if (!next.length) {
+      setMessage(
+        t("모든 항목을 제외했어요. 새 사진을 선택하거나 직접 입력해 주세요.", "All rows excluded. Choose photos or add a holding manually."),
+      );
+      onProvide?.();
+    }
+  }
+  return (
+    <section className={styles.panel} data-guided={guided || undefined} aria-label={t("잔고 사진으로 시작하기", "Start with balance photos")}>
+      {stage !== "review" && (
+        <>
+          <p className={styles.note}>
+            {t("종목명과 보유 수량이 보이는 잔고 화면을 선택해 주세요.", "Choose a balance screen showing holding names and quantities.")}
+          </p>
+          <PhotoIntake balance source={photos} onRead={read} disabled={disabled || remaining < 1 || rows.length >= 50} />
+          {!!rows.length && (
+            <Button type="button" variant="secondary" onClick={onReview}>
+              {t("읽어둔 내용 확인", "Review saved details")}
+            </Button>
+          )}
+        </>
+      )}
+      {!!message && (
+        <Status as="p" role="status">
+          {message}
+        </Status>
+      )}
+      {!!error && (
+        <Status as="p" role="alert" tone="danger">
+          {error}
+        </Status>
+      )}
+      {stage !== "provide" && !!rows.length && (
+        <div className={styles.review}>
+          <div className={styles.reviewHeading}>
+            <h2>{t("자산 확인", "Review holdings")}</h2>
+            <span>
+              {t("확인", "Verified")} {rows.filter((r) => r.verified).length}/{rows.length}
+            </span>
+          </div>
+          {rows.map((row, index) => {
+            const open = expanded.has(row.key);
+            const original = photos.photos.find((p) => p.id === row.sourceId);
+            const hint = photoInstrumentHint(row.label);
+            const errorMessage = issueKey === row.key ? issue(row) : "";
+            return (
+              <div key={row.key}>
+                <div className={styles.row} data-active={open}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    aria-expanded={open}
+                    aria-controls={"balance-" + row.key}
+                    onClick={() =>
+                      setExpanded((old) => {
+                        const next = new Set(old);
+                        if (open) next.delete(row.key);
+                        else next.add(row.key);
+                        return next;
+                      })
+                    }
+                  >
+                    <strong>
+                      {index + 1}. {row.instrument?.name || row.label || t("종목 선택", "Choose holding")}
+                    </strong>
+                    <small>
+                      {row.quantity || "—"} · {row.verified ? t("확인 완료", "Verified") : t("확인 필요", "Review")} {open ? "−" : "+"}
+                    </small>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={busy}
+                    aria-label={t(`${index + 1}번 종목 제외`, `Exclude holding ${index + 1}`)}
+                    onClick={() => exclude(row)}
+                  >
+                    {t("제외", "Exclude")}
+                  </Button>
+                </div>
+                <div id={"balance-" + row.key} hidden={!open}>
+                  {open && (
+                    <div className={styles.editor}>
+                      {original ? (
+                        <PhotoEvidence photo={original} />
+                      ) : (
+                        !row.manual && (
+                          <p className={styles.note}>
+                            {t(
+                              "복구한 항목입니다. 기기에 있는 원본과 대조해 주세요.",
+                              "Restored row. Compare with the original on your device.",
+                            )}
+                          </p>
+                        )
+                      )}
+                      {row.instrument ? (
+                        <div className={styles.actions}>
+                          <strong>
+                            {row.instrument.ticker} · {row.instrument.currency}
+                          </strong>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            disabled={busy}
+                            onClick={() =>
+                              update(row.key, {
+                                manualMatch: true,
+                                instrument: undefined,
+                                searchQuery: "",
+                                costCurrency: row.instrument!.currency,
+                              })
+                            }
+                          >
+                            {t("종목 다시 선택", "Choose again")}
+                          </Button>
+                        </div>
+                      ) : (
+                        <>
+                          {hint.ticker && (
+                            <p className={styles.note}>
+                              {t(
+                                `후보 ${hint.ticker} · 상장 시장과 종목을 확인해 주세요.`,
+                                `Candidate ${hint.ticker} · Confirm the listing and market.`,
+                              )}
+                            </p>
+                          )}
+                          <InstrumentSearch
+                            queryValue={row.searchQuery ?? hint.ticker ?? (/^\d{6}$/.test(row.label) ? row.label : "")}
+                            privateQuery
+                            preview={preview}
+                            disabled={busy}
+                            manualEntryAvailable={false}
+                            onQueryChange={(searchQuery) => update(row.key, { searchQuery })}
+                            onSelect={(instrument) =>
+                              update(row.key, {
+                                instrument,
+                                costCurrency: instrument.currency,
+                                averageCost: row.costCurrency && row.costCurrency !== instrument.currency ? "" : row.averageCost,
+                              })
+                            }
+                          />
+                        </>
+                      )}
+                      <div className={styles.pair}>
+                        <Field>
+                          {t("보유 수량", "Quantity")}
+                          <Input
+                            inputMode="decimal"
+                            value={row.quantity}
+                            maxLength={24}
+                            disabled={busy}
+                            onChange={(e) => update(row.key, { quantity: e.target.value })}
+                          />
+                        </Field>
+                        <Field>
+                          {t("평균 매입단가 · 선택", "Average cost · optional")} {row.instrument?.currency}
+                          <Input
+                            inputMode="decimal"
+                            value={row.averageCost ?? ""}
+                            maxLength={24}
+                            disabled={busy || !row.instrument}
+                            onChange={(e) => update(row.key, { averageCost: e.target.value })}
+                          />
+                        </Field>
+                      </div>
+                      <Field className={styles.check}>
+                        <Input
+                          type="checkbox"
+                          checked={row.verified}
+                          disabled={busy}
+                          onChange={(e) => update(row.key, { verified: e.target.checked })}
+                        />
+                        {row.manual
+                          ? t("입력한 종목과 수량을 확인했어요.", "I checked my entries.")
+                          : t("사진의 종목과 수량을 확인했어요.", "I checked the holding and quantity against the photo.")}
+                      </Field>
+                      {errorMessage && (
+                        <p tabIndex={-1} id={"balance-error-" + row.key} role="alert" className={styles.error}>
+                          {errorMessage}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          {rows.length > remaining && (
+            <p className={styles.note}>
+              {t(
+                `${remaining}종목까지 담을 수 있어요. 일부를 제외한 뒤 나눠 등록해 주세요.`,
+                `Room for ${remaining} more holdings. Remove some and add them separately.`,
+              )}
+            </p>
+          )}
+          <Button type="button" variant="primary" disabled={busy || rows.length > remaining} onClick={submit}>
+            {t(`${rows.length}종목 확인 목록에 담기`, `Add ${rows.length} holdings to review`)}
+          </Button>
+        </div>
+      )}
+      {(stage !== "review" || !!rows.length) && (
+        <div className={styles.actions}>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={busy || rows.length >= 50 || remaining < 1}
+            onClick={() => append([{ key: crypto.randomUUID(), label: "", manual: true, quantity: "", confidence: 0, verified: false }])}
+          >
+            {t("종목 직접 추가", "Add holding manually")}
+          </Button>
+          {stage === "review" && (
+            <Button type="button" variant="ghost" disabled={busy} onClick={onProvide}>
+              {t("사진 추가", "Add photos")}
+            </Button>
+          )}
+          {onCancel && (
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={disabled}
+              onClick={() => {
+                photos.clear();
+                setRows([]);
+                setError("");
+                setMessage("");
+                setExpanded(new Set());
+                onCancel();
+              }}
+            >
+              {t("사진 등록 취소", "Cancel photo import")}
+            </Button>
+          )}
+        </div>
+      )}
+    </section>
+  );
 }

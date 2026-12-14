@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { cache } from "react";
 
 import { db } from "@/db/client";
@@ -38,7 +38,7 @@ export const resolveCurrentTenantContext = cache(
     let rows: Awaited<ReturnType<typeof readIdentityMapping>>;
     try {
       if (session.state !== "authenticated") return resolveSessionToAppUser(notStarted("unavailable"));
-      rows = await readIdentityMapping(session.provider, session.providerSubject);
+      rows = await readIdentityMapping(session.provider, session.providerSubject, session.signedInAt);
     } catch {
       return resolveSessionToAppUser(
         authenticated({ state: "unavailable" }),
@@ -84,7 +84,7 @@ export const resolveCurrentTenantContext = cache(
   },
 );
 
-async function readIdentityMapping(provider: string, providerSubject: string) {
+async function readIdentityMapping(provider: string, providerSubject: string, signedInAt?: string) {
   return db
     .select({
       appUserId: authIdentities.appUserId,
@@ -99,6 +99,13 @@ async function readIdentityMapping(provider: string, providerSubject: string) {
       and(
         eq(authIdentities.provider, provider),
         eq(authIdentities.providerSubject, providerSubject),
+        // A new Naver login can create another member. Never map an older
+        // signed cookie to that new member, even if its signature is valid.
+        provider === "naver" ? sql`not exists (
+          select from cairn_profile.revocations
+          where binding=cairn_profile.subject_key('naver',${providerSubject})
+          and revoked_at >= ${signedInAt ?? "-infinity"}::timestamptz
+        )` : undefined,
       ),
     )
     .limit(2);

@@ -1,0 +1,24 @@
+.welcome{
+ --ink:#293749;--soft:#53647b;--surface:#ffffff5e;
+ background:radial-gradient(95% 60% at 98% 58%,#efcdb5,transparent 75%),radial-gradient(100% 60% at 5% 96%,#a1badb,transparent),linear-gradient(#eaf2fa,#dfe8e8 48%,#c9c6df);
+ color:var(--ink);min-height:100dvh;display:flex;flex-direction:column;padding:calc(10px + env(safe-area-inset-top)) 22px calc(30px + env(safe-area-inset-bottom));font:500 15px/1.6 SUIT,sans-serif;box-sizing:border-box
+}
+.welcome[data-home-theme=dark]{--ink:#f3f6ff;--soft:#c1cddd;--surface:#ffffff12;color-scheme:dark;background:radial-gradient(90% 50% at 95% 65%,#503b3b,transparent),linear-gradient(#171e2a,#28364d 80%,#302c45)}
+.welcome header{display:flex;align-items:center;justify-content:space-between;font:400 21px Jua,sans-serif}
+.welcome header button{width:44px;height:44px;display:grid;place-items:center;background:none;border:none;color:inherit;cursor:pointer}
+.welcome section{margin:auto;width:min(100%,410px);padding:32px 0;text-align:center}
+.welcome h1{font:400 clamp(25px,7vw,34px)/1.3 Jua,sans-serif;letter-spacing:-.03em;outline:0}
+.welcome section>p{margin:12px auto 26px;text-wrap:balance;word-break:keep-all;color:var(--soft)}
+.welcome form{text-align:left}
+.welcome form label{color:inherit}
+.welcome section>a{display:flex;justify-content:center;align-items:center;min-height:48px;overflow-wrap:anywhere;text-decoration:none;color:inherit;font-size:14px}
+.welcome a[data-primary],.welcome form button[type=submit]{margin:10px 0;border-radius:26px;background:#2f4059;color:white;font-weight:650;box-shadow:0 6px 18px #2937491c}
+.welcome[data-home-theme=dark] a[data-primary],.welcome[data-home-theme=dark] form button[type=submit]{background:#e5eafa;color:#293749}
+.stones{height:88px;display:flex;flex-direction:column-reverse;align-items:center;justify-content:flex-start;margin-bottom:22px}
+.stones i{display:block;border-radius:51% 49% 37% 52%/67% 75% 24% 34%;width:88px;height:29px;background:var(--ink)}
+.stones i:nth-child(2){width:62px;height:21px;transform:translateX(-3px) rotate(-3deg);background:#7a91b4;animation-delay:90ms}
+.stones i:last-child{background:#cf8968;width:32px;height:17px;transform:translateX(3px) rotate(4deg);animation-delay:180ms}
+@media(prefers-reduced-motion:no-preference){
+ .welcome[data-reduced=false] i{animation-name:settle;animation-duration:460ms;animation-fill-mode:backwards;animation-timing-function:cubic-bezier(.2,.8,.3,1)}
+ @keyframes settle{from{opacity:0;translate:0 -30px}72%{translate:0 2px}to{translate:0 0}}
+}

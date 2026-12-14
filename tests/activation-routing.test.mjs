@@ -12,9 +12,13 @@ const redirect = url => { throw new Error(`redirect:${url}`); };
 const named = name => Object.defineProperty(() => null, "name", { value: name });
 
 describe("state-based activation routing", () => {
-  it("sends entered portfolios to activation; direct signups only need names and amounts", async () => {
+  it("keeps activation and quick entry, and routes new signups through owned setup", async () => {
     let intent, source, resolution = { ok: false, failure: { code: "identity_unlinked" } }, drafts = [], hasAssetHistory = false;
     const [page] = await importUiWithPorts(["src/app/portfolio/onboarding/page.tsx"], {
+      "@/components/cairn-v2/welcome": {Welcome:named("Welcome")},
+      "@/components/auth/onboarding-account-form": {OnboardingAccountForm:named("OnboardingAccountForm")},
+      "@/components/auth/self-service-tenant-onboarding-form": {SelfServiceTenantOnboardingForm:named("SelfServiceTenantOnboardingForm")},
+      "@/lib/cairn-v2/server-management-access": {betaAccountManagementAvailable:async()=>true},
       "next/navigation": { redirect },
       "next/link": { default: named("Link") },
       "@/lib/i18n/server": { localizedMetadata: value => value },
@@ -29,14 +33,16 @@ describe("state-based activation routing", () => {
     });
     const run = () => page.default({ searchParams: Promise.resolve({}) });
     const first = await run();
-    assert.equal(first.type.name, "QuickEntry");
-    assert.equal(first.type(first.props).props.children.find(child => child?.type?.name === "QuickPortfolio").props.signedIn, true);
+    assert.equal(first.type.name, "Welcome");
+    assert.equal(first.props.step,"portfolio");
+    const quick = await page.default({searchParams:Promise.resolve({step:"quick"})});
+    assert.equal(quick.type(quick.props).props.children.find(child => child?.type?.name === "QuickPortfolio").props.signedIn, true);
     intent = "1"; source = "quick";
     await assert.rejects(run(), /redirect:\/portfolio\/activate$/);
     source = "allocation";
     await assert.rejects(run(), /redirect:\/plans$/);
     intent = undefined; resolution = { ok: true, tenantContext: tenant };
-    assert.equal((await run()).type.name, "QuickEntry");
+    assert.equal((await run()).props.step, "account");
     drafts = [saved];
     await assert.rejects(run(), /redirect:\/$/);
     // Closing every account or selling every holding must not restart onboarding.

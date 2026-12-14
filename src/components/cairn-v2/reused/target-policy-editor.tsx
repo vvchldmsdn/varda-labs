@@ -5,7 +5,7 @@ import {TargetApprovalControls} from '@/components/portfolio/target-approval-con
 import {TargetBuyHoldField,useTargetBuyHolds} from '@/components/portfolio/target-buy-hold';
 import { Button as CairnButton, Field as CairnField, Form as CairnForm, Input as CairnInput, Select as CairnSelect, SectionTitle as CairnSectionTitle, Status as CairnStatus } from "@/components/cairn-ui";
 
-import {useActionState,useState} from 'react';
+import {useActionState,useState,useEffect,useRef} from 'react';
 import type {PortfolioTargetPolicyActionState} from '@/lib/shared-backend/target-policy';
 import type {TargetEditorRow} from '@/lib/cairn-v2/target-editor-contract';
 import type {OnboardingInstrument} from '../../../lib/onboarding-instrument-search';
@@ -14,22 +14,67 @@ import {OnboardingInstrumentSearch} from './onboarding-instrument-search';
 import styles from './target-policy-editor.module.css';
 type Candidate=OnboardingInstrument&{accountId:string;accountName:string;weight:string};
 type Save=(previous:PortfolioTargetPolicyActionState,data:FormData)=>Promise<PortfolioTargetPolicyActionState>;
-// Limited candidate 736f display-core port: original weights/candidates/removed/revision
-// contract; current scoped presentation, no candidate locale/root/fixture/storage.
-export function TargetPolicyEditor({rows,accounts,scopeKey,universeHash,approvalId=null,approvalRevision,policyRevision=approvalRevision,action:save}:{rows:readonly TargetEditorRow[];accounts:readonly {id:string;name:string;code:string}[];scopeKey:string;universeHash:string;approvalId?:string|null;approvalRevision:number;policyRevision?:number;action:Save}){
+export function TargetPolicyEditor({draftOwnerKey,rows,accounts,scopeKey,universeHash,approvalId=null,approvalRevision,policyRevision=approvalRevision,action:save}:{draftOwnerKey?:string;rows:readonly TargetEditorRow[];accounts:readonly {id:string;name:string;code:string}[];scopeKey:string;universeHash:string;approvalId?:string|null;approvalRevision:number;policyRevision?:number;action:Save}){
  const holds=useTargetBuyHolds();
- const [state,action,pending]=useActionState(async(previous:PortfolioTargetPolicyActionState,data:FormData)=>{const result=await save(previous,data);if(result.status==='success'&&data.get('intent')!=='revoke')holds.commit();return {...result,approvalId:result.approvalId===undefined?previous.approvalId:result.approvalId,approvalRevision:result.approvalRevision??previous.approvalRevision,policyRevision:result.policyRevision??previous.policyRevision};},{status:'idle',message:null,approvalId,approvalRevision,policyRevision} as PortfolioTargetPolicyActionState);
+ const draftKey=draftOwnerKey ? "cairn:target-draft:"+draftOwnerKey+":"+scopeKey : null;
+ const restored=useRef(false);
+ const [draftNote,setDraftNote]=useState("");
+ const [stale,setStale]=useState(false);
+
+ const [state,action,pending]=useActionState(async(previous:PortfolioTargetPolicyActionState,data:FormData)=>{const result=await save(previous,data);if(result.status==="success"){
+    if(data.get("intent")!=="revoke")holds.commit();
+    try{if(draftKey)sessionStorage.removeItem(draftKey);}catch{}
+  }return {...result,approvalId:result.approvalId===undefined?previous.approvalId:result.approvalId,approvalRevision:result.approvalRevision??previous.approvalRevision,policyRevision:result.policyRevision??previous.policyRevision};},{status:'idle',message:null,approvalId,approvalRevision,policyRevision} as PortfolioTargetPolicyActionState);
  const {formRef: actionResetRef, onReset: actionResetOnReset} = useActionFormReset(state);
  const initial=rows.map(r=>r.buyability==='buyable'?targetInputPercent(r.editorTargetWeightBps):'0');
  const [weights,setWeights]=useState(initial),[candidates,setCandidates]=useState<Candidate[]>([]),[removed,setRemoved]=useState<string[]>([]),[accountId,setAccountId]=useState(accounts[0]?.id??''),[editedSinceSubmit,setEditedSinceSubmit]=useState(false),[selectionNotice,setSelectionNotice]=useState('');
  const added=candidates.map((r,i)=>({...r,assetId:'draft:'+i,heldAssetId:null,assetName:r.name,buyability:'buyable',currentValueKrw:0}));
  const all=[...rows,...added],values=[...weights,...candidates.map(r=>r.weight)],parsed=values.map((v,i)=>i<rows.length&&removed.includes(rows[i].assetId)?0:parseDisplayedTargetPercent(v));
- const total=parsed.some(v=>v===null)?null:parsed.reduce<number>((sum,v)=>sum+v!,0),valid=total===10000||total===0;
+ const total=parsed.some(v=>v===null)?null:parsed.reduce<number>((sum,v)=>sum+v!,0),valid=total===10000;
+ useEffect(()=>{
+   if (!draftKey || restored.current) return;
+   let stopped=false;
+   queueMicrotask(()=>{
+     if(stopped)return;
+     restored.current=true;
+     try{
+       const raw=sessionStorage.getItem(draftKey);
+       if(!raw)return;
+       const draft=JSON.parse(raw);
+       if(draft.universeHash!==universeHash || !Array.isArray(draft.weights) || draft.weights.length!==rows.length ||
+          rows.some((row,i)=>draft.weights[i]?.id!==row.assetId || typeof draft.weights[i]?.value!=="string")){
+         setDraftNote("종목 구성이 달라져서 이전 초안을 적용하지 않았어요.");return;
+       }
+       if(draft.policyRevision!==policyRevision || draft.approvalId!==approvalId){
+         setDraftNote("다른 화면에서 저장한 목표를 표시하고 있어요. 이전 초안은 적용하지 않았어요.");return;
+       }
+       if(!Array.isArray(draft.candidates) || !Array.isArray(draft.removed) ||
+         draft.candidates.some((item:Candidate)=>!item || typeof item.id!=="string" || typeof item.ticker!=="string" ||
+          typeof item.weight!=="string" || typeof item.name!=="string" || !accounts.some(account=>account.id===item.accountId)) ||
+         draft.removed.some((id:string)=>!rows.some(row=>row.assetId===id && row.heldAssetId===null)))return;
+       setCandidates(draft.candidates.map((item:Candidate)=>({...item,accountName:accounts.find(account=>account.id===item.accountId)!.name})));
+       setRemoved(draft.removed);
+       setWeights(draft.weights.map((row:{value:string})=>row.value));
+       setDraftNote("작성 중이던 보유 종목 비중을 불러왔어요.");
+     }catch{setDraftNote("이 브라우저에서 초안을 읽을 수 없어요.");}
+   });
+   return ()=>{stopped=true;};
+ },[draftKey,rows,accounts,universeHash,policyRevision,approvalId]);
+ useEffect(()=>{
+   if(!draftKey || !editedSinceSubmit || !restored.current || stale) return;
+   try{
+     const raw=sessionStorage.getItem(draftKey);
+     if(raw && JSON.parse(raw).policyRevision>policyRevision){queueMicrotask(()=>setStale(true));return;}
+     sessionStorage.setItem(draftKey,JSON.stringify({universeHash,policyRevision,approvalId,candidates,removed,
+       weights:rows.map((r,i)=>({id:r.assetId,value:weights[i]}))}));
+   }catch{queueMicrotask(()=>setDraftNote("초안을 보관하지 못해 입력이 현재 화면에만 남아요."));}
+ },[editedSinceSubmit,weights,candidates,removed,rows,draftKey,policyRevision,approvalId,universeHash,stale]);
+
  const targetsChanged=weights.some((v,i)=>v!==initial[i])||candidates.length>0||removed.length>0;
  const holdsOnly=holds.changed&&!targetsChanged, dirty=targetsChanged||holds.changed;
  const invalidCount=parsed.filter(value=>value===null).length,firstInvalid=parsed.findIndex(value=>value===null);
  const feedback=editedSinceSubmit?(dirty?'저장 전':'입력을 되돌렸어요.'):state.message??(dirty?'저장 전':'');
- const edited=()=>{setEditedSinceSubmit(true);setSelectionNotice('')};
+ const edited=()=>{setDraftNote("");setEditedSinceSubmit(true);setSelectionNotice('')};
  const select=(instrument:OnboardingInstrument)=>{
   const account=accounts.find(a=>a.id===accountId);if(!account)return;
   const same=(r:{accountId:string;market:string;currency:string;ticker:string|null})=>r.accountId===account.id&&r.market===instrument.market&&r.currency===instrument.currency&&r.ticker===instrument.ticker;
@@ -40,7 +85,7 @@ export function TargetPolicyEditor({rows,accounts,scopeKey,universeHash,approval
  };
  return <CairnForm ref={actionResetRef} onReset={actionResetOnReset} action={action} className={styles.form} data-target-dirty={dirty} aria-busy={pending} onSubmit={event=>{
   const submitter=(event.nativeEvent as SubmitEvent).submitter;
-  if(pending){event.preventDefault();return;}
+  if(pending || stale){event.preventDefault();return;}
   if (submitter?.getAttribute("value")!=="revoke" && !holdsOnly && !valid) {
    event.preventDefault();
    const target=firstInvalid>=0 ? event.currentTarget.elements.namedItem("targetWeight:"+firstInvalid) : event.currentTarget.querySelector("[data-target-summary]");
@@ -50,10 +95,11 @@ export function TargetPolicyEditor({rows,accounts,scopeKey,universeHash,approval
   setEditedSinceSubmit(false);
  }}>
   <input type="hidden" name="approvalId" value={state.approvalId??""}/><input type="hidden" name="policyRevision" value={state.policyRevision??policyRevision}/><input type="hidden" name="scope" value={scopeKey}/><input type="hidden" name="universeHash" value={universeHash}/><input type="hidden" name="approvalRevision" value={state.approvalRevision??approvalRevision}/><input type="hidden" name="rowCount" value={all.length}/><input type="hidden" name="candidates" value={JSON.stringify(candidates.map(r=>({accountId:r.accountId,instrumentId:r.id})))}/><input type="hidden" name="removed" value={JSON.stringify(removed)}/>
+  {(draftNote||stale) && <p role="status" style={{gridColumn:"1/-1"}}>{stale?"저장한 목표가 변경됐어요. 새로고침한 뒤 다시 확인해 주세요.":draftNote}</p>}
   <section className={styles.total} aria-label="목표 합계와 승인 상태" data-target-summary tabIndex={-1}>
    <div className={styles.totalValue}><span>목표 합계</span><strong data-valid={valid}>{total===null?'입력 확인':targetInputPercent(total)+'%'}</strong></div>
    <div className={styles.totalStatus}>
-    <p className={styles.rule}>{total===0&&all.length>removed.length?'모든 목표가 0%입니다. 전체 청산을 계획합니다.':valid?'100%로 맞춰졌어요':'합계를 100%로 맞춰 주세요'}</p>
+    <p className={styles.rule}>{valid?'100%로 맞춰졌어요':'합계를 100%로 맞춰 주세요'}</p>
     {invalidCount>0&&<CairnButton variant="secondary" className={styles.errorLink} type="button" disabled={pending} aria-label={'입력 오류 '+invalidCount+'개 · '+all[firstInvalid].assetName+' 입력으로 이동'} onClick={event=>{const input=event.currentTarget.form?.elements.namedItem('targetWeight:'+firstInvalid) as HTMLInputElement|null;input?.focus();}}>입력 확인 {invalidCount}종목 ↗</CairnButton>}
     <CairnStatus as="p" className={styles.feedback} role="status" aria-live="polite" data-target-action-state={pending?'pending':editedSinceSubmit?(dirty?'dirty':'reset'):state.status!=='idle'?state.status:dirty?'dirty':'idle'}>{pending?'저장 중…':feedback}</CairnStatus>
    </div>

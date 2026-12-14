@@ -60,6 +60,7 @@ async function fixture(options = {}) {
   const [holdings, accounts, groups] = await importWithPorts([
     "src/lib/holding-onboarding-write.ts", "src/lib/account-management-write.ts", "src/lib/portfolio-group-management-write.ts",
   ], {
+    "@/lib/shared-backend/runtime": {readSharedBackendRuntime:async()=>({mutations:true})},
     "@/db/client": { db: drizzle(client), sqlClient },
     "@/lib/auth/current-tenant-context": { resolveCurrentTenantContext: async () => ({ ok: true, tenantContext: { ownerUserId: owner } }) },
     "@/db/queries/onboarding-instrument-search": { resolveOnboardingInstrumentById: async (id) => options.instruments?.[id] ?? null },
@@ -82,6 +83,29 @@ async function fixture(options = {}) {
 
 describe("portfolio lifecycle mutation integration", () => {
   after(async () => { await database?.close(); });
+  it("schedules one request for a dated set of unpriced holdings and none on replay",async()=>{
+    const f=await fixture();
+    const items=["AAA","BBB"].map(ticker=>({key:ticker,data:holdingForm({operationId:ticker,ticker,averageCost:"",currentPrice:""})}));
+    for(let i=0;i<2;i++)assert.equal((await f.holdings.writeSessionOpeningBatch(items,"2025-12-14")).status,"complete");
+    assert.equal(f.priceRequests.length,2);
+    items[0].data.set("currentPrice","100");
+    assert.equal((await f.holdings.writeSessionOpeningBatch(items,"2025-12-14")).status,"invalid");
+  });
+  it("saves dated holdings together without fabricating price or cost, and replays once",async()=>{
+    const f=await fixture({providerConfigured:false});
+    const items=["A","B"].map((ticker,i)=>({key:ticker,data:holdingForm({operationId:ticker,ticker,quantity:"0.321164",averageCost:"",currentPrice:i?"":"140"})}));
+    const save=(date)=>f.holdings.writeSessionOpeningBatch(items,date);
+    for(const date of ["2025-02-29","2099-01-01",""])assert.equal((await save(date)).status,"invalid");
+    for(let i=0;i<2;i++)assert.equal((await save("2025-12-14")).status,"complete");
+    assert.equal(await f.count("assets"),2);
+    assert.equal((await save("2025-12-13")).status,"invalid");
+    assert.deepEqual((await f.pg.query("select quantity,average_cost,current_price,balance_date::text from holding_onboarding_evidence where price_source='pending_onboarding'")).rows,[{quantity:"0.321164",average_cost:null,current_price:null,balance_date:"2025-12-14"}]);
+    assert.equal((await f.pg.query("select distinct valid_from::text from portfolio_group_asset_memberships")).rows[0].valid_from,"2025-12-14");
+    const conflict=["C","A"].map(ticker=>({key:ticker+"-2",data:holdingForm({ticker,operationId:ticker+"-2"})}));
+    assert.equal((await f.holdings.writeSessionOpeningBatch(conflict,"2025-12-14")).status,"invalid");
+    assert.equal(await f.count("assets"),2);
+    assert.equal(await f.count("holding_onboarding_evidence"),2);
+  });
   it("replays the same onboarding operation after response loss without another asset or evidence row", async () => {
     const f = await fixture();
     const data = holdingForm({ operationId: 'retry-after-refresh', market: 'us', ticker: 'VOO', quantity: '0.896567', currentPrice: '701.2638' });
@@ -292,7 +316,7 @@ create table portfolio_groups(id uuid primary key, canonical_owner_user_id uuid,
 create unique index group_names on portfolio_groups(canonical_owner_user_id,lower(name)) where archived_at is null;
 create table assets(id uuid primary key, canonical_owner_user_id uuid, account_id uuid references accounts(id), account text, name text, ticker text, asset_type text, market text, currency text, quantity numeric, average_cost numeric, current_price numeric, price_source text, price_fetched_at timestamptz, price_as_of timestamptz, price_quote_type text, price_status text, archived_at timestamptz, created_at timestamptz, updated_at timestamptz, unique(id,canonical_owner_user_id), unique(id,account_id));
 create unique index asset_instruments on assets(canonical_owner_user_id,account_id,lower(btrim(market)),upper(btrim(currency)),upper(btrim(ticker)));
-create table holding_onboarding_evidence(id uuid primary key, canonical_owner_user_id uuid, asset_id uuid, account_id uuid, quantity numeric, average_cost numeric, current_price numeric, reported_return_pct numeric, currency text, price_source text, price_as_of timestamptz, policy_version text, recorded_at timestamptz, created_at timestamptz, unique(asset_id), foreign key(asset_id,canonical_owner_user_id) references assets(id,canonical_owner_user_id), foreign key(account_id,canonical_owner_user_id) references accounts(id,canonical_owner_user_id), foreign key(asset_id,account_id) references assets(id,account_id));
+create table holding_onboarding_evidence(id uuid primary key, balance_date date, canonical_owner_user_id uuid, asset_id uuid, account_id uuid, quantity numeric, average_cost numeric, current_price numeric, reported_return_pct numeric, currency text, price_source text, price_as_of timestamptz, policy_version text, recorded_at timestamptz, created_at timestamptz, unique(asset_id), foreign key(asset_id,canonical_owner_user_id) references assets(id,canonical_owner_user_id), foreign key(account_id,canonical_owner_user_id) references accounts(id,canonical_owner_user_id), foreign key(asset_id,account_id) references assets(id,account_id));
 create table portfolio_group_asset_memberships(id uuid primary key, canonical_owner_user_id uuid, portfolio_group_id uuid, asset_id uuid, valid_from date, valid_to date, created_at timestamptz, foreign key(portfolio_group_id,canonical_owner_user_id) references portfolio_groups(id,canonical_owner_user_id), foreign key(asset_id,canonical_owner_user_id) references assets(id,canonical_owner_user_id));
 create unique index asset_members on portfolio_group_asset_memberships(portfolio_group_id,asset_id) where valid_to is null;
 create table portfolio_group_account_memberships(id uuid primary key, canonical_owner_user_id uuid, portfolio_group_id uuid, account_id uuid, valid_from date, valid_to date, created_at timestamptz);

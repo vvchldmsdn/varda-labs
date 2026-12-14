@@ -524,7 +524,7 @@ export const assets = pgTable(
     accountId: uuid("account_id").notNull(),
 
     quantity: decimal("quantity", { precision: 20, scale: 6 }).notNull(),
-    currentPrice: decimal("current_price", { precision: 20, scale: 4 }).notNull(),
+    currentPrice: decimal("current_price", { precision: 20, scale: 4 }),
     priceSource: varchar("price_source", { length: 100 }),
     priceFetchedAt: timestamp("price_fetched_at", { withTimezone: true }),
     priceAsOf: timestamp("price_as_of", { withTimezone: true }),
@@ -669,7 +669,8 @@ export const holdingOnboardingEvidence = pgTable(
     currentPrice: decimal("current_price", {
       precision: 20,
       scale: 4,
-    }).notNull(),
+    }),
+    balanceDate: date("balance_date"),
     reportedReturnPct: decimal("reported_return_pct", {
       precision: 20,
       scale: 6,

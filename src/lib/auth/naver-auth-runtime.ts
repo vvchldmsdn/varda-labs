@@ -115,7 +115,10 @@ export async function readNaverSession(): Promise<CurrentSessionSubjectResult> {
     if (!token) return { state: "unauthenticated" };
     if (token.authProvider !== "naver" || token.aud !== origin)
       return { state: "invalid" };
-    return verifiedProviderSession("naver", token.sub);
+    const subject = verifiedProviderSession("naver", token.sub);
+    if (subject.state !== "authenticated") return subject;
+    if (typeof token.iat !== "number" || !Number.isSafeInteger(token.iat)) return { state: "invalid" };
+    return { ...subject, signedInAt: new Date(token.iat * 1000).toISOString() };
   } catch {
     return { state: "unavailable" };
   }

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import type { HoldingOnboardingActionState } from "@/lib/holding-onboarding";
-import { writeSessionHoldingOnboarding } from "@/lib/holding-onboarding-write";
+import { writeSessionHoldingOnboarding, writeSessionOpeningBatch } from "@/lib/holding-onboarding-write";
 import { MAX_HOLDING_BATCH, type HoldingBatchState } from "@/lib/holding-batch";
 import { parseHoldingOnboardingInput } from "@/lib/holding-onboarding";
 
@@ -33,6 +33,13 @@ export async function createHoldingBatch(
     if (identities.has(identity)) return { status: "invalid", attemptedKeys: [], results: [] };
     identities.add(identity);
     prepared.push({ key: row.key, data });
+  }
+  if(formData.has("balanceDate")) {
+    const date = formData.get("balanceDate");
+    if(typeof date!=="string") return {status:"invalid",attemptedKeys:[],results:[]};
+    const batch = await writeSessionOpeningBatch(prepared,date);
+    if(batch.status==="complete") revalidateHoldingPages();
+    return batch;
   }
   const results: HoldingBatchState["results"] = [];
   // Every row uses the existing owner-locked writer. Partial completion is explicit;

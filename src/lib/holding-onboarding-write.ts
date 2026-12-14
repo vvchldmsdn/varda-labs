@@ -5,6 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
 
 import { db } from "@/db/client";
+import { readSharedBackendRuntime } from "@/lib/shared-backend/runtime";
 import { runPortfolioMutation } from "@/lib/portfolio-mutation-transaction";
 import { isNativeLedgerGuardError, NATIVE_LEDGER_REQUIRED_MESSAGE } from "@/lib/native-ledger-compatibility";
 import {
@@ -32,6 +33,8 @@ import { enqueueMarketCollection } from "@/lib/market-data/collection-queue";
 import { scheduleMarketCollection } from "@/lib/market-data/collection-worker";
 import { getKisProviderPolicy } from "@/lib/market-data/providers/kis";
 
+import { MAX_HOLDING_BATCH, validBalanceDate, type HoldingBatchState } from "./holding-batch";
+
 type PriceEvidence = Readonly<{
   currentPrice: string;
   priceSource: string;
@@ -43,57 +46,106 @@ type PriceEvidence = Readonly<{
 export async function writeSessionHoldingOnboarding(
   formData: FormData,
 ): Promise<HoldingOnboardingActionState> {
+  const result = await writeSessionOpeningBatch([{key:"single",data:formData}], null);
+  return result.results[0].result;
+}
+
+// Resolve evidence before taking the owner lock. One CTE inserts the entire
+// submitted set, or none of it. Only an explicit dated balance can await a quote.
+export async function writeSessionOpeningBatch(
+  rows: { key: string; data: FormData }[], balanceDate: string | null,
+): Promise<HoldingBatchState> {
+  const keys = rows.map(r=>r.key);
+  const fail = (result: HoldingOnboardingActionState): HoldingBatchState => ({
+    status:"invalid",attemptedKeys:keys,results:keys.map(key=>({key,result})),
+  });
+  if(!rows.length || rows.length>MAX_HOLDING_BATCH || (balanceDate!==null && !validBalanceDate(balanceDate)))
+    return fail(state("invalid","보유 기준일과 목록을 확인해 주세요."));
+  if(!(await readSharedBackendRuntime()).mutations) return fail(state("unauthorized","현재 보유 등록이 비활성화되어 있어요."));
   const resolution = await resolveCurrentTenantContext();
   if (!resolution.ok) {
-    return state("unauthorized", "로그인과 사용자 연결을 확인해 주세요.");
+    return fail(state("unauthorized", "로그인과 사용자 연결을 확인해 주세요."));
   }
-
-  const parsed = parseHoldingOnboardingInput(formData);
-  if (!parsed.ok) return state("invalid", parsed.message);
-
   const ownerUserId = resolution.tenantContext.ownerUserId;
-  const operationId = formData.get("operationId");
-  if (operationId !== null && (typeof operationId !== "string" || !operationId.trim() || operationId.length > 60)) {
-    return state("invalid", "저장할 목록을 다시 확인해 주세요.");
+  const items: {key:string;input:HoldingOnboardingInput;assetId:string;retryable:boolean}[] = [];
+  for(const {key,data} of rows) {
+    const parsed = parseHoldingOnboardingInput(data);
+    if(!parsed.ok) return fail(state("invalid",parsed.message));
+    const operationId = data.get("operationId");
+    if ((balanceDate && operationId!==key) || (operationId!==null && (typeof operationId!=="string" || !operationId.trim() || operationId.length>60)))
+      return fail(state("invalid","저장할 목록을 다시 확인해 주세요."));
+    const input=parsed.input;
+    if(items.some(i=>i.input.accountId!==input.accountId || i.input.portfolioGroupId!==input.portfolioGroupId ||
+      i.input.newPortfolioGroupName!==input.newPortfolioGroupName || i.key===key ||
+      (i.input.market===input.market && i.input.ticker===input.ticker)))
+      return fail(state("invalid","같은 계좌와 그룹의 중복 없는 목록인지 확인해 주세요."));
+    const hash = operationId===null ? null : createHash("sha256").update(ownerUserId+":holding-onboarding:"+operationId).digest("hex");
+    const assetId = hash ? [hash.slice(0,8),hash.slice(8,12),"4"+hash.slice(13,16),"a"+hash.slice(17,20),hash.slice(20,32)].join("-") : randomUUID();
+    items.push({key,input,assetId,retryable:operationId!==null});
   }
-  // A retry keeps its identity even after a lost response or page reload. The
-  // owner namespace prevents one user's request from claiming another's row.
-  const operationHash = operationId === null ? null : createHash("sha256").update(`${ownerUserId}:holding-onboarding:${operationId}`).digest("hex");
-  const assetId = operationHash ? `${operationHash.slice(0,8)}-${operationHash.slice(8,12)}-4${operationHash.slice(13,16)}-a${operationHash.slice(17,20)}-${operationHash.slice(20,32)}` : randomUUID();
-
+  const input = items[0].input;
+  const complete = (first:boolean):HoldingBatchState=>({
+    status:"complete",attemptedKeys:keys,results:items.map(({key,assetId},index)=>({key,result:{
+      ...state("success","보유종목을 분석 범위에 추가했습니다.",assetId),
+      ...(first && index===0 ? {firstHoldingCreated:true as const} : {}),
+    }})),
+  });
+  async function replay() {
+    if(!items[0].retryable)return null;
+    const found = await runPortfolioMutation(ownerUserId, `
+      select a.id, (a.account_id=$3::uuid and a.market=o.market and a.ticker=o.ticker
+        and a.currency=o.currency and a.asset_type=o."assetType"
+        and exists (
+          select from holding_onboarding_evidence e
+          join portfolio_group_asset_memberships m on m.asset_id=e.asset_id and m.canonical_owner_user_id=e.canonical_owner_user_id
+          join portfolio_groups g on g.id=m.portfolio_group_id and g.canonical_owner_user_id=e.canonical_owner_user_id
+          where e.asset_id=a.id and e.canonical_owner_user_id=$1::uuid and e.account_id=$3::uuid
+            and e.balance_date is not distinct from $4::date and e.quantity=o.quantity
+            and e.average_cost is not distinct from o."averageCost"
+            and e.reported_return_pct is not distinct from o."reportedReturnPct"
+            and ((o."currentPrice" is null and e.price_source<>'user_entered_onboarding')
+              or (e.current_price=o."currentPrice" and e.price_source='user_entered_onboarding'))
+            and (g.id=$5::uuid or ($5::uuid is null and lower(g.name)=lower(coalesce($6::varchar,'${DEFAULT_HOLDING_PORTFOLIO_GROUP_NAME}'))))
+        )) as matches
+      from jsonb_to_recordset($2::jsonb) as o(id uuid,market text,ticker text,currency text,"assetType" text,
+        quantity numeric,"averageCost" numeric,"reportedReturnPct" numeric,"currentPrice" numeric)
+      join assets a on a.id=o.id and a.canonical_owner_user_id=$1::uuid
+    `,[ownerUserId,JSON.stringify(items.map(item=>({...item.input,id:item.assetId}))),input.accountId,balanceDate,input.portfolioGroupId,input.newPortfolioGroupName]);
+    if (!found.length) return null;
+    if (found.length===items.length && found.every(row=>row.matches===true))return complete(false);
+    return fail(state("conflict","이미 저장된 항목이 있어요. 보유 목록을 확인해 주세요."));
+  }
   try {
     // Verify the destination before spending a shared provider request. The
     // transaction checks it again after market I/O to protect lifecycle races.
     const ownedAccounts = await db.select({ id: accounts.id, nativeState: accounts.nativeState }).from(accounts).where(
-      and(eq(accounts.id, parsed.input.accountId), eq(accounts.canonicalOwnerUserId, ownerUserId), eq(accounts.isActive, true)),
+      and(eq(accounts.id, input.accountId), eq(accounts.canonicalOwnerUserId, ownerUserId), eq(accounts.isActive, true)),
     ).limit(1);
-    if (ownedAccounts.length !== 1) return state("conflict", "보유 계좌를 다시 확인해 주세요.");
-    if (ownedAccounts[0].nativeState != null) return state("conflict", NATIVE_LEDGER_REQUIRED_MESSAGE);
-    if (operationId !== null) {
-      const replay = await readOnboardingReplay(ownerUserId, assetId, parsed.input);
-      if (replay) return replay;
-    }
+    if (ownedAccounts.length !== 1) return fail(state("conflict","보유 계좌를 다시 확인해 주세요."));
+    const previous = await replay();
+    if (previous) return previous;
+    if (ownedAccounts[0].nativeState != null) return fail(state("conflict",NATIVE_LEDGER_REQUIRED_MESSAGE));
 
-    let input = parsed.input;
-    if (input.instrumentId) {
-      const selected = await resolveOnboardingInstrumentById(input.instrumentId);
-      if (!selected || selected.ticker !== input.ticker || selected.market !== input.market ||
-          selected.currency !== input.currency || selected.assetType !== input.assetType) {
-        return state("invalid", "검색 결과에서 종목을 다시 선택해 주세요.");
+    const prepared = [];
+    const missing: HoldingOnboardingInput[]=[];
+    for(const item of items) {
+      const row = item.input;
+      const selected = row.instrumentId ? await resolveOnboardingInstrumentById(row.instrumentId) : null;
+      if (row.instrumentId && (!selected || selected.ticker!==row.ticker || selected.market!==row.market ||
+        selected.currency!==row.currency || selected.assetType!==row.assetType))
+        return fail(state("invalid","검색 결과에서 종목을 다시 선택해 주세요."));
+      let price:PriceEvidence|null;
+      try { price = await resolvePriceEvidence(row,!!balanceDate); }
+      catch(error) {
+        if (!balanceDate || !(error instanceof OnboardingPriceUnavailableError) || row.reportedReturnPct!==null) throw error;
+        price = null;
       }
-      input = Object.freeze({ ...input, name: selected.name });
+      if (!price && !balanceDate) return fail(state("price_unavailable","현재 1주 가격을 확인해 주세요."));
+      if(!price && getKisProviderPolicy().configured) missing.push(row);
+      prepared.push({ ...row, id:item.assetId, name:selected?.name ?? await resolveAssetName(row),
+        currentPrice:price?.currentPrice ?? null,priceSource:price?.priceSource ?? "pending_onboarding",
+        priceFetchedAt:price?.priceFetchedAt ?? null,priceAsOf:price?.priceAsOf ?? null,priceQuoteType:price?.priceQuoteType ?? null });
     }
-    const [price, resolvedName] = await Promise.all([
-      resolvePriceEvidence(input),
-      resolveAssetName(input),
-    ]);
-    if (price === null) {
-      return state(
-        "price_unavailable",
-        "종목 가격을 확인하지 못했습니다. 잠시 후 다시 저장하거나 현재 1좌 가격을 입력해 주세요.",
-      );
-    }
-
     const writeContext = prepareTenantWriteContext({
       mode: "active",
       source: "session",
@@ -112,83 +164,45 @@ export async function writeSessionHoldingOnboarding(
     // The owner lock is acquired before the transaction rechecks account/group
     // ownership and lifecycle. Price preparation above touches only shared market
     // evidence; it never mutates another user's holdings.
-    const rows = await runPortfolioMutation(ownerUserId, ATOMIC_ONBOARDING_QUERY, [
-      ownerUserId, assetId, input.accountId, input.portfolioGroupId,
+    const saved = await runPortfolioMutation(ownerUserId, ATOMIC_ONBOARDING_QUERY, [
+      ownerUserId, JSON.stringify(prepared), input.accountId, input.portfolioGroupId,
       randomUUID(), input.newPortfolioGroupName, recordedAt.toISOString(),
-      resolveSnapshotCycle(recordedAt).snapshotDate, resolvedName, input.ticker,
-      input.assetType, input.market, input.currency, input.quantity,
-      input.averageCost, price.currentPrice, price.priceSource,
-      price.priceFetchedAt.toISOString(), price.priceAsOf?.toISOString() ?? null,
-      price.priceQuoteType, input.reportedReturnPct, HOLDING_ONBOARDING_POLICY.version,
+      resolveSnapshotCycle(recordedAt).snapshotDate, HOLDING_ONBOARDING_POLICY.version, balanceDate,
     ]);
-    if (Number(rows[0]?.native_account_count ?? 0) > 0) return state("conflict", NATIVE_LEDGER_REQUIRED_MESSAGE);
-    if (Number(rows[0]?.saved_count ?? 0) !== 1) {
-      return state("conflict", "계좌 또는 분석 범위가 변경되었거나 보관되었습니다. 화면을 새로고침해 주세요.");
+    if (Number(saved[0]?.native_account_count ?? 0)>0) return fail(state("conflict", NATIVE_LEDGER_REQUIRED_MESSAGE));
+    if (Number(saved[0]?.saved_count ?? 0)!==items.length)
+      return fail(state("conflict","계좌 또는 분석 범위가 바뀌었어요. 새로고침해 주세요."));
+    if(missing.length) {
+      // Quote collection is separate from the committed opening. Do not turn
+      // an unavailable worker into an ambiguous holdings save.
+      try{
+        await enqueueMarketCollection(missing.map(row=>({kind:"live" as const,ticker:row.ticker,market:row.market,currency:row.currency})));
+        scheduleMarketCollection();
+      }catch{ /* the stored pending status remains visible and refreshable */ }
     }
-    return { ...state("success", "보유종목을 분석 범위에 추가했습니다.", assetId), ...(rows[0]?.first_holding_created === true ? { firstHoldingCreated: true as const } : {}) };
-  } catch (error) {
-    if (isNativeLedgerGuardError(error)) return state("conflict", NATIVE_LEDGER_REQUIRED_MESSAGE);
-    if (error instanceof OnboardingPriceUnavailableError) {
-      return Object.freeze({
-        status: "price_unavailable",
-        message: error.message,
-        ...(error.retryAfterSeconds ? { retryAfterSeconds: error.retryAfterSeconds } : {}),
-      });
-    }
+    return complete(saved[0]?.first_holding_created===true);
+  } catch(error) {
+    if (isNativeLedgerGuardError(error)) return fail(state("conflict",NATIVE_LEDGER_REQUIRED_MESSAGE));
+    if (error instanceof OnboardingPriceUnavailableError)
+      return fail({status:"price_unavailable",message:error.message,...(error.retryAfterSeconds ? { retryAfterSeconds:error.retryAfterSeconds }:{})});
     if (isUniqueViolation(error)) {
-      if (operationId !== null) {
-        const replay = await readOnboardingReplay(ownerUserId, assetId, parsed.input).catch(() => null);
-        if (replay) return replay;
-      }
-      const existing = await runPortfolioMutation(ownerUserId, `
+      const previous = await replay().catch(()=>null);
+      if(previous)return previous;
+      const existing = await runPortfolioMutation(ownerUserId,`
         select id, archived_at is not null as archived from assets
         where canonical_owner_user_id=$1::uuid and account_id=$2::uuid
-          and lower(btrim(market))=$3::varchar and upper(btrim(currency))=$4::varchar and upper(btrim(ticker))=$5::varchar
+        and (lower(btrim(market)),upper(btrim(currency)),upper(btrim(ticker))) in
+          (select market,currency,ticker from jsonb_to_recordset($3::jsonb) x(market text,currency text,ticker text))
         limit 1
-      `, [ownerUserId, parsed.input.accountId, parsed.input.market, parsed.input.currency, parsed.input.ticker]).catch(() => []);
-      if (existing.length) return {
-        status: "conflict", conflictReason: existing[0].archived === true ? "archived_holding" : "existing_holding",
-        message: existing[0].archived === true
-          ? "이 계좌에 종료된 보유 기록이 있어요. 보유 관리에서 기존 기록을 확인하고 복원해 주세요."
-          : "이 계좌에 이미 등록된 종목이에요. 보유 관리에서 수량을 확인해 주세요. 새로 매수했다면 거래 기록에 남겨 주세요.",
-      };
-      return state(
-        "conflict",
-        "같은 종목이나 분석 범위가 먼저 등록되었습니다. 화면을 새로고침해 주세요.",
-      );
+      `,[ownerUserId,input.accountId,JSON.stringify(items.map(i=>i.input))]).catch(()=>[]);
+      if(existing.length) return fail({status:"conflict",conflictReason:existing[0].archived===true?"archived_holding":"existing_holding",
+        message:existing[0].archived===true?"종료된 기록이 있어요. 보유 관리에서 복원해 주세요.":"기존 종목과 겹쳐 저장하지 않았어요. 보유 관리에서 정정할 수 있어요."});
+      return fail(state("conflict","같은 종목이나 분석 범위가 먼저 등록되었습니다. 화면을 새로고침해 주세요."));
     }
-    const code = typeof error === "object" && error !== null && "code" in error
-      ? String(error.code) : null;
-    if (["23503", "55P03", "57014"].includes(code ?? "")) {
-      return state("conflict", "다른 변경이 먼저 반영되었습니다. 화면을 새로고침해 주세요.");
-    }
-    return state(
-      "error",
-      "보유종목을 저장하지 못했습니다. 잠시 후 다시 확인해 주세요.",
-    );
+    const code = typeof error==="object" && error!==null && "code" in error ? String(error.code) : null;
+    if (["23503","55P03","57014"].includes(code??"")) return fail(state("conflict","다른 변경이 먼저 반영되었습니다. 화면을 새로고침해 주세요."));
+    return fail(state("error","보유종목을 저장하지 못했습니다. 잠시 후 다시 확인해 주세요."));
   }
-}
-
-async function readOnboardingReplay(owner: string, assetId: string, input: HoldingOnboardingInput): Promise<HoldingOnboardingActionState | null> {
-  const rows = await runPortfolioMutation(owner, `
-    select exists (
-      select 1 from holding_onboarding_evidence e
-      join portfolio_group_asset_memberships m on m.asset_id=e.asset_id and m.canonical_owner_user_id=e.canonical_owner_user_id
-      join portfolio_groups g on g.id=m.portfolio_group_id and g.canonical_owner_user_id=e.canonical_owner_user_id
-      where e.asset_id=a.id and e.canonical_owner_user_id=$1::uuid
-        and e.account_id=$3::uuid and e.quantity=$7::numeric
-        and e.average_cost is not distinct from $8::numeric
-        and e.reported_return_pct is not distinct from $9::numeric
-        and ($10::numeric is null or (e.current_price=$10::numeric and e.price_source='user_entered_onboarding'))
-        and (g.id=$11::uuid or ($11::uuid is null and lower(g.name)=lower(coalesce($12::varchar, '${DEFAULT_HOLDING_PORTFOLIO_GROUP_NAME}'))))
-    ) and a.account_id=$3::uuid and a.market=$4::varchar and a.currency=$5::varchar
-      and a.ticker=$6::varchar and a.asset_type=$13::varchar as matches
-    from assets a where a.id=$2::uuid and a.canonical_owner_user_id=$1::uuid
-  `, [owner, assetId, input.accountId, input.market, input.currency, input.ticker, input.quantity, input.averageCost, input.reportedReturnPct, input.currentPrice, input.portfolioGroupId, input.newPortfolioGroupName, input.assetType]);
-  if (!rows.length) return null;
-  return rows[0].matches === true
-    ? state("success", "이미 저장한 종목을 확인했습니다.", assetId)
-    : state("conflict", "이 목록은 이미 저장되었습니다. 보유 관리에서 변경해 주세요.");
 }
 
 async function resolveAssetName(input: HoldingOnboardingInput) {
@@ -211,7 +225,7 @@ async function resolveAssetName(input: HoldingOnboardingInput) {
 }
 
 async function resolvePriceEvidence(
-  input: HoldingOnboardingInput,
+  input: HoldingOnboardingInput, allowPending:boolean,
 ): Promise<PriceEvidence | null> {
   const now = new Date();
   if (input.currentPrice) {
@@ -226,6 +240,7 @@ async function resolvePriceEvidence(
 
   const cached = await readCurrentPriceEvidence(input, now);
   if (cached) return cached;
+  if(allowPending && input.reportedReturnPct===null)return null;
   if (!getKisProviderPolicy().configured) {
     throw new OnboardingPriceUnavailableError("자동 가격 조회를 사용할 수 없습니다. 현재 1주 가격을 직접 입력해 주세요.");
   }
@@ -354,37 +369,41 @@ with prior_holdings as materialized (
   returning id
 ), selected_group as materialized (
   select id from existing_group union all select id from created_group
+), opening as materialized (
+  select * from jsonb_to_recordset($2::jsonb) as o(id uuid,name varchar,ticker varchar,"assetType" varchar,
+    market varchar,currency varchar,quantity numeric,"averageCost" numeric,"currentPrice" numeric,
+    "priceSource" varchar,"priceFetchedAt" timestamptz,"priceAsOf" timestamptz,"priceQuoteType" varchar,"reportedReturnPct" numeric)
 ), inserted_asset as (
   insert into assets (
     id, canonical_owner_user_id, account_id, account, name, ticker, asset_type,
     market, currency, quantity, average_cost, current_price, price_source,
     price_fetched_at, price_as_of, price_quote_type, price_status, created_at, updated_at
   )
-  select $2::uuid, $1::uuid, account.id, account.code, $9::varchar, $10::varchar,
-    $11::varchar, $12::varchar, $13::varchar, $14::numeric, $15::numeric, $16::numeric,
-    $17::varchar, $18::timestamptz, $19::timestamptz, $20::varchar, 'ok', $7::timestamptz, $7::timestamptz
-  from owned_account account cross join selected_group
+  select o.id,$1::uuid,account.id,account.code,o.name,o.ticker,o."assetType",o.market,o.currency,o.quantity,
+    o."averageCost",o."currentPrice",o."priceSource",o."priceFetchedAt",o."priceAsOf",o."priceQuoteType",
+    case when o."currentPrice" is null then 'pending' else 'ok' end,$7::timestamptz,$7::timestamptz
+  from owned_account account cross join selected_group cross join opening o
   returning id
 ), inserted_evidence as (
   insert into holding_onboarding_evidence (
     id, canonical_owner_user_id, asset_id, account_id, quantity, average_cost,
     current_price, reported_return_pct, currency, price_source, price_as_of,
-    policy_version, recorded_at, created_at
+    policy_version, recorded_at, created_at, balance_date
   )
-  select gen_random_uuid(), $1::uuid, asset.id, $3::uuid, $14::numeric, $15::numeric,
-    $16::numeric, $21::numeric, $13::varchar, $17::varchar, $19::timestamptz,
-    $22::varchar, $7::timestamptz, $7::timestamptz from inserted_asset asset
+  select gen_random_uuid(),$1::uuid,asset.id,$3::uuid,o.quantity,o."averageCost",o."currentPrice",o."reportedReturnPct",
+    o.currency,o."priceSource",o."priceAsOf",$9::varchar,$7::timestamptz,$7::timestamptz,$10::date
+  from inserted_asset asset join opening o on asset.id=o.id
   returning asset_id
 ), inserted_membership as (
   insert into portfolio_group_asset_memberships (
     id, canonical_owner_user_id, portfolio_group_id, asset_id, valid_from, created_at
   )
-  select gen_random_uuid(), $1::uuid, group_row.id, evidence.asset_id, $8::date, $7::timestamptz
+  select gen_random_uuid(), $1::uuid, group_row.id, evidence.asset_id, least($8::date,$10::date), $7::timestamptz
   from inserted_evidence evidence cross join selected_group group_row
   returning asset_id
 )
 select count(*) as saved_count,
   (select count(*) from accounts where id=$3::uuid and canonical_owner_user_id=$1::uuid and native_state is not null) as native_account_count,
-  (count(*) = 1 and (select count from prior_holdings) = 0) as first_holding_created
+  (count(*) > 0 and (select count from prior_holdings) = 0) as first_holding_created
 from inserted_membership
 `;

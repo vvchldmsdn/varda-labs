@@ -24,5 +24,5 @@ export default async function TradeImportPage({ searchParams }: { searchParams: 
     if (!context) redirect("/auth/sign-in?returnTo=" + encodeURIComponent(tradePhotoImportHref(initialSelection, reportingCurrency, returnToBeta)));
     initial = context;
   }
-  return <main className={styles.page}><SecondaryPageHeader /><TradePhotoImport returnToBeta={returnToBeta} initial={initial} preview={preview} initialSelection={initialSelection} reportingCurrency={reportingCurrency} /></main>;
+  return <main className={styles.page}><SecondaryPageHeader /><TradePhotoImport key={initial.sessionKey} returnToBeta={returnToBeta} initial={initial} preview={preview} initialSelection={initialSelection} reportingCurrency={reportingCurrency} /></main>;
 }

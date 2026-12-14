@@ -34,7 +34,7 @@
   .workspace .comparison{order:-1;margin:0}
   .workspace .comparison>header,.workspace .comparison>.summary{display:none}
   .workspace .comparison .chart{--cairn-v2-ink:var(--mobile-ink);--cairn-v2-brand:#897ba2;--cairn-v2-muted:var(--mobile-muted);--cairn-v2-line:var(--mobile-line);--cairn-v2-paper:var(--mobile-solid);background:transparent;color:var(--mobile-ink);padding:0;margin:18px 0 10px}
-  .workspace>[data-cairn-actions]{display:none}
+  .workspace [data-cairn-actions]{display:none}
   .workspace .heading h2{font:400 27px/1.4 Jua,SUIT,sans-serif}
 }
 .chart.observedChart {

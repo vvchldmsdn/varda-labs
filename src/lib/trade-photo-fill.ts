@@ -1,5 +1,6 @@
+import { exactPhotoInstrument } from './photo-instruments.ts';
 import { Decimal, isCurrency, type Currency } from './money.ts';
-import { nativeDateOnlyAt } from './native-portfolio-ledger.ts';
+import { nativeTradeServiceDate } from './native-portfolio-ledger.ts';
 import { nativeLedgerLocalTime } from './native-ledger-clock.ts';
 import { tradePhotoDate, tradePhotoNumber, type TradePhotoCandidate } from './trade-photo.ts';
 
@@ -18,14 +19,11 @@ export type TradePhotoFillApplication = {
   };
 };
 export type TradePhotoFillIssue = { field: 'assetId' | 'side' | 'date' | 'time' | 'quantity' | 'price' | 'executionTotal' | 'currency' | 'verified'; reason: 'holding' | 'side' | 'date' | 'time' | 'future' | 'quantity' | 'amount' | 'currency' | 'currency_mismatch' | 'duplicate' | 'review' };
-const normalized = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleUpperCase('en-US');
 
 /** A navigation selection is not evidence of the pictured instrument. Only an
  * exact, unique name or ticker match can preselect a holding in this account. */
 export function matchedPhotoHolding(label: string, holdings: readonly TradePhotoFillHolding[]): string {
-  const labels = [label, ...label.split(/\s+[·•]\s+/)].map(normalized).filter(Boolean);
-  const matches = holdings.filter(holding => labels.includes(normalized(holding.name)) || !!holding.ticker && labels.includes(normalized(holding.ticker)));
-  return matches.length === 1 ? matches[0].id : '';
+  return exactPhotoInstrument(label, holdings);
 }
 
 export function photoFillReview(candidate: TradePhotoCandidate, holdings: readonly TradePhotoFillHolding[]): TradePhotoFillReview {
@@ -38,7 +36,7 @@ export function photoFillReview(candidate: TradePhotoCandidate, holdings: readon
 
 export function photoFillNeedsTime(date: string, serverNow?: string): boolean {
   if (tradePhotoDate(date) !== date || !date || !serverNow || !Number.isFinite(Date.parse(serverNow))) return false;
-  return Date.parse(nativeDateOnlyAt(date)) > Date.parse(serverNow);
+  return date > nativeTradeServiceDate(Date.parse(serverNow));
 }
 
 function fillTotal(row: { quantity: string; price?: string; executionTotal?: string }): Decimal | null {

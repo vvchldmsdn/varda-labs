@@ -6,7 +6,7 @@ import { lazy, Suspense, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { BetaContext } from "@/lib/cairn-v2/navigation";
-import type { TradeRecordHint } from "@/lib/trade-record-intent";
+import { tradePhotoImportHref, type TradeRecordHint } from "@/lib/trade-record-intent";
 import { TradeEditSheet, type TradeEditSheetHandle } from "./reused/trade-edit-sheet";
 import { betaLedgerNavigation } from "./reused/native-ledger-navigation";
 import { LocaleProvider } from "./reused/native-locale";
@@ -21,6 +21,7 @@ type Props = {
 
 export function MobileTradeEntry({origin, context, hint, writable, scopes, onClosed, onSaved}:Props) {
   const {t, locale} = useI18n();
+  const [direct,setDirect] = useState(!!hint);
   const [picked, setPicked] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -37,6 +38,10 @@ export function MobileTradeEntry({origin, context, hint, writable, scopes, onClo
         <Button variant="bare" type="button" aria-label={t("닫기","Close")} disabled={busy} onClick={()=>sheet.current?.cancel()}><X size={16} strokeWidth={1.5} aria-hidden/></Button>
       </header>
       {!writable ? <p role="status">{t("거래 기록은 기록 권한이 있는 실제 계좌에서 사용할 수 있어요.","Trade records are available in an authorized live account.")}</p>
+        : selected && !direct ? <div className={css.methods}>
+          <a href={tradePhotoImportHref({accountId:requested},context.currency,true)}>{t("사진으로 기록","Record from photos")}</a>
+          <Button variant="bare" type="button" onClick={e=>{e.currentTarget.closest("dialog")?.querySelector<HTMLElement>("[data-edit-title]")?.focus();setDirect(true);}}>{t("직접 입력","Enter manually")}</Button>
+        </div>
         : selected ? <Suspense fallback={<p role="status">{t("기록 입력을 준비하고 있어요…","Preparing trade entry…")}</p>}>
           <LocaleProvider initialLocale={locale}><NativeTrade key={selected.key} compact scopedAccountId={requested} initialSelection={selection} reportingCurrency={context.currency}
             {...betaLedgerNavigation(context, undefined, selection)} onBusyChange={setBusy} onSaved={onSaved} entrySheet={sheet}/></LocaleProvider>

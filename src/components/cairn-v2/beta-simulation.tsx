@@ -14,7 +14,7 @@ import { useI18n } from "@/components/i18n/locale-provider";
 import { betaHref, type BetaContext } from '@/lib/cairn-v2/navigation';
 import { BetaShell } from "./beta-shell";
 import { MobileResearchTabs } from "./mobile-research-tabs";
-import { ResearchDisclosure, ResearchDock, ResearchPending } from "./research-disclosure";
+import { ResearchDisclosure, ResearchDock, ResearchPending, ResearchAlternatives } from "./research-disclosure";
 import { useBetaContext } from "./use-beta-context";
 import { useBetaReadFreshness, useBetaExistingCrudAvailable } from "./beta-provider";
 import { blankDomainView } from "@/lib/cairn-v2/read-contract";
@@ -199,6 +199,8 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
         <EmptyState title="연구를 완료할 수 없어요"
           description={visible.model?.historyRecovery?t("요청한 기준일에서 공통 자료가 부족합니다. 기준일은 바꾸지 않았습니다.","The requested end date has insufficient common data and was kept unchanged."):visible.message}
           action={visible.model?.historyRecovery?<a href={betaHref('/beta/simulation',{...context,end:visible.model.historyRecovery.verifiedEndServiceDate,run:'1'})}>검증된 {visible.model.historyRecovery.verifiedEndServiceDate} 기준으로 보기 ↗</a>:undefined} />}
+      {showRecovery && !dirty && visible === read && ['partial','blocked','empty'].includes(visible.state) &&
+        <ResearchAlternatives future context={context} epoch={freshness?.store.pendingEpoch()}/>}
       {showRecovery && visible === read && !['loading','unauthorized','invalid','idle'].includes(visible.state) && <HoldingAnalysisRecovery key={`${context.scope}:${read.readReceipt}:${read.readEpoch}`} scope={context.scope} />}
       {showRecovery && ['unavailable','partial','blocked'].includes(visible.state) && <RecoveryNotice beta source="current" scope={context.scope} reasons={visible.economic?.recoveryReasons ?? simulationRecoveryReasons(visible.model)} kind={!visible.model && !visible.economic ? 'retry' : undefined} />}
     </ResearchDock></section>

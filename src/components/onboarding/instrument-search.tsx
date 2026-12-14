@@ -24,7 +24,9 @@ export function InstrumentSearch({ onSelect, disabled = false, preview = false, 
   const input = useRef<HTMLInputElement>(null);
   const [localQuery, setLocalQuery] = useState(initialQuery);
   const query = queryValue ?? localQuery;
-  const setQuery = useCallback((value: string) => { setLocalQuery(value); onQueryChange?.(value); }, [onQueryChange]);
+  const notify = useRef(onQueryChange);
+  useEffect(()=>{notify.current=onQueryChange;},[onQueryChange]);
+  const setQuery = useCallback((value: string) => { setLocalQuery(value); notify.current?.(value); }, []);
   const [results, setResults] = useState<InstrumentChoice[]>([]);
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const selection = useRef(onSelect);

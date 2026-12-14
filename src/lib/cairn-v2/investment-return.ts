@@ -4,7 +4,7 @@ import type { PortfolioStructureResult } from "../portfolio-structure";
 
 export type InvestmentCostRow = {
   key: string; name: string; ticker: string | null; account: string;
-  costKrw: number | null; valueKrw: number; pnlKrw: number | null; returnPct: number | null;
+  costKrw: number | null; valueKrw: number | null; pnlKrw: number | null; returnPct: number | null;
   reason: string | null;
 };
 export type InvestmentReturn = {
@@ -48,15 +48,17 @@ function calculateHoldingReturn(holdings: DashboardData["holdings"], basis: Basi
     const p = positions.get(row.id);
     const aligned = !p || (p.currency === row.currency && Decimal.from(p.quantity).compare(row.quantity) === 0);
     const c = p ? aligned ? p.costKrw : null : row.costBasisKrw;
-    const known = c !== null && Number.isFinite(row.valueKrw) && row.valueKrw >= 0 && Number.isFinite(Number(c)) && Number(c) >= 0;
+    const hasCost = c !== null && Number.isFinite(Number(c)) && Number(c) >= 0;
+    const pending = row.priceStatus==="pending" || row.priceSource==="pending_onboarding";
+    const known = hasCost && !pending && Number.isFinite(row.valueKrw) && row.valueKrw >= 0;
     const pnl = known ? Decimal.from(row.valueKrw).sub(c) : null;
     rows.push({ key: JSON.stringify([row.account, row.market, row.currency, row.ticker, row.name]), name: row.name, ticker: row.ticker, account: row.account,
-      costKrw: known ? Number(c) : null, valueKrw: row.valueKrw, pnlKrw: pnl?.toNumber() ?? null,
+      costKrw: hasCost ? Number(c) : null, valueKrw: pending ? null : row.valueKrw, pnlKrw: pnl?.toNumber() ?? null,
       returnPct: known && Number(c) > 0 ? pnl!.div(c).mul(100).toNumber() : null,
       reason: known ? null : !aligned ? 'quantity_basis_changed' : 'cost_or_valuation_missing' });
     if (known) { cost = cost.add(c); value = value.add(row.valueKrw); }
   }
-  const coverage = { confirmed: rows.filter(r => r.costKrw !== null).length, total: rows.length, knownCostKrw: cost.toNumber(), knownPnlKrw: value.sub(cost).toNumber(), knownReturnPct: cost.compare(0) > 0 ? value.sub(cost).div(cost).mul(100).toNumber() : null };
+  const coverage = { confirmed: rows.filter(r => r.pnlKrw !== null).length, total: rows.length, knownCostKrw: cost.toNumber(), knownPnlKrw: value.sub(cost).toNumber(), knownReturnPct: cost.compare(0) > 0 ? value.sub(cost).div(cost).mul(100).toNumber() : null };
   if (coverage.confirmed !== coverage.total) return { ...result, rows, coverage, reason: 'cost_coverage_incomplete' };
   return { ...result, rows, coverage, costKrw: cost.toNumber(), pnlKrw: value.sub(cost).toNumber(), returnPct: coverage.knownReturnPct, reason: cost.compare(0) === 0 ? "zero_cost" : null };
 }

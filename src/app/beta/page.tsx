@@ -7,7 +7,9 @@ import { BetaHome } from "@/components/cairn-v2/beta-home";
 
 export default async function BetaPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireBetaFixtureAccess();
-  const params = await prepareBetaPageParams(await searchParams, '/beta');
+  const raw = await searchParams;
+  if(raw.onboarding==="1") redirect("/beta/welcome");
+  const params = await prepareBetaPageParams(raw, '/beta');
   const defaultHref=defaultHomeContributionHref(params);
   if(defaultHref)redirect(defaultHref);
   const result=params.mode!==undefined?await readBetaHome(params,{domain:getBetaDomainRead}):undefined;

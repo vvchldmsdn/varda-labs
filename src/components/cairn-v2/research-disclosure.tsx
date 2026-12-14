@@ -1,8 +1,11 @@
 "use client";
 
-import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight, RotateCcw, SlidersHorizontal } from "lucide-react";
+import Link from "next/link";
+import { targetEditorHref } from "@/lib/cairn-v2/target-editor-contract";
+import type { BetaContext } from "@/lib/cairn-v2/navigation";
 import { Button } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { useBetaPreferences } from "./beta-provider";
@@ -12,11 +15,20 @@ import { ResearchSheet } from "./research-sheet";
 import card from "./research-dock.module.css";
 import styles from "./mobile-research.module.css";
 
+const wideQuery = "(min-width:1024px)";
+function subscribeWide(listener:()=>void) {
+  const query = matchMedia(wideQuery);
+  query.addEventListener("change",listener);
+  return ()=>query.removeEventListener("change",listener);
+}
+const isWide = () => matchMedia(wideQuery).matches;
+const compact = () => false;
 type Slot = "main" | "settings" | "point" | "results";
-const DockContext = createContext<Record<Slot, HTMLElement | null> & { mobile:boolean; future:boolean; pointBody:HTMLElement|null; resultBody:HTMLElement|null } | null>(null);
+const DockContext = createContext<Record<Slot, HTMLElement | null> & { desktop:boolean; mobile:boolean; future:boolean; pointBody:HTMLElement|null; resultBody:HTMLElement|null } | null>(null);
 
 export function ResearchDock({ children, future = false, replayDisabled=false, positionKey="" }: { children: ReactNode; positionKey?:string; future?: boolean; replayDisabled?: boolean }) {
   const mobile = !!useV38Mobile();
+  const desktop = useSyncExternalStore(subscribeWide,isWide,compact) && !mobile;
   const [pointBody, setPointBody] = useState<HTMLElement | null>(null);
   const [resultBody, setResultBody] = useState<HTMLElement | null>(null);
   const [main, setMain] = useState<HTMLDivElement | null>(null);
@@ -65,9 +77,9 @@ export function ResearchDock({ children, future = false, replayDisabled=false, p
     markers?.animate([{ opacity:0 }, { opacity:1 }],
       { id:"research-sweep", delay:future ? 860 : 700, duration:320, fill:"backwards" });
   }
-  return <DockContext.Provider value={{main,settings,point,results,pointBody,resultBody,future,mobile}}>
-    <PositionContext.Provider value={{memory:positions,key:positionKey}}>{children}</PositionContext.Provider>
-    <div ref={dock} className={card.dock} data-research-dock={future?"future":"past"} data-motion-off={reduceEffects || undefined}>
+  return <DockContext.Provider value={{desktop,main,settings,point,results,pointBody,resultBody,future,mobile}}>
+    <PositionContext.Provider value={{memory:positions,key:positionKey}}><div className={card.content}>{children}</div></PositionContext.Provider>
+    <div ref={dock} className={card.dock} data-panel={desktop || undefined} data-research-dock={future?"future":"past"} data-motion-off={reduceEffects || undefined}>
       <div className={card.top}><div ref={setMain}/>{future && <div ref={setSettings}/>}</div>
       <div className={card.bottom}>
         {future && <div ref={setPoint}/>}
@@ -80,6 +92,17 @@ export function ResearchDock({ children, future = false, replayDisabled=false, p
   </DockContext.Provider>;
 }
 
+export function ResearchAlternatives({ context, future = false, epoch }: {
+  context: BetaContext; future?: boolean; epoch?: string | null;
+}) {
+  const {t} = useI18n();
+  if (context.mode !== "domain") return null;
+  return <nav className={card.alternatives} aria-label={t("지금 할 수 있는 일", "Available now")}>
+    <Link prefetch={false} href={targetEditorHref(context,epoch)}>{t("목표 비중 설정", "Set targets")}</Link>
+    <Link prefetch={false} href={future ? "/demo/simulation" : "/demo/lab"}>{t("예시 자료로 체험", "Explore sample data")}</Link>
+  </nav>;
+}
+
 export function ResearchPending({ message }: { message: string }) {
   return <div className={styles.researchPending} role="status">
     <p>{message}</p>
@@ -87,8 +110,8 @@ export function ResearchPending({ message }: { message: string }) {
   </div>;
 }
 
-export function ResearchDisclosure({ title, caption, buttonLabel = title, sheetTitle = title, completed, children, slot = "results", enabled = true, cancel }: {
-  title: string; caption?: string; buttonLabel?: string; sheetTitle?: string; completed?: string | null; children: ReactNode; slot?: Slot; enabled?: boolean; cancel?: () => void;
+export function ResearchDisclosure({ tools, title, caption, buttonLabel = title, sheetTitle = title, completed, children, slot = "results", enabled = true, cancel }: {
+  tools?: ReactNode; title: string; caption?: string; buttonLabel?: string; sheetTitle?: string; completed?: string | null; children: ReactNode; slot?: Slot; enabled?: boolean; cancel?: () => void;
 }) {
   const targets = useContext(DockContext);
   const [origin, setOrigin] = useState<HTMLElement | null>(null);
@@ -98,6 +121,8 @@ export function ResearchDisclosure({ title, caption, buttonLabel = title, sheetT
   if (!targets || !enabled) return <>{children}</>;
   const target = targets[slot];
   const {future} = targets;
+  if (targets.desktop && !origin && !future && slot==="main" && target)
+    return createPortal(<section className={card.period} aria-label={title}><h2>{title}</h2>{children}</section>,target);
   const inline = targets.mobile && (slot === "results" || slot === "point") && !origin;
   const destination = slot === "point" ? targets.pointBody : targets.resultBody;
   const collapsible = slot === "results" && future;
@@ -118,18 +143,18 @@ export function ResearchDisclosure({ title, caption, buttonLabel = title, sheetT
       : slot==="results" && future ? buttonLabel
       : <><span>{buttonLabel}</span>{caption && <b>{caption}</b>}<ChevronRight size={14}/></>}
   </Button>;
-  return <>{target && createPortal(button, target)}
+  return <>{target && createPortal(<>{targets.desktop && !origin && tools}{button}</>, target)}
     {inline && destination && createPortal(collapsible ?
       <details id={id} className={styles.inlineDetail} onToggle={e=>setOpened(e.currentTarget.open)}>
         <summary>{title}</summary>
-        {opened && <div className={styles.sheetContent}>{children}</div>}
+        {opened && <div className={styles.sheetContent}>{tools}{children}</div>}
       </details> :
       <section id={id} tabIndex={-1} aria-label={title} className={styles.inlineDetail}>
         <h2>{title}</h2>
-        <div className={styles.sheetContent}>{children}</div>
+        <div className={styles.sheetContent}>{tools}{children}</div>
       </section>, destination)}
     {origin && <ResearchSheet completed={completed} title={sheetTitle} trigger={origin} onClosed={() => setOrigin(null)} cancel={cancel}>
-      <div className={styles.sheetContent}>{children}</div>
+      <div className={styles.sheetContent}>{tools}{children}</div>
     </ResearchSheet>}
   </>;
 }

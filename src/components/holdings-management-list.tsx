@@ -44,14 +44,14 @@ export function HoldingsManagementList({ holdings, analysisDataByHolding, native
           <details className="min-w-0 text-xs leading-5">
             <summary className="w-fit cursor-pointer py-2 font-medium text-[var(--muted)]"><T ko="저장된 가격·종목 정보" en="Stored price & holding details" /></summary>
             <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
-              <dt className="text-[var(--muted)]"><T ko="저장된 가격" en="Stored price" /></dt><dd className="break-words text-right tabular-nums">{formatStoredNumber(holding.currentPrice)} {holding.currency}</dd>
+              <dt className="text-[var(--muted)]"><T ko="저장된 가격" en="Stored price" /></dt><dd className="break-words text-right tabular-nums">{holding.currentPrice===null ? <T ko="시세 확인 중" en="Quote pending"/> : formatStoredNumber(holding.currentPrice)} {holding.currency}</dd>
               <dt className="text-[var(--muted)]"><T ko="가격 상태" en="Price status" /></dt><dd className="break-words text-right"><PriceStatus status={holding.priceStatus} /></dd>
               <dt className="text-[var(--muted)]"><T ko="가격 출처" en="Price source" /></dt><dd className="break-all text-right">{holding.priceSource ?? <T ko="미확인" en="Unavailable" />}</dd>
               <dt className="text-[var(--muted)]"><T ko="가격 확인 시각" en="Price recorded at" /></dt><dd className="break-words text-right">{formatStoredTimestamp(holding.priceAsOf)}</dd>
               <dt className="text-[var(--muted)]"><T ko="자산 종류" en="Asset type" /></dt><dd className="break-words text-right"><AssetTypeLabel type={holding.assetType} /></dd>
             </dl>
             <p className="mt-3 text-[var(--muted)]"><T ko="보유종목 기록에 저장된 가격입니다. 최신 시세를 반영한 평가액은 홈에서 확인하세요." en="This price was saved with the holding. Home shows valuation using the latest available quotes." /></p>
-            {isKrxGoldManualAssetCandidate(holding) ? <div className="mt-3"><ManualKrxGoldPriceForm key={holding.currentPrice} currentPrice={holding.currentPrice} /></div> : null}
+            {holding.currentPrice!==null && isKrxGoldManualAssetCandidate(holding) ? <div className="mt-3"><ManualKrxGoldPriceForm key={holding.currentPrice} currentPrice={holding.currentPrice} /></div> : null}
           </details>
           <details className="min-w-0 text-xs leading-5">
             <summary className="w-fit cursor-pointer py-2 font-medium text-[var(--muted)]"><T ko="분석 데이터 준비 상태" en="Analysis data readiness" /></summary>
