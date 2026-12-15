@@ -104,8 +104,11 @@
  .root[data-mobile-v38]>main[data-mobile-detail]{padding-bottom:calc(20px + env(safe-area-inset-bottom,0px))}
  .root:has(>main[data-mobile-detail]) :is(.nav,.grip),.root:has(dialog[open]) :is(.nav,.grip){visibility:hidden;pointer-events:none}
  .root[data-mobile-v38]>main[data-mobile-detail] :global([data-cairn-detail-header]){margin-top:0;gap:8px}
- .root[data-mobile-v38]>main[data-mobile-detail] :global([data-cairn-detail-header]) h2:not(:focus){
+ .root[data-mobile-v38]>main[data-mobile-detail] :global([data-cairn-detail-header]) h2{
    position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);
+ }
+ .root[data-mobile-v38]>main[data-mobile-detail] :global([data-cairn-detail-header]) a{
+   display:inline-flex;align-items:center;min-height:44px;
  }
  .root[data-mobile-v38]>main[data-mobile-detail] :global([data-cairn-detail-header])>div:first-child:only-child:not(:has(p)){margin:0;min-height:0}
  @media(max-width:359px){

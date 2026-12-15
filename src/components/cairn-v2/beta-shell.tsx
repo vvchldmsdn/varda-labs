@@ -49,6 +49,14 @@ import controls from "./workspace-controls.module.css";
 const ScopePickerContext = createContext<((trigger: HTMLButtonElement) => void) | null>(null);
 export const useBetaScopePicker = () => useContext(ScopePickerContext);
 
+// The mobile bar already names the page. Focusing a second, in-flow heading
+// after a save would move the links under the pointer when focus leaves it.
+export function focusDetailHeading(heading: HTMLHeadingElement | null) {
+  const mobileTitle = heading?.closest("main[data-mobile-detail]")
+    ?.querySelector<HTMLHeadingElement>("[data-workspace-bar] h1");
+  (mobileTitle?.getClientRects().length ? mobileTitle : heading)?.focus({preventScroll:true});
+}
+
 const primaryTitles: Readonly<Record<string, string>> = {
   "/beta": "대시보드",
   "/beta/portfolio/structure": "자산",

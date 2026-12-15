@@ -15,7 +15,7 @@ import {blankDomainView} from '@/lib/cairn-v2/read-contract';
 import {targetEditorGeneration,targetEditorHref,targetEditorKey,type TargetEditorRead} from '@/lib/cairn-v2/target-editor-contract';
 import {betaHref,betaReadHref,originalHref} from '@/lib/cairn-v2/navigation';
 import {TargetPolicyEditor} from './reused/target-policy-editor';
-import {BetaShell} from './beta-shell';
+import {BetaShell,focusDetailHeading} from './beta-shell';
 import {useBetaExistingCrudAvailable,useBetaReadFreshness} from './beta-provider';
 import styles from './owned-management.module.css';
 export function BetaTargetEditor({read}:{read:TargetEditorRead}){
@@ -28,7 +28,7 @@ export function BetaTargetEditor({read}:{read:TargetEditorRead}){
  useLayoutEffect(()=>()=>{current.current='unmounted'},[]);
  const refresh=useCallback((message?:string)=>{const nextEpoch=crypto.randomUUID();current.current='refreshing';if(message){setNotice({epoch:nextEpoch,message});focusAfter.current=nextEpoch;}store?.begin(nextEpoch);startTransition(()=>router.replace(carryRecoveryFragment(targetEditorHref(context,nextEpoch),location.hash),{scroll:false}));},[context,router,store]);
  const action=useCallback(async(previous:PortfolioTargetPolicyActionState,data:FormData)=>{const result=await saveBetaTargetPolicy(previous,data);if(result.status==='success'&&current.current===generation&&!store?.blocked(read.readReceipt,read.readEpoch))refresh(result.message??'목표비중을 승인했습니다.');return result;},[generation,refresh,store,read.readReceipt,read.readEpoch]);
- useLayoutEffect(()=>{if(readable&&focusAfter.current===read.readEpoch){heading.current?.focus({preventScroll:true});focusAfter.current=null;}},[readable,read.readEpoch]);
+ useLayoutEffect(()=>{if(readable&&focusAfter.current===read.readEpoch){focusDetailHeading(heading.current);focusAfter.current=null;}},[readable,read.readEpoch]);
  const shell=blankDomainView(blocked?'loading':read.state==='unauthorized'?'unauthorized':'ready',blocked?'사용자·조회 범위를 다시 확인하는 중':read.message);shell.domain!.scopes=blocked?[]:read.scopes;
  const href=(path:Parameters<typeof betaHref>[0],hash='')=>betaReadHref(betaHref(path,context)+hash,store?.pendingEpoch());
  const navigate=(next:typeof context)=>{current.current='navigation';setNotice(null);startTransition(()=>router.push(carryRecoveryFragment(targetEditorHref(next,store?.pendingEpoch()),location.hash),{scroll:false}));};
