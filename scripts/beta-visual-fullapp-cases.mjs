@@ -641,7 +641,8 @@ export async function runBetaVisualCases({page,check,url,output}) {
     await page.emulateMedia({reducedMotion:'no-preference'});
     await page.goto(url+'/qa-beta-visual?mode=domain&scope=all&currency=KRW');
     await expect(page.locator('[data-beta-root]')).toHaveAttribute('data-beta-ready','true');
-    await page.getByRole('button',{name:'현재 평가액',exact:true}).click();
+    const trigger=page.getByRole('button',{name:'현재 평가액',exact:true});
+    await trigger.click();
     const bar=page.getByRole('dialog').locator('[data-composition-bar]');
     const segment=bar.getByRole('button',{name:/KODEX 200/});await segment.hover();
     await expect(segment).toHaveCSS('transform','matrix(1, 0, 0, 1, 0, -4)');
@@ -649,5 +650,8 @@ export async function runBetaVisualCases({page,check,url,output}) {
     await expect(segment).toHaveAttribute('aria-pressed','true');
     await expect(bar.getByRole('tooltip')).toContainText('KODEX 200');
     await page.keyboard.press('Escape');
+    // Closing consumes a history entry. Finish that traversal before the next case navigates.
+    await expect(page.getByRole('dialog',{includeHidden:true})).toHaveCount(0);
+    await expect(trigger).toBeFocused();
   });
 }

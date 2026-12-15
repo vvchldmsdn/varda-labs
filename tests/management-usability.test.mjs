@@ -10,8 +10,11 @@ describe("holding and account management usability", () => {
     let canManage = true;
     const [component] = await importUiWithPorts(["src/components/cairn-v2/mobile-asset-workspace.tsx"], {
       "next/link": { default: ({href,children})=>createElement("a",{href},children) },
+      "next/navigation": { usePathname: ()=>"/beta/portfolio/structure" },
       "@/components/i18n/locale-provider": { useI18n: ()=>({t:(_,en)=>en}) },
-      "@/components/cairn-v2/beta-provider": { useBetaExistingCrudAvailable: ()=>canManage, useBetaReadFreshness: ()=>null },
+      "@/components/cairn-v2/beta-provider": {
+        useBetaExistingCrudAvailable: ()=>canManage, useBetaReadFreshness: ()=>null, useBetaPreferences: ()=>({positions:null}),
+      },
       "@/components/cairn-v2/mobile-trade-entry-context": { useMobileTradeEntry: ()=>null },
       "@/components/cairn-v2/v16-holding-read": {
         HoldingReadStatus: ()=>null,
