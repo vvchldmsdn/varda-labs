@@ -4,6 +4,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { V38_MOBILE_QUERY } from "../src/components/cairn-v2/use-v38-mobile.ts";
 import { importWithPorts } from "./helpers/import-with-ports.mjs";
 import { importUiWithPorts } from "./helpers/import-ui-with-ports.mjs";
 import { simulationExpectedCloseDate, simulationExpectedServiceDates } from "../src/lib/shared-domain/simulation-market-calendar.ts";
@@ -180,7 +181,7 @@ test("beta model controls switch either way without replaying a run or showing t
     "@/components/cairn-v2/beta-provider":{useBetaExistingCrudAvailable:()=>false,useBetaReadFreshness:()=>null,useBetaPreferences:()=>({})},
     "@/components/cairn-v2/beta-shell":{BetaShell:()=>null},
     "@/components/cairn-v2/use-beta-context":{useBetaContext:()=>[context,next=>{context=next;}]},
-    "@/components/cairn-v2/use-v38-mobile":{useV38Mobile:()=>true},
+    "@/components/cairn-v2/use-v38-mobile":{V38_MOBILE_QUERY,useV38Mobile:()=>true},
     "@/components/holding-analysis-recovery":{HoldingAnalysisRecovery:()=>null},
     "@/components/recovery/recovery-notice":{RecoveryNotice:()=>null},
     "@/components/cairn-v2/simulation-result-detail":{default:()=>null},

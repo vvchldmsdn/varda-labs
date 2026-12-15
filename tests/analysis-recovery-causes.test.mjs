@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { V38_MOBILE_QUERY } from '../src/components/cairn-v2/use-v38-mobile.ts';
 import { recoveryKind, recoveryDestination } from '../src/lib/recovery-navigation.ts';
 import { currencyRecoveryKind } from '../src/lib/recovery-currency.ts';
 import { dataIssueLabel } from '../src/lib/data-issue-presentation.ts';
@@ -136,7 +137,7 @@ test('native planner and beta simulation deliver the causes to recovery while pr
     '@/components/i18n/locale-provider': i18n,
     '@/components/recovery/recovery-notice': { RecoveryNotice: Notice },
     '@/components/cairn-v2/beta-provider': { useBetaExistingCrudAvailable: () => true, useBetaReadFreshness: () => null, useBetaPreferences: () => ({ reduceEffects: true }) },
-    '@/components/cairn-v2/use-v38-mobile': { useV38Mobile: () => false },
+    '@/components/cairn-v2/use-v38-mobile': { V38_MOBILE_QUERY, useV38Mobile: () => false },
     '@/components/cairn-v2/beta-shell': { BetaShell: () => null },
     '@/components/cairn-v2/use-beta-context': { useBetaContext: () => [context, () => {}] },
     '@/components/cairn-v2/simulation-result-detail': { default: () => null },

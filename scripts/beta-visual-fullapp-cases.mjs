@@ -596,9 +596,9 @@ export async function runBetaVisualCases({page,check,url,output}) {
     await page.getByRole('button',{name:'자산 흐름 그래프',exact:true}).click();
     await history.click();
     await expect.poll(() => panel.evaluate(node => {
-      const {left,right,width}=node.getBoundingClientRect();
-      return left>=5 && right<=innerWidth-5 && width>=innerWidth-34;
-    })).toBe(true);
+      const {left,top,right,bottom}=node.getBoundingClientRect();
+      return [left,top,right,bottom].map(Math.round);
+    })).toEqual([0,0,320,780]);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await page.keyboard.press('Escape');
     await expect(history).toBeFocused();

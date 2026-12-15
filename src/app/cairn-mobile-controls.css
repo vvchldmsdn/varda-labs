@@ -1,5 +1,10 @@
 /* Shared by the beta workspace and its standalone registration routes. */
 @media (max-width:760px), (max-width:1024px) and (max-height:500px) and (pointer:coarse) {
+  /* Background scrolling is locked while these mobile surfaces cover the screen. */
+  html:has(dialog[open][data-mobile-surface], dialog[open] > [data-flight-card]) {
+    scrollbar-gutter:auto;
+  }
+
   :is([data-mobile-v38], [data-cairn-mobile-form], .varda-holding-onboarding, [data-trade-scroll]) {
     --field-ink:var(--mobile-ink,var(--ink));
     --field-muted:var(--mobile-muted,var(--muted));

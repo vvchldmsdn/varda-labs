@@ -517,7 +517,10 @@ it('does not dispatch or replace a new draft while resolving the selected journa
  input().props.edit('quantity','999');await h.submit();assert.equal(h.sent.length,0);assert.deepEqual(input().props.fields,before);
  finish(Response.json({id,accountId,sessionKey:'a'.repeat(64),event}));await lookup;
  assert.equal(input().props.fields.replaces,id);
- h.render().find(el=>el.type==='button'&&el.props['aria-label']==='Close').props.onClick();
+ const titlebar=h.render().find(el=>el.props?.['data-trade-titlebar']);
+ const cancel=elements(titlebar).find(el=>el.type==='button');
+ assert.match(text(cancel),/Edit record · Cancel/);
+ cancel.props.onClick();
  assert.deepEqual(input().props.fields,before);assert.equal(h.sent.length,0);
 });
 
