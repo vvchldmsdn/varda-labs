@@ -142,7 +142,7 @@ async function drawerHarness(test) {
     for (const [key, descriptor] of descriptors) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key]; }
   });
   const [component] = await importUiWithPorts(["src/components/today/holding-detail-drawer.tsx"], {
-    ...copyPorts, "next/navigation": { useRouter: () => ({ push: (...args) => pushes.push(args) }) }, "lucide-react": { X: () => null },
+    ...copyPorts, "next/navigation": { useRouter: () => ({ push: (...args) => pushes.push(args) }) },
     react: { useRef: initial => ({ current: initial }), useEffect: callback => { effects.push(callback); } },
   });
   const closeHref = "/today?scope=account%3A11111111-1111-4111-8111-111111111111&preview=design";

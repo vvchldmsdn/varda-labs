@@ -90,8 +90,10 @@ export async function runContextLabDraftCases({ page, check, account, url, outpu
       await page.setViewportSize({ width: beta ? 360 : 390, height: beta ? 800 : 844 });
       const entry = `${url}${beta ? '/beta' : ''}/investment-lab?${new URLSearchParams({ scope, currency: 'KRW', ...(beta ? { mode: 'domain' } : {}) })}`;
       await page.goto(entry);
+      // Count every visible comparison, including duplicates, but ignore hidden route content.
+      const comparison = page.locator('#lab-comparison:visible');
       const opener = beta
-        ? page.locator('#lab-comparison').getByRole('button', { name: /^비교 기간 변경 · / })
+        ? comparison.getByRole('button', { name: /^비교 기간 변경 · / })
         : page.getByRole('button', { name: /기간 선택|^\d{4}\.\d{2}\.\d{2} ~ / });
       const region = page.getByRole('dialog', { name: beta ? '비교 기간 변경' : '비교 기간', exact: true });
       const close = region.getByRole('button', { name: beta ? '비교 기간 변경 닫기' : '닫기', exact: true });
@@ -109,7 +111,10 @@ export async function runContextLabDraftCases({ page, check, account, url, outpu
       assert.equal(new URL(page.url()).searchParams.get('start'), appliedStart);
       assert.equal(new URL(page.url()).searchParams.get('end'), appliedEnd);
       assert.ok(new URL(page.url()).searchParams.get('_labDraft'));
-      if (beta) await expect(page.locator('#lab-comparison')).toHaveAttribute('data-lab-state', 'dirty');
+      if (beta) {
+        await expect(comparison).toHaveCount(1);
+        await expect(comparison).toHaveAttribute('data-lab-state', 'dirty');
+      }
       await closePeriod();
       await opener.click();
       await expect(start).toHaveValue('2026-08-17'); await expect(end).toHaveValue('2026-09-02');
@@ -133,7 +138,8 @@ export async function runContextLabDraftCases({ page, check, account, url, outpu
         await expect(end).toHaveValue('2026-09-02');
         await region.getByRole('button', { name: '기간 수정 취소', exact: true }).click();
         await expect(region).toBeHidden();
-        await expect(page.locator('#lab-comparison')).not.toHaveAttribute('data-lab-state', 'dirty');
+        await expect(comparison).toHaveCount(1);
+        await expect(comparison).not.toHaveAttribute('data-lab-state', 'dirty');
         await opener.click();
         await expect(start).toHaveValue(appliedStart ?? '');
         await expect(end).toHaveValue(appliedEnd ?? '');
