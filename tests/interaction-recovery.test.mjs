@@ -440,3 +440,23 @@ test('navigation restores list scroll once and only within the matching read con
   positions.navigate('records','assets','B',130);
   assert.equal(positions.restore('assets','B'),undefined);
 });
+test("journal hides only idle completion while pending, missing evidence and failed progress stay visible",async()=>{
+  const render=async(initial,failed=false,saved=false)=>{
+    const h=hooks([initial,failed]);
+    const [ui]=await importUiWithPorts(['src/components/trade-snapshot-status.tsx'],{
+      react:h.react,'next/navigation':{useRouter:()=>({})},
+      '@/components/i18n/localized-text':{T:({ko})=>ko}
+    });
+    const node=ui.TradeSnapshotStatus({hideComplete:true,initial,saved});
+    h.begin();
+    return renderToStaticMarkup(node.type(node.props));
+  };
+  const result=state=>({state,today:state,ranges:[{status:state,first:'2026-09-01',last:'2026-09-01',count:1}]});
+  assert.equal(await render(result('completed')),'');
+  assert.equal(await render({state:'unknown',today:'unknown',ranges:[]}),'');
+  assert.match(await render(null,true),/반영 상태 조회 실패/);
+  assert.match(await render(result('completed'),false,true),/거래 저장 완료/);
+  assert.match(await render(result('pending')),/반영 대기/);
+  assert.match(await render(result('blocked')),/반영 보류/);
+  assert.match(await render({...result('completed'),today:'failed'}),/반영 실패/);
+});

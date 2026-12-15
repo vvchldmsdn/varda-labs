@@ -39,6 +39,20 @@ const [service,contract,urls,home] = await importWithPorts([
   "src/lib/cairn-v2/simulation-service.ts","src/lib/cairn-v2/simulation-contract.ts",
   "src/lib/cairn-v2/navigation.ts","src/lib/cairn-v2/home-simulation-read.ts",
 ],{});
+const [{default:SimulationResultDetail},{EconomicSimulationResult}]=await importUiWithPorts([
+  "src/components/cairn-v2/simulation-result-detail.tsx","src/components/cairn-v2/economic-simulation-result.tsx",
+],{
+  "@/components/i18n/locale-provider":{useI18n:()=>({t:ko=>ko})},
+  "@/components/cairn-v2/research-disclosure":{ResearchDisclosure:({children})=>children},
+});
+
+function checkDisplayedModel(read,label) {
+  const view=read.economic?EconomicSimulationResult:SimulationResultDetail;
+  const markup=renderToStaticMarkup(createElement(view,{read,context:read.context,heading:false,dirty:false}));
+  assert.ok(markup.includes(`data-research-fan-chart="${read.resultIdentity}"`));
+  assert.ok(markup.match(/data-fan-readout[^>]*>(.*?)<\/div>/s)?.[1].includes(label),label);
+  return markup;
+}
 
 test("simulation periods survive navigation and reject ambiguity, unauthorized scopes and future dates before reads",async()=>{
   const context = {...args,currency:"KRW"};
@@ -144,6 +158,7 @@ test("beta economic paths use admitted owner inputs once, no storage on preview,
   assert.equal(first.state,"ready");assert.equal(first.model,null);assert.equal(reads,1);assert.equal(writes,0);
   assert.equal(first.economic.result.source.stateAsOfServiceDate,cutoff);
   assert.equal(first.economic.result.displayPaths.pathCount,1000);
+  checkDisplayedModel({...first,resultIdentity:"economic-preview"},"경제지표");
   assert.equal(Object.hasOwn(first.economic.result,"prepared"),false);
   assert.equal(packets.length,1);
   assert.equal(JSON.stringify(first).includes(packets[0].packed),false);
@@ -169,9 +184,9 @@ test("beta economic paths use admitted owner inputs once, no storage on preview,
   assert.equal(bootstrap,0);assert.equal(writes,2);
 });
 
-test("beta model controls switch either way without replaying a run or showing the previous chart", async()=>{
+test("mobile model selection waits for matching URL and read before dismissing the sheet, without replaying a run", async()=>{
   const previous={...args,currency:"KRW",marketSteps:"90",end,model:"bootstrap"};
-  let context=previous, draft;
+  let context=previous, committed=previous, draft, dismissed=0;
   const [{BetaSimulation}]=await importUiWithPorts(["src/components/cairn-v2/beta-simulation.tsx"],{
     react:{useLayoutEffect(){},useState:value=>typeof value==="string"?[draft??value,next=>{draft=next;}]:[value,()=>{}],useTransition:()=>[false,fn=>fn()],
       useSyncExternalStore:(_sub,_read,server)=>server(),useMemo:fn=>fn()},
@@ -187,28 +202,43 @@ test("beta model controls switch either way without replaying a run or showing t
     "@/components/cairn-v2/simulation-result-detail":{default:()=>null},
   });
   const nodes=value=>Array.isArray(value)?value.flatMap(nodes):value?.props?[value,...nodes(value.props.children)]:[];
-  const screen=()=>nodes(BetaSimulation({read:{context:previous,scopes:[],state:"ready",resultIdentity:"old",model:{execution:{status:"ready"}}}}));
-  const buttons=()=>{
+  const screen=()=>nodes(BetaSimulation({read:{context:committed,scopes:[],state:"ready",resultIdentity:committed.model,
+    ...(committed.model==="economic" ? {economic:{result:{status:"ready"}}} : {model:{execution:{status:"ready"}}})}}));
+  const sheet=()=>screen().find(node=>node.props.slot==="main").props;
+  const form=()=>{
     const picker=screen().find(node=>node.type?.name==="ModelPicker");
-    return nodes(picker.type(picker.props)).filter(node=>node.type==="button");
+    return picker.type(picker.props);
   };
+  const buttons=()=>nodes(form()).filter(node=>node.type==="button");
   const pick=label=>buttons().find(node=>nodes(node).some(n=>n.type==="b"&&n.props.children===label)).props;
-  const apply=()=>{buttons().find(node=>node.props.children==="적용하기").props.onClick();draft=undefined;};
+  const apply=()=>form().props.onSubmit({preventDefault(){},currentTarget:{closest:()=>({dispatchEvent(){dismissed++;}})}});
   assert.equal(pick("과거 수익률")["aria-pressed"],true);
-  pick("경제지표").onClick();
-  assert.deepEqual(context,previous);
-  assert.ok(screen().some(node=>node.props["data-result-identity"]==="old"));
+  for (const [label,model,marketSteps] of [["경제지표","economic","90"],["변동성 조정","adjusted","90"],
+    ["정책금리 연동","policy","252"],["과거 수익률","bootstrap","252"],["경제지표","economic","90"]]) {
+    const last=sheet().completed;
+    pick(label).onClick();
+    assert.equal(context,committed);
+    assert.ok(screen().some(node=>node.props["data-result-identity"]===committed.model));
+    apply();
+    assert.deepEqual(context,{...previous,model,marketSteps,run:undefined});
+    assert.equal(dismissed,0);
+    assert.equal(sheet().completed,undefined);
+    assert.ok(screen().some(node=>node.props["data-simulation-state"]==="loading"));
+    assert.ok(!screen().some(node=>node.props["data-result-identity"]));
+    assert.ok(buttons().every(button=>button.props.disabled));
+    const query=new URL(urls.betaHref("/beta/simulation",context),"https://example.test").searchParams;
+    assert.deepEqual(query.getAll("model"),[model]);
+    assert.equal(query.has("run"),false);
+    committed=context;
+    assert.ok(sheet().completed && sheet().completed!==last);
+    assert.equal(sheet().buttonLabel,label);
+    assert.ok(screen().some(node=>node.props["data-result-identity"]===model));
+    draft=undefined;
+    assert.equal(pick(label)["aria-pressed"],true);
+  }
   apply();
-  assert.deepEqual(context,{...previous,model:"economic",run:undefined});
-  assert.equal(pick("경제지표")["aria-pressed"],true);
-  assert.ok(screen().some(node=>node.props["data-simulation-state"]==="loading"));
-  assert.ok(!screen().some(node=>node.props["data-result-identity"]==="old"));
-  pick("과거 수익률").onClick();apply();
-  assert.deepEqual(context,{...previous,run:undefined});
-  pick("변동성 조정").onClick();apply();
-  assert.equal(context.model,"adjusted");
-  pick("정책금리 연동").onClick();apply();
-  assert.deepEqual(context,{...previous,model:"policy",marketSteps:"252",run:undefined});
+  assert.equal(dismissed,1,"the already-applied choice can close immediately");
+  assert.equal(context,committed);
 });
 
 async function checkPortfolioVariants(captured) {
@@ -238,10 +268,21 @@ async function checkPortfolioVariants(captured) {
   allowed=false;
   assert.equal((await run("policy")).read.state,"unauthorized");
   allowed=true;
+  const historical=(await run("bootstrap",{run:undefined})).read;
+  assert.equal(historical.state,"ready");
+  assert.equal(historical.scenario,undefined);
+  const markup=checkDisplayedModel(historical,"과거 수익률");
+  for (const text of ["평가 1일","공통 수익률 252개","63단계","1,000개 경로",historical.model.execution.source.firstServiceDate,end])
+    assert.ok(markup.includes(text),text);
   for (const mode of ["adjusted","policy"]) {
-    const {read,selection}=await run(mode);
+    const {read,selection}=await run(mode,{run:undefined});
     assert.equal(read.state,"ready",read.message);
+    assert.equal(read.context.model,mode);
     assert.equal(read.scenario.mode,mode);
+    assert.equal(read.model.execution.policy.modelVersion,read.scenario.version);
+    assert.notDeepEqual(read.model.execution.terminal,historical.model.execution.terminal);
+    assert.notDeepEqual(read.model.execution.bands,historical.model.execution.bands);
+    checkDisplayedModel(read,mode==="policy"?"정책금리 연동":"변동성 조정");
     assert.equal(read.scenario.reference.median,captured.execution.terminal.p50ReturnPct);
     assert.equal(read.model.pathDetail,undefined);
     assert.ok(selection.packed.length<600000);

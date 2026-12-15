@@ -48,7 +48,7 @@ export function BetaOwnedManagement({read}:{read:OwnedManagementRead}){
   <section className={styles.workspace} id={read.kind==='groups'?'group-management':'holdings-management'} data-owned-management-state={state} data-owned-management-kind={read.kind} aria-busy={blocked}>
    <DetailHeader title={read.kind==='groups'?'자산 그룹 관리':'보유 관리'} headingProps={{ref:headingRef,tabIndex:-1}} actions={<>{read.kind==='holdings'&&enabled&&<Link prefetch={false} href={onboardingHref(context,store?.pendingEpoch())}>보유종목 추가 ↗</Link>}{read.kind==='holdings'&&<Link prefetch={false} href={holdingsHref(context,store?.pendingEpoch())}>저장 보유 근거 ↗</Link>}</>} />
    {(blocked||!['ready','partial'].includes(state))&&<CairnStatus as="p" role="status">{message}</CairnStatus>}
-   <p className={styles.muted}>{read.kind==='groups'?'계좌와 종목을 하나의 분석 범위로 묶어요.':'현재 보유 정보 정정 · 매수·매도는 거래 기록에서 입력해 주세요.'}</p>
+   {read.kind==='holdings' && <p className={styles.muted}>현재 보유 정보 정정 · 매수·매도는 거래 기록에서 입력해 주세요.</p>}
    {!available&&<p>이 실행 환경에서는 관리 요청을 보낼 수 없습니다.</p>}
    {!blocked&&state==='partial'&&<p className={styles.warning}>제외된 보유 자료 {read.excludedHoldingCount}개 · 확인한 행만 표시하며 전체 자료로 간주하지 않습니다.</p>}
    {!blocked&&state==='unavailable'&&<CairnButton variant="secondary" className={styles.retry} type="button" onClick={()=>refresh()}>관리 자료 다시 조회</CairnButton>}
@@ -72,4 +72,4 @@ export function BetaOwnedManagement({read}:{read:OwnedManagementRead}){
  </BetaShell>;
 }
 
-function GroupSelectionEvidence({children,accounts=0,assets=0}:{children:ReactNode;accounts?:number;assets?:number}){const [selection,setSelection]=useState({accounts,assets});return <div onChangeCapture={event=>{const target=event.target;if(!(target instanceof HTMLInputElement)||!target.form||!['accountId','assetId'].includes(target.name))return;const data=new FormData(target.form);if(data.has('archiveConfirmed'))return;setSelection({accounts:data.getAll('accountId').length,assets:data.getAll('assetId').length});}}><p className={styles.muted} aria-live="polite">현재 선택 · 계좌 전체 {selection.accounts}개 · 개별 종목 {selection.assets}개. 겹치는 선택은 기존 저장 규칙으로 처리됩니다.</p>{children}</div>}
+function GroupSelectionEvidence({children,accounts=0,assets=0}:{children:ReactNode;accounts?:number;assets?:number}){const [selection,setSelection]=useState({accounts,assets});return <div onChangeCapture={event=>{const target=event.target;if(!(target instanceof HTMLInputElement)||!target.form||!['accountId','assetId'].includes(target.name))return;const data=new FormData(target.form);if(data.has('archiveConfirmed'))return;setSelection({accounts:data.getAll('accountId').length,assets:data.getAll('assetId').length});}}><p className={styles.selection} aria-live="polite"><span>계좌 <b>{selection.accounts}</b></span> <span>개별 종목 <b>{selection.assets}</b></span></p>{children}</div>}

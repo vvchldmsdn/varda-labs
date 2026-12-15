@@ -104,7 +104,7 @@ export function resolveNativeLedgerSelection(accounts: Account[], hint: Selectio
   return resolveTradeRecordSelection(accounts, hint);
 }
 
-export type NativeLedgerViewProps = { entrySheet?: RefObject<TradeEditSheetHandle | null>; reportingCurrency?: Currency; embedded?: boolean; scopedAccountId?: string; onSwitchAccount?: (accountId: string) => void; homeHref?: string; signInHref?: string; accountsHref?: string; initialSelection?: SelectionHint; compact?: boolean; newInstrument?: boolean; onSaved?: () => void; onBusyChange?: (busy: boolean) => void; onPendingChange?: (pending: boolean) => void };
+export type NativeLedgerViewProps = { recordsOnly?: boolean; entrySheet?: RefObject<TradeEditSheetHandle | null>; reportingCurrency?: Currency; embedded?: boolean; scopedAccountId?: string; onSwitchAccount?: (accountId: string) => void; homeHref?: string; signInHref?: string; accountsHref?: string; initialSelection?: SelectionHint; compact?: boolean; newInstrument?: boolean; onSaved?: () => void; onBusyChange?: (busy: boolean) => void; onPendingChange?: (pending: boolean) => void };
 type LedgerSurface = Pick<ReturnType<typeof useI18n>, "locale" | "t"> & {
   navigation?: (accountId?: string) => React.ReactNode;
   TradeFields?: typeof NativeTradeFields;
@@ -117,7 +117,7 @@ export function NativeLedgerView(props: NativeLedgerViewProps) {
 
 /** Both entry points own the same draft, conflict, retry and review state.
  * The surrounding application supplies navigation and localized controls. */
-export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency = "KRW", compact = false, embedded = false, scopedAccountId, onSwitchAccount, homeHref, signInHref, accountsHref, newInstrument = false, onSaved, onBusyChange, onPendingChange, entrySheet }: NativeLedgerViewProps, surface: LedgerSurface) {
+export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency = "KRW", compact = false, embedded = false, recordsOnly = false, scopedAccountId, onSwitchAccount, homeHref, signInHref, accountsHref, newInstrument = false, onSaved, onBusyChange, onPendingChange, entrySheet }: NativeLedgerViewProps, surface: LedgerSurface) {
   const { t, locale, navigation, TradeFields = NativeTradeFields, Timestamp = NativeLedgerTimestamp, Search = InstrumentSearch } = surface;
   const [data, setData] = useState<LedgerData | null>(null), [accountId, setAccountId] = useState("");
   const [kind, setKind] = useState<EventKind>("buy"), [fields, setFields] = useState<Fields>({ currency: "USD", assetType: "etf" });
@@ -591,12 +591,14 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
         </>;
   const inSheet = editing && !compact;
   const journalFirst = embedded && !initialSelection.action;
+  // Always keep correction and recovery flows reachable. Fresh trades open in the + sheet.
+  const browsing = recordsOnly && journalFirst && !editing && !uncertain && !conflict && !expiredOperation && !photoOpen;
   const journalAsset = journalFirst && initialSelection.accountId === account?.id ? initialSelection.assetId : undefined;
   const records = !compact && account && data && !signedOut && <NativeLedgerRecords
     key={JSON.stringify([data.sessionKey,account.id,journalAsset])} accountId={account.id} initialAssetId={journalAsset}
     sessionKey={data.sessionKey} refreshKey={`${account.state?.sequence ?? 0}:${account.revision ?? 0}`} journal={embedded}
     onEdit={data.canWrite ? editRecord : undefined} editingDisabled={recordLookupBusy || busy || uncertain || conflict}
-    entryHref={journalFirst && data.canWrite ? "#beta-record-entry" : undefined} locale={locale} />;
+    entryHref={!recordsOnly && journalFirst && data.canWrite ? "#beta-record-entry" : undefined} locale={locale} />;
   const accountName = (row: Account) => row.name;
   if (scopedAccountId && account && !signedOut && account.id !== scopedAccountId) {
     return <CairnStatus as="div" role="status" tone="warning">
@@ -606,11 +608,12 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
   }
   return <div data-journal-first={journalFirst || undefined} data-v40-sheet-entry={!!entrySheet || undefined} className={(compact ? styles.compact : styles.page) + (embedded ? " " + styles.embedded : "")}>{!compact && navigation?.(account?.id ?? initialSelection.accountId)}<section id={compact ? undefined : "varda-main-content"} className={styles.body}>
     {!compact && !embedded ? <div className={styles.heading}><CairnPageTitle>{t("거래 기록", "Trade records")}</CairnPageTitle><Link href={accountContextHref(homeHref ?? "/beta?currency=KRW", account?.id ?? initialSelection.accountId, reportingCurrency)}>{t("홈으로 →", "Home →")}</Link></div> : null}
-    {account && !signedOut && !compact && <TradeSnapshotStatus accountId={account.id} saved={success && !savedOpening} />}
+    {account && !signedOut && !compact && <TradeSnapshotStatus hideComplete={journalFirst} accountId={account.id} saved={success && !savedOpening} />}
+    {browsing && entryEdited && data?.canWrite && <a href="#beta-record-entry" className={styles.note}>{t("작성 중인 거래 이어서 입력", "Resume trade draft")}</a>}
     {journalFirst && records}
     {recordLookupBusy && <p role="status">{t("거래 원본 확인 중…","Loading the original trade…")}</p>}
-    {!entrySheet && <p hidden={photoOpen} className={styles.note}>{t("증권사에서 체결한 내역을 기록해요.", "Record an executed brokerage trade.")}</p>}
-    {!compact && <p><Link prefetch={false} href={tradePhotoImportHref(account ? { accountId: account.id, assetId: fields.assetId, action: kind } : initialSelection, reportingCurrency, embedded)}>{t("사진으로 거래 가져오기 ↗", "Import trades from photos ↗")}</Link></p>}
+    {!browsing && !entrySheet && <p hidden={photoOpen} className={styles.note}>{t("증권사에서 체결한 내역을 기록해요.", "Record an executed brokerage trade.")}</p>}
+    {!browsing && !compact && <p><Link prefetch={false} href={tradePhotoImportHref(account ? { accountId: account.id, assetId: fields.assetId, action: kind } : initialSelection, reportingCurrency, embedded)}>{t("사진으로 거래 가져오기 ↗", "Import trades from photos ↗")}</Link></p>}
     {draftWarning && <CairnStatus as="p" role="status">{t("이 브라우저에서는 입력 중인 내용을 보관할 수 없어요. 창을 닫기 전에 기록을 마쳐 주세요.", "This browser cannot retain your draft. Finish the record before closing.")}</CairnStatus>}
     {loading ? <CairnStatus as="p" role="status" className={styles.note}>{checking ? t("저장 여부 확인 중…", "Checking whether the record was saved…") : t("보유 정보를 확인하고 있어요…", "Loading your holdings…")}</CairnStatus> : null}
     {expiredOperation ? <CairnStatus as="p" role="status">{t("입력 보관 기간이 지나 저장 여부만 확인할 수 있어요. 확인될 때까지 새 거래로 다시 입력하지 마세요.", "The draft has expired. Check this operation before entering it as a new trade.")} <CairnButton variant="secondary" type="button" onClick={() => void load()} disabled={loading}>{t("저장 여부 다시 확인", "Check save status")}</CairnButton> <CairnButton variant="secondary" type="button" onClick={()=>void retireExpiredOperation()} disabled={busy||loading}>{t("미저장 요청 종료","Close an unsaved request")}</CairnButton><small>{t("이미 저장됐다면 기록을 그대로 확인합니다.","If already saved, the record is kept.")}</small></CairnStatus> : null}
@@ -622,7 +625,7 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
     {data?.canWrite && !account ? <><p className={styles.note}>{t("기록할 계좌를 먼저 선택해 주세요.", "Add an account to keep these records.")}</p><Link prefetch={false} href={accountsHref ?? "/portfolio/accounts"}>{t("계좌 추가 →", "Add an account →")}</Link></> : null}
     {data && !data.canWrite && !error ? <CairnStatus as="p" role="status" className={styles.note}>{errorMessage("temporarily_unavailable")}</CairnStatus> : null}
     {!signedOut && data && uncertain && pendingPreview ? <CairnStatus as="p" role="status" className={styles.note}>{t("확인 중인 기록", "Pending record")}: {pendingPreview.at.slice(0,10)} · {pendingPreview.type} · {"quantity" in pendingPreview ? pendingPreview.quantity : ""}</CairnStatus> : null}
-    {account && data?.canWrite ? <TradeEditSheet key={inSheet ? data.sessionKey + ":" + account.id + ":" + fields.replaces : "entry"}
+    {!browsing && account && data?.canWrite ? <TradeEditSheet key={inSheet ? data.sessionKey + ":" + account.id + ":" + fields.replaces : "entry"}
       ref={inSheet ? editSheet : undefined} origin={editTrigger?.element ?? null} returnScrollY={editTrigger?.scrollY}
       active={inSheet} transient={embedded} title={voiding ? t("기록 삭제","Delete record") : t("기록 수정","Edit record")}
       locked={busy || uncertain} onCancel={() => restoreNewEntry()}>

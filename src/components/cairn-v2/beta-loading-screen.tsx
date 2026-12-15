@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingStatus } from "@/components/cairn-ui/atoms";
 import { usePathname } from "next/navigation";
 import { BrandLogo } from "@/components/brand-logo";
 import { T } from "@/components/i18n/localized-text";
@@ -37,13 +38,13 @@ export function BetaLoadingScreen({ checkingAccess = false }: { checkingAccess?:
           <span data-active={research === "future"}><T ko="미래 경로" en="Future paths" /></span>
         </div>
       </div>}
-      <p className={styles.status} role="status">{checkingAccess
+      <LoadingStatus className={styles.status}>{checkingAccess
         ? <T ko="접속을 확인하고 있어요" en="Checking your session" />
         : home ? <T ko="홈을 불러오고 있어요" en="Loading home" />
         : research === "allocation" ? <T ko="보유 비중을 확인하고 있어요" en="Loading holdings" />
         : research === "past" ? <T ko="과거 기록을 불러오고 있어요" en="Loading history" />
         : research === "future" ? <T ko="미래 경로를 준비하고 있어요" en="Preparing simulation" />
-        : <T ko="화면을 불러오고 있어요" en="Loading your screen" />}</p>
+        : <T ko="화면을 불러오고 있어요" en="Loading your screen" />}</LoadingStatus>
       <div className={styles.skeleton} aria-busy="true">
         <div className={styles.intro} aria-hidden="true"><i /><i /><i /></div>
         {home ? <div className={styles.homeCards} aria-hidden="true"><i /><i /><i /><i /></div>

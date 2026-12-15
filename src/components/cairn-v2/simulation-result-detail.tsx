@@ -34,16 +34,19 @@ function FixedValuationSummary({ fixed }: { fixed: NonNullable<SimulationFixedVa
   const title = mixed ? t("수동 평가액 포함 · 종료 평가액과 수익률", "Ending value and return including fixed valuation")
     : t("수동 평가액 고정", "Fixed manual valuation");
   return <section className={styles.fixedSummary} aria-label={title}>
-    <h3>{title}</h3>
-    <p>{mixed && <>{t("시작", "Start")} {krw(fixed.startKrw)} · </>}{instrumentLabel(fixed.instrument)} {krw(fixed.fixedKrw)} {t("고정", "held constant")}</p>
-    {mixed ? <dl>{fixed.outcomes.map((outcome, index) =>
-      <div key={index}>
-        <dt>{["P10", t("중앙값 · P50", "Median · P50"), "P90"][index]}</dt>
-        <dd>{krw(outcome.endKrw)}</dd>
-        <dd>{formatPercent(outcome.returnPct, 2, true)}</dd>
-      </div>)}</dl> :
-      <p>{t("계산 대상이 수동 평가 종목뿐이라 시작과 종료 평가액이 같습니다. 변동 경로는 생성하지 않았습니다.",
-        "Only manually valued holdings qualify. Their starting and ending values are equal. No variable paths were generated.")}</p>}
+    {mixed ? <>
+      <h3>{t("종료 평가액과 수익률", "Ending value and return")}<small>{t("수동 평가액 포함", "Includes fixed valuation")}</small></h3>
+      <p>{t("시작", "Start")} {krw(fixed.startKrw)}</p>
+      <dl>{fixed.outcomes.map((outcome, index) =>
+        <div key={index}>
+          <dt>{["P10", "P50", "P90"][index]}{index === 1 && <span>{t("중앙값","Median")}</span>}</dt>
+          <dd>{krw(outcome.endKrw)}</dd>
+          <dd>{formatPercent(outcome.returnPct, 2, true)}</dd>
+        </div>)}</dl>
+    </> : <h3>{title}</h3>}
+    <p>{instrumentLabel(fixed.instrument)} {krw(fixed.fixedKrw)} {t("고정", "held constant")}</p>
+    {!mixed && <p>{t("수동 평가 종목만 있어 시작과 종료 평가액이 같습니다. 변동 경로는 생성하지 않았습니다.",
+      "Only manually valued holdings qualify. Their starting and ending values are equal. No variable paths were generated.")}</p>}
     <p>{t("현금 제외", "Cash excluded")}
       {fixed.fountExcluded > 0 && t(` · FOUNT ${fixed.fountExcluded}건 제외`, ` · ${fixed.fountExcluded} FOUNT positions excluded`)}
       {mixed && fixed.excludedCount > 0 && t(` · 기타 ${fixed.excludedCount}종목 제외`, ` · ${fixed.excludedCount} other holdings excluded`)}
@@ -68,7 +71,10 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
   </section>;
   if (model.execution.status !== "ready") return null;
   const execution = model.execution;
-  const chart = ownerResearchChart(model, read.resultIdentity, fixed ? t("변동 종목", "Variable holdings") : undefined);
+  const modelName = read.scenario?.mode === "policy" ? t("정책금리 연동","Policy rates")
+    : read.scenario?.mode === "adjusted" ? t("변동성 조정","Volatility adjusted")
+    : t("과거 수익률","Historical returns");
+  const chart = ownerResearchChart(model, read.resultIdentity, compact ? modelName : fixed ? t("변동 종목", "Variable holdings") : undefined);
   if (!chart || !execution.terminal) return null;
   const terminal = execution.terminal;
   const source = resolveSimulationFanPathSource(chart);
@@ -88,7 +94,7 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
       {model.priceFrontier.status==='provider_pending'&&model.priceFrontier.pendingUsTradeDate&&<details><summary>최근 종가 갱신 안내</summary><p>{model.priceFrontier.pendingUsTradeDate} 미국 일봉은 공급자에서 갱신 중이어서 제외했습니다. 확정된 종가가 수집되면 최신 기준에 반영합니다.</p></details>}
     </Status>}
     <div className={styles.context}>
-      <StatusPill>{read.scenario ? read.scenario.mode==="policy"?t("정책금리 연동","Policy rates"):t("변동성 조정","Volatility adjusted") : "과거 수익률 재표본"}</StatusPill>
+      <StatusPill>{modelName}</StatusPill>
 
       <span>{formatNumber(pathCount, { maximumFractionDigits: 0 })}개 경로 {source.kind === "all" ? "전체 표시" : "표본 표시"}</span>
 
@@ -131,7 +137,7 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
     {read.scenario && <details className={styles.disclosure} data-scenario-comparison={read.scenario.mode}>
       <summary>{t("같은 조건으로 기존 경로와 비교", "Compare with historical paths")}<span aria-hidden="true">＋</span></summary>
       <p>{t("같은 보유 비중과 시장 자료로 계산한 가상 결과입니다. 수동 평가액은 비교에서 제외합니다.", "Both simulations use the same weights and data, excluding fixed valuations.")}</p>
-      <div className={styles.tableScroll}><table><thead><tr><th>{t("지표","Metric")}</th><th>{t("과거 수익률","Historical")}</th><th>{read.scenario.mode==="policy"?t("정책금리 연동","Policy rates"):t("변동성 조정","Volatility adjusted")}</th></tr></thead>
+      <div className={styles.tableScroll}><table><thead><tr><th>{t("지표","Metric")}</th><th>{t("과거 수익률","Historical")}</th><th>{modelName}</th></tr></thead>
       <tbody>{([[t("종료 수익률 중앙값","Median return"),read.scenario.reference.median,terminal.p50ReturnPct],
         [t("손실로 끝난 경로","Loss probability"),read.scenario.reference.loss,terminal.lossProbabilityPct],
         [t("최대 낙폭 중앙값","Median drawdown"),read.scenario.reference.drawdown,terminal.maxDrawdownP50Pct]] as const)
@@ -142,7 +148,7 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
     {compact && dirty && <p role="status">{t("이전 조건의 결과입니다.", "Results for the previous settings.")}</p>}
     {compact && <SimulationPeriodSummary read={read} />}
     {compact && fixed && <FixedValuationSummary fixed={fixed} />}
-    {compact && fixed && <h3 className={styles.variableHeading}>{t("변동 종목만 반영한 지표와 경로", "Metrics and paths for variable holdings only")}</h3>}
+    {compact && fixed && <h3 className={styles.variableHeading}>{t("변동 종목만 반영", "Variable holdings only")}</h3>}
     {compact && <dl className={research.resultStats}>
       <div><dt>종료 수익률 중앙값</dt><dd>{formatPercent(terminal.p50ReturnPct,2,true)}</dd></div>
       <div><dt>손실로 끝난 경로</dt><dd>{formatPercent(terminal.lossProbabilityPct,1)}</dd></div>

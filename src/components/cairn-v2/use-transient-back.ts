@@ -1,8 +1,16 @@
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, type RefObject } from "react";
 
-type Close = () => void | boolean;
+type BackStep = (() => void) | null;
+export type BackStepRef = RefObject<BackStep>;
+
+// A child can own the next Back without replacing the parent dialog or its scroll position.
+export function useBackStep(ref: BackStepRef | undefined, step: BackStep) {
+  useImperativeHandle<BackStep, BackStep>(ref, () => step, [step]);
+}
+
+type Close = (leaving?:boolean) => void | boolean;
 type Layer = {
   token: string;
   base: string;
@@ -52,7 +60,7 @@ export function closeTransientEntry(event: PopStateEvent, pending: boolean) {
     // A different destination won. Close the departing menu without
     // applying its selection or suppressing the provider's access check.
     if (dismissal) {
-      layer.close?.();
+      layer.close?.(true);
       wake();
     }
     return false;
@@ -69,8 +77,8 @@ export function closeTransientEntry(event: PopStateEvent, pending: boolean) {
     // Resync the draft subscribers with the address restored above.
     if (destination !== layer.base) window.dispatchEvent(new Event("cairn:ui-draft"));
   }
-  if (layer.close?.() === false && local) {
-    // A trade is being submitted. Re-arm Back without dropping the draft.
+  if (layer.close?.(!local || !!dismissal?.afterLocal) === false && local) {
+    // A child view was dismissed or a pending trade retained its draft.
     try {
       layer.base = location.href;
       history.replaceState({...history.state, cairnReturn:layer.token}, "", layer.base);
@@ -119,7 +127,7 @@ export function useTransientBack(active: boolean, onBack: Close, dialogFragment?
         const base = fragment ? url.slice(0, -fragment.length) : url;
         history.replaceState({ ...history.state, cairnReturn:token }, "", base);
         history.pushState({ ...history.state, cairnReturn:null, cairnLayer:token }, "", url);
-        top = entry.current = {token, base, fragment, url, close:() => callback.current(), paired:true};
+        top = entry.current = {token, base, fragment, url, close:leaving => callback.current(leaving), paired:true};
         window.addEventListener("cairn:ui-draft", update);
       } catch { /* Browser history can be unavailable. */ }
     }
@@ -166,7 +174,7 @@ export function useTransientBack(active: boolean, onBack: Close, dialogFragment?
         withoutDraft(layer.base) !== withoutDraft(returnUrl(layer))) {
       if (!afterLocal) return false;
       // The originating menu no longer owns the current address.
-      callback.current();
+      callback.current(true);
       return true;
     }
     try {

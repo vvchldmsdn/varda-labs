@@ -19,7 +19,9 @@
 
 .context .dateRange>span{display:inline-block;white-space:nowrap}
 
-.conditions input{min-height:var(--condition-height,52px)!important;font-size:16px!important}.conditions button{min-height:var(--condition-height,52px);font-size:14px}.summary>div{padding:22px;background:var(--cairn-ui-surface);border-radius:24px}.workspace [data-cairn-actions]{margin-top:32px}
+.conditions input[type=date]{min-height:var(--condition-height,52px)!important;font-size:16px!important}.conditions button{min-height:var(--condition-height,52px);font-size:14px}.summary>div{padding:22px;background:var(--cairn-ui-surface);border-radius:24px}.workspace [data-cairn-actions]{margin-top:32px}
+.preciseDates {grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,154px),1fr));gap:12px}
+.preciseDates label {font-size:13px}
 
 .chart {border-radius:18px;padding:clamp(16px,2.6vw,36px);margin:20px 0 0}
 .chart:not(.observedChart) {--cairn-v2-ink:#f7f1e6;--cairn-v2-brand:#f0a48d;--cairn-v2-muted:#ccc6bc;--cairn-v2-line:#52606a;--cairn-v2-paper:#192630;--muted:#ccc6bc;background:#192630;color:#f7f1e6}
@@ -71,14 +73,6 @@
 
 .comparison{margin-top:0}
 
-@media(max-width:760px),(max-width:1024px) and (max-height:500px) and (pointer:coarse){
-  .schedule table,.schedule tbody{display:block;width:100%;min-width:0}
-  .schedule thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
-  .schedule tr{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:6px 10px;padding:14px 0;border-bottom:1px solid var(--cairn-v2-line)}
-  .workspace .schedule td{padding:0;border:0;white-space:normal;overflow-wrap:anywhere}
-  .schedule td:nth-child(3){font-weight:600}
-  .schedule td:nth-child(3)::after{content:" KRW";font-size:.85em}
-  .schedule td[data-label]{grid-column:1/-1;display:flex;justify-content:space-between;font-size:11px;opacity:.82}
-  .schedule td[data-label]::before{content:attr(data-label)}
-  .schedule button{width:100%;min-height:44px}
-}
+.period + .evidence {margin-top:0;border-top:0}
+.evidence {margin-top:12px;padding:4px 0}
+.period summary, .evidence summary {font-size:14px;font-weight:550}

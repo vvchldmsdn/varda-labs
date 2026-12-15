@@ -1,19 +1,20 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
-import { ChevronLeft } from "lucide-react";
-import { Button } from "@/components/cairn-ui";
+
+import { DismissButton } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { ExpansionOrigin } from "./beta-dialog";
 import { ContributionDetail } from "./planning-details";
 import type { ComponentProps } from "react";
+import type { BackStepRef } from "./use-transient-back";
 import { useMobileCardFlight } from "./use-mobile-card-flight";
 import css from "./v38-movement-journey.module.css";
 import s from "./v38-investment-sheet.module.css";
 
-type Props = ComponentProps<typeof ContributionDetail> & {origin: ExpansionOrigin; onClosed: () => void; calculateOnOpen?: boolean};
+type Props = ComponentProps<typeof ContributionDetail> & {origin: ExpansionOrigin; backStepRef: BackStepRef; onClosed: () => void; calculateOnOpen?: boolean};
 
-export function MobileInvestmentSheet({origin, onClosed, calculateOnOpen, ...detail}: Props) {
+export function MobileInvestmentSheet({origin, onClosed, calculateOnOpen, backStepRef, ...detail}: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { t } = useI18n();
   const [footer, setFooter] = useState<HTMLElement | null>(null);
@@ -33,13 +34,15 @@ export function MobileInvestmentSheet({origin, onClosed, calculateOnOpen, ...det
     return () => {viewport.removeEventListener("resize", fit); viewport.removeEventListener("scroll", fit);};
   }, []);
   const close = useMobileCardFlight({dialog, origin, ready:footer!==null, onClosed});
-  return <dialog ref={dialog} className={css.investDialog} aria-label={t("추가 투자", "Additional investment")}
-    onCancel={event => {event.preventDefault(); close();}}>
+  function goBack() {
+    if (backStepRef.current) backStepRef.current();
+    else close();
+  }
+  return <dialog data-cairn-window="" ref={dialog} className={css.investDialog} aria-label={t("추가 투자", "Additional investment")}
+    onCancel={event => {event.preventDefault(); goBack();}}>
     <section className={css.card} data-flight-card data-beta-panel>
       <header className={css.header}>
-        <Button variant="bare" type="button" data-dialog-close onClick={close} aria-label={t("이전 화면으로 돌아가기","Back to previous screen")}>
-          <ChevronLeft size={24} aria-hidden="true"/>
-        </Button>
+        <DismissButton back data-dialog-close onClick={goBack} label={t("이전 화면으로 돌아가기","Back to previous screen")}/>
         <h2>{t("추가 투자", "Additional investment")}</h2>
         {detail.context.mode !== "domain" && <span>{t("예시","Demo")}</span>}
       </header>
@@ -49,7 +52,7 @@ export function MobileInvestmentSheet({origin, onClosed, calculateOnOpen, ...det
           <span className={s.resultCaption}>{t("계산 결과", "Calculation result")}</span>
           {detail.context.mode === "domain" && " · " + detail.view.scopeLabel}
         </p>
-        <ContributionDetail {...detail} v16 mobileSheet={{footer,calculateOnOpen}}/>
+        <ContributionDetail {...detail} v16 mobileSheet={{footer,calculateOnOpen,backStepRef}}/>
       </div>
       <footer className={s.footer} ref={setFooter}/>
     </section>

@@ -6,31 +6,30 @@ import { HoldingAnalysisRecovery } from '@/components/holding-analysis-recovery'
 import { RecoveryNotice } from '@/components/recovery/recovery-notice';
 import { useI18n } from '@/components/i18n/locale-provider';
 import { Button as CairnButton, Field as CairnField, Form as CairnForm, Input as CairnInput, Status as CairnStatus } from "@/components/cairn-ui";
+import { DateRange } from "@/components/cairn-ui/date-range";
+import { isRiskDate, shiftRiskDate } from "@/lib/portfolio-risk-calendar";
 
 import {BetaNavigationLink as Link} from './beta-navigation-link';
 import {useResearchNavigation} from './use-research-navigation';
 import { ActionGroup, ActionContent } from '@/components/cairn-ui';
 import { betaReadHref } from '@/lib/cairn-v2/navigation';
-import {useLayoutEffect,useRef,useState,useTransition,type ReactNode} from 'react';
+import {useLayoutEffect,useMemo,useRef,useState,useTransition,type ReactNode} from 'react';
 import {useRouter,useSearchParams} from 'next/navigation';
 import {BetaShell} from './beta-shell';
 import {MobileResearchTabs} from './mobile-research-tabs';
-import {useV38Mobile} from "./use-v38-mobile";
+import {LabComparisonDetails} from "./lab-comparison-details";
 import {ResearchDisclosure,ResearchDock,ResearchPending,ResearchAlternatives} from './research-disclosure';
 import {useBetaReadFreshness,useBetaExistingCrudAvailable,useBetaPreferences} from './beta-provider';
 import {LabComparisonResult} from './lab-comparison-result';
 import {ObservedHistoryChart} from './reused/lab-observed-chart';
 import {blankDomainView} from '@/lib/cairn-v2/read-contract';
 import {blankLab,labContext,labHref,labKey,labNumber,labParams,labVisible,type LabParams,type LabRead,type LabModel} from '@/lib/cairn-v2/lab-contract';
-import {labPeriodReason,labBlockerLabel,labFundingLabel} from './lab-presentation';
+import {labPeriodDates,labPeriodPresets,labPeriodReason,labBlockerLabel,labFundingLabel} from './lab-presentation';
 import { ownsTransientEntry } from "./use-transient-back";
 import styles from './lab.module.css';
-import research from './mobile-research.module.css';
 export function BetaLab({read}:{read:LabRead}){
  const crudAvailable=useBetaExistingCrudAvailable();
  const {t}=useI18n();
- const [showAllTrades,setShowAllTrades]=useState<string|null>(null);
- const mobile=useV38Mobile();
  const {positions}=useBetaPreferences();
  const [selection,setSelection]=useState<{rows:LabModel["comparison"]["rows"];at:number}|null>(null);
  const router=useRouter(),search=useSearchParams(),freshness=useBetaReadFreshness(),p=labParams(new URLSearchParams(search.toString())),context=labContext(p),key=labKey(p);
@@ -84,12 +83,15 @@ export function BetaLab({read}:{read:LabRead}){
     nav(reset ? {...p,start:undefined,end:undefined,run:undefined} :
       {...p,start:values.start||undefined,end:values.end||undefined,run:'1'});
    }}>
-   <CairnField>{t("시작일","Start date")}<CairnInput aria-label={t("과거 비교 시작일","Comparison start date")} type="date" required={!!values.end} max={values.end || undefined} value={values.start} onChange={e=>setDraft({...values,start:e.target.value})}/></CairnField>
-   <CairnField>{t("종료일","End date")}<CairnInput aria-label={t("과거 비교 종료일","Comparison end date")} type="date" required={!!values.start} min={values.start || undefined} value={values.end} onChange={e=>setDraft({...values,end:e.target.value})}/></CairnField>
+   <LabPeriodRange model={model} ready={ready} pending={pending} values={values} setDraft={setDraft}/>
+   <div className={styles.preciseDates}>
+     <CairnField>{t("시작일 직접 입력","Exact start date")}<CairnInput aria-label={t("과거 비교 시작일","Comparison start date")} type="date" required={!!values.end} max={isRiskDate(values.end)?shiftRiskDate(values.end,-1):undefined} value={values.start} onChange={e=>setDraft({...values,start:e.target.value})}/></CairnField>
+     <CairnField>{t("종료일 직접 입력","Exact end date")}<CairnInput aria-label={t("과거 비교 종료일","Comparison end date")} type="date" required={!!values.start} min={isRiskDate(values.start)?shiftRiskDate(values.start,1):undefined} value={values.end} onChange={e=>setDraft({...values,end:e.target.value})}/></CairnField>
+   </div>
    <CairnButton variant="primary" className={styles.primary} type="submit" disabled={pending}>{pending?t("비교 확인 중…","Checking…"):t("과거 비교 실행","Run comparison")}</CairnButton>
    <CairnButton variant="secondary" type="submit" formNoValidate value="reset" disabled={pending}>{t("기본 기간 선택","Use default period")}</CairnButton>
   </CairnForm>
-  {values.start && values.end && values.start>values.end && <p role="alert">{t("종료일이 시작일보다 빨라요.","End date precedes start date.")}</p>}
+  {values.start && values.end && values.start>=values.end && <p role="alert">{t("종료일은 시작일보다 늦어야 해요.","End date must be after start date.")}</p>}
   {dirty && <>
     <p role="status">{t("새 기간을 적용하려면 과거 비교를 실행해 주세요.","Run the comparison to apply these dates.")}</p>
     <CairnButton type="button" variant="bare" data-close-research="" disabled={pending}
@@ -118,30 +120,13 @@ export function BetaLab({read}:{read:LabRead}){
 
    <ResearchDisclosure enabled={ready} title={t("차이와 매매 일정","Difference and trades")} buttonLabel={t("평가액 차이","Value difference")} caption={current ? compactMoney(-current.differenceKrw,true) : undefined}>
    {dirty && ready && <p role="status">이전 기간의 결과 · {periodLabel}</p>}
-   {ready && model.personalHistory && <PersonalHistoryPanel history={model.personalHistory} comparison={periodLabel} returns={c?.returns?.status==="ready" ? periodLabel : undefined}/>}
+   {ready && c && current && <LabComparisonDetails key={key} current={current} comparison={c} periodLabel={periodLabel} />}
    {ready && model.defaultContext && <LabDefaultNote context={model.defaultContext} period={model.period} />}
-   {current && <div className={research.pastResult}>
-     <small>{current.serviceDate} · {t("선택일 평가","Selected date")}</small>
-     <dl className={research.resultStats}>
-       <div><dt>{t("포트 경로","Portfolio")}</dt><dd>{money(current.actualMarketValueKrw)}</dd></div>
-       <div><dt>{t("KODEX 200 가상 경로","KODEX 200 scenario")}</dt><dd>{money(current.scenarioMarketValueKrw)}</dd></div>
-     </dl>
-     <p><span>{t("포트 − KODEX 200","Portfolio − KODEX 200")}</span><strong>{money(-current.differenceKrw,true)}</strong></p>
-     <small>{periodLabel} · {c?.rows.length}{t("개 관측 기록"," observations")}</small>
-   </div>}
-   {ready && c && <LabDetails expanded={!!mobile} className={styles.evidence} summary={t("KODEX 200 가상 매매 일정","KODEX 200 simulated trade schedule")}>{()=> <>
-     <p>{t("시작 평가액에 포함된 거래는 다시 반영하지 않아요. 매매일과 가상 경로 반영일이 다를 수 있어요.","Trades in the opening valuation are counted once. Trade and scenario dates may differ.")}</p>
-     {c.schedule ? c.schedule.length ? <div className={`${styles.tableScroll} ${styles.schedule}`} tabIndex={0} role="region" aria-label={t("가상 매매 일정","Simulated trade schedule")}>
-       <table><thead><tr><th>{t("매매일","Trade date")}</th><th>{t("구분","Side")}</th><th>{t("거래금액","Amount")} KRW</th><th>{t("가격 관측일","Price date")}</th><th>{t("가상 반영일","Scenario date")}</th></tr></thead>
-         <tbody>{(showAllTrades===key ? c.schedule : c.schedule.slice(0,3)).map((flow,i)=><tr key={i}><td>{flow.eventDate}</td><td>{flow.direction==="inflow" ? t("매수","Buy") : t("매도","Sell")}</td>
-         <td>{flow.amountKrw.toLocaleString("ko-KR",{maximumFractionDigits:6})}</td><td data-label={t("가격 관측일","Price date")}>{flow.executionPriceDate}</td><td data-label={t("가상 반영일","Scenario date")}>{flow.executionServiceDate}</td></tr>)}</tbody>
-       </table>
-       {c.schedule.length>3 && <CairnButton variant="bare" type="button" aria-expanded={showAllTrades===key} onClick={()=>setShowAllTrades(showAllTrades===key ? null : key)}>
-         {showAllTrades===key ? t("접기","Show less") : t("나머지 "+(c.schedule.length-3)+"건 보기","Show "+(c.schedule.length-3)+" more")}
-       </CairnButton>}</div> : <p>{t("이 기간에 반영된 가상 매매가 없습니다.","No simulated trades were applied.")}</p>
-       : <p>{t("개별 가상 매매 일정은 확인할 수 없습니다.","The itemized simulated schedule is unavailable.")}</p>}
-     {c.coverage.pendingAtEndRows>0 && <p>{t("기간 말 반영 대기","Pending at period end")} {c.coverage.pendingAtEndRows}</p>}
-   </>}</LabDetails>}
+   {ready && model.personalHistory?.points.some(point => point.date >= (model.period.selectedStartServiceDate ?? "") &&
+     point.date <= (model.period.selectedEndServiceDate ?? "") && point.components.some(component => component.estimated)) &&
+     <p className={styles.note}>{t("검토한 과거 마감의 추정 평가가 포함됩니다. 같은 매매는 한 번만 반영합니다.", "Includes estimated values from reviewed closes. Trades are counted once.")}</p>}
+   {!!c&&(c.coverage.pendingAtEndRows>0||c.coverage.delayedExecutionRows>0)&&<p className={styles.caution}>지연 실행 {c.coverage.delayedExecutionRows}건 · 기간 말 보류 {c.coverage.pendingAtEndRows}건 · 비교일과 가격 관측일은 근거 표에서 구분합니다.</p>}
+   {ready && model.personalHistory && <PersonalHistoryPanel history={model.personalHistory} comparison={periodLabel} returns={c?.returns?.status==="ready" ? periodLabel : undefined}/>}
    <details className={styles.evidence}><summary>비교 기간과 포함 범위</summary><dl className={styles.context}>
     <div><dt>요청 기간</dt><dd className={styles.dateRange}><span>{model.period.requestedStartServiceDate??'기본'}</span> ~ <span>{model.period.requestedEndServiceDate??'기본'}</span></dd></div>
     <div><dt>{model.tradeEvidence?.blocked.length?'검토 기간':'허용 기간'}</dt><dd className={styles.dateRange}><span>{model.period.selectedStartServiceDate??(ready?c?.summary?.startServiceDate:null)??'—'}</span> ~ <span>{model.period.selectedEndServiceDate??(ready?c?.summary?.endServiceDate:null)??'—'}</span></dd></div>
@@ -150,15 +135,12 @@ export function BetaLab({read}:{read:LabRead}){
    </dl></details>
    {(model.observedHistory.status!=='ready'||!ready)&&<div className={styles.caution} role="note"><strong>일부 기록은 비교할 수 없어요</strong><p>확인된 구간만 표시합니다.</p>{model.period.reason&&<p>{labPeriodReason(model.period.reason)}</p>}{!!c?.blockers.length&&<ul>{c.blockers.map(b=><li key={b}>{labBlockerLabel(b)}</li>)}</ul>}</div>}
 
+   <p className={styles.note}>{t("현금을 제외한 투자 평가액입니다. 수수료·세금과 주문 실행 가능성은 평가하지 않았어요.", "Values exclude cash. Fees, taxes and order feasibility are not assessed.")}</p>
+   <LabDetails className={styles.evidence} summary={t("관측·가격·자금 근거","Observations, prices and funding")}>{() => <>
    {model.funding&&<dl className={styles.funding}><div><dt>실제 매매금액</dt><dd>{labFundingLabel(model.funding.actual.status)}</dd></div><div><dt>KODEX 200 매매금액</dt><dd>{labFundingLabel(model.funding.kodex200.status)}</dd></div></dl>}
-   {ready && model.personalHistory?.points.some(point => point.date >= (model.period.selectedStartServiceDate ?? "") &&
-     point.date <= (model.period.selectedEndServiceDate ?? "") && point.components.some(component => component.estimated)) &&
-     <p className={styles.note}>검토한 과거 마감의 추정 평가가 포함됩니다. 같은 매매는 한 번만 반영합니다.</p>}
    {!!model.tradeEvidence?.valued.historical_fx && <p className={styles.note}>거래 {model.tradeEvidence.valued.historical_fx}건은 당시 저장 환율로 환산했습니다.</p>}
    {!!model.tradeEvidence?.valued.reported_execution_krw && <p className={styles.note}>거래 {model.tradeEvidence.valued.reported_execution_krw}건은 기록된 원화 체결가 기준입니다.</p>}
-   <p className={styles.note}>가격 기준 {c?.scenario.priceBasis==='kis_raw_close'?'KIS 원종가 · 총수익 아님':c?.scenario.priceBasis==='provider_adjusted_close'?'제공자 조정종가 · 배당·비용 별도 미관측':'근거 없음'} · 현금 제외 투자경로 · 수수료·세금·주문 실행 가능성 미평가.</p>
-   {!!c&&(c.coverage.pendingAtEndRows>0||c.coverage.delayedExecutionRows>0)&&<p className={styles.caution}>지연 실행 {c.coverage.delayedExecutionRows}건 · 기간 말 보류 {c.coverage.pendingAtEndRows}건 · 비교일과 가격 관측일은 근거 표에서 구분합니다.</p>}
-   <LabDetails className={styles.evidence} summary="관측·가격·자금 근거">{() => <>
+   <p className={styles.note}>가격 기준 {c?.scenario.priceBasis==='kis_raw_close'?'KIS 원종가 · 총수익 아님':c?.scenario.priceBasis==='provider_adjusted_close'?'제공자 조정종가 · 배당·비용 별도 미관측':'근거 없음'}</p>
     {ready && c?.returns?.blockers.some(reason => reason === 'cash_evidence_unavailable') &&
       <LabCashNote />}
     {!!model.tradeEvidence?.valued.recorded_krw && <p>원화 거래금액이 기록된 매매 {model.tradeEvidence.valued.recorded_krw}건</p>}
@@ -174,6 +156,23 @@ export function BetaLab({read}:{read:LabRead}){
    </ResearchDisclosure>
   </>}
  </ResearchDock></section></BetaShell>;
+}
+
+function LabPeriodRange({model,ready,pending,values,setDraft}: {
+ model: LabModel | null;
+ ready: boolean;
+ pending: boolean;
+ values: LabPeriodDraft;
+ setDraft: (next: LabPeriodDraft) => void;
+}) {
+ const {t,locale}=useI18n();
+ const dates=useMemo(()=>labPeriodDates(model,ready),[model,ready]);
+ const presets=useMemo(()=>labPeriodPresets(dates).map(({days,start,end})=>({
+   start,end,label:days ? t(days+"일",days+"D") : t("조회 구간 전체","Full loaded range"),
+ })),[dates,t]);
+ const range=values.start || values.end ? values : presets.at(-1);
+ return range ? <DateRange locale={locale} dates={dates} value={range} presets={presets} disabled={pending}
+   onChange={next=>setDraft({...values,...next})}/> : null;
 }
 
 function LabTradeNotice({ evidence, onRun }: {

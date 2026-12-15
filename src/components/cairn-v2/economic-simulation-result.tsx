@@ -34,7 +34,7 @@ export function EconomicSimulationResult({ read, evidence, dirty, inspectPathAct
     {excludedFount > 0 && <p>{t(`FOUNT 보유 기록 ${excludedFount}건은 제외했습니다.`, `${excludedFount} FOUNT holding records excluded.`)}</p>}
     {ready && <>
       <section className={styles.chartSection} aria-label={t("경제지표 경로 차트", "Economic paths chart")}>
-        <SimulationFanExplorer PointSheet={ResearchDisclosure} key={read.resultIdentity} execution={{ ...result, id: read.resultIdentity, name: t("경제지표 경로", "Economic paths") }}
+        <SimulationFanExplorer PointSheet={ResearchDisclosure} key={read.resultIdentity} execution={{ ...result, id: read.resultIdentity, name: t("경제지표", "Economic indicators") }}
           large initialMode="band" mobileReading
           inspectPathAction={inspectPathAction} receipt={read.readReceipt} pathModel="economic" assetComparison={read.assetComparison}
           modeledCurrentValueKrw={economic.coverage.modeledCurrentValueKrw}

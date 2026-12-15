@@ -4,7 +4,7 @@
 .surface[data-mobile-reading=true] .inlinePoint { margin:10px 12px 18px; padding:16px; }
 .surface[data-mobile-reading=true] .stageFan [data-fan-path-controls] { padding:0 12px; justify-content:center; }
 .surface[data-mobile-reading=true] .stageFan [data-fan-path-controls] label { display:flex; flex-direction:row; align-items:center; gap:8px; white-space:nowrap; width:auto; }
-.surface[data-mobile-reading=true] .stageFan [data-fan-path-controls] input { width:76px; min-width:76px; flex:none; }
+.surface[data-mobile-reading=true] .stageFan [data-fan-path-controls] input { width:96px; min-width:96px; padding-inline:7px; text-align:center; flex:none; }
 @media(max-width:410px) { .surface[data-mobile-reading=true] [data-fan-path-controls] > span:last-child { display:none; } }
 .mobileReading { margin:6px 12px 4px; min-height:116px; text-align:center; display:grid; place-content:center; gap:4px; color:var(--mobile-ink); }
 .mobileReading strong { font:400 48px/1.08 Jua,SUIT,sans-serif; letter-spacing:-.045em; }
@@ -100,7 +100,6 @@
 .surface[data-mobile-reading=true] .fanControls [data-cairn-choice][data-appearance] > button[data-cairn-button]{padding-inline:2px;min-width:0;color:var(--mobile-muted)}
 .surface[data-mobile-reading=true] .fanControls [data-cairn-choice][data-appearance] > button[aria-pressed=true]{color:var(--mobile-ink)}
 .surface[data-mobile-reading=true] .fanControls [data-cairn-choice][data-appearance] > button[data-cairn-button]::after{inset-inline:0}
-.surface[data-mobile-reading=true] [data-fan-mode=paths] [data-fan-plot]{height:clamp(165px,calc(100dvh - 650px),334px);min-height:165px}
 
 .surface [data-fan-path-controls] label{position:relative}
 .surface [data-fan-path-controls] [role=alert]{position:absolute;top:100%;left:0;min-width:180px;max-width:240px;background:var(--paper);padding:6px;z-index:2;white-space:normal}

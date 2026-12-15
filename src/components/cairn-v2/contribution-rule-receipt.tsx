@@ -165,7 +165,9 @@ function AllocationRow({holding, result, showAccount, showTiming, formatWon, ris
         {changes.map(step => <div key={step.rule}>
           <dt>{t(...ruleNames[step.rule])}</dt>
           <dd className={step.deltaKrw < 0 ? styles.cut : styles.extra}>{signedAmount(step.deltaKrw, formatWon)}</dd>
-          <dd className={styles.evidence}>{evidenceForStep(step, row, result, t, risk)}</dd>
+          <dd className={styles.evidence}>{drill?.asset
+            ? <details><summary>{t("계산 근거", "Calculation details")}</summary>{evidenceForStep(step, row, result, t, risk)}</details>
+            : evidenceForStep(step, row, result, t, risk)}</dd>
         </div>)}
         <div><dt>{t("목표 매수액", "Target buy amount")}</dt><dd>{formatWon(row.allocationKrw)}</dd></div>
         {plannedPrincipalKrw !== null && sizingDelta !== null && sizingDelta !== 0 && <>
@@ -191,7 +193,7 @@ function AllocationRow({holding, result, showAccount, showTiming, formatWon, ris
     </div>;
   if (drill && row.allocationKey) {
     const key = row.allocationKey;
-    if (drill.asset === key) return <section data-v16-asset-detail>
+    if (drill.asset === key) return <section className={styles.assetDetail} data-v16-asset-detail>
       <Button variant="bare" type="button" data-v16-back onClick={() => drill.select(null)}>← {t("계산 결과로 돌아가기", "Back to results")}</Button>
       <h3>{instrumentLabel(row)}</h3>
       {plannedPrincipalKrw !== null && <strong>{formatWon(plannedPrincipalKrw)}</strong>}

@@ -321,7 +321,7 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
           </svg>) : (<div className="flex h-full items-center justify-center text-sm text-[var(--muted)]">
             <>{"표시할 확률 경로가 없습니다."}</>{" "}</div>)}
       </div>
-      {(mode === "paths" || (mobileReading && selectedPath !== null)) && pathCount > 0 && !compact && !preview ? <div className={chartStyles.pathControls} data-fan-path-controls aria-label={t("경로 선택", "Choose a path")}>
+      {(mode === "paths" || mobileReading) && pathCount > 0 && !compact && !preview ? <div className={chartStyles.pathControls} data-fan-path-controls aria-label={t("경로 선택", "Choose a path")}>
         <CairnButton variant="ghost" type="button" disabled={selectedPath === 0} onClick={() => selectPath(selectedPath === null ? 0 : selectedPath - 1)} aria-label={t("이전 경로","Previous path")}><ChevronLeft size={14} aria-hidden="true"/></CairnButton>
         {expansion || PointSheet ? <span>{focusedIdentity == null ? t("경로 선택", "Choose a path") : t(`경로 ${focusedIdentity + 1}`, `Path ${focusedIdentity + 1}`)}</span>
           : <CairnField><span>{source.kind === "all" ? t("경로", "Path") : t("표본 순번", "Sample no.")}</span><PathNumber label={source.kind === "all" ? t("경로 번호", "Path number") : t("표본 순번", "Sample number")} path={selectedPath} count={pathCount} select={selectPath}/></CairnField>}
@@ -370,7 +370,7 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
         pathIndex={focusedIdentity ?? null} step={displayedStep} indexValue={pathPoint.indexValue}/>;
     return <div className={styles.surface} data-mobile-reading={mobileReading || undefined}>
       {mobileReading && band && <div className={styles.mobileReading} data-fan-readout>
-        <small>{t("가상 경로","Simulated paths")} · {displayedStep}{t("단계"," steps")}</small>
+        <small>{executionName} · {t(`가상 ${displayedStep}단계`,`Simulated step ${displayedStep}`)}</small>
         <strong>{unit === "return" ? simulationReturnLabel(pathPoint?.indexValue ?? band.p50) : format(pathPoint?.indexValue ?? band.p50)}</strong>
         <span>{pathPoint && focusedIdentity != null ? t("경로 " + (focusedIdentity + 1),"Path " + (focusedIdentity + 1)) : t("중앙값","Median")} · {unit === "return" ? t("수익률","Return") : t("지수 · 시작값 100","Index · starts at 100")}</span>
         <small>P10 {format(band.p10)}　 P90 {format(band.p90)}</small>

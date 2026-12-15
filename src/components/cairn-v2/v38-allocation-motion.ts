@@ -31,29 +31,33 @@ export function startAllocationMotion({sheet,hero,flight,detail,trigger,origin,r
     if (disposed) return;
     flight.hidden = true; hero.style.visibility = ""; cancel();
   }
-  function dispose() {
+  function dispose(skipReturn = false) {
     if (disposed) return;
     disposed = true;
+    const current = flight.hidden ? hero : flight;
+    const rect = current.getBoundingClientRect();
+    const visible = rect.bottom > 0 && rect.top < window.innerHeight;
+    const rotation = getComputedStyle(svg(current)).transform;
     sheet.close(); cancel(); trigger.style.visibility = ""; unlock();
+    if (!skipReturn && movable() && trigger.isConnected && visible && sheet.isConnected) {
+      returnCard(current,trigger,rect,rotation);
+    }
     if (trigger.isConnected) trigger.focus({preventScroll:true});
     window.removeEventListener("resize", interrupt); desktop.removeEventListener("change", interrupt);
     reduced.removeEventListener("change", interrupt); document.removeEventListener("visibilitychange", interrupt);
     if (desktop.matches && trigger.isConnected) trigger.focus({preventScroll:true});
   }
-  function finish() {
+  function finish(skipReturn = false) {
     if (disposed) return;
-    dispose(); onClosed();
+    dispose(skipReturn); onClosed();
   }
   function interrupt() {
-    if (closing || !desktop.matches) finish(); else settle();
+    if (closing || !desktop.matches) finish(true); else settle();
   }
   function close(immediate = false) {
-    if (immediate) {finish(); return;}
+    if (immediate) {finish(true); return;}
     if (closing || disposed) return;
     closing = true;
-    if (!movable() || !trigger.isConnected) {finish(); return;}
-    const current = flight.hidden ? hero : flight;
-    returnCard(current,trigger,current.getBoundingClientRect());
     finish();
   }
   delete sheet.dataset.returning;

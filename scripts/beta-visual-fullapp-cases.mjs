@@ -47,11 +47,35 @@ export async function runBetaVisualCases({page,check,url,output}) {
     await page.goto(url+'/qa-beta-visual?mode=domain&scope=all&currency=KRW');
     const home=page.locator('[data-home-dashboard]');
     await expect(home).toHaveAttribute('data-beta-ready','true');
+    const nav=home.getByRole('navigation',{name:'주요 화면'});
+    const startUrl=page.url();
+    for(const [start,end,side] of [[175,40,'left'],[75,280,'right']]){
+      const bar=await nav.boundingBox();
+      const slide=async(x,y,to)=>{
+        await page.mouse.move(x,y);
+        await page.mouse.down();
+        await page.mouse.move(to,y,{steps:10});
+        await page.mouse.up();
+      };
+      await slide(start,bar.y+bar.height/2,end);
+      const handle=home.getByRole('button',{name:'메뉴 펼치기'});
+      await expect(handle).toHaveAttribute('data-edge',side);
+      await expect(page.locator('dialog[open]')).toHaveCount(0);
+      assert.equal(page.url(),startUrl);
+      const grip=await handle.boundingBox();
+      await slide(grip.x+grip.width/2,grip.y+grip.height/2,175);
+      await expect(nav).toBeInViewport();
+    }
     const movement=home.locator('[data-v38-mobile-home] [data-mobile-movement]');
     await movement.click();
     const detail=page.getByRole('dialog',{name:'종목별 변동',exact:true});
     await expect(detail).toBeVisible();
-    assert.deepEqual(await detail.evaluate(el=>[el.offsetWidth,el.offsetHeight,el.querySelector('header').offsetHeight]),[360,640,56]);
+    await expect.poll(() => detail.evaluate(el => {
+      const r=el.getBoundingClientRect();
+      return r.left>=4 && r.left<=14 && Math.abs(r.left-(innerWidth-r.right))<1 &&
+        r.top>=10 && r.top<=40 && innerHeight-r.bottom>=4 && innerHeight-r.bottom<=14 &&
+        el.querySelector('header').offsetHeight>=56;
+    })).toBe(true);
     await expect(page.getByRole('navigation',{name:'주요 화면',exact:true})).toHaveCount(0);
     const chart=detail.getByRole('img',{name:'종목별 오늘의 평가액 기여'});
     await expect(chart).toBeInViewport();
@@ -229,23 +253,25 @@ export async function runBetaVisualCases({page,check,url,output}) {
         const holdingRows=fullList.locator('[data-mobile-holding]');
         await expect(holdingRows).toHaveCount(8);
         await holdingRows.first().click();
-        const stock=page.getByRole('dialog');
+        const stock=page.locator('dialog[open][data-mobile-surface=page]').filter({has:page.getByRole('button',{name:'이전 화면'})});
         await expect(stock).toContainText('평가 단가');
         await stock.getByRole('button',{name:'이전 화면'}).click();
         await expect(holdingRows.first()).toBeFocused();
         await page.setViewportSize({width,height:540});
-        const scroll=page.getByRole('dialog').locator('[data-beta-panel-scroll]');
+        const scroll=page.locator('dialog[open][data-mobile-surface=page] [data-beta-panel-scroll]');
         const last=holdingRows.last();
         await last.scrollIntoViewIfNeeded();
         const listTop=await scroll.evaluate(el=>el.scrollTop);
         assert.ok(listTop>0,'the short mobile viewport can scroll the full holdings list');
         await last.click();
         await expect.poll(()=>scroll.evaluate(el=>el.scrollTop)).toBe(0);
-        await stock.getByRole('button',{name:'이전 화면'}).click();
+        await page.goBack();
         await expect(last).toBeFocused();
         await expect.poll(()=>scroll.evaluate(el=>el.scrollTop)).toBe(listTop);
         await page.setViewportSize({width,height});
         await page.keyboard.press('Escape');
+        await expect(allocationPanel.getByRole('button',{name:'보유 종목 상세',exact:true})).toBeFocused();
+        await page.goBack();
         await expect(structureTrigger).toBeFocused();
       }
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
@@ -597,8 +623,13 @@ export async function runBetaVisualCases({page,check,url,output}) {
     await history.click();
     await expect.poll(() => panel.evaluate(node => {
       const {left,top,right,bottom}=node.getBoundingClientRect();
-      return [left,top,right,bottom].map(Math.round);
-    })).toEqual([0,0,320,780]);
+      return left>=4 && left<=14 && Math.abs(left-(innerWidth-right))<1 &&
+        top>=10 && top<=40 && innerHeight-bottom>=4 && innerHeight-bottom<=14;
+    })).toBe(true);
+    await dialog.getByRole("button",{name:"종목 흐름 보기"}).click();
+    await expect(dialog.getByRole("button",{name:"이전 화면"})).toBeVisible();
+    await page.goBack();
+    await expect(dialog.locator("input[type=date]")).toBeVisible();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await page.keyboard.press('Escape');
     await expect(history).toBeFocused();

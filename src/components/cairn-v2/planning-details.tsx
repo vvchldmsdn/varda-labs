@@ -1,5 +1,6 @@
 "use client";
 
+import { useBackStep, type BackStepRef } from "./use-transient-back";
 import { minimumExecutionKrw } from "@/lib/minimum-execution";
 import { instrumentLabel } from "@/lib/instrument-display";
 import { RecoveryNotice } from '@/components/recovery/recovery-notice';
@@ -50,7 +51,7 @@ export function TargetDetail({view}: {view: BetaView}) {
     {target?.state === "ready" && target.rows.length > 0 && <div className={styles.planningTableViewport}><table className={styles.planningTable}><caption>승인 목표와 비교 가능한 현재 비중</caption><thead><tr><th>종목 · 계좌</th><th>현재</th><th>승인 목표</th><th>편차</th></tr></thead><tbody>{target.rows.map(row => <tr key={row.key}><th>{instrumentLabel(row)}<small>{instrumentLabel(row)} · {row.account} · {row.currency}{row.plannedOnly ? " · 미보유 계획" : ""}</small></th><td>{row.currentWeightPct.toFixed(2)}%</td><td>{row.effectiveTargetPct?.toFixed(2) ?? "—"}%</td><td>{driftNumber(row.driftPct, 2)}%p</td></tr>)}</tbody></table></div>}
   </div>;
 }
-export function ContributionDetail({view, context, onEdit, onCalculate, v16 = false, initialSettings = false, investmentAmount, mobileSheet}: {mobileSheet?: {footer:HTMLElement|null; calculateOnOpen?:boolean}; view: BetaView; context: BetaContext; v16?: boolean; initialSettings?: boolean; investmentAmount?: string; onEdit?: (dirty: boolean) => void; onCalculate?: (amount: string, keys?: string[], minBuyPct?: string, pnl?: string) => void}) {
+export function ContributionDetail({view, context, onEdit, onCalculate, v16 = false, initialSettings = false, investmentAmount, mobileSheet}: {mobileSheet?: {footer:HTMLElement|null; calculateOnOpen?:boolean; backStepRef?:BackStepRef}; view: BetaView; context: BetaContext; v16?: boolean; initialSettings?: boolean; investmentAmount?: string; onEdit?: (dirty: boolean) => void; onCalculate?: (amount: string, keys?: string[], minBuyPct?: string, pnl?: string) => void}) {
   const inputId = useId();
   const { locale, t } = useI18n();
   const available = useBetaExistingCrudAvailable();
@@ -92,6 +93,8 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
   const panelRef = useRef<HTMLDivElement>(null);
   const [validate, setValidate] = useState(false);
   const showForm = editorKey === queryKey || (!result && (!v16 || requestedAmount === undefined));
+  const backStepRef = mobileSheet?.backStepRef;
+  useBackStep(backStepRef, asset && !showForm && result ? () => setAsset(null) : null);
   const invalid = validate && parseContributionInput(amount).state !== "ready";
   const invalidFloor = validate && !parseMinimumBuyPct(floor || undefined).ok;
   const calculatedFloor = read?.result?.calculationParameters?.minimumExecutionRatioPct;
@@ -105,7 +108,9 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
     const scroller = panelRef.current?.closest<HTMLElement>("[data-beta-panel-scroll]");
     if (asset) {
       if (scroller) scroller.scrollTop = 0;
-      panelRef.current?.querySelector<HTMLButtonElement>("[data-v16-back]")?.focus({preventScroll:true});
+      const back = backStepRef ? scroller?.closest("dialog")?.querySelector<HTMLButtonElement>("[data-dialog-close]")
+        : panelRef.current?.querySelector<HTMLButtonElement>("[data-v16-back]");
+      back?.focus({preventScroll:true});
     }
     else if (focusAsset.current) {
       const trigger = Array.from(panelRef.current?.querySelectorAll<HTMLButtonElement>("[data-holding-key]") ?? [])
@@ -116,7 +121,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
       trigger?.focus({preventScroll:true});
       focusAsset.current = null;
     }
-  }, [asset]);
+  }, [asset, backStepRef]);
 
   useEffect(() => {
     if (result && !showForm && (focusOnFirstResult.current || queryKey === focusAfterCalculate.current)) {
@@ -222,7 +227,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
       }
       setAsset(key);
     }} : undefined} />;
-  if (asset && !showForm && receipt) return <div data-invest-view={mobileSheet ? "result" : undefined} ref={panelRef} className={presentation.surface} data-v16-receipt-body>{receipt}</div>;
+  if (asset && !showForm && receipt) return <div data-invest-view={mobileSheet ? "result" : undefined} ref={panelRef} className={mobileSheet ? mobile.body : presentation.surface} data-v16-receipt-body>{receipt}</div>;
   return <div ref={panelRef} className={mobileSheet ? mobile.body : `${styles.planningDetail} ${presentation.surface}`} data-invest-view={mobileSheet ? showForm ? "settings" : "result" : undefined} data-v16-receipt-body={v16 || undefined} data-contribution-state={pending ? "loading" : dirty ? "edited" : read?.state ?? view.domain?.state}>
     {showForm && !pending && <CairnForm id={inputId + "-form"} className={mobileSheet ? mobile.form : presentation.form} noValidate onSubmit={calculate}>
       <CairnField htmlFor={inputId}>{mobileSheet ? t("이번에 더할 금액", "Amount to add") : t("얼마를 더 투자할까요?", "How much will you add?")}</CairnField>

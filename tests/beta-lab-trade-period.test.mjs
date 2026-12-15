@@ -13,6 +13,53 @@ const period = { selectedStartServiceDate: dates[0], selectedEndServiceDate: dat
 const segment = (role, days) => ({ role, rows: days.map(serviceDate => ({ serviceDate, totalMarketValueKrw: 5000 })) });
 const issue = (date, reason = 'fx_missing') => ({ date, label: '테스트 ETF', reason });
 
+test('period controls use one series, keep missing dates out of shortcuts and require distinct handles', async () => {
+  const [{ labPeriodDates, labPeriodPresets }, { DateRange }] = await importUiWithPorts([
+    'src/components/cairn-v2/lab-presentation.ts', 'src/components/cairn-ui/date-range.tsx',
+  ], {});
+  const days = ['2026-02-15', '2026-03-02', '2026-03-08', '2026-03-10'];
+  const segments = [segment('legacy_display', ['2025-05-01', '2025-05-02']),
+    segment('current_writer', dates), segment('current_writer', days)];
+  assert.deepEqual(labPeriodDates({ observedHistory: { segments } }, false), days);
+  assert.deepEqual(labPeriodDates({ observedHistory: { segments: segments.slice(0, 1) } }, false), []);
+  const presets = labPeriodPresets(days);
+  assert.deepEqual(presets, [
+    { days: 7, start: days[2], end: days[3] },
+    { days: null, start: days[0], end: days[3] },
+  ]);
+  const render = value => renderToStaticMarkup(createElement(DateRange, {
+    dates: days, value, presets: presets.map((p, i) => ({ ...p, label: ['7일', '전체'][i] })),
+    onChange: () => assert.fail('rendered controls must not update a draft'),
+  }));
+  const html = render({start: days[1], end: days[2]});
+  const inputs = html.match(/<input[^>]+>/g);
+  assert.equal(inputs.length, 2);
+  for (const [i, input] of inputs.entries()) {
+    assert.match(input, /type="range"/);
+    assert.ok(input.includes('aria-valuetext="' + days[i + 1] + '"'));
+    assert.ok(input.includes(i ? 'min="2"' : 'max="1"'));
+  }
+  assert.match(render(presets[0]), /aria-pressed="true"[^>]*>7일</);
+  assert.doesNotMatch(render({start: days[2], end: days[2]}), /type="range"/);
+});
+
+test('comparison details round only the summary and distinguish pending, empty and unavailable schedules', async () => {
+  const [{ LabComparisonDetails }] = await importUiWithPorts(['src/components/cairn-v2/lab-comparison-details.tsx'], {});
+  const current = { serviceDate: dates[1], actualMarketValueKrw: 1200.25, scenarioMarketValueKrw: 1210.875,
+    differenceKrw: 10.625, valuationPriceDate: dates[0], valuationCarryDays: 1, hasPendingExecution: true };
+  const render = schedule => renderToStaticMarkup(createElement(LabComparisonDetails, {
+    current, comparison: { rows: [current, {serviceDate: dates[2]}], schedule, coverage: { pendingAtEndRows: 0 } },
+  }));
+  const html = render([{direction: 'outflow'}, {direction: 'inflow'}, {direction: 'inflow'}]);
+  assert.match(html, /선택일 평가.*2026-01-06.*-11원.*포트 − KODEX 200/);
+  assert.match(html, /1,200원.*1,211원.*1,200\.25원.*1,210\.875원.*-10\.625원/);
+  assert.match(html, /가격 관측일.*2026-01-05/);
+  assert.match(html, /반영을 기다리는 매매/);
+  assert.match(html, /총 3건 · 매수 2건 · 매도 1건/);
+  assert.match(render([]), /반영된 가상 매매가 없습니다/);
+  assert.match(render(undefined), /일정은 확인할 수 없습니다/);
+});
+
 test('period candidate only uses one observed current-writer segment after the last in-range issue', () => {
   const result = labTradePeriod(period, [segment('legacy_display', [dates[0]]), segment('current_writer', dates.slice(1))], {
     blocked: [issue('2025-01-01'), { ...issue(dates[0]), privateEvent: 'never sent' }, issue('2027-01-01')],

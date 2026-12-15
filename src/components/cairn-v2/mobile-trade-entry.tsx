@@ -1,9 +1,8 @@
 "use client";
 
-import { Button, Field, Select } from "@/components/cairn-ui";
+import { Button, DismissButton, Field, Select } from "@/components/cairn-ui";
 
 import { lazy, Suspense, useRef, useState } from "react";
-import { X } from "lucide-react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { BetaContext } from "@/lib/cairn-v2/navigation";
 import { tradePhotoImportHref, type TradeRecordHint } from "@/lib/trade-record-intent";
@@ -36,9 +35,8 @@ export function MobileTradeEntry({origin, context, hint, writable, scopes, onClo
     <div className={css.entry}>
       <header data-trade-titlebar>
         <div><h2 data-edit-title tabIndex={-1}>{t("매수·매도 기록","Trade entry")}</h2></div>
-        <Button variant="bare" type="button" aria-label={choosing ? t("닫기","Close") : t("취소","Cancel")} disabled={busy} onClick={()=>sheet.current?.cancel()}>
-          {choosing ? <X size={20} strokeWidth={1.5} aria-hidden/> : t("취소","Cancel")}
-        </Button>
+        {choosing ? <DismissButton label={t("닫기","Close")} disabled={busy} onClick={()=>sheet.current?.cancel()}/>
+          : <Button variant="bare" type="button" disabled={busy} onClick={()=>sheet.current?.cancel()}>{t("취소","Cancel")}</Button>}
       </header>
       {selected && <p className={css.entryAccount}>{selected.label}</p>}
       {!writable ? <p role="status">{t("거래 기록은 기록 권한이 있는 실제 계좌에서 사용할 수 있어요.","Trade records are available in an authorized live account.")}</p>

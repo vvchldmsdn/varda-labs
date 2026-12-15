@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/cairn-ui";
 
-import { useEffect, useRef, useState } from "react";
+import { useSlidingNavigation } from "./use-sliding-navigation";
 import { ChevronLeft, Moon, Plus, Sun, UserRound } from "lucide-react";
 import { RecoveryBackLink } from "@/components/recovery/recovery-return";
 import { BetaNavigationLink as Link } from "./beta-navigation-link";
@@ -52,43 +52,26 @@ export function MobileWorkspaceNavigation({ active, hrefs, tradeOpen, onTrade, o
   onNavigate?: (key: MobileDestination) => void; tradeOpen: boolean; onTrade: (trigger: HTMLElement) => void;
 }) {
   const {t} = useI18n();
-  const [folded, setFolded] = useState(false);
-  const start = useRef<{x:number;y:number}|null>(null);
-  const swiped = useRef(false);
-  useEffect(() => {
-    try { if(sessionStorage.getItem("cairn:nav-folded")==="1") queueMicrotask(()=>setFolded(true)); } catch {}
-  },[]);
-  function toggle(next:boolean) {
-    if (document.querySelector("dialog[open]")) return;
-    setFolded(next);
-    try { sessionStorage.setItem("cairn:nav-folded",next?"1":"0"); } catch {}
-  }
+  const {nav,grip,gestures,edge,settle}=useSlidingNavigation();
   const links = places.map(([key, ko, en]) =>
     <Link key={key} prefetch={false} href={hrefs[key]} onNavigate={()=>onNavigate?.(key)} aria-current={key === active ? "page" : undefined}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{destinationGlyph[key]}</svg><span>{t(ko,en)}</span>
     </Link>
   );
   return <>
-    <Button type="button" variant="bare" className={css.grip} data-folded={folded} aria-expanded={!folded}
-      aria-label={folded?t("메뉴 펼치기","Expand menu"):t("메뉴 접기","Collapse menu")}
-      onPointerDown={e=>{swiped.current=false;start.current={x:e.clientX,y:e.clientY};e.currentTarget.setPointerCapture(e.pointerId);}}
-      onPointerCancel={()=>{start.current=null;}}
-      onPointerUp={e=>{
-        if(!start.current)return;
-        const dx=e.clientX-start.current.x,dy=e.clientY-start.current.y;
-        start.current=null;
-        swiped.current=Math.hypot(dx,dy)>10;
-        if(folded ? dx < -18 : Math.max(dx,dy)>18) toggle(!folded);
-      }}
+    <Button type="button" variant="bare" className={css.grip} ref={grip} data-folded={!!edge} data-edge={edge??undefined}
+      aria-expanded={!edge} {...gestures}
+      aria-label={edge?t("메뉴 펼치기","Expand menu"):t("메뉴 접기","Collapse menu")}
       onKeyDown={e=>{
-        if(["ArrowLeft","ArrowDown","ArrowRight"].includes(e.key)){e.preventDefault();toggle(e.key!=="ArrowLeft");}
+        if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();settle(edge?null:e.key==="ArrowLeft"?"left":"right",true);}
       }}
-      onClick={e=>{if(!swiped.current || !e.detail) toggle(!folded);}}><span aria-hidden/></Button>
-    {!folded && <nav className={css.nav} aria-label={t("주요 화면", "Main screens")}>
+      onClick={e=>{if(!e.detail)settle(edge?null:"right",true);}}><span aria-hidden/></Button>
+    <nav ref={nav} className={css.nav} aria-label={t("주요 화면", "Main screens")}
+      data-edge={edge??undefined} inert={!!edge} {...gestures} onDragStart={e=>e.preventDefault()}>
     {links.slice(0,2)}
     <Button variant="bare" type="button" className={css.trade} aria-label={t("매수 또는 매도 기록 입력","Record a buy or sell")} aria-haspopup="dialog" aria-expanded={tradeOpen} onClick={event=>onTrade(event.currentTarget)}>
       <span className={css.pebble}><Plus size={22} aria-hidden/></span><span>{t("매수/매도","Buy / sell")}</span>
     </Button>
     {links.slice(2)}
-  </nav>}</>;
+  </nav></>;
 }

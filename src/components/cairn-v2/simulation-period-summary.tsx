@@ -20,28 +20,32 @@ export function SimulationPeriodSummary({ read, fixedOnly = false }: { read: Sim
     row.classification === "listed_instrument" && (row.weightBps ?? 0) > 0 && row.admissionStatus !== "ready") ?? [];
   const marketCoverage = read.economic?.marketCoverage ?? model?.marketCoverage;
   const common = marketCoverage?.common;
+  const carried = marketCoverage?.carriedFxDays;
   const marketError = !fixedOnly && !source && marketCoverage;
   return <section className={styles.periods} aria-label={t("조회 및 계산 기간", "Record and simulation periods")}>
     <dl>
-      <div><dt>{t("실제 기록 조회 기간", "Personal record period")}</dt>
+      <div><dt>{t("실제 기록", "Personal records")}</dt>
+        <dd>{records ? <>
+          {t(`평가 ${count - records.excludedDays}일`, `${count - records.excludedDays} valuation days`)}
+          {records.excludedDays > 0 && t(` · 합계 제외 ${records.excludedDays}일`, ` · ${records.excludedDays} excluded`)}
+        </> : t("조회 불가", "Unavailable")}</dd>
         <dd>{periods.recordFrom ?? t("처음", "First")} — {periods.recordTo}</dd>
-        <dd>{records ? t(`평가 ${count - records.excludedDays}일 · 합계 제외 ${records.excludedDays}일`, `${count - records.excludedDays} valuation days · ${records.excludedDays} excluded`) : t("개인 기록 조회 실패", "Personal records unavailable")}</dd>
       </div>
-      <div><dt>{t("과거 시장 입력 기간", "Market input period")}</dt>
-        <dd>{source ? `${source.firstServiceDate} — ${source.lastServiceDate}` : requested}</dd>
+      <div><dt>{t("과거 시장", "Market history")}</dt>
         <dd>{source && read.economic ? t(`공통 수익률 ${source.returnStepCount}개 확인`, `${source.returnStepCount} common returns verified`)
-          : source ? t(`공통 수익률 ${source.returnStepCount}개 사용`, `${source.returnStepCount} common returns used`)
+          : source ? t(`공통 수익률 ${source.returnStepCount}개`, `${source.returnStepCount} common returns`)
           : t(`수익률 ${periods.marketSteps}개 요청 · 미사용`, `${periods.marketSteps} returns requested · unused`)}</dd>
+        <dd>{source ? `${source.firstServiceDate} — ${source.lastServiceDate}` : requested}</dd>
       </div>
-      <div><dt>{t("미래 생성 기간", "Future horizon")}</dt>
-        <dd>{source && pathCount ? t(`${periods.horizon}단계 · ${pathCount}개 경로`, `${periods.horizon} steps · ${pathCount} paths`)
+      <div><dt>{t("미래 경로", "Simulated paths")}</dt>
+        <dd>{source && pathCount ? t(`${periods.horizon}단계 · ${formatNumber(pathCount)}개 경로`, `${periods.horizon} steps · ${formatNumber(pathCount)} paths`)
           : t(`${periods.horizon}단계 요청 · 경로 미생성`, `${periods.horizon} steps requested · no paths generated`)}</dd>
       </div>
     </dl>
-    {periods.marketSteps===90 && !!marketCoverage?.carriedFxDays?.length && <p>
-      {t("기존 90개 모형 · 해당 일자 환율이 없어 최대 3일 전의 저장 환율을 적용한 마감일", "90-return model · closes using a stored FX rate up to 3 days old")}
-      {" "}{marketCoverage.carriedFxDays.join(", ")}
-    </p>}
+    {periods.marketSteps===90 && !!carried?.length && <details className={styles.disclosure}>
+      <summary>{t(`이전 환율 적용 · ${carried.length}일`, `Earlier FX rates · ${carried.length} days`)}<span aria-hidden="true">＋</span></summary>
+      <p>{t("당일 환율이 없어 최대 3일 전의 저장 환율을 적용했습니다.", "Same-day FX was missing. The stored rate was up to 3 days old.")} {carried.join(", ")}</p>
+    </details>}
     {marketError && <>
       {marketError.calendar==="insufficient" && <p>{t("기준일 이전의 시장 관측 수가 부족해요.","Not enough observations before this date.")}</p>}
       {marketError.calendar === "unavailable" && <p>{t("기준일이 거래 관측일이 아니거나 검증된 시장 달력(2024~2026년)의 범위를 벗어납니다.", "The date is outside the verified 2024–2026 calendar or is not an observed trading day.")}</p>}

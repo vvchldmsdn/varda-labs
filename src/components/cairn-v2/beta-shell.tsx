@@ -85,8 +85,17 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
   const frontendFeature = ({"/portfolio/ledger":"ledger","/plans":"plans","/":"home","/history":"history","/portfolio/structure":"structure","/portfolio/risk":"risk","/portfolio/accounts":"accounts","/portfolio/holdings":"holdings","/etfs":"etfs","/simulation":"simulation","/investment-lab":"lab","/portfolio/groups":"groups","/portfolio/holdings/new":"onboarding","/portfolio/targets":"targets"} as Record<string, FrontendFeature>)[originalPath];
   const freshness = useBetaReadFreshness();
   const readHref = (href: string) => { const epoch = context.mode === "domain" ? freshness?.store.pendingEpoch() : undefined; return betaReadHref(href, epoch); };
-  const [popover, setPopover] = useState<{kind: 'scope' | 'settings' | 'menu'; origin: ExpansionOrigin} | null>(null);
-  const dismissPopover = useTransientBack(!!popover, () => setPopover(null));
+  const [popover, setPopover] = useState<{kind: 'scope' | 'settings' | 'menu'; fromMenu?:boolean; origin: ExpansionOrigin} | null>(null);
+  function closePopover(leaving = false) {
+    if (popover?.fromMenu && !leaving) {
+      const kind = popover.kind;
+      setPopover({kind:"menu",origin:popover.origin});
+      requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[data-menu-item="'+kind+'"]')?.focus({preventScroll:true}));
+      return false;
+    }
+    setPopover(null);
+  }
+  const dismissPopover = useTransientBack(!!popover, closePopover);
   function selectScope(scope: string) {
     const navigate = () => {
       if (scope !== context.scope) setContext({ ...context, scope });
@@ -298,13 +307,13 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
       <div className={mobile.tools}>
         {context.mode==="domain" && <Link prefetch={false} href={"/beta/profile?"+new URLSearchParams({mode:"domain",scope:context.scope,currency:context.currency})} onClick={()=>setPopover(null)}><T ko="계정 및 설정" en="Account and settings"/></Link>}
         {!workspace && <V16WealthRefresh/>}
-        <CairnButton type="button" variant="secondary" onClick={()=>setPopover({kind:"scope",origin:popover.origin})}><span>조회 범위</span><strong>{selectedScope.label} · {context.currency}</strong></CairnButton>
-        <CairnButton type="button" variant="secondary" onClick={()=>setPopover({kind:"settings",origin:popover.origin})}>화면 설정</CairnButton>
+        <CairnButton type="button" variant="secondary" data-menu-item="scope" onClick={()=>setPopover({kind:"scope",origin:popover.origin,fromMenu:true})}><span>조회 범위</span><strong>{selectedScope.label} · {context.currency}</strong></CairnButton>
+        <CairnButton type="button" variant="secondary" data-menu-item="settings" onClick={()=>setPopover({kind:"settings",origin:popover.origin,fromMenu:true})}>화면 설정</CairnButton>
         {workspace && <nav aria-label="관련 작업">{subnav.map(sub=>sub.href ? <Link key={sub.label} prefetch={false} href={sub.beta ? readHref(sub.href) : sub.href} replace>{sub.label}</Link> : null)}</nav>}
         {context.mode !== "domain" && <CairnField>개발용 예시 상태<CairnSelect value={context.fixture} onChange={e=>setContext({...context,fixture:e.target.value as BetaContext["fixture"]})}><option value="standard">기본</option><option value="empty">빈 상태</option><option value="partial">부분 데이터</option><option value="large">큰 금액 · 긴 이름</option></CairnSelect></CairnField>}
       </div>
     </BetaDialog>}
-    {settingsOrigin && <BetaDialog v16={v28 || isMobile} homeMotion={v28} popover={!v28} label="화면 설정" origin={settingsOrigin} onClosed={()=>setPopover(null)}>
+    {settingsOrigin && <BetaDialog v16={v28 || isMobile} homeMotion={v28} popover={!v28} label="화면 설정" origin={settingsOrigin} onClosed={()=>closePopover()}>
       <div data-settings-content className={controls.settingsContent}>
         {context.mode==="domain" && <Link prefetch={false} href={"/beta/profile?"+new URLSearchParams({mode:"domain",scope:context.scope,currency:context.currency})} onClick={()=>setPopover(null)}><T ko="계정 및 설정" en="Account and settings"/></Link>}
         <CairnSectionTitle level="h2">화면 설정</CairnSectionTitle>
@@ -316,7 +325,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
         <p className={controls.settingsNote}>화면 설정은 입력값·선택·금융 데이터를 변경하지 않습니다.</p>
       </div>
     </BetaDialog>}
-    {scopeOrigin && <BetaDialog v16={v28 || isMobile} homeMotion={v28} popover={!v28} compactScope={v28} label="조회 범위" origin={scopeOrigin} onClosed={() => setScopeOrigin(null)}>
+    {scopeOrigin && <BetaDialog v16={v28 || isMobile} homeMotion={v28} popover={!v28} compactScope={v28} label="조회 범위" origin={scopeOrigin} onClosed={()=>closePopover()}>
       <div data-scope-content className={`${styles.scopeContent} ${v28 ? homeDesign.scopeMenu : ""}`}><CairnSectionTitle level="h2">조회 범위</CairnSectionTitle>{(!v28 || scopes.length > 6) && <CairnField><span className={styles.visuallyHidden}>계좌 또는 범위 찾기</span><CairnInput type="search" placeholder="계좌 또는 범위 찾기" value={search} onChange={(e) => setSearch(e.target.value)} /></CairnField>}
         {(v28 || isMobile) && !fixedAnalysisCurrency && <div data-scope-currency className={v16.currency} role="group" aria-label="표시 통화">{(["KRW","USD"] as const).map(currency=><CairnButton variant="bare" key={currency} type="button" aria-pressed={context.currency === currency} onClick={()=>setContext({...context,currency})}>{currency}</CairnButton>)}</div>}
         <div className={styles.scopeOptions} role="group" aria-label={context.mode === "domain" ? "소유 조회 범위" : "가상 조회 범위"}>{scopes.filter((s) => `${s.label} ${s.detail}`.toLowerCase().includes(search.toLowerCase())).map((s) => <CairnButton variant="selection" type="button" key={s.key} aria-pressed={s.key === context.scope} onClick={() => selectScope(s.key)}><span>{s.label}<small>{!workspace && s.key === context.scope && homeSummary?.balance ? homeSummary.balance : s.detail}</small></span><span className={workspace ? undefined : homeDesign.scopeSelection}>{!workspace && s.key === context.scope && homeSummary?.change && <small>{homeSummary.change}</small>}{s.key === context.scope && <Check size={14} aria-hidden />}</span></CairnButton>)}{scopes.filter((s) => `${s.label} ${s.detail}`.toLowerCase().includes(search.toLowerCase())).length === 0 && <p className={styles.empty}>일치하는 범위 없음</p>}</div>

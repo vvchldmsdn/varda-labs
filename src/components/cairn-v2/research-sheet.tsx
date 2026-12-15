@@ -1,11 +1,10 @@
 "use client";
 
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
-import { ChevronLeft, X } from "lucide-react";
 import { cancelCardReturn, returnSurface } from "./card-return";
 import { followDialogViewport } from "./mobile-dialog-viewport";
 import { V38_MOBILE_QUERY } from "./use-v38-mobile";
-import { Button } from "@/components/cairn-ui";
+import { DismissButton } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { useBetaPreferences } from "./beta-provider";
 import { useTransientBack } from "./use-transient-back";
@@ -153,10 +152,8 @@ export function ResearchSheet({ title, trigger, onClosed, children, completed, c
       if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) requestClose.current(true);
     }}>
     <header><div><small>{t("투자 랩", "Investment lab")}</small><h2 id={titleId}>{title}</h2></div>
-      <Button variant="bare" type="button" ref={closeButton} onClick={() => requestClose.current(true)} aria-label={t(title + " 닫기", "Close " + title)}>
-        <X size={19} strokeWidth={1.4} aria-hidden/>
-        {kind==="page" && <ChevronLeft className={styles.back} size={21} aria-hidden/>}
-      </Button>
+      <DismissButton ref={closeButton} onClick={() => requestClose.current(true)} label={t(title + " 닫기", "Close " + title)}
+        mobileBackClass={kind === "page" ? styles.back : undefined}/>
     </header>
     <div className={styles.body}>{children}</div>
   </dialog>;

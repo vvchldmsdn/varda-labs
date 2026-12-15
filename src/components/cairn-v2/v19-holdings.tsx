@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useBackStep, type BackStepRef } from "./use-transient-back";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/cairn-ui";
 import { CairnMark } from "@/components/brand-logo";
 import { useI18n } from "@/components/i18n/locale-provider";
@@ -89,8 +90,8 @@ export function MobileHomeHoldings({onOpen, onAllHoldings, ...props}: HoldingRea
   </section>;
 }
 
-export function MobileHoldingsDialog({origin, onClosed, ...props}: HoldingReadProps & {
-  origin: ExpansionOrigin; onClosed: () => void;
+export function MobileHoldingsDialog({origin, onClosed, backStepRef, ...props}: HoldingReadProps & {
+  origin: ExpansionOrigin; onClosed: () => void; backStepRef?: BackStepRef;
 }) {
   const {t} = useI18n();
   const {rows, state, count} = useHoldingRead(props);
@@ -100,6 +101,8 @@ export function MobileHoldingsDialog({origin, onClosed, ...props}: HoldingReadPr
   const heading = useRef<HTMLHeadingElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const listScroll = useRef(0);
+  const back = useCallback(() => { setRestored(selection); setSelection(null); }, [selection]);
+  useBackStep(backStepRef, selection ? back : null);
   useLayoutEffect(() => {
     const scroller = (selection ? heading.current : list.current)?.closest<HTMLElement>("[data-beta-panel-scroll]");
     if (scroller) scroller.scrollTop = selection ? 0 : listScroll.current;
@@ -107,7 +110,7 @@ export function MobileHoldingsDialog({origin, onClosed, ...props}: HoldingReadPr
   }, [selection]);
   return <BetaDialog v16 mobilePage homeMotion origin={origin} onClosed={onClosed}
     label={selection ? selected?.name ?? t("종목 상세", "Holding details") : t("전체 보유 종목", "All holdings")}
-    onBack={selection ? () => { setRestored(selection); setSelection(null); } : undefined}>
+    onBack={selection ? back : undefined}>
     {selection ? <><h2 className={css.readerOnly} ref={heading} tabIndex={-1}>{selected?.name ?? t("종목 상세", "Holding details")}</h2>
       <HoldingFacts selected={selected} view={props.view} composition={props.composition}/></> :
       <div ref={list} className={css.fullList} data-mobile-holdings-list>

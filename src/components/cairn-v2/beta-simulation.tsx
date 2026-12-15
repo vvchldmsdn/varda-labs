@@ -122,8 +122,9 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
     <section className={styles.workspace} data-simulation-state={visible.state} data-simulation-model={selected} data-result-identity={visible.resultIdentity}><ResearchDock future positionKey={JSON.stringify([
       visible.displayBinding,context.scope,context.currency,selected,visible.periods,visible.personalHistory?.revision
     ])}>
-      <ResearchDisclosure slot="main" title={t("모형 선택","Choose model")} buttonLabel={selected ? names[selected] : t("모형 선택","Choose model")} caption={caption}>
-        <ModelPicker currentSteps={applied.marketSteps} selected={selected} names={names} disabled={visible.state==="loading" || visible.state==="unauthorized"}
+      <ResearchDisclosure slot="main" title={t("모형 선택","Choose model")} buttonLabel={selected ? names[selected] : t("모형 선택","Choose model")} caption={caption}
+        completed={visible.state === "loading" ? undefined : selected}>
+        <ModelPicker currentSteps={applied.marketSteps} selected={selected} names={names} state={visible.state}
           apply={model=>{
             const required=requiredMarketSteps(model);
             preview({...context,model,...(required ? {marketSteps:String(required)} : {})});
@@ -209,12 +210,13 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
 
 type Model = NonNullable<ReturnType<typeof betaSimulationModel>>;
 
-function ModelPicker({selected, names, apply, disabled, currentSteps}: {
+function ModelPicker({selected, names, apply, state, currentSteps}: {
   currentSteps:string;
-  selected: Model | null; names:Record<Model,string>; apply:(model:Model)=>void; disabled:boolean;
+  selected: Model | null; names:Record<Model,string>; apply:(model:Model)=>void; state:SimulationRead["state"];
 }) {
   const {t} = useI18n();
   const [draft, setDraft] = useState(selected);
+  const disabled = state === "loading" || state === "unauthorized";
   const required = draft && requiredMarketSteps(draft);
   const notes = {
     bootstrap:t("같은 날의 종목 수익률을 함께 추출해요.","Samples all holdings on the same dates."),
@@ -222,15 +224,26 @@ function ModelPicker({selected, names, apply, disabled, currentSteps}: {
     adjusted:t("연구용 · 평균 로그수익률을 절반만 반영하고 최근 변동성에 맞춰요.","Experimental · shrinks the mean and scales volatility."),
     policy:t("연구용 · 한미 금리, 환율, 미국 물가·생산 · 252구간","Experimental · policy rates, FX, US inflation and output · 252 returns")
   };
-  return <div className={styles.model}>
+  return <CairnForm className={styles.model} onSubmit={event=>{
+    event.preventDefault();
+    if (!draft || disabled) return;
+    if (draft === selected) {
+      event.currentTarget.closest("dialog")?.dispatchEvent(new Event("researchdismiss"));
+      return;
+    }
+    // Keep the sheet's history entry until the new model's URL and read agree.
+    // Dismissing on click would send Back while router.replace is still pending.
+    apply(draft);
+  }}>
     <ChoiceGroup appearance="segmented" label={t("계산 모형","Simulation model")} data-simulation-model-selector>
       {(["bootstrap","economic","adjusted","policy"] as const).map(model=>
-        <CairnButton variant="bare" type="button" key={model} aria-pressed={draft===model}
+        <CairnButton variant="bare" type="button" key={model} aria-pressed={draft===model} disabled={disabled}
           onClick={()=>setDraft(model)}><b>{names[model]}</b><small>{notes[model]}</small></CairnButton>)}
     </ChoiceGroup>
     {!!required && draft!==selected && String(required)!==currentSteps &&
       <p role="status">{t("과거 시장 구간","Market observations")} {currentSteps} → {required}</p>}
-    <CairnButton type="button" variant="primary" data-close-research="" disabled={!draft || disabled}
-      onClick={()=>{if(draft && draft!==selected)apply(draft);}}>{t("적용하기","Apply")}</CairnButton>
-  </div>;
+    <CairnButton type="submit" variant="primary" disabled={!draft || disabled}>
+      {state === "loading" ? t("적용 중…","Applying…") : t("적용하기","Apply")}
+    </CairnButton>
+  </CairnForm>;
 }

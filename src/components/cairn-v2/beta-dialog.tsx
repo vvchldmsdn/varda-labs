@@ -4,7 +4,8 @@ import styles from "./beta.module.css";
 import tokens from "./ui/tokens.module.css";
 import motionStyles from "./dialog-motion.module.css";
 import drawer from "./v16-drawer.module.css";
-import { ChevronLeft, Layers2, X } from "lucide-react";
+import { DismissButton } from "@/components/cairn-ui/atoms";
+import { Layers2 } from "lucide-react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { CairnMark } from "@/components/brand-logo";
 import { dialogMotion, panelTransformAtRect } from "./dialog-motion";
@@ -262,7 +263,7 @@ export function BetaDialog({
         if (event.target !== event.currentTarget) return;
         event.stopPropagation();
         event.preventDefault();
-        close();
+        (onBack ?? close)();
       }}
       onClick={(event) => {
         if (event.target === event.currentTarget) close();
@@ -274,7 +275,7 @@ export function BetaDialog({
         if (event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing) {
           event.preventDefault();
           event.stopPropagation();
-          close();
+          (onBack ?? close)();
           return;
         }
         if (event.key !== "Tab") return;
@@ -303,29 +304,21 @@ export function BetaDialog({
       <div ref={scrimRef} className={`${motionStyles.scrim} ${v16 ? drawer.scrim : ""}`} aria-hidden="true" />
       <div
         ref={panelRef}
+        data-cairn-window={v16 && mobilePage ? "" : undefined}
         className={`${popover ? styles.glassPanel : styles.paperPanel} ${motionStyles.panel}`}
         data-beta-panel
       >
         <div data-history-sheet={onShowFlow ? "" : undefined} className={`${styles.panelClip} ${v16 ? drawer.clip : ""}`}>
           {v16 && <header className={drawer.header}>
-            {onBack ? <button type="button" aria-label="이전 화면" onClick={onBack}><ChevronLeft size={16} aria-hidden /></button>
+            {onBack ? <DismissButton back label={t("이전 화면","Back")} onClick={onBack}/>
               : drawerKind === "structure" ? <CairnMark width={24} height={24} data-structure-panel-stones />
               : <Layers2 size={17} aria-hidden />}
-            {onShowFlow ? <div className={drawer.historyTitle}><h2>{t("자산의 흐름", "Value history")}</h2><p>{t("평가액과 수익률", "Portfolio value and return")}</p></div> : <h2>{label}</h2>}
+            {onShowFlow ? <div className={drawer.historyTitle}><h2>{t("자산의 흐름", "Value history")}</h2></div> : <h2>{label}</h2>}
           </header>}
-          <button
-            className={styles.close}
-            type="button"
-            aria-label={`${label} 닫기`}
-            onClick={close}
-            data-dialog-close
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {v16 ? <X size={18} aria-hidden /> : <img src="/cairn-v2/figma/75-108-83e03.svg" width="16" height="16" alt="" />}
-            {v16 && mobilePage && !onBack && <ChevronLeft className={drawer.mobileBack} size={21} aria-hidden />}
-          </button>
+          <DismissButton className={styles.close} data-dialog-close label={t(label + " 닫기","Close " + label)}
+            mobileBackClass={v16 && mobilePage && !onBack ? drawer.mobileBack : undefined} onClick={onBack ?? close}/>
           <div data-beta-panel-scroll className={`${styles.panelScroll} ${v16 ? drawer.scroll : ""}`}>{children}</div>
-          {onShowFlow && <footer className={drawer.historyActions}><button type="button" onClick={onShowFlow}>{t("종목 흐름 보기", "View holding movements")}</button><button type="button" onClick={close}>{t("닫기", "Close")}</button></footer>}
+          {onShowFlow && <footer className={drawer.historyActions}><button type="button" onClick={onShowFlow}>{t("종목 흐름 보기", "View holding movements")}</button></footer>}
         </div>
       </div>
     </dialog>

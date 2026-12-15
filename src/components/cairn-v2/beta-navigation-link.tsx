@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingStatus } from "@/components/cairn-ui/atoms";
 import { useLinkStatus } from "next/link";
 import type { ComponentProps } from "react";
 import { createPortal } from "react-dom";
@@ -14,8 +15,8 @@ function PendingLink() {
   if (!pending) return null;
   return <>
     <span hidden data-beta-pending="" />
-    {createPortal(<div className={styles.progress} role="status">
-      <span><T ko="화면을 불러오고 있어요" en="Loading your screen" /></span>
+    {createPortal(<div className={styles.progress}>
+      <LoadingStatus><T ko="화면을 불러오고 있어요" en="Loading your screen" /></LoadingStatus>
     </div>, document.body)}
   </>;
 }

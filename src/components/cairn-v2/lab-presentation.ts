@@ -1,4 +1,28 @@
 import type {LabModel} from '@/lib/cairn-v2/lab-contract';
+import { shiftRiskDate } from '@/lib/portfolio-risk-calendar';
+
+// Never splice observed segments, or offer legacy display-only rows for a calculation.
+export function labPeriodDates(model: LabModel | null, ready: boolean) {
+  if (ready) return model?.comparison.rows.map(row => row.serviceDate) ?? [];
+  const segment = model?.observedHistory.segments.findLast(item =>
+    item.role === 'current_writer' && item.rows.length >= 2);
+  return segment?.rows.map(row => row.serviceDate) ?? [];
+}
+
+export function labPeriodPresets(dates: readonly string[]) {
+  const end = dates.at(-1);
+  if (!end || dates.length < 2) return [];
+  const periods = dates[0] > shiftRiskDate(end, -7) ? [2, 3] : [7, 30, 90];
+  const choices: { days: number; start: string; end: string }[] = [];
+  for (const days of periods) {
+    const cutoff = shiftRiskDate(end, 1 - days);
+    const start = dates.find(date => date >= cutoff);
+    if (start && start > dates[0] && start < end && start !== choices.at(-1)?.start) {
+      choices.push({ days, start, end });
+    }
+  }
+  return [...choices, { days: null, start: dates[0], end }];
+}
 type PeriodReason=NonNullable<LabModel['period']['reason']>;
 type Blocker=LabModel['comparison']['blockers'][number];
 // Display labels only: source statuses, period admission and price policy stay upstream.

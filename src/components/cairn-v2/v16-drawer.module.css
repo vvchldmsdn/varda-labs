@@ -385,3 +385,10 @@ dialog.root[data-graph-panel] [data-beta-panel] .scroll {padding:2px 30px 14px}
 .historyActions {display:flex;justify-content:flex-end;align-items:center;gap:6px;padding:6px 12px calc(7px + env(safe-area-inset-bottom));border-top:1px solid var(--drawer-line)}
 .historyActions button {min-height:44px;background:transparent;color:var(--drawer-fg);font:600 12px SUIT,sans-serif;padding:8px 15px;border:0;border-radius:18px}
 .historyActions button:first-child {border:1px solid var(--drawer-line);background:var(--v16-control)}
+
+@media(max-width:760px),(max-width:1024px) and (max-height:500px) and (pointer:coarse) {
+  dialog.root[data-mobile-surface=page] [data-cairn-window] .header :is(h2,.historyTitle h2) {font:var(--cairn-title);margin:0;letter-spacing:-.02em}
+  dialog.root[data-mobile-surface=page] .header:has([data-cairn-dismiss=back]) + [data-dialog-close] {display:none}
+  dialog.root[data-mobile-surface=page] .historyActions {padding:5px 16px max(6px,env(safe-area-inset-bottom))}
+  dialog.root[data-mobile-surface=page] .historyActions button:first-child {width:100%;font-size:14px;border:0;background:var(--mobile-control)}
+}

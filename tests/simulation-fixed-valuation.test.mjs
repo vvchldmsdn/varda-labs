@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { importUiWithPorts } from "./helpers/import-ui-with-ports.mjs";
 import { simulationFixedValuation } from "../src/lib/cairn-v2/simulation-fixed-valuation.ts";
 import { verifiedSimulationManualGold } from "../src/lib/cairn-v2/simulation-manual-gold.ts";
 import { buildSimulationOwnerInputCandidate } from "../src/lib/shared-domain/simulation-owner-input-candidate.ts";
@@ -69,6 +72,27 @@ test("other omissions stay excluded and return calculations use amounts before r
   assert.deepEqual(result.outcomes, [
     { endKrw: 800, returnPct: -20 }, { endKrw: 1000, returnPct: 0 }, { endKrw: 1200, returnPct: 20 },
   ]);
+});
+
+test("the manual-inclusive summary pairs each percentile with its KRW ending value and combined return", async () => {
+  const [{default:SimulationResultDetail}]=await importUiWithPorts(["src/components/cairn-v2/simulation-result-detail.tsx"],{
+    "@/components/i18n/locale-provider":{useI18n:()=>({t:ko=>ko})},
+    "@/components/cairn-v2/research-disclosure":{ResearchDisclosure:({children})=>children},
+  });
+  const read={...mixed,scopes:[],context:{mode:"domain",currency:"KRW",scope:"all"}};
+  const markup=renderToStaticMarkup(createElement(SimulationResultDetail,{
+    read,context:read.context,heading:false,fixed:simulationFixedValuation(read),
+  }));
+  const summary=markup.match(/<section [^>]*aria-label="수동 평가액 포함[^"]*">(.*?)<\/section>/s)?.[1];
+  assert.ok(summary?.includes("1,000원") && summary.includes("200원") && summary.includes("FOUNT 1건 제외"));
+  const rows=[...summary.matchAll(/<dt>(P\d+).*?<\/dt><dd>(.*?)<\/dd><dd>(.*?)<\/dd>/gs)];
+  assert.equal(rows.length,3);
+  for (const [index,key] of ["p10","p50","p90"].entries()) {
+    const value=200+8*read.model.execution.bands.at(-1)[key];
+    const pct=(value-1000)/10;
+    assert.deepEqual(rows[index].slice(1),[key.toUpperCase(),Math.round(value).toLocaleString("ko-KR")+"원",
+      (pct>0?"+":"")+pct.toFixed(2)+"%"]);
+  }
 });
 
 test("only positive, admitted manual KRW is added, never a second copy or an invalid observation", () => {

@@ -24,7 +24,7 @@ export function returnSurface(surface: HTMLElement) {
 }
 
 // The detached visual never owns dialog, focus, scroll or React state.
-export function returnCard(content: HTMLElement, source: HTMLElement, from: DOMRect) {
+export function returnCard(content: HTMLElement, source: HTMLElement, from: DOMRect, rotation: string) {
   cancelCardReturn();
   const parent = source.closest("[data-beta-root]");
   const end = source.getBoundingClientRect();
@@ -41,23 +41,34 @@ export function returnCard(content: HTMLElement, source: HTMLElement, from: DOMR
     visibility:"visible", pointerEvents:"none", transformOrigin:"top left", maxWidth:"none", maxHeight:"none",
     left:from.left+"px",top:from.top+"px",width:from.width+"px",height:from.height+"px"});
   parent.append(copy);
-  const motion = copy.animate([{transform:"none",opacity:1},{
+  const timing = {duration:480,easing:"cubic-bezier(.42,0,.18,1)",fill:"both" as const};
+  const ring = copy.querySelector("svg");
+  const target = source.querySelector("svg");
+  if (ring && target) ring.animate([{transform:rotation},{transform:getComputedStyle(target).transform}],timing);
+  // The moving ring crosses the home balance. Keep both labels legible.
+  copy.style.borderRadius = "50%";
+  copy.style.background = "var(--mobile-solid)";
+  copy.querySelector("span")?.animate([{opacity:1},{offset:.2,opacity:0},{opacity:0}],timing);
+  source.dataset.ringReturning = "";
+  const motion = copy.animate([{transform:"none",opacity:1},{offset:.88,opacity:1},{
     transform:"translate("+(end.left-from.left)+"px,"+(end.top-from.top)+"px) scale("+end.width/from.width+","+end.height/from.height+")",
     borderRadius:getComputedStyle(source).borderRadius,opacity:0
-  }], {duration:300,easing:"cubic-bezier(.22,.8,.25,1)"});
-  trackReturn(copy, motion);
+  }], timing);
+  trackReturn(copy, motion, () => {delete source.dataset.ringReturning;});
 }
 
-function trackReturn(copy: HTMLElement, motion: Animation) {
+function trackReturn(copy: HTMLElement, motion: Animation, restore?:()=>void) {
   const controller = new AbortController();
   function clear() {
+    if (controller.signal.aborted) return;
     controller.abort();
+    restore?.();
     copy.remove();
     if (clearReturn === clear) clearReturn = undefined;
   }
   clearReturn = clear;
   const opts = {capture:true,passive:true,signal:controller.signal};
-  for (const type of ["pointerdown","keydown","wheel","scroll","pagehide","resize","popstate","visibilitychange"])
+  for (const type of ["pointerdown","keydown","wheel","scroll","pagehide","resize","visibilitychange"])
     window.addEventListener(type,clear,opts);
   matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change",clear,opts);
   motion.finished.then(clear,clear);

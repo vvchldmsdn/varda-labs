@@ -20,7 +20,7 @@ import { HomeFlow } from "./v16-home-flow";
 import { V16InvestmentCard } from "./v16-investment-card";
 import { ContributionOrderProvider } from "./contribution-order-context";
 
-import { useCallback, useEffect, useEffectEvent, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { HomeCard as Card } from "./home-card";
 import { cardTitles, cardEnglishTitles, type CardKind } from "./card-definition";
@@ -63,7 +63,7 @@ export function BetaHome({
   const { selected, setSelected, period, metric } = useBetaPreferences();
   const [series, setSeries] = useState<HistorySeries>(() => metric === "return" ? { value:false, return:true } : initialHistorySeries);
   const toggleSeries = (name: keyof HistorySeries) => setSeries(current => toggleHistorySeries(current, name));
-  const [expanded, setExpanded] = useState<{ kind: CardKind; entry?: "settings"; investmentAmount?: string; origin: ExpansionOrigin } | null>(null);
+  const [expanded, setExpanded] = useState<{ kind: CardKind; fromStructure?:boolean; entry?: "settings"; investmentAmount?: string; origin: ExpansionOrigin } | null>(null);
   const [mobileOverlay, setMobileOverlay] = useState<MobileOverlay | null>(null);
   const [investment, setInvestment] = useState<{origin: ExpansionOrigin; entry?: "settings" | "calculate"; amount?: string} | null>(null);
   const [holdingsOrigin, setHoldingsOrigin] = useState<ExpansionOrigin | null>(null);
@@ -77,9 +77,34 @@ export function BetaHome({
     setHoldingsOrigin(null);
   }
   if (mobile === false && mobileOverlay) setMobileOverlay(null);
-  // One history entry owns the entire handoff. Only a local close returns to
-  // the underlying dialog, which keeps its selection, scroll and focus target.
+  const holdingsBack = useRef<(() => void) | null>(null);
+  const investmentBack = useRef<(() => void) | null>(null);
+  const parentCard = expanded?.kind === "heatmap" && mobile ? "history"
+    : expanded?.kind === "drift" && expanded.fromStructure ? "structure" : null;
   const dismissHome = useTransientBack(!!(mobileOverlay || investment || holdingsOrigin || expanded), () => {
+    if (investment && investmentBack.current) {
+      investmentBack.current();
+      return false;
+    }
+    if (investment && (mobileOverlay || expanded || holdingsOrigin)) {
+      setInvestment(null);
+      return false;
+    }
+    if (holdingsOrigin && holdingsBack.current) {
+      holdingsBack.current();
+      return false;
+    }
+    if (mobileOverlay && (holdingsOrigin || expanded)) {
+      const childTrigger = (holdingsOrigin ?? expanded?.origin)?.trigger;
+      setHoldingsOrigin(null);
+      setExpanded(null);
+      requestAnimationFrame(() => childTrigger?.focus({preventScroll:true}));
+      return false;
+    }
+    if (expanded && parentCard) {
+      setExpanded({...expanded, kind:parentCard});
+      return false;
+    }
     const trigger = (mobileOverlay?.origin ?? expanded?.origin ?? holdingsOrigin ?? investment?.origin)?.trigger;
     setInvestment(null);
     setMobileOverlay(null);
@@ -240,10 +265,10 @@ export function BetaHome({
         <div className={v16.desktopHoldings}><HomeHoldings key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition}/></div>
         <div className={v16.mobileOnly}><MobileHomeHoldings key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition} onOpen={open} onAllHoldings={openHoldings}/></div>
       </div>}
-      {holdingsOrigin && <MobileHoldingsDialog key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition} origin={holdingsOrigin} onClosed={() => setHoldingsOrigin(null)}/>}
+      {holdingsOrigin && <MobileHoldingsDialog backStepRef={holdingsBack} key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition} origin={holdingsOrigin} onClosed={() => setHoldingsOrigin(null)}/>}
       {expanded && <BetaDialog homeMotion v16 drawerKind={expanded.kind}
           onShowFlow={mobile && expanded.kind === "history" ? () => setExpanded({...expanded, kind:"heatmap"}) : undefined}
-          onBack={expanded.kind === "drift" ? () => setExpanded({...expanded, kind:"structure"}) : undefined}
+          onBack={parentCard ? () => setExpanded({...expanded, kind:parentCard}) : undefined}
           label={t(cardTitles[expanded.kind], cardEnglishTitles[expanded.kind])}
           origin={expanded.origin}
           onClosed={() => {
@@ -259,7 +284,7 @@ export function BetaHome({
             onToggle={toggleSeries} detail evidence={{ context, read }} /> : (
             <BetaDetail v16 initialInvestmentSettings={expanded.entry === "settings"} investmentAmount={expanded.investmentAmount}
               onTargetDrift={() =>
-                setExpanded((current) => (current ? { ...current, kind: "drift" } : null))
+                setExpanded((current) => (current ? { ...current, kind: "drift", fromStructure:true } : null))
               }
               kind={expanded.kind}
               view={view}
@@ -282,7 +307,7 @@ export function BetaHome({
               {t("추가 투자 계획","Plan an investment")}
             </CairnButton>}
         </BetaDialog>}
-      {investment && <MobileInvestmentSheet origin={investment.origin}
+      {investment && <MobileInvestmentSheet backStepRef={investmentBack} origin={investment.origin}
         onClosed={() => setInvestment(null)} view={view} context={context} initialSettings={investment.entry === "settings"}
         investmentAmount={investment.amount} calculateOnOpen={investment.entry === "calculate"}
         onCalculate={(amount, keys, minBuyPct, pnl) => {

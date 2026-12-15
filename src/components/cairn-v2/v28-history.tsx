@@ -189,15 +189,15 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
     <div className={styles.surface}>
       <div className={styles.toolbar}>
         <div className={styles.reading}>
-          <span hidden={mobileHome && !!date && !partialLabel}>{!mobileHome || !date ? date?.replaceAll("-", ".") ?? t("조회 가능한 날짜 없음", "No recorded date") : null}
+          <span hidden={mobileChart && !!date && !partialLabel}>{!mobileHome || !date ? date?.replaceAll("-", ".") ?? t("조회 가능한 날짜 없음", "No recorded date") : null}
             {partialLabel && <b className={styles.partialReading}> · {partialLabel}</b>}</span>
           <div className={styles.amounts}>
             {series.value && <strong style={mobileHome ? {"--digits":valueText.length} as CSSProperties : undefined}>{valueText}{valueText !== "—" && <small>{unit}</small>}</strong>}
             {series.return && <strong data-return-reading>{returnText}</strong>}
           </div>
         </div>
-        {mobileDetail ? <>{controls}<p className={styles.toggleHint}>{t("두 지표를 함께 선택할 수 있어요.", "Select both series to compare them.")}</p></> : <PeriodControls abbreviated={mobileHome} />}
-        {detail && hasPlot && <Field className={styles.dateInput}>{t("날짜 선택", "Select date")}<Input type="date" min={axis.dates[0]} max={axis.dates.at(-1)} value={date ?? ""} onChange={event => selectDate(event.currentTarget.value)} /></Field>}
+        {mobileDetail ? controls : <PeriodControls abbreviated={mobileHome} />}
+        {detail && hasPlot && <Field className={styles.dateInput}><span className={mobileDetail ? styles.help : undefined}>{t("날짜 선택", "Select date")}</span><Input type="date" min={axis.dates[0]} max={axis.dates.at(-1)} value={date ?? ""} onChange={event => selectDate(event.currentTarget.value)} /></Field>}
       </div>
       <span id={descriptionId} className={styles.help}>{t("평가액은 실선, 수익률은 점선입니다. 방향키로 날짜를 선택할 수 있어요.", "Solid line for value, dashed line for return. Use the arrow keys to choose a date.")}</span>
       <div ref={measurePlot} className={styles.plot} data-history-plot>

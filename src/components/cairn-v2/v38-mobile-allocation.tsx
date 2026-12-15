@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { betaHref, betaReadHref, type BetaContext } from "@/lib/cairn-v2/navigation";
-import { Button } from "@/components/cairn-ui";
+import { Button, DismissButton } from "@/components/cairn-ui";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { type HoldingSummary, HoldingReadStatus } from "./v16-holding-read";
@@ -96,15 +96,13 @@ function AllocationSheet({context,rows,count,state,balance,scopeLabel,unit,onDri
   },[origin,trigger,reduceEffects]);
   const [selectedKey, select] = useState<string|null>(null);
   const selected=rows.find(row=>row.key===selectedKey);
-  const follow=(callback: (trigger: HTMLElement)=>void)=>{motion.current?.close(true);callback(trigger);};
   const total = balance?.endsWith(" "+unit) ? balance.slice(0,-unit.length-1) : balance;
-  return <dialog id={id} ref={sheet} className={s.sheet} aria-labelledby={id+"-title"} tabIndex={-1}
+  return <dialog data-cairn-window="" id={id} ref={sheet} className={s.sheet} aria-labelledby={id+"-title"} tabIndex={-1}
     onCancel={e=>{e.preventDefault();motion.current?.close();}}
     onClick={e=>{if(e.target!==e.currentTarget)return; const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)motion.current?.close();}}>
     <div ref={detail} className={s.detail} data-beta-panel="">
       <header className={s.heading}><div><h2 id={id+"-title"}>{t("포트 구성","Allocation")}</h2><span>{count??"—"}{t("종목"," holdings")} · {scopeLabel}</span></div>
-        <Button variant="bare" type="button" className={s.close} aria-label={t("포트 구성 닫기","Close allocation")} onClick={()=>motion.current?.close()}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></Button>
+        <DismissButton back className={s.close} label={t("포트 구성 닫기","Close allocation")} onClick={()=>motion.current?.close()}/>
       </header>
       <div className={s.content} data-beta-panel-scroll="">
       <div ref={hero} className={s.hero} data-allocation-hero=""><Ring parts={parts} count={count} selected={selected}/></div>
@@ -119,8 +117,8 @@ function AllocationSheet({context,rows,count,state,balance,scopeLabel,unit,onDri
         {!rows.length && <HoldingReadStatus state={state} className={s.note}/>}
         {state==="partial" && <p className={s.note}>{t("비중은 확인된 소계 기준이에요.","Weights use the confirmed subtotal.")}</p>}
         <div className={s.more}>
-          <Button variant="bare" type="button" onClick={()=>follow(onDrift)}>{t("목표 비중 편차","Target drift")}</Button>
-          <Button variant="bare" type="button" onClick={()=>follow(onHoldings)}>{t("보유 종목 상세","Holding details")}</Button>
+          <Button variant="bare" type="button" onClick={event=>onDrift(event.currentTarget)}>{t("목표 비중 편차","Target drift")}</Button>
+          <Button variant="bare" type="button" onClick={event=>onHoldings(event.currentTarget)}>{t("보유 종목 상세","Holding details")}</Button>
           <Button variant="bare" type="button" aria-haspopup="dialog" onClick={event=>onInvest(event.currentTarget)}>{t("추가 투자 계획","Plan an investment")}</Button>
         </div>
       </div>

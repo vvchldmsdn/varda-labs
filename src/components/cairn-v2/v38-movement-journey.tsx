@@ -1,8 +1,8 @@
 "use client";
 
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { ChevronDown, ChevronLeft } from "lucide-react";
-import { Button, Select } from "@/components/cairn-ui";
+import { ChevronDown } from "lucide-react";
+import { DismissButton, Button, Select } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { RecoveryJourneyLink } from "@/components/recovery/recovery-return";
 import { betaHref, type BetaContext } from "@/lib/cairn-v2/navigation";
@@ -131,13 +131,11 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
   const empty = <p role="status">{(unavailable || domain?.movementState === "unavailable") && domain?.message ||
     t("비교할 종목 정보가 없어요.", "No comparable holdings.")}</p>;
 
-  return <dialog ref={sheet} className={css.dialog} data-v38-movement aria-label={title}
+  return <dialog data-cairn-window="" ref={sheet} className={css.dialog} data-v38-movement aria-label={title}
     onCancel={event => { event.preventDefault(); close(); }}>
     <div className={css.card} data-flight-card data-beta-panel>
       <header className={css.header}>
-        <Button variant="bare" type="button" data-dialog-close aria-label={t("홈으로 돌아가기", "Back to home")} onClick={close}>
-          <ChevronLeft size={24} aria-hidden="true"/>
-        </Button>
+        <DismissButton back label={t("홈으로 돌아가기", "Back to home")} onClick={close}/>
         <h2>{title}</h2>
         {context.mode !== "domain" && <span>{caption}</span>}
       </header>
