@@ -31,8 +31,8 @@ it('the beta home opens trade entry in the viewed account and currency, only whe
   const epoch = '55555555-5555-4555-8555-555555555555';
   const [ui] = await importUiWithPorts(['src/components/cairn-v2/beta-shell.tsx'], {
     'next/link': { default: link, useLinkStatus: () => ({ pending: false }) },
-    'next/navigation': { usePathname: () => '/beta', useRouter: () => ({}) },
-    '@/components/recovery/recovery-return': { RecoveryJourneyLink: link },
+    'next/navigation': { usePathname: () => '/beta', useSearchParams: () => new URLSearchParams(), useRouter: () => ({}) },
+    '@/components/recovery/recovery-return': { RecoveryJourneyLink: link, RecoveryBackLink: link },
     '@/components/home/portfolio-refresh-button': {
       usePortfolioQuoteRefresh: () => ({ displayState:'idle', pending:false, busy:false }),
       progressLabel: () => [], syncLabel: () => '',

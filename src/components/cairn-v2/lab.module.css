@@ -1,5 +1,5 @@
 .workspace{padding:12px 0 30px;color:var(--cairn-v2-ink);min-width:0;max-width:1200px;margin:auto}
-.heading{margin-bottom:26px}.heading h2{font-size:clamp(28px,3vw,38px);font-weight:500;letter-spacing:-.04em;margin:8px 0 12px}
+.heading{margin-bottom:18px}.heading h2{font-size:clamp(20px,1.8vw,26px);font-weight:600;letter-spacing:-.03em;margin:4px 0 8px}
 .workspace p{font-size:13px;line-height:1.8;overflow-wrap:anywhere}.heading p,.note,.eyebrow{color:var(--cairn-v2-muted)}.eyebrow{font-size:12px!important}
 .conditions{display:flex;align-items:end;gap:16px;flex-wrap:wrap;margin:24px 0 16px;font-size:13px}
 .conditions label{display:grid;gap:8px;min-width:0}.conditions input{font:inherit;color:inherit;background:transparent;border:0;border-radius:0;border-bottom:1px solid var(--cairn-v2-line);padding:10px 4px;min-height:44px;min-width:0}
@@ -19,7 +19,7 @@
 
 .context .dateRange>span{display:inline-block;white-space:nowrap}
 
-.conditions input{min-height:52px!important;font-size:16px!important}.conditions button{min-height:52px;font-size:14px}.summary>div{padding:22px;background:var(--cairn-ui-surface);border-radius:24px}.workspace [data-cairn-actions]{margin-top:32px}
+.conditions input{min-height:var(--condition-height,52px)!important;font-size:16px!important}.conditions button{min-height:var(--condition-height,52px);font-size:14px}.summary>div{padding:22px;background:var(--cairn-ui-surface);border-radius:24px}.workspace [data-cairn-actions]{margin-top:32px}
 
 .chart {border-radius:18px;padding:clamp(16px,2.6vw,36px);margin:20px 0 0}
 .chart:not(.observedChart) {--cairn-v2-ink:#f7f1e6;--cairn-v2-brand:#f0a48d;--cairn-v2-muted:#ccc6bc;--cairn-v2-line:#52606a;--cairn-v2-paper:#192630;--muted:#ccc6bc;background:#192630;color:#f7f1e6}
@@ -35,7 +35,11 @@
   .workspace .comparison>header,.workspace .comparison>.summary{display:none}
   .workspace .comparison .chart{--cairn-v2-ink:var(--mobile-ink);--cairn-v2-brand:#897ba2;--cairn-v2-muted:var(--mobile-muted);--cairn-v2-line:var(--mobile-line);--cairn-v2-paper:var(--mobile-solid);background:transparent;color:var(--mobile-ink);padding:0;margin:18px 0 10px}
   .workspace [data-cairn-actions]{display:none}
-  .workspace .heading h2{font:400 27px/1.4 Jua,SUIT,sans-serif}
+  .workspace .heading h2{font:650 1.125rem/1.4 SUIT,sans-serif;color:var(--mobile-ink);margin:0 0 4px}
+  .workspace .status[role=status]{
+    padding:0;background:none;border:none;box-shadow:none;color:var(--mobile-muted);
+    margin:2px 0 8px!important;font:500 .875rem/1.55 SUIT,sans-serif;
+  }
 }
 .chart.observedChart {
   --observed-muted:var(--mobile-muted,var(--cairn-v2-muted));

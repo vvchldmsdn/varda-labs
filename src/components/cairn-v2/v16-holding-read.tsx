@@ -101,7 +101,7 @@ export function HoldingDetailDialog({origin,onClosed,selected,view,composition}:
   const {t} = useI18n();
   const shell = origin.trigger.closest("[data-home-dashboard]") ?? origin.trigger.ownerDocument.body;
   return createPortal(
-    <BetaDialog v16 homeMotion origin={origin} onClosed={onClosed} label={selected?.name ?? t("종목 상세","Holding details")}>
+    <BetaDialog v16 mobilePage homeMotion origin={origin} onClosed={onClosed} label={selected?.name ?? t("종목 상세","Holding details")}>
       <HoldingFacts selected={selected} view={view} composition={composition}/>
     </BetaDialog>,
     shell

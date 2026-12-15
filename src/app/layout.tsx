@@ -16,6 +16,7 @@ import "./motion.css";
 import "./stage.css";
 import "./locale.css";
 import "./controls.css";
+import "./cairn-mobile-controls.css";
 
 const geist = Geist({
   display: "swap",

@@ -105,13 +105,13 @@ export function MobileHoldingsDialog({origin, onClosed, ...props}: HoldingReadPr
     if (scroller) scroller.scrollTop = selection ? 0 : listScroll.current;
     if (selection) heading.current?.focus({preventScroll:true});
   }, [selection]);
-  return <BetaDialog v16 homeMotion origin={origin} onClosed={onClosed}
+  return <BetaDialog v16 mobilePage homeMotion origin={origin} onClosed={onClosed}
     label={selection ? selected?.name ?? t("종목 상세", "Holding details") : t("전체 보유 종목", "All holdings")}
     onBack={selection ? () => { setRestored(selection); setSelection(null); } : undefined}>
     {selection ? <><h2 className={css.readerOnly} ref={heading} tabIndex={-1}>{selected?.name ?? t("종목 상세", "Holding details")}</h2>
       <HoldingFacts selected={selected} view={props.view} composition={props.composition}/></> :
       <div ref={list} className={css.fullList} data-mobile-holdings-list>
-        <h3>{t("나의 자산들", "My assets")}{count != null && count > 0 && <small>{t(count + "개 종목", count + " holdings")}</small>}</h3>
+        <h3><span>{t("나의 자산들", "My assets")}</span>{count != null && count > 0 && <small>{t(count + "개 종목", count + " holdings")}</small>}</h3>
         {rows.length ? <HoldingRows rows={rows} partial={state === "partial"} restoredFocus={restored} open={(row, button) => {
           listScroll.current = button.closest<HTMLElement>("[data-beta-panel-scroll]")?.scrollTop ?? 0;
           setSelection(row.key);

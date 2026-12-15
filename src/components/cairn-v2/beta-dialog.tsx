@@ -10,6 +10,9 @@ import { CairnMark } from "@/components/brand-logo";
 import { dialogMotion, panelTransformAtRect } from "./dialog-motion";
 import { useBetaPreferences } from "./beta-provider";
 import type { CardKind } from "./card-definition";
+import { cancelCardReturn, returnSurface } from "./card-return";
+import { followDialogViewport } from "./mobile-dialog-viewport";
+import { V38_MOBILE_QUERY } from "./use-v38-mobile";
 
 export type ExpansionOrigin = { rect: DOMRect; trigger: HTMLElement };
 let lockCount = 0;
@@ -41,6 +44,7 @@ export function BetaDialog({
   compactScope = false,
   v16 = false,
   drawerKind,
+  mobilePage = !!drawerKind,
   onBack,
   onShowFlow,
 }: {
@@ -53,6 +57,7 @@ export function BetaDialog({
   compactScope?: boolean;
   v16?: boolean;
   drawerKind?: CardKind;
+  mobilePage?: boolean;
   onBack?: () => void;
   onShowFlow?: () => void;
 }) {
@@ -95,6 +100,11 @@ export function BetaDialog({
       closeRef.current();
     };
     finishCloseRef.current = finish;
+    if (matchMedia(V38_MOBILE_QUERY).matches) {
+      cancelAnimations();
+      if (!reduceEffects) returnSurface(panel);
+      return finish();
+    }
     const current = {
       transform: getComputedStyle(panel).transform,
       opacity: getComputedStyle(panel).opacity,
@@ -134,6 +144,8 @@ export function BetaDialog({
     const sourceCardId = origin.trigger.closest<HTMLElement>("[data-beta-card][id]")?.id;
     const sourceControl = origin.trigger.matches('button[type="submit"]') ? 'button[type="submit"]:enabled' : origin.trigger.matches("[data-expand]") ? "[data-expand]" : null;
     const unlock = lockBackground();
+    cancelCardReturn();
+    const stopFollowing = followDialogViewport(dialog);
     dialog.style.visibility = "hidden";
     dialog.showModal();
     const measure = () => {
@@ -168,13 +180,14 @@ export function BetaDialog({
     if (content) observer?.observe(content);
     const target = panel.getBoundingClientRect();
     if (!reduceEffects && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const timing = graph ? dialogMotion.graphOpen : v16 ? dialogMotion.drawerOpen
+      const mobile = matchMedia(V38_MOBILE_QUERY).matches;
+      const timing = mobile ? {duration:200, easing:"cubic-bezier(.22,.8,.25,1)"} : graph ? dialogMotion.graphOpen : v16 ? dialogMotion.drawerOpen
         : homeMotion && CSS.supports("animation-timing-function", dialogMotion.homeOpen.easing) ? dialogMotion.homeOpen
         : popover ? dialogMotion.popoverOpen : dialogMotion.open;
       panel.style.willChange = v16 && !graph ? "transform" : "transform, opacity";
       const panelAnimation = panel.animate(
         [
-          { transform: graph ? "translateY(22px) scale(.975)" : v16 ? "translateX(calc(100% + 16px))" : homeMotion ? `translateY(${popover ? -6 : 18}px) scale(${popover ? .98 : .97})` : panelTransformAtRect(target, origin.rect), opacity: graph ? .72 : v16 ? 1 : homeMotion ? 0 : 0.3 },
+          mobile ? {transform:"translateY(22px)", opacity:.35} : { transform: graph ? "translateY(22px) scale(.975)" : v16 ? "translateX(calc(100% + 16px))" : homeMotion ? `translateY(${popover ? -6 : 18}px) scale(${popover ? .98 : .97})` : panelTransformAtRect(target, origin.rect), opacity: graph ? .72 : v16 ? 1 : homeMotion ? 0 : 0.3 },
           { transform: "none", opacity: 1 },
         ],
         timing,
@@ -200,6 +213,7 @@ export function BetaDialog({
       cancelAnimations();
       window.removeEventListener("resize", resize);
       observer?.disconnect();
+      stopFollowing();
       dialog.close();
       unlock();
       const restoreFocus = () => {
@@ -239,6 +253,7 @@ export function BetaDialog({
       data-compact-scope={compactScope || undefined}
       data-home-motion={v16 ? "drawer" : homeMotion ? popover ? "popover" : "modal" : undefined}
       data-drawer-kind={v16 ? drawerKind : undefined}
+      data-mobile-surface={mobilePage ? "page" : "sheet"}
       data-graph-panel={graph || undefined}
       data-reduced={reduceEffects}
       aria-label={label}
@@ -306,7 +321,8 @@ export function BetaDialog({
             data-dialog-close
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            {v16 ? <X size={17} aria-hidden /> : <img src="/cairn-v2/figma/75-108-83e03.svg" width="16" height="16" alt="" />}
+            {v16 ? <X size={18} aria-hidden /> : <img src="/cairn-v2/figma/75-108-83e03.svg" width="16" height="16" alt="" />}
+            {v16 && mobilePage && !onBack && <ChevronLeft className={drawer.mobileBack} size={21} aria-hidden />}
           </button>
           <div data-beta-panel-scroll className={`${styles.panelScroll} ${v16 ? drawer.scroll : ""}`}>{children}</div>
           {onShowFlow && <footer className={drawer.historyActions}><button type="button" onClick={onShowFlow}>{t("종목 흐름 보기", "View holding movements")}</button><button type="button" onClick={close}>{t("닫기", "Close")}</button></footer>}

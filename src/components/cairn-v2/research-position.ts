@@ -13,9 +13,13 @@ export type PathPosition = {
 };
 type List = "records" | "assets";
 type PastPosition = { key:string; date:string };
+type AssetFilters = {key:string; tab:"holdings"|"targets"; searching:boolean; query:string; sort:string; expanded:string|null};
 export class ResearchPosition {
   future?: PathPosition;
   past?: PastPosition;
+  private assets?: AssetFilters;
+  saveAssets(filters: AssetFilters) { this.assets=filters; }
+  assetFilters(key:string) { return this.assets?.key===key ? this.assets : undefined; }
   private scroll: Partial<Record<List,{key:string; y:number}>> = {};
   private destination?: List;
   savePast(value: PastPosition) { this.past = value; }
@@ -26,9 +30,10 @@ export class ResearchPosition {
   }
   restore(list:string,key:string) {
     if (this.destination!==list || (list!=="records" && list!=="assets")) return;
-    this.destination=undefined;
     const saved=this.scroll[list];
-    if (saved?.key===key) return saved.y;
+    if (saved?.key!==key) return;
+    this.destination=undefined;
+    return saved.y;
   }
 }
 export const PositionContext = createContext<{memory?:ResearchPosition; key:string} | null>(null);

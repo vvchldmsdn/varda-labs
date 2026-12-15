@@ -6,6 +6,7 @@ import { T } from "@/components/i18n/localized-text";
 import mobile from "./mobile-workspace.module.css";
 import frame from "./v16-shell.module.css";
 import styles from "./beta-loading-screen.module.css";
+import tabs from "./mobile-view-tabs.module.css";
 
 const rowKeys = ["first", "second", "third"] as const;
 
@@ -27,10 +28,10 @@ export function BetaLoadingScreen({ checkingAccess = false }: { checkingAccess?:
   >
     <div className={styles.progress} aria-hidden="true" />
     <div className={styles.content}>
-      <div className={styles.brand}><BrandLogo /></div>
+      <div className={styles.brand} data-research={research && !checkingAccess ? "" : undefined}><BrandLogo /></div>
       {research && !checkingAccess && <div className={styles.research} aria-hidden="true">
         <strong><T ko="투자 랩" en="Investment lab" /></strong>
-        <div>
+        <div className={tabs.strip}>
           <span data-active={research === "allocation"}><T ko="포트 분석" en="Portfolio" /></span>
           <span data-active={research === "past"}><T ko="과거 비교" en="Past comparison" /></span>
           <span data-active={research === "future"}><T ko="미래 경로" en="Future paths" /></span>

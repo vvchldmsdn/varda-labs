@@ -153,7 +153,8 @@ export function ResearchDisclosure({ tools, title, caption, buttonLabel = title,
         <h2>{title}</h2>
         <div className={styles.sheetContent}>{tools}{children}</div>
       </section>, destination)}
-    {origin && <ResearchSheet completed={completed} title={sheetTitle} trigger={origin} onClosed={() => setOrigin(null)} cancel={cancel}>
+    {origin && <ResearchSheet completed={completed} title={sheetTitle} trigger={origin} onClosed={() => setOrigin(null)} cancel={cancel}
+      surface={slot==="main" && future ? "choice" : slot==="settings" || slot==="main" ? "conditions" : "page"}>
       <div className={styles.sheetContent}>{tools}{children}</div>
     </ResearchSheet>}
   </>;

@@ -1,0 +1,104 @@
+/* Shared by the beta workspace and its standalone registration routes. */
+@media (max-width:760px), (max-width:1024px) and (max-height:500px) and (pointer:coarse) {
+  :is([data-mobile-v38], [data-cairn-mobile-form], .varda-holding-onboarding, [data-trade-scroll]) {
+    --field-ink:var(--mobile-ink,var(--ink));
+    --field-muted:var(--mobile-muted,var(--muted));
+    --field-solid:var(--mobile-solid,var(--paper));
+    --field-fill:color-mix(in srgb,var(--field-solid) 54%,transparent);
+    --field-border:color-mix(in srgb,var(--field-muted) 40%,transparent);
+    --field-focus:var(--mobile-down,var(--action,#356888));
+    --field-error:var(--alarm,var(--cairn-ui-danger,#a33535));
+    --field-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m5 8 5 5 5-5' fill='none' stroke='%2358677a' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+  :is([data-mobile-v38], [data-cairn-mobile-form])[data-home-theme=dark],
+  [data-mobile-v38][data-home-theme=dark] :is(.varda-holding-onboarding, [data-trade-scroll]) {
+    --field-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m5 8 5 5 5-5' fill='none' stroke='%23c1cddd' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    --field-error:#ffaba3;
+  }
+
+  /* Composite search, amount and sort controls own their outline and icon. */
+  :is([data-mobile-v38], [data-cairn-mobile-form], .varda-holding-onboarding, [data-trade-scroll])
+  :is([data-cairn-control], input[id=onboarding-account-name]):not(:is(
+    [type=hidden], [type=file], [type=radio], [type=checkbox], [type=range],
+    [data-presentation=amount], svg + input, select:has(+ svg), [multiple]
+  )) {
+    box-sizing:border-box;
+    min-width:0;
+    max-width:100%;
+    min-height:48px;
+    height:auto;
+    padding:11px 12px;
+    color:var(--field-ink);
+    background-color:var(--field-fill);
+    border:1px solid var(--field-border);
+    border-radius:12px;
+    font-size:16px;
+    line-height:1.5;
+    letter-spacing:-.015em;
+    caret-color:var(--field-focus);
+    font-variant-numeric:tabular-nums;
+    box-shadow:none;
+  }
+  :is([data-mobile-v38], [data-cairn-mobile-form], .varda-holding-onboarding, [data-trade-scroll])
+  select[data-cairn-control]:not([multiple]):not(:has(+ svg)) {
+    appearance:none;
+    padding-inline-end:40px;
+    background-image:var(--field-chevron);
+    background-position:right 12px center;
+    background-size:20px;
+    background-repeat:no-repeat;
+    text-overflow:ellipsis;
+  }
+  :is([data-mobile-v38], [data-cairn-mobile-form], .varda-holding-onboarding, [data-trade-scroll])
+  select[data-cairn-control] option { background:var(--field-solid); color:var(--field-ink); }
+  :is([data-mobile-v38], [data-cairn-mobile-form], .varda-holding-onboarding, [data-trade-scroll])
+  textarea[data-cairn-control]:not([hidden]) { min-height:96px; resize:vertical; }
+  :is([data-mobile-v38], [data-cairn-mobile-form], .varda-holding-onboarding, [data-trade-scroll])
+  input:is([type=date], [type=time], [type=datetime-local])::-webkit-calendar-picker-indicator {
+    min-width:20px;
+    min-height:20px;
+    margin:0;
+    padding:0;
+    cursor:pointer;
+  }
+  :is([data-mobile-v38], [data-cairn-mobile-form], .varda-holding-onboarding, [data-trade-scroll])
+  input::-webkit-date-and-time-value { text-align:start; }
+  :is([data-mobile-v38], [data-cairn-mobile-form], .varda-holding-onboarding, [data-trade-scroll])
+  label[data-cairn-field]:has(> input[type=checkbox]) {
+    min-height:48px;
+    gap:12px;
+    align-items:center;
+    line-height:1.6;
+    cursor:pointer;
+  }
+  :is([data-mobile-v38], [data-cairn-mobile-form], .varda-holding-onboarding, [data-trade-scroll])
+  input[data-cairn-control][type=checkbox] {
+    flex:0 0 22px;
+    width:22px;
+    height:22px;
+    min-height:22px;
+    margin:0;
+    padding:0;
+    accent-color:var(--field-focus);
+    cursor:pointer;
+  }
+  :is([data-mobile-v38], [data-cairn-mobile-form], .varda-holding-onboarding, [data-trade-scroll])
+  :is([data-cairn-control], input[id=onboarding-account-name])::placeholder { color:var(--field-muted); opacity:.8; }
+  :is([data-mobile-v38], [data-cairn-mobile-form], .varda-holding-onboarding, [data-trade-scroll])
+  :is([data-cairn-control], input[id=onboarding-account-name]):focus-visible {
+    outline:2px solid var(--field-focus);
+    outline-offset:2px;
+    border-color:var(--field-focus);
+  }
+  :is([data-mobile-v38], [data-cairn-mobile-form], .varda-holding-onboarding, [data-trade-scroll])
+  :is([data-cairn-control], input[id=onboarding-account-name])[aria-invalid=true] {
+    border-color:var(--field-error);
+    outline-color:var(--field-error);
+  }
+  :is([data-mobile-v38], [data-cairn-mobile-form], .varda-holding-onboarding, [data-trade-scroll])
+  :is([data-cairn-control], input[id=onboarding-account-name]):disabled { opacity:.5; cursor:not-allowed; }
+}
+@media (forced-colors:active) {
+  :is([data-mobile-v38], [data-cairn-mobile-form], .varda-holding-onboarding, [data-trade-scroll])
+  select[data-cairn-control]:not([multiple]):not(:has(+ svg)) { appearance:auto; background-image:none; }
+}

@@ -10,7 +10,7 @@ import s from "./v16-home.module.css";
 
 export function HomeFlow({ view, query = "", preview = false, maxDates = 14, journey = false }: { view: BetaView; query?: string; preview?: boolean; maxDates?: number; journey?: boolean }) {
   const { t } = useI18n();
-  const [point, setPoint] = useState<string | null>(null);
+  const [point, setPoint] = useState<{key:string; index:number} | null>(null);
   const needle = query.trim().toLocaleLowerCase("ko");
   const matches = (row: { name: string; ticker?: string | null; account: string }) =>
     [row.name, row.ticker, row.account].some((text) => text?.toLocaleLowerCase("ko").includes(needle));
@@ -38,6 +38,16 @@ export function HomeFlow({ view, query = "", preview = false, maxDates = 14, jou
   if (!rows.length) return <p className={s.empty}>{needle ? t("검색 결과가 없어요.", "No matching holdings.") : t("가상 종목 흐름이 없어요.", "No sample observations.")}</p>;
   const count = Math.min(maxDates, Math.max(...rows.map((row) => row.heatmap.length)));
   if (!count) return <p className={s.empty}>{t("가상 종목 흐름이 없어요.", "No sample observations.")}</p>;
+  // Identify a sample by its original observation, not its position in the visible window.
+  const firstIndex = (row: typeof rows[number]) => Math.max(0, row.heatmap.length - count);
+  const selectedRow = rows.find(row => row.key === point?.key);
+  const selectedIndex = selectedRow && point ? Math.max(firstIndex(selectedRow), point.index) : -1;
+  function sampleLabel(row: typeof rows[number], index: number) {
+    const value = row.heatmap[index];
+    const number = index - firstIndex(row) + 1;
+    return instrumentLabel(row) + " · " + t(number + "번째 가상 관측", "Sample observation " + number) +
+      " · " + (value == null ? t("비교 불가", "Unavailable") : value + "%");
+  }
   return (
     <div className={s.sampleFlow} data-v38-heat={journey || undefined}>
       <div className={s.sampleScroll} role="region" aria-label={t("가상 종목 흐름", "Sample holding performance")}>
@@ -56,22 +66,18 @@ export function HomeFlow({ view, query = "", preview = false, maxDates = 14, jou
             <div className={s.sampleRow} key={row.key}>
               <span>{instrumentLabel(row)}</span>
               {row.heatmap.slice(-count).map((value, i) => {
-                const text =
-                  instrumentLabel(row) +
-                  " · " +
-                  t((i + 1) + "번째 가상 관측", "Sample observation " + (i + 1)) +
-                  " · " +
-                  (value == null ? t("비교 불가", "Unavailable") : value + "%");
+                const index = firstIndex(row) + i;
+                const text = sampleLabel(row, index);
                 return (
                   <Button
                     variant="bare"
                     type="button"
-                    key={i}
+                    key={index}
                     data-heatmap-cell
                     title={text}
                     aria-label={text}
-                    aria-pressed={point === text}
-                    onClick={() => setPoint(text)}
+                    aria-pressed={selectedRow === row && selectedIndex === index}
+                    onClick={() => setPoint({key:row.key, index})}
                     style={{
                       background:
                         value == null
@@ -89,7 +95,8 @@ export function HomeFlow({ view, query = "", preview = false, maxDates = 14, jou
           ))}
         </div>
       </div>
-      <small aria-live="polite">{point ?? t("가상 관측 · KRW", "Sample observations · KRW")}</small>
+      <small aria-live="polite">{selectedRow && selectedIndex < selectedRow.heatmap.length
+        ? sampleLabel(selectedRow, selectedIndex) : t("가상 관측 · KRW", "Sample observations · KRW")}</small>
     </div>
   );
 }

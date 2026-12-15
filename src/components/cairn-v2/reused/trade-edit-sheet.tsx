@@ -1,7 +1,9 @@
 "use client";
 import { useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import { acquireBodyScrollLock } from "@/lib/body-scroll-lock";
+import { returnSurface } from "../card-return";
 import { useTransientBack } from "../use-transient-back";
+import { V38_MOBILE_QUERY } from "../use-v38-mobile";
 import styles from "./native-ledger-view.module.css";
 
 export type TradeEditSheetHandle = { cancel: () => void; acceptsSubmission: () => boolean };
@@ -39,9 +41,9 @@ function originFrame(dialog: HTMLDialogElement, trigger: HTMLElement | null, ope
   return `translate(${x}px,${y}px) scale(${scale})`;
 }
 
-export function TradeEditSheet({ active, title, children, onCancel, locked, origin, returnScrollY, transient, ref }: {
+export function TradeEditSheet({ active, title, children, onCancel, locked, origin, returnScrollY, transient, choice, ref }: {
   active: boolean; title: string; children: ReactNode; onCancel: () => void; locked: boolean; origin: HTMLElement | null; ref?: Ref<TradeEditSheetHandle>;
-  returnScrollY?: number; transient?: boolean;
+  returnScrollY?: number; transient?: boolean; choice?: boolean;
 }) {
   const panel = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
@@ -54,6 +56,16 @@ export function TradeEditSheet({ active, title, children, onCancel, locked, orig
     dialog.inert = true;
     motion.current?.cancel();
     motion.current = null;
+    if (window.matchMedia(V38_MOBILE_QUERY).matches) {
+      try {
+        if (canAnimate(dialog)) returnSurface(dialog);
+      } finally {
+        // Only the detached visual may remain while React restores the source.
+        dialog.close();
+        onCancel();
+      }
+      return;
+    }
     if (!canAnimate(dialog)) { onCancel(); return; }
     const animation = dialog.animate([
       {transform:"none",opacity:1},
@@ -132,7 +144,12 @@ export function TradeEditSheet({ active, title, children, onCancel, locked, orig
     dialog.showModal();
     dialog.querySelector<HTMLElement>("[data-edit-title]")?.focus({preventScroll:true});
     dialog.querySelector<HTMLElement>("[data-trade-scroll]")?.scrollTo({ top: 0, behavior: "instant" });
-    if (canAnimate(dialog)) motion.current = dialog.animate([
+    if (canAnimate(dialog) && window.matchMedia(V38_MOBILE_QUERY).matches) {
+      motion.current = dialog.animate([
+        {transform:"translateY(14px)",opacity:.65},
+        {transform:"none",opacity:1}
+      ],{duration:180,easing:"ease-out"});
+    } else if (canAnimate(dialog)) motion.current = dialog.animate([
       {transform:originFrame(dialog,source,true), opacity:.25},
       {transform:"translateY(-5px) scale(1.012)",opacity:1,offset:.76},
       {transform:"none",opacity:1}
@@ -154,7 +171,7 @@ export function TradeEditSheet({ active, title, children, onCancel, locked, orig
     };
   }, [active,origin,returnScrollY]);
   if (!active) return <>{children}</>;
-  return <dialog aria-label={title} className={styles.editSheet} ref={panel} onCancel={event => { event.preventDefault(); event.stopPropagation(); cancel(); }} onClick={event => {
+  return <dialog aria-label={title} data-trade-choice={choice || undefined} className={styles.editSheet} ref={panel} onCancel={event => { event.preventDefault(); event.stopPropagation(); cancel(); }} onClick={event => {
     if (event.target !== event.currentTarget) return;
     const box = event.currentTarget.getBoundingClientRect();
     if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) cancel();

@@ -104,12 +104,13 @@ function AllocationSheet({context,rows,count,state,balance,scopeLabel,unit,onDri
     <div ref={detail} className={s.detail} data-beta-panel="">
       <header className={s.heading}><div><h2 id={id+"-title"}>{t("포트 구성","Allocation")}</h2><span>{count??"—"}{t("종목"," holdings")} · {scopeLabel}</span></div>
         <Button variant="bare" type="button" className={s.close} aria-label={t("포트 구성 닫기","Close allocation")} onClick={()=>motion.current?.close()}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></Button>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></Button>
       </header>
+      <div className={s.content} data-beta-panel-scroll="">
       <div ref={hero} className={s.hero} data-allocation-hero=""><Ring parts={parts} count={count} selected={selected}/></div>
       <div className={s.total}><span>{state==="partial"?t("확인된 평가 소계","Confirmed subtotal"):t("전체 평가액","Total value")}</span><strong>{total??"—"}{total && <small>{unit}</small>}</strong></div>
       <div className={s.columns}><span>{t("종목 · 평가액","Holding · Value")}</span><span className={s.pair}><span>{t("현재","Current")}</span><span>{t("목표","Target")}</span></span></div>
-      <div className={s.list} data-beta-panel-scroll="">
+      <div className={s.list}>
         {rows.map((row,index)=><Button key={row.key} variant="bare" type="button" className={s.row} aria-pressed={row.key===selectedKey} onClick={()=>select(row.key===selectedKey?null:row.key)}>
           <i aria-hidden="true" style={{background:mobileAllocationColor(index)}}/>
           <span><b>{row.name}</b><small>{row.amount}</small>{row.account && <small className={s.account}>{row.account}</small>}</span>
@@ -124,6 +125,7 @@ function AllocationSheet({context,rows,count,state,balance,scopeLabel,unit,onDri
         </div>
       </div>
       <Link prefetch={false} className={s.assetsLink} href={betaReadHref(betaHref("/beta/portfolio/structure",context),epoch)} onNavigate={()=>motion.current?.close(true)}>{t("자산 자세히 보기","View assets")}</Link>
+      </div>
     </div>
     <div ref={flight} className={s.flight} aria-hidden="true" hidden><Ring parts={parts} count={count}/></div>
   </dialog>;

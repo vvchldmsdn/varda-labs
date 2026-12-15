@@ -22,7 +22,7 @@
 .editor :is(input:not([type=checkbox]),select) { font-size:16px; min-width:0; max-width:100%; width:100%; min-height:48px; }
 .pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .confirm { display:flex!important; align-items:flex-start; gap:12px!important; line-height:1.65!important; font-size:14px!important; padding:14px; border-radius:12px; background:var(--cairn-ui-surface,var(--paper)); }
-.confirm input { flex-shrink:0; margin-top:3px; width:20px!important; height:20px!important; min-height:20px!important; padding:0!important; }
+.confirm input[data-cairn-control] { flex-shrink:0; margin-top:3px; width:20px; height:20px; min-height:20px; padding:0; }
 .total { display:grid; gap:6px; font-variant-numeric:tabular-nums; }
 .total>span { font-size:13px; color:var(--muted); }
 .total strong { font-size:24px; font-weight:500; overflow-wrap:anywhere; line-height:1.25; }
@@ -30,13 +30,22 @@
 .help summary { min-height:44px; cursor:pointer; }
 .footer { gap:16px; margin-top:16px; padding:20px 0; border-top:1px solid var(--line); }
 .content :global([data-cairn-status]) { margin:14px 0; line-height:1.65; }
-@media(max-width:760px){
+@media(max-width:760px),(max-width:1024px) and (max-height:500px) and (pointer:coarse){
   .page { padding-left:0; }
-  .content { padding:24px 18px calc(80px + env(safe-area-inset-bottom)); }
-  .heading { gap:8px; margin-bottom:16px; }
-  .footer button { width:100%; min-height:52px; }
+  .page :global(.varda-mobile-bottom),.page :global(.varda-sidebar) { display:none; }
+  .page :global(.varda-topbar) { min-height:56px; padding-inline:18px; }
+  .page :global(.varda-mobile-menu-button) { display:inline-flex; align-items:center; justify-content:center; min-height:44px; min-width:44px; }
+  .content { padding:0 max(18px,env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left)); overflow-wrap:anywhere; }
+  .heading { gap:8px; min-height:56px; margin-bottom:4px; }
+  .heading h1[data-cairn-page-title] { margin:0; font-size:17px; font-weight:600; line-height:1.4; letter-spacing:-.025em; }
+  .upload { padding:14px 0 16px; }
+  .upload>p,.counter { margin-bottom:10px; }
+  .editor { gap:14px; }
+  .footer { margin-top:12px; gap:10px; padding:14px 0 0; }
+  .footer button { width:100%; min-height:50px; border-radius:14px; }
   .row { gap:4px; }
   .row button:not(.choose) { padding-inline:10px; min-width:44px; }
+  .pair:has(input[type=date]) { grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr)); }
 }
 @media(max-width:359px){
   .pair { grid-template-columns:minmax(0,1fr); }

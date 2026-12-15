@@ -27,7 +27,14 @@ export function BetaHoldingOnboarding({read,collectionEnabled=false}:{read:Holdi
  const readable=!blocked&&(read.state==='ready'||read.state==='empty'),enabled=available&&readable;
  const generation=onboardingGeneration(context,store?.pendingEpoch()??read.readEpoch,read.readReceipt),current=useRef(generation);
  useLayoutEffect(()=>{current.current=generation;return ()=>{current.current='unmounted'}},[generation]);
- useLayoutEffect(()=>{if(previousReceipt.current!==read.readReceipt){previousReceipt.current=read.readReceipt;if(readable&&document.activeElement===document.body)heading.current?.focus({preventScroll:true});}},[read.readReceipt,readable]);
+ useLayoutEffect(()=>{
+   if(previousReceipt.current===read.readReceipt)return;
+   previousReceipt.current=read.readReceipt;
+   if(!readable||document.activeElement!==document.body)return;
+   const back=heading.current;
+   const title=back?.closest('[data-mobile-v38]')?.querySelector<HTMLElement>('[data-workspace-bar] h1[tabindex]');
+   (title?.getClientRects().length ? title : back)?.focus({preventScroll:true});
+ },[read.readReceipt,readable]);
  const accountIds=useMemo(()=>read.options?.accounts.map(account=>account.id)??[],[read.options]);
  const initialAccountId=context.scope.startsWith('account:')&&accountIds.includes(context.scope.slice(8))?context.scope.slice(8):'';
  const [complete,setComplete]=useState<{scope:string;epoch:string;query:string}|null>(null);
@@ -43,7 +50,7 @@ export function BetaHoldingOnboarding({read,collectionEnabled=false}:{read:Holdi
  const shell=blankDomainView(state,message);shell.domain!.scopes=blocked?[]:read.scopes;
  if(complete && complete.query===query){
    const params = new URLSearchParams({mode:"domain",scope:complete.scope,currency:context.currency,_betaRead:complete.epoch});
-   return <BetaShell context={context} setContext={navigate} readView={shell} workspace="holdings" originalPath="/portfolio/holdings/new">
+   return <BetaShell entryComplete context={context} setContext={navigate} readView={shell} workspace="holdings" originalPath="/portfolio/holdings/new">
      <section className={styles.workspace} aria-live="polite">
        <h1 tabIndex={-1} ref={el=>{el?.focus();}}>보유 종목을 등록했어요</h1>
        <p>수량을 확인하고 목표를 정할 수 있어요. 평가액은 가격과 환율이 확인되면, 수익률은 원가가 확인되면 표시돼요.</p>

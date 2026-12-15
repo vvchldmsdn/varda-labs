@@ -119,7 +119,18 @@ export async function runContextLabDraftCases({ page, check, account, url, outpu
       await capture(page, output, `context-lab-dates-${beta ? 'beta' : 'original'}`);
       await closePeriod();
       if (beta) {
+        const views = page.getByRole('navigation', { name: '투자 랩 화면', exact: true });
+        const past = views.getByRole('link', { name: '과거 비교', exact: true });
+        await expect(past).toHaveAttribute('aria-current', 'page');
+        const sizes = await views.getByRole('link').evaluateAll(links => links.map(link => [link.offsetWidth, link.offsetHeight]));
+        assert.equal(sizes.length, 3);
+        assert.ok(sizes.every(([width,height]) => width >= 44 && height >= 44 && height <= 48));
+        await page.getByRole('navigation', { name: '주요 화면' }).getByRole('link', { name: '투자 랩', exact: true }).click();
+        await expect(views.getByRole('link', { name: '포트 분석' })).toHaveAttribute('aria-current', 'page');
+        await past.click();
         await opener.click();
+        await expect(start).toHaveValue('2026-08-17');
+        await expect(end).toHaveValue('2026-09-02');
         await region.getByRole('button', { name: '기간 수정 취소', exact: true }).click();
         await expect(region).toBeHidden();
         await expect(page.locator('#lab-comparison')).not.toHaveAttribute('data-lab-state', 'dirty');

@@ -157,6 +157,13 @@
 .textTabs {display:flex;gap:24px;align-items:center;font-size:12px;color:var(--cairn-v2-muted);}
 .textTabs button {min-height:34px;border-bottom:1px solid transparent;white-space:nowrap;}
 .textTabs button[aria-pressed=true] {color:var(--cairn-v2-ink);border-bottom-color:var(--cairn-v2-ink);font-weight:500;}
+@media(max-width:760px),(max-width:1024px) and (max-height:500px) and (pointer:coarse){
+  .scope[data-mobile-v38] .workspacePaper:has(> [data-detail-kind=history]){margin-top:0}
+  .scope[data-mobile-v38] .structureHeading{align-items:center;flex-wrap:wrap;margin-bottom:8px}
+  .scope[data-mobile-v38] .textTabs{gap:12px;font:500 .875rem/1.4 SUIT,sans-serif;color:var(--mobile-muted)}
+  .scope[data-mobile-v38] .textTabs button{min-height:44px;min-width:44px;border-bottom-width:2px}
+  .scope[data-mobile-v38] .textTabs button[aria-pressed=true]{font-weight:650;color:var(--mobile-ink);border-color:currentColor}
+}
 .historySummary>.textTabs {margin-top:34px;}
 .historySummary>.textTabs+.textTabs {margin-top:24px;gap:20px;}
 .periodChange {margin-top:56px;}

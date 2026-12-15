@@ -7,13 +7,14 @@ import { betaHref, betaReadHref, type BetaContext } from "@/lib/cairn-v2/navigat
 import { useBetaPreferences, useBetaReadFreshness } from "./beta-provider";
 import { useResearchNavigation } from "./use-research-navigation";
 import styles from "./mobile-research.module.css";
+import tabs from "./mobile-view-tabs.module.css";
 
 type Screen = "allocation" | "past" | "future";
 const order: Screen[] = ["allocation", "past", "future"];
 let pendingTab: { from: Screen; to: string; focus: boolean } | null = null;
 
-export function MobileResearchTabs({ context, screen, standalone = false }: {
-  context: BetaContext; screen: Screen; standalone?: boolean;
+export function MobileResearchTabs({ context, screen }: {
+  context: BetaContext; screen: Screen;
 }) {
   const { t } = useI18n();
   const { reduceEffects } = useBetaPreferences();
@@ -40,9 +41,8 @@ export function MobileResearchTabs({ context, screen, standalone = false }: {
     { id: "past", label: t("과거 비교", "Past comparison"), href: past },
     { id: "future", label: t("미래 경로", "Future paths"), href: future },
   ];
-  return <header className={styles.heading} data-standalone={standalone || undefined}>
-    <div className={styles.headingRow}><h1>{t("투자 랩", "Investment lab")}</h1>{context.mode !== "domain" && <small>{t("예시", "Example")}</small>}</div>
-    <nav ref={nav} className={styles.tabs} style={{ "--research-index":order.indexOf(screen) } as CSSProperties} aria-label={t("투자 랩 화면", "Investment lab views")}
+  return <header className={styles.heading}>
+    <nav ref={nav} className={`${tabs.strip} ${styles.tabs}`} style={{ "--research-index":order.indexOf(screen) } as CSSProperties} aria-label={t("투자 랩 화면", "Investment lab views")}
       onKeyDown={event => {
         const links = Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>("a"));
         const index = links.indexOf(event.target as HTMLAnchorElement);

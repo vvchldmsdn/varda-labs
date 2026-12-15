@@ -1,14 +1,18 @@
 "use client";
 
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { ChevronLeft, X } from "lucide-react";
+import { cancelCardReturn, returnSurface } from "./card-return";
+import { followDialogViewport } from "./mobile-dialog-viewport";
+import { V38_MOBILE_QUERY } from "./use-v38-mobile";
 import { Button } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { useBetaPreferences } from "./beta-provider";
 import { useTransientBack } from "./use-transient-back";
 import styles from "./research-sheet.module.css";
 
-export function ResearchSheet({ title, trigger, onClosed, children, completed, cancel }: {
+export function ResearchSheet({ title, trigger, onClosed, children, completed, cancel, surface:kind="page" }: {
+  surface?: "choice" | "conditions" | "page";
   cancel?: () => void; title: string; completed?: string | null; trigger: HTMLElement; onClosed: () => void; children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -31,6 +35,9 @@ export function ResearchSheet({ title, trigger, onClosed, children, completed, c
   useLayoutEffect(() => { finish.current = onClosed; discard.current = cancel; }, [onClosed,cancel]);
   useLayoutEffect(() => {
     const sheet = dialog.current!;
+    cancelCardReturn();
+    const stopFollowing = followDialogViewport(sheet);
+    const mobile = matchMedia(V38_MOBILE_QUERY);
     const surface = trigger.closest<HTMLElement>("[data-research-dock]") ?? trigger;
     // A scoped class hides only the launch surface while the sheet is expanded.
     const root = document.documentElement;
@@ -67,7 +74,8 @@ export function ResearchSheet({ title, trigger, onClosed, children, completed, c
     surface.classList.add(styles.sourceHidden);
     if (!reduceEffects && !preference.matches) {
       sheet.dataset.phase = "enter";
-      animation = sheet.animate([
+      animation = mobile.matches ? sheet.animate([{transform:"translateY(22px)",opacity:.35},{transform:"none",opacity:1}],
+        {duration:200,easing:"cubic-bezier(.22,.8,.25,1)"}) : sheet.animate([
         { transform:fit(), opacity:.7 },
         { transform:"translate(0,-3px) scale(1.008,1.012)", opacity:1, offset:.8 },
         { transform:"none", opacity:1 },
@@ -79,6 +87,12 @@ export function ResearchSheet({ title, trigger, onClosed, children, completed, c
       closing = true;
       sheet.dispatchEvent(new Event("researchclosing"));
       if(discardDraft && !submitted.current) discard.current?.();
+      if (mobile.matches) {
+        animation?.cancel();
+        if (!reduceEffects) returnSurface(sheet);
+        complete();
+        return;
+      }
       const transform = getComputedStyle(sheet).transform, opacity = getComputedStyle(sheet).opacity;
       animation?.cancel();
       sheet.dataset.phase = "return";
@@ -101,6 +115,7 @@ export function ResearchSheet({ title, trigger, onClosed, children, completed, c
     return () => {
       sheet.removeEventListener("researchdismiss",dismiss);
       controller.abort();
+      stopFollowing();
       done=true;
       animation?.cancel();
       sheet.close();
@@ -113,7 +128,7 @@ export function ResearchSheet({ title, trigger, onClosed, children, completed, c
     };
   }, [trigger, reduceEffects]);
 
-  return <dialog ref={dialog} aria-labelledby={titleId} className={styles.sheet}
+  return <dialog ref={dialog} aria-labelledby={titleId} className={styles.sheet} data-mobile-surface={kind}
     onClickCapture={event => {
       if (event.currentTarget.dataset.phase === "return") { event.preventDefault();event.stopPropagation(); }
     }}
@@ -138,7 +153,10 @@ export function ResearchSheet({ title, trigger, onClosed, children, completed, c
       if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) requestClose.current(true);
     }}>
     <header><div><small>{t("투자 랩", "Investment lab")}</small><h2 id={titleId}>{title}</h2></div>
-      <Button variant="bare" type="button" ref={closeButton} onClick={() => requestClose.current(true)} aria-label={t(title + " 닫기", "Close " + title)}><X size={19} strokeWidth={1.4}/></Button>
+      <Button variant="bare" type="button" ref={closeButton} onClick={() => requestClose.current(true)} aria-label={t(title + " 닫기", "Close " + title)}>
+        <X size={19} strokeWidth={1.4} aria-hidden/>
+        {kind==="page" && <ChevronLeft className={styles.back} size={21} aria-hidden/>}
+      </Button>
     </header>
     <div className={styles.body}>{children}</div>
   </dialog>;

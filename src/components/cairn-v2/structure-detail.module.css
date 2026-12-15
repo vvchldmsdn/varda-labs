@@ -70,3 +70,29 @@
  .inlineFacts dl {margin:8px 0}
  .inlineFacts p {margin:8px 0;font-size:12px}
 }
+@media(max-width:760px),(max-width:1024px) and (max-height:500px) and (pointer:coarse) {
+ .workspace.layout {
+   --cairn-v2-ink:var(--mobile-ink);--cairn-v2-muted:var(--mobile-muted);
+   --cairn-v2-paper:var(--mobile-solid);--cairn-v2-line:var(--mobile-line);
+   --cairn-v2-brand:var(--mobile-up);--cairn-ui-paper:var(--mobile-solid);--cairn-v2-wash:var(--mobile-line);
+   color:var(--mobile-ink);font-family:SUIT,sans-serif;
+ }
+ .workspace.layout::before,.workspace.layout :is(.holdings,.selected) {
+   background:var(--mobile-glass);border:1px solid var(--mobile-border);border-radius:24px;
+ }
+ .workspace.layout :is(.summary,.visual,.map) {
+   --cairn-v2-ink:var(--mobile-ink);--cairn-v2-muted:var(--mobile-muted);color:var(--mobile-ink);
+ }
+ .workspace .summary {padding:18px 16px 0;grid-template-columns:repeat(2,minmax(0,1fr));overflow-wrap:anywhere}
+ .workspace .summary .total {font:600 clamp(24px,7.5vw,34px)/1.2 SUIT,sans-serif}
+ .workspace .holdings h3 {font:650 1rem/1.4 SUIT,sans-serif}
+ .workspace .holdings button {gap:6px;border-color:var(--mobile-line);overflow-wrap:anywhere}
+ .workspace .holdings button[aria-pressed=true] {background:var(--mobile-selected)}
+ .workspace .holdings button small {color:var(--mobile-muted)}
+ .workspace .holdings button strong {text-align:end}
+ .workspace .visual {container:asset-detail / inline-size;max-width:276px;padding:12px}
+ .workspace .visual:has(.map) {max-width:320px}
+ .workspace :is(.holdings,.visual) {scroll-margin-top:var(--bar-height)}
+ .workspace .map button {padding:5px;border-width:1px}
+ .workspace .map button small {font-size:11px}
+}

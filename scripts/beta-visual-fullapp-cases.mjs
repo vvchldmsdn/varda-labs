@@ -50,6 +50,9 @@ export async function runBetaVisualCases({page,check,url,output}) {
     const movement=home.locator('[data-v38-mobile-home] [data-mobile-movement]');
     await movement.click();
     const detail=page.getByRole('dialog',{name:'종목별 변동',exact:true});
+    await expect(detail).toBeVisible();
+    assert.deepEqual(await detail.evaluate(el=>[el.offsetWidth,el.offsetHeight,el.querySelector('header').offsetHeight]),[360,640,56]);
+    await expect(page.getByRole('navigation',{name:'주요 화면',exact:true})).toHaveCount(0);
     const chart=detail.getByRole('img',{name:'종목별 오늘의 평가액 기여'});
     await expect(chart).toBeInViewport();
     await expect(chart.locator('rect[data-tone=up]').first()).toBeVisible();
@@ -63,8 +66,36 @@ export async function runBetaVisualCases({page,check,url,output}) {
     });
     assert.ok(barsFit,'rising and falling bars fit within the visible chart');
     await page.screenshot({path:path.join(output,'beta-movement-chart-short-360.png')});
+    const scroller=detail.getByRole('region',{name:'종목별 변동',exact:true});
+    const tabs=detail.getByRole('tablist');
+    const tabTargets=await tabs.getByRole('tab').evaluateAll(items=>items.map(item=>[item.offsetWidth,item.offsetHeight]));
+    assert.equal(tabTargets.length,3);
+    assert.ok(tabTargets.every(([width,height])=>width>=44 && height>=44 && height<=48),'compact single-line tabs keep touch targets');
+    const overview=detail.getByRole('tabpanel',{name:'종목별',exact:true});
+    await expect(overview).toContainText('비교 8종목 소계 · 제외 1종목');
+    await expect(overview).toContainText('+32,000원');
+    await overview.getByText('제외 사유',{exact:true}).click();
+    await expect(overview.getByText('QA 제외 종목 · 시작 가격 확인 필요')).toBeVisible();
+    const holdings=overview.getByRole('list',{name:'종목별 평가액과 오늘의 변동'}).getByRole('listitem');
+    await expect(holdings.nth(2)).toContainText('KODEX 200');
+    await expect(holdings.nth(2)).toContainText('4,687,607 원');
+    const sort=detail.getByRole('combobox',{name:'종목 정렬 기준'});
+    await sort.selectOption('change');
+    await expect(holdings.locator('strong')).toHaveText(['+8,000 원','+7,250 원','+5,750 원','+5,000 원','-4,500 원','+4,250 원','+3,500 원','+2,750 원']);
+    await expect(holdings.nth(4)).toContainText('KODEX 200');
+    await expect(holdings.nth(4)).toContainText('4,687,607 원');
+    await detail.getByRole('link',{name:'내 거래 기록 보기'}).scrollIntoViewIfNeeded();
+    const top=await scroller.evaluate(el=>el.scrollTop);
+    assert.ok(top>0,'the movement body can scroll to the final link');
+    await tabs.getByRole('tab',{name:'종목별',exact:true}).press('End');
+    await expect(tabs.getByRole('tab',{name:'변동 기여'})).toBeFocused();
+    await expect.poll(()=>scroller.evaluate(el=>el.scrollTop)).toBe(0);
+    await page.keyboard.press('Home');
+    await expect(sort).toHaveValue('change');
+    await expect.poll(()=>scroller.evaluate(el=>el.scrollTop)).toBe(top);
     await page.keyboard.press('Escape');
     await expect(movement).toBeFocused();
+    await expect(page.getByRole('navigation',{name:'주요 화면',exact:true})).toBeVisible();
   });
   const profitApi = '**/beta/api/realized-profit?*';
   const profitFixture = async route => {
@@ -118,7 +149,7 @@ export async function runBetaVisualCases({page,check,url,output}) {
         const exclusions=today.locator('details');
         await expect(exclusions.locator('summary')).toHaveText('1종목 제외');
         await exclusions.locator('summary').click();
-        await expect(exclusions.getByText('제외 사유 확인 전',{exact:true})).toBeVisible();
+        await expect(exclusions.getByText('QA 제외 종목 · 시작 가격 확인 필요',{exact:true})).toBeVisible();
         await exclusions.locator('summary').click();
         await expect(contribution.getByRole('textbox',{name:'추가 투자 금액 (만원)'})).toBeEditable();
         await expect(contribution.getByRole('group',{name:'투자금 바로가기'}).getByRole('button')).toHaveCount(4);
@@ -229,9 +260,9 @@ export async function runBetaVisualCases({page,check,url,output}) {
       await page.getByRole('button',{name:'라이트 모드로 전환'}).click();
       if(mobile){
         await movement.click();
-        await panels.getByRole('navigation',{name:'종목별 변동',exact:true}).getByRole('button',{name:'최근 흐름',exact:true}).click();
+        await panels.getByRole('tab',{name:'최근 흐름',exact:true}).click();
       }
-      const homeHeatmap=mobile ? page.getByRole('dialog',{name:'최근 흐름',exact:true}) : home.locator('[data-beta-card=heatmap]');
+      const homeHeatmap=mobile ? panels.getByRole('tabpanel',{name:'최근 흐름',exact:true}) : home.locator('[data-beta-card=heatmap]');
       const heatTrigger=mobile ? movement : homeHeatmap.getByRole('button',{name:'종목 흐름 확대',exact:true});
       await expect(homeHeatmap.locator('[data-heatmap-cell]')).toHaveCount(mobile ? 8*7 : 5*14);
       await expect(homeHeatmap.locator('[data-heatmap-grid]')).toHaveAttribute('data-orientation','horizontal');
@@ -240,19 +271,17 @@ export async function runBetaVisualCases({page,check,url,output}) {
       await expect(homeHeatmap.locator('[data-row-index="0"]').last()).toHaveAttribute('aria-label',/2026-10-03/);
       const viewport=homeHeatmap.getByRole('region',{name:'종목 흐름 · 가로 탐색',exact:true});
       if (mobile) {
-        const heatCard=homeHeatmap.locator('[data-step="heat"] [data-flight-card]');
-        const before=await heatCard.boundingBox();
-        const scroll=await viewport.evaluate(el=>{
-          el.scrollTop=el.scrollHeight;
-          return {top:el.scrollTop,available:el.scrollHeight-el.clientHeight};
-        });
-        if(scroll.available>1)assert.ok(scroll.top>0,'remaining holdings are reachable inside the mobile card');
+        const scroller=panels.getByRole('region',{name:'종목별 변동',exact:true});
+        const tabs=panels.getByRole('tablist');
+        const before=await tabs.boundingBox();
+        assert.equal(await viewport.evaluate(el=>el.scrollHeight<=el.clientHeight+1),true,'only the movement body scrolls vertically');
+        await viewport.evaluate(el=>{el.scrollLeft=0;});
+        await scroller.evaluate(el=>{el.scrollTop=el.scrollHeight;});
         const finalTile=homeHeatmap.locator('[data-row-index="7"][data-cell-index="0"]');
-        const lastBounds=await finalTile.boundingBox(),region=await viewport.boundingBox();
-        assert.ok(region&&lastBounds&&lastBounds.y>=region.y&&lastBounds.y+lastBounds.height<=region.y+region.height+1,'the last holding fits inside the heatmap viewport after scrolling');
-        const after=await heatCard.boundingBox();
-        assert.ok(before&&after&&Math.abs(before.y-after.y)<1&&Math.abs(before.height-after.height)<1,'scrolling holdings keeps the mobile card in place');
-        await viewport.evaluate(el=>{el.scrollTop=0;});
+        await expect(finalTile).toBeInViewport();
+        const after=await tabs.boundingBox();
+        assert.ok(before&&after&&Math.abs(before.y-after.y)<1,'scrolling holdings keeps the tabs in place');
+        await scroller.evaluate(el=>{el.scrollTop=0;});
       } else {
         assert.equal(await viewport.evaluate(el=>el.scrollHeight<=el.clientHeight+1),true,'inline heatmap must show all holding rows without a nested vertical scroller');
       }
@@ -264,7 +293,7 @@ export async function runBetaVisualCases({page,check,url,output}) {
       if (mobile) {
         await expect(firstDay).toHaveAttribute('aria-pressed','true');
         await expect(reading).toContainText('09.27');
-        await expect(firstDay.locator('span')).toHaveText('0.00');
+        await expect(firstDay.locator('span')).toHaveText('<0.01↓');
         await expect(reading.locator('strong')).toHaveText('<0.01% ↓');
       } else {
         const dailyPopover=page.getByRole('region',{name:'선택한 종목의 날짜별 변동',exact:true});
@@ -291,9 +320,21 @@ export async function runBetaVisualCases({page,check,url,output}) {
       if(mobile){
         await heatDialog.getByRole('button',{name:'14일',exact:true}).click();
         await expect(heatDialog.locator('[data-heatmap-cell]')).toHaveCount(112);
+        await expect(heatDialog.getByText('10.01',{exact:true})).toBeVisible();
+        assert.ok(await viewport.evaluate(el=>el.scrollWidth>el.clientWidth&&el.scrollHeight<=el.clientHeight+1),'the 14-day matrix pans horizontally only');
+        await heatDialog.getByRole('tab',{name:'종목별',exact:true}).click();
+        await heatDialog.getByRole('tab',{name:'최근 흐름',exact:true}).click();
+        await expect(heatDialog.getByRole('button',{name:'14일',exact:true})).toHaveAttribute('aria-pressed','true');
+        await expect(reading).toContainText('09.29');
         await expect(heatDialog.locator('[data-row-index="0"][data-cell-index="0"]')).toHaveAttribute('aria-label',/2026-09-20/);
+        await viewport.evaluate(el=>{el.scrollLeft=0;});
+        const secondHolding=heatDialog.locator('[data-row-index="1"][data-cell-index="0"]');
+        await secondHolding.click();
+        await expect(reading).toContainText('QQQ · 09.20');
         await heatDialog.getByRole('button',{name:'7일',exact:true}).click();
         await expect(heatDialog.locator('[data-heatmap-cell]')).toHaveCount(56);
+        await expect(secondHolding).toHaveAttribute('aria-pressed','true');
+        await expect(reading).toContainText('QQQ · 09.27');
       }else{
         await heatDialog.getByRole('group',{name:'종목 흐름 기간'}).getByRole('button',{name:'7일',exact:true}).click();
         await expect(heatDialog.locator('[data-heatmap-cell]')).toHaveCount(56);
@@ -333,10 +374,14 @@ export async function runBetaVisualCases({page,check,url,output}) {
       await page.screenshot({path:path.join(output,`beta-value-${width}.png`)});
       await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);
       if(mobile)await movement.click();
-      const contributor=mobile ? panels.getByRole('navigation',{name:'종목별 변동',exact:true}).getByRole('button',{name:'변동 기여',exact:true}) : page.getByRole('button',{name:'오늘의 기여 종목 상세 보기',exact:true});
+      const contributor=mobile ? panels.getByRole('tab',{name:'변동 기여',exact:true}) : page.getByRole('button',{name:'오늘의 기여 종목 상세 보기',exact:true});
       await contributor.click();
-      const contributors=page.getByRole('dialog',{name:mobile ? '변동 기여' : '기여 상세',exact:true});
+      const contributors=mobile ? panels.getByRole('tabpanel',{name:'변동 기여',exact:true}) : page.getByRole('dialog',{name:'기여 상세',exact:true});
       if (mobile) {
+        await expect(contributors).toContainText('비교 8종목 소계 · 제외 1종목');
+        await expect(contributors).toContainText('+32,000원');
+        await contributors.getByText('제외 사유',{exact:true}).click();
+        await expect(contributors.getByText('QA 제외 종목 · 시작 가격 확인 필요')).toBeVisible();
         const rows=contributors.getByRole('list',{name:'종목별 변동 기여 목록'}).getByRole('listitem');
         await expect(rows).toHaveCount(8);
         await expect(rows.locator('strong')).toHaveText(['+8,000원','+7,250원','+5,750원','+5,000원','-4,500원','+4,250원','+3,500원','+2,750원']);

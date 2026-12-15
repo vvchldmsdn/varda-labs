@@ -12,4 +12,11 @@
 .centerValue p { margin:13px auto 0; max-width:180px; font-size:13px; font-weight:500; line-height:1.6; overflow-wrap:anywhere; }
 .hint { margin-top:-5px; text-align:center; color:var(--cairn-v2-muted); font-size:10px; }
 @media (max-width:600px) { .centerValue strong {font-size:40px;} .centerValue p {font-size:11px;margin-top:10px;} .hint {font-size:9px;} }
+/* Keep the selected label and even 100.00% inside the detail ring's opening. */
+@container asset-detail (max-width:320px) {
+  .center {width:50%;transform:translate(-50%,-50%)}
+  .centerLabel {display:block;font-size:11px}
+  .centerValue strong {margin-top:5px;font-size:11cqi;font-weight:600;letter-spacing:-.045em}
+  .centerValue p {margin-top:5px;font-size:12px;line-height:1.35;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+}
 @media (prefers-reduced-motion:reduce) { .segment {transition:none;} .segment[data-active="true"] {transform:none;} }

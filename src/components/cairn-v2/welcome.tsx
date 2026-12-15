@@ -22,7 +22,7 @@ export function Welcome({step,children}: {step:"portfolio"|"account"|"holding";c
       window.addEventListener(name,stop,{signal:events.signal});
     return ()=>{events.abort();stop();};
   },[step]);
-  return <main className={styles.welcome} data-home-theme={dark?"dark":"light"} data-reduced={reduced}>
+  return <main className={styles.welcome} data-cairn-mobile-form data-home-theme={dark?"dark":"light"} data-reduced={reduced}>
     <header><span>cairn labs</span>
       <Button variant="bare" type="button" onClick={toggle} aria-label={dark?"라이트 모드로 전환":"다크 모드로 전환"}>{dark?<Sun size={18}/>:<Moon size={18}/>}</Button>
     </header>

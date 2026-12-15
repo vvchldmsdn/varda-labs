@@ -18,5 +18,15 @@
 .success{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--muted);margin:8px 0 0}
 @keyframes reveal{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
 @media(max-width:380px){.pair{grid-template-columns:1fr}.review{gap:16px}.actions>button{flex:1}}
+@media(max-width:760px),(max-width:1024px) and (max-height:500px) and (pointer:coarse){
+  .review{gap:14px;padding-top:12px;grid-template-columns:minmax(0,1fr)}
+  .review h3{font-size:17px;font-weight:600}
+  .note,.issue{font-size:14px}
+  .review .confirm[data-cairn-field]{font-size:14px!important;align-items:center;flex-wrap:wrap}
+  .confirm>span:first-of-type{flex:1;min-width:0}
+  .confirm>span+span{flex-basis:100%}
+  .mode button[data-cairn-button],.actions button[data-cairn-button]{min-height:48px;border-radius:12px;font-size:15px;padding-inline:10px}
+  .mode button[data-cairn-button][aria-pressed=true]{font-weight:650}
+}
 @media(prefers-reduced-motion:reduce){.review{animation:none}}
 :global([data-reduced=true]) .review{animation:none}

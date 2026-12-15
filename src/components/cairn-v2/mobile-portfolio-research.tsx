@@ -39,7 +39,7 @@ export function MobilePortfolioResearch({ initialContext, read }: { initialConte
   const { rows, state } = useHoldingRead({ view, currency: context.currency, composition });
   const data = useMemo(() => researchAllocation(rows, state === "ready"), [rows, state]);
   return <BetaShell workspace="lab" context={context} setContext={setContext} readView={view} originalPath="/investment-lab">
-    <MobileResearchTabs screen="allocation" context={context} standalone />
+    <MobileResearchTabs screen="allocation" context={context} />
     <AllocationCanvas key={JSON.stringify([context.scope, context.currency, read?.displayBinding, state])} data={data} state={state} context={context}/>
   </BetaShell>;
 }

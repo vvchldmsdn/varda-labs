@@ -84,10 +84,10 @@ export function BetaLab({read}:{read:LabRead}){
     nav(reset ? {...p,start:undefined,end:undefined,run:undefined} :
       {...p,start:values.start||undefined,end:values.end||undefined,run:'1'});
    }}>
-   <CairnField>시작일<CairnInput aria-label="과거 비교 시작일" type="date" required={!!values.end} max={values.end || undefined} value={values.start} onChange={e=>setDraft({...values,start:e.target.value})}/></CairnField>
-   <CairnField>종료일<CairnInput aria-label="과거 비교 종료일" type="date" required={!!values.start} min={values.start || undefined} value={values.end} onChange={e=>setDraft({...values,end:e.target.value})}/></CairnField>
-   <CairnButton variant="primary" className={styles.primary} type="submit" disabled={pending}>{pending?'비교 확인 중…':'과거 비교 실행'}</CairnButton>
-   <CairnButton variant="secondary" type="submit" formNoValidate value="reset" disabled={pending}>기본 기간 선택</CairnButton>
+   <CairnField>{t("시작일","Start date")}<CairnInput aria-label={t("과거 비교 시작일","Comparison start date")} type="date" required={!!values.end} max={values.end || undefined} value={values.start} onChange={e=>setDraft({...values,start:e.target.value})}/></CairnField>
+   <CairnField>{t("종료일","End date")}<CairnInput aria-label={t("과거 비교 종료일","Comparison end date")} type="date" required={!!values.start} min={values.start || undefined} value={values.end} onChange={e=>setDraft({...values,end:e.target.value})}/></CairnField>
+   <CairnButton variant="primary" className={styles.primary} type="submit" disabled={pending}>{pending?t("비교 확인 중…","Checking…"):t("과거 비교 실행","Run comparison")}</CairnButton>
+   <CairnButton variant="secondary" type="submit" formNoValidate value="reset" disabled={pending}>{t("기본 기간 선택","Use default period")}</CairnButton>
   </CairnForm>
   {values.start && values.end && values.start>values.end && <p role="alert">{t("종료일이 시작일보다 빨라요.","End date precedes start date.")}</p>}
   {dirty && <>
@@ -95,8 +95,8 @@ export function BetaLab({read}:{read:LabRead}){
     <CairnButton type="button" variant="bare" data-close-research="" disabled={pending}
       onClick={()=>setDraft(initial)}>{t("기간 수정 취소","Discard date changes")}</CairnButton>
   </>}
-  {!dirty && !ready && !['loading','idle'].includes(visible.state) && <p role="alert">{visible.message}</p>}
-  <p className={styles.note}>날짜를 비우면 저장 기록 전체와 비교 가능한 최근 구간을 각각 표시해요.</p></ResearchDisclosure>
+  {!dirty && !ready && !['loading','idle'].includes(visible.state) && <p role="alert" data-comparison-status>{visible.message}</p>}
+  <p className={styles.note}>{t("날짜를 비우면 저장 기록 전체와 비교 가능한 최근 구간을 각각 표시해요.","Leave both dates blank to see your full history and the latest comparable period.")}</p></ResearchDisclosure>
   {!dirty && !model && visible.personalHistory && <PersonalHistoryPanel history={visible.personalHistory}/>}
   {!ready && model?.personalHistory && <PersonalHistoryPanel history={model.personalHistory} comparison={ready ? periodLabel : undefined}
     returns={ready && c?.returns?.status==="ready" ? periodLabel : undefined}/>}
@@ -104,8 +104,8 @@ export function BetaLab({read}:{read:LabRead}){
   {!dirty && !ready && !model?.defaultContext && c?.blockers.some(reason =>
     reason === 'flow_schedule_blocked' || reason === 'pending_flows_at_window_end') &&
     <LabScheduleNote explicit={!!p.start} />}
-  {(dirty||visible.state!=="ready")&&(visible.state==="loading" ? <ResearchPending message="과거 비교를 불러오고 있어요…" /> :
-    <CairnStatus as="p" role="status" className={styles.status}>{dirty?(ready?'이전 기간의 결과입니다. 새 기간으로 비교해 주세요.':'새 기간으로 비교해 주세요.'):visible.message}</CairnStatus>)}
+  {(dirty||visible.state!=="ready")&&(visible.state==="loading" ? <ResearchPending message={t("과거 비교를 불러오고 있어요…","Loading comparison…")} /> :
+    <CairnStatus as="p" role="status" className={styles.status}>{dirty?(ready?t("이전 기간의 결과입니다. 새 기간으로 비교해 주세요.","Showing the previous period. Run the comparison to apply your dates."):t("새 기간으로 비교해 주세요.","Run the comparison for the new period.")):visible.message}</CairnStatus>)}
 
   {crudAvailable && !dirty && !ready && visible===read && !model?.observedHistory.segments.length &&
     ['partial','blocked','empty'].includes(visible.state) &&
@@ -116,7 +116,7 @@ export function BetaLab({read}:{read:LabRead}){
   {model&&<>
    {ready&&c?.rows.length?<LabComparisonResult key={key} rows={c.rows} selectedIndex={index} onSelect={at=>{if(at!==index && c.rows[at]){positions?.savePast({key:viewKey,date:c.rows[at].serviceDate});setSelection({rows:c.rows,at});}}} />:model.observedHistory.segments.length>0?<div className={`${styles.chart} ${styles.observedChart}`} tabIndex={0} role="region" aria-label="분절된 저장 관측 이력"><ObservedHistoryChart segments={model.observedHistory.segments}/></div>:<p className={styles.empty}>전략 비교에 사용할 평가 기록이 부족해요.</p>}
 
-   <ResearchDisclosure enabled={ready} title={t("차이와 매매 일정","Difference and trades")} caption={current ? compactMoney(-current.differenceKrw,true) : undefined}>
+   <ResearchDisclosure enabled={ready} title={t("차이와 매매 일정","Difference and trades")} buttonLabel={t("평가액 차이","Value difference")} caption={current ? compactMoney(-current.differenceKrw,true) : undefined}>
    {dirty && ready && <p role="status">이전 기간의 결과 · {periodLabel}</p>}
    {ready && model.personalHistory && <PersonalHistoryPanel history={model.personalHistory} comparison={periodLabel} returns={c?.returns?.status==="ready" ? periodLabel : undefined}/>}
    {ready && model.defaultContext && <LabDefaultNote context={model.defaultContext} period={model.period} />}

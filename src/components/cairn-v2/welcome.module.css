@@ -18,6 +18,21 @@
 .stones i{display:block;border-radius:51% 49% 37% 52%/67% 75% 24% 34%;width:88px;height:29px;background:var(--ink)}
 .stones i:nth-child(2){width:62px;height:21px;transform:translateX(-3px) rotate(-3deg);background:#7a91b4;animation-delay:90ms}
 .stones i:last-child{background:#cf8968;width:32px;height:17px;transform:translateX(3px) rotate(4deg);animation-delay:180ms}
+@media(max-width:760px),(max-width:1024px) and (max-height:500px) and (pointer:coarse){
+ .welcome{
+   --muted:var(--soft);--paper:#f5f8fd;
+   padding:env(safe-area-inset-top) max(18px,env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));
+ }
+ .welcome[data-home-theme=dark]{--paper:#202b3b;--action:#a0c4d6;--line:#b7c7de35;--cairn-ui-danger:#ffaba3}
+ .welcome header{min-height:56px;font-size:19px}
+ .welcome section{padding:16px 0;overflow-wrap:anywhere}
+ .welcome section>p{margin:8px auto 18px}
+ .welcome form{gap:12px}
+ .welcome form p{margin:0;padding:12px 14px}
+ .welcome form summary{min-height:48px;padding-block:12px}
+ .welcome a[data-primary],.welcome form button[type=submit]{min-height:50px;margin:4px 0;border-radius:14px;font-size:16px}
+ .stones{height:72px;margin-bottom:16px}
+}
 @media(prefers-reduced-motion:no-preference){
  .welcome[data-reduced=false] i{animation-name:settle;animation-duration:460ms;animation-fill-mode:backwards;animation-timing-function:cubic-bezier(.2,.8,.3,1)}
  @keyframes settle{from{opacity:0;translate:0 -30px}72%{translate:0 2px}to{translate:0 0}}

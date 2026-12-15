@@ -223,8 +223,8 @@ function RecordFilters({ filters, journal, records, locale, firstPage, reset }: 
 }
 
 function JournalHeading({locale,count,limited,action}:{locale:"ko"|"en";count?:number;limited?:boolean;action:React.ReactNode}) {
-  return <header className={styles.mobileHeading}><div><p>{locale==="ko" ? "나의 투자 기록" : "My investment journal"}</p>
-    <h1>{locale==="ko" ? "기록" : "Records"} {count!==undefined && <small>{limited && (locale==="ko" ? "이 페이지 " : "This page · ")}{count}{locale==="ko" ? "건" : " records"}</small>}</h1></div>{action}</header>;
+  return <header className={styles.mobileHeading}><h2>{locale==="ko" ? "매수·매도" : "Trades"}
+    {count!==undefined && <small>{limited && (locale==="ko" ? "이 페이지 " : "This page · ")}{count}{locale==="ko" ? "건" : " records"}</small>}</h2>{action}</header>;
 }
 
 export function FixtureRecordJournal() {

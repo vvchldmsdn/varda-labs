@@ -93,6 +93,7 @@ function SavedHistoryDetail({ view: inputView, context, source, setSource, perio
   periodControls?: ReactNode; metricControls?: ReactNode; embedded?: boolean;
 }) {
   const { period, metric, historyDate, setHistoryDate } = useBetaPreferences();
+  const { t } = useI18n();
   const historySource = historySourceView(inputView, source, historyDate);
   const view =
     metric === "value" ? historyWithCurrentValue(historySource.view) : historySource.view;
@@ -191,7 +192,7 @@ function SavedHistoryDetail({ view: inputView, context, source, setSource, perio
             className={styles.latestButton}
             onClick={() => setHistoryDate(latestDate ?? null)}
           >
-            최신으로
+            {t("최신으로", "Latest")}
           </CairnButton>
           {metricControls}
         </div>

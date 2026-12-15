@@ -442,7 +442,7 @@ export function TradePhotoImport({
     }
   }
   return (
-    <div id="varda-main-content" className={styles.content}>
+    <div id="varda-main-content" className={styles.content} data-cairn-mobile-form>
       <header className={styles.heading}>
         <PageTitle>{pending.length ? t("체결 내역 확인", "Review fills") : t("사진으로 거래 기록", "Record trades from photos")}</PageTitle>
         <Link href={manualHref} prefetch={false}>

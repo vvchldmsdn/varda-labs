@@ -115,14 +115,45 @@
 .varda-entry-methods label { position:relative; cursor:pointer; }
 .varda-entry-methods input[data-cairn-control][type=radio] { position:absolute; width:1px; height:1px; min-height:1px; padding:0; opacity:0; }
 .varda-entry-methods label:has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:2px; }
-@media(max-width:600px) {
+@media(max-width:760px),(max-width:1024px) and (max-height:500px) and (pointer:coarse) {
   .varda-holding-add-content { margin-top:8px; }
-  .varda-entry-heading { padding:8px 0 16px; }
-  .varda-entry-heading h2 { font-size:26px; margin:12px 0 8px; }
+  .varda-holding-add-page { padding:0 0 calc(20px + env(safe-area-inset-bottom)); }
+  .varda-holding-add-page .varda-mobile-bottom,.varda-holding-add-page .varda-sidebar { display:none; }
+  .varda-holding-add-page .varda-topbar { min-height:56px; padding-inline:18px; }
+  .varda-holding-add-page .varda-mobile-menu-button { display:inline-flex; align-items:center; justify-content:center; min-height:44px; min-width:44px; }
+  .varda-holding-onboarding { overflow-wrap:anywhere; }
+  .varda-holding-onboarding input[data-cairn-control]:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]) { min-height:48px; }
+  .varda-holding-onboarding select[data-cairn-control] { min-height:48px; }
+  .varda-entry-heading { padding:12px 0 16px; }
+  .varda-entry-heading h2 { font-size:22px; margin:12px 0 6px; word-break:keep-all; }
+  .varda-entry-progress { flex-wrap:wrap; gap:6px 12px; font-size:13px; }
+  .varda-entry-progress [aria-current=step] { font-weight:650; }
   .varda-onboarding-account-line { padding-bottom:12px; }
-  .varda-entry-methods label[data-cairn-field]:has(> input[type=radio]) { min-height:64px; padding:10px 12px; gap:12px; }
+  .varda-entry-methods label[data-cairn-field]:has(> input[type=radio]) { min-height:72px; padding:12px; gap:12px; }
   .varda-entry-methods strong { font-size:16px; }
-  .varda-entry-methods small { font-size:12px; margin-top:3px; }
-  .varda-entry-footer { padding-top:16px; }
+  .varda-entry-methods small { font-size:14px; margin-top:3px; }
+  .varda-entry-footer { padding-top:16px; gap:8px; }
+  .varda-entry-footer button[data-cairn-button],.varda-onboarding-secondary[data-cairn-button] { border-radius:14px; min-height:50px; }
+  .varda-onboarding-workspace { padding-top:12px; }
   .varda-holding-onboarding[data-entry-step="0"] .varda-onboarding-workspace { padding:0; }
+  .varda-instrument-search { margin-top:8px; }
+  .varda-instrument-search-input { border:1px solid var(--field-border); border-radius:12px; background:var(--field-fill); padding:0 12px; gap:8px; margin:7px 0; }
+  .varda-instrument-search-input input[data-cairn-control] { min-width:0; flex:1; padding:10px 0; font-size:16px; color:var(--field-ink); }
+  .varda-instrument-search-input:focus-within { outline:2px solid var(--field-focus); outline-offset:2px; }
+  .varda-holding-onboarding .varda-instrument-search-input input[data-cairn-control]:focus-visible { outline:none; }
+  .varda-holding-onboarding .varda-instrument-results { max-height:none; overflow:visible; margin:12px 0; }
+  .varda-instrument-results button { padding:12px 4px; min-height:64px; }
+  .varda-onboarding-selected { margin-top:16px; }
+  .varda-onboarding-selected-title { padding-bottom:12px; }
+  .varda-holding-onboarding .varda-onboarding-quantity input[data-cairn-control] { font-size:20px; padding:8px 12px; }
+  .varda-onboarding-disclosure { margin-top:16px; }
+  .varda-onboarding-disclosure>summary { min-height:48px; padding:12px 0; font-size:14px; }
+  .varda-onboarding-review>p,.varda-onboarding-hint { font-size:14px; line-height:1.55; color:var(--field-muted); }
+  .varda-onboarding-review>p[role=alert] { color:var(--field-error); }
+  .varda-onboarding-review-title { margin-top:16px; }
+  .varda-onboarding-review-title .varda-onboarding-eyebrow { font-size:16px; }
+  .varda-saved-holdings,.varda-onboarding-queue { margin-top:8px; }
+  .varda-onboarding-queue>li { padding:14px 0; }
+  .varda-onboarding-row-quantity { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,60%); margin-top:8px; font-size:14px; }
+  .varda-onboarding-queue .varda-onboarding-disclosure { margin-top:4px; }
 }

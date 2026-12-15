@@ -49,8 +49,8 @@
 .refreshButton{white-space:nowrap}.refreshButton:disabled{cursor:default}.refreshButton svg{width:20px;height:20px}
 .welcome{justify-content:space-between;gap:14px;margin:30px 0 25px}.welcome h1{font:400 clamp(23px,2.2vw,34px)/1.15 Jua,sans-serif;letter-spacing:-.045em;color:var(--v16-ink)}
 .researchSections{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 20px;border-bottom:1px solid var(--v16-line)}
-.researchSections a{display:inline-flex;align-items:center;min-height:44px;color:var(--v16-muted);border-bottom:1px solid transparent}
-.researchSections a[aria-current]{color:var(--v16-ink);border-color:var(--v16-ink)}
+.researchSections a{display:inline-flex;align-items:center;min-height:44px;color:var(--v16-muted);font:500 .875rem/1.35 SUIT,sans-serif;letter-spacing:-.02em;border-bottom:2px solid transparent;margin-bottom:-1px}
+.researchSections a[aria-current]{color:var(--v16-ink);border-color:currentColor;font-weight:650}
 .scopeButton{padding:0 14px;min-height:41px;font-size:13px}.scopeButton span{max-width:18ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .currency{display:flex;gap:6px;margin:12px 0}.currency button{padding:0 12px}
 .stones{display:inline-block;width:24px;height:24px;vertical-align:middle;flex:none;color:var(--v16-muted);opacity:.4;overflow:visible}

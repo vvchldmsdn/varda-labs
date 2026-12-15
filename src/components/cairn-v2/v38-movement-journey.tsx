@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { ArrowLeft, ChartNoAxesColumn, Clock3, Grid2X2, X } from "lucide-react";
-import { Button } from "@/components/cairn-ui";
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { ChevronDown, ChevronLeft } from "lucide-react";
+import { Button, Select } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { RecoveryJourneyLink } from "@/components/recovery/recovery-return";
 import { betaHref, type BetaContext } from "@/lib/cairn-v2/navigation";
@@ -11,74 +11,56 @@ import { movementDisplay } from "@/lib/cairn-v2/read-display";
 import { displayReadMoney, type BetaView } from "@/lib/cairn-v2/read-contract";
 import { instrumentLabel } from "@/lib/instrument-display";
 import type { ExpansionOrigin } from "./beta-dialog";
+import { movementExclusionLabel } from "./movement-exclusion-label";
 import { HomeFlow } from "./v16-home-flow";
 import { rankedDailyMovements } from "./v16-home-summary";
 import { formatPercent } from "./ui/format";
 import { useMobileCardFlight } from "./use-mobile-card-flight";
-import { useReducedEffects } from "./use-home-theme";
 import css from "./v38-movement-journey.module.css";
+import tabs from "./mobile-view-tabs.module.css";
 
-type Page = "overview" | "heat" | "drivers";
+const pages = ["overview", "heat", "drivers"] as const;
+type Page = typeof pages[number];
 type Props = {origin:ExpansionOrigin; view:BetaView; context:BetaContext; onClosed:()=>void};
 const tone=(value:number|null)=>value===null||value===0?"neutral":value>0?"up":"down";
 export function MovementJourney({origin,view,context,onClosed}:Props) {
   const sheet=useRef<HTMLDialogElement>(null);
   const viewport=useRef<HTMLDivElement>(null);
-  const {t}=useI18n();
-  const [steps,setSteps]=useState<Page[]>(["overview"]);
-  const [current,setCurrent]=useState<Page>("overview");
-  const [destination,setDestination]=useState<Page|null>(null);
-  const [days,setDays]=useState<7|14>(7);
-  const [reduced]=useReducedEffects();
-  const close=useMobileCardFlight({dialog:sheet,source:origin.trigger,origin,kind:"movement",onClosed});
-  function visit(page:Page){
-    setSteps(prior=>prior.includes(page)?prior:[...prior,page]);
-    setDestination(page);
+  const { t, locale } = useI18n();
+  const id = useId();
+  const [current, setCurrent] = useState<Page>("overview");
+  const [showHeat, setShowHeat] = useState(false);
+  const [days, setDays] = useState<7 | 14>(7);
+  const [sort, setSort] = useState("value");
+  const positions = useRef({overview: 0, heat: 0, drivers: 0});
+  const close = useMobileCardFlight({dialog: sheet, origin, onClosed});
+  const labels = {
+    overview: t("종목별", "Holdings"),
+    heat: t("최근 흐름", "Recent trend"),
+    drivers: t("변동 기여", "Contributions"),
+  };
+  function visit(page: Page) {
+    if (current === page) return;
+    positions.current[current] = viewport.current?.scrollTop ?? 0;
+    if (page === "heat") setShowHeat(true);
+    setCurrent(page);
   }
-  useLayoutEffect(()=>{
-    const scroll=viewport.current;
-    const step=scroll?.querySelector<HTMLElement>('[data-step="'+destination+'"]');
-    if(!scroll || !step || !destination)return;
-    const target=step.offsetTop-parseFloat(getComputedStyle(scroll).paddingTop);
-    const from=scroll.scrollTop,start=performance.now();
-    let frame=0;
-    function finish() {
-      scroll!.scrollTop=target;
-      setCurrent(destination!);setDestination(null);step!.querySelector("h2")?.focus({preventScroll:true});
-    }
-    function tick(now:number) {
-      const progress=Math.min(1,(now-start)/320);
-      scroll!.scrollTop=from+(target-from)*(1-(1-progress)**4);
-      if(progress<1)frame=requestAnimationFrame(tick);else finish();
-    }
-    if(reduced||matchMedia("(prefers-reduced-motion:reduce)").matches||Math.abs(from-target)<2)finish();
-    else frame=requestAnimationFrame(tick);
-    return ()=>cancelAnimationFrame(frame);
-  },[destination,reduced]);
-  function paint() {
-    const scroll=viewport.current;
-    if(!scroll)return;
-    const inset=parseFloat(getComputedStyle(scroll).paddingTop);
-    let nearest:Page="overview",distance=Infinity;
-    for(const step of scroll.querySelectorAll<HTMLElement>("[data-step]")){
-      const p=(scroll.scrollTop-step.offsetTop+inset)/Math.max(1,step.offsetHeight);
-      if(Math.abs(p)<distance){nearest=step.dataset.step as Page;distance=Math.abs(p);}
-      const amount=Math.min(1,Math.abs(p));
-      step.style.setProperty("--card-tilt",Math.max(-1,Math.min(1,p))*7+"deg");
-      step.style.setProperty("--card-scale",String(1-amount*.09));
-      step.style.setProperty("--card-opacity",String(1-amount*.16));
-      step.style.setProperty("--action-opacity",String(1-amount*.3));
-      step.style.setProperty("--card-pivot",p>0?"100%":"0%");
-    }
-    setCurrent(nearest);
-  }
-  useEffect(()=>{
-    const scroll=viewport.current;if(!scroll)return;
-    const observer=new ResizeObserver(paint);observer.observe(scroll);
-    return ()=>observer.disconnect();
-  },[]);
-  const labels={overview:t("종목별 변동","Holding changes"),heat:t("최근 흐름","Recent trend"),drivers:t("변동 기여","Contributions")};
+  useLayoutEffect(() => {
+    if (viewport.current) viewport.current.scrollTop = positions.current[current];
+  }, [current]);
   const ranked=rankedDailyMovements(view);
+  const seen = new Set<string>(), repeated = new Set<string>();
+  for (const row of ranked) {
+    const label = instrumentLabel(row);
+    if (seen.has(label)) repeated.add(label);
+    seen.add(label);
+  }
+  function rowLabel(row: typeof ranked[number]) {
+    const label = instrumentLabel(row);
+    if (!repeated.has(label)) return label;
+    const account = ("accountLabel" in row ? row.accountLabel : null) || row.account;
+    return label + " · " + (account || t("계좌 확인 전", "Unknown account"));
+  }
   // Movement rows and structure rows may use different keys. Only join a unique holding in the same account and market.
   const identity = (row: {account: string | null; market?: string | null; currency?: string | null; ticker?: string | null; name: string | null}) =>
     JSON.stringify([row.account, row.market, row.currency, row.ticker, row.name]);
@@ -90,11 +72,22 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
   const rows = ranked.map(row => ({
     row, value: "currentValueKrw" in row ? row.currentValueKrw ?? null : "valueKrw" in row ? row.valueKrw :
       row.identityStatus === "matched" ? currentValues.get(identity(row)) ?? null : null,
-  })).sort((a, b) => (b.value ?? -1) - (a.value ?? -1));
+  })).sort((a, b) => {
+    if (sort === "name") return instrumentLabel(a.row).localeCompare(instrumentLabel(b.row), locale);
+    if (sort === "change") return Math.abs(b.row.changeKrw) - Math.abs(a.row.changeKrw);
+    if (a.value === null || b.value === null) return Number(a.value === null) - Number(b.value === null);
+    return b.value - a.value;
+  });
   const peak=Math.max(1,...ranked.map(row=>Math.abs(row.changeKrw)));
   const rising=ranked.filter(row=>row.changeKrw>0),falling=ranked.filter(row=>row.changeKrw<0);
   const positive=rising.reduce((sum,row)=>sum+row.changeKrw,0),negative=falling.reduce((sum,row)=>sum+row.changeKrw,0);
-  const review=todayChangeForHistory(view),market=view.domain?.currentHoldingMovement;
+  const domain = view.domain;
+  const unavailable = domain && ["loading", "unavailable", "unauthorized"].includes(domain.state);
+  const review = todayChangeForHistory(view);
+  const market = unavailable ? undefined : domain?.currentHoldingMovement;
+  const partial = !review && market && (market.partial || market.excludedCount > 0) ? market : null;
+  const excluded = market?.exclusions?.filter(row => row.subject !== "aggregate") ?? [];
+  const manualNames = review?.manualNames.join(", ");
   const net=review?review.changeKrw??null:view.domain?market?.changeKrw??null:movementDisplay(view).value;
   const rate=review?review.returnPct:market?.returnPct??null;
   const unit=context.currency==="KRW"?t("원","KRW"):"USD";
@@ -112,41 +105,135 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
   const trendPeriod = dates.length > 1 ? dateLabel(dates[0]) + "–" + dateLabel(dates[dates.length - 1]) + " · KRW"
     : dates.length === 1 ? dateLabel(dates[0]) + " · KRW" : t("등락률 · KRW", "Returns · KRW");
   const caption=context.mode==="domain"?view.scopeLabel:t("예시","Demo");
-  const header=(p:Page)=><header className={css.header}><div><h2 tabIndex={-1}>{labels[p]}</h2><span>{p==="overview"?ranked.length+t("종목"," holdings"):p==="heat"?t("종목별 등락률","Holding returns"):t("오늘의 평가액 변화","Today's change")} · {caption}</span></div><Button variant="bare" type="button" aria-label={labels[p]+" "+t("닫기","Close")} data-dialog-close onClick={close}><X size={15}/></Button></header>;
-  const overview=<>{header("overview")}<div className={css.summary}>
-    <span>{t("오늘의 변동","Today's change")}</span><strong data-tone={tone(net)}>{amountWithUnit(net)}</strong>{rate != null && <b data-tone={tone(rate)}>{formatPercent(rate,2,true)}</b>}
-    {rows.length > 0 && <>
-      <svg className={css.landscape} viewBox="0 0 320 72" preserveAspectRatio="none" role="img" aria-label={t("종목별 오늘의 평가액 기여","Daily valuation change by holding")}>
-        <path d="M3 36H317" />
-        {rows.map(({row}, index) => {
-          const height = Math.max(2, Math.abs(row.changeKrw) / peak * 30);
-          const spacing = 310 / rows.length;
-          const width = spacing * 0.74;
-          const y = row.changeKrw > 0 ? 34 - height : row.changeKrw < 0 ? 38 : 35;
-          return <rect key={row.key} data-tone={tone(row.changeKrw)} x={5 + index * spacing + (spacing - width) / 2}
-            y={y} width={width} height={height} rx={Math.min(width / 2, height / 2, 5)}>
-            <title>{instrumentLabel(row)} {withUnit(row.changeKrw)}</title>
-          </rect>;
-        })}
-      </svg>
-      <div className={css.key}><span data-tone="up">{t("상승","Up")} {rising.length}</span><span data-tone="down">{t("하락","Down")} {falling.length}</span></div>
-    </>}</div>
-    <div className={css.listLabels}><span>{t("종목 · 평가액","Holding · value")}</span><span>{t("오늘의 변동","Today's change")}</span></div>
-    <div className={css.list}>{rows.map(({row,value})=><div className={css.holding} key={row.key}><div><b>{instrumentLabel(row)}</b><small>{withUnit(value, false)}</small></div><div data-tone={tone(row.changeKrw)}><strong>{withUnit(row.changeKrw)}</strong><small>{formatPercent(row.returnPct,2,true)}</small></div></div>)}
-    {!rows.length&&<p role="status">{t("비교할 종목 정보가 없어요.","No comparable holdings.")}</p>}</div></>;
-  const drivers=<>{header("drivers")}<div className={css.net}><span>{t("오늘의 변동","Today's change")}</span><strong data-tone={tone(net)}>{amountWithUnit(net)}</strong></div><div className={css.totals}>
-    {[[t("상승","Up"),rising.length,positive],[t("하락","Down"),falling.length,negative]].map(([label,count,value])=><div key={label}><span>{label} {count}{t("종목"," holdings")}</span><strong data-tone={tone(Number(value))}>{amountWithUnit(ranked.length ? Number(value) : null)}</strong></div>)}</div>
-    <div className={css.split} aria-hidden="true"><i data-tone="up" style={{flex:positive}}/><i data-tone="down" style={{flex:-negative}}/></div>
-    <div className={css.listLabels}><span>{t("기여가 큰 종목부터","Largest contributions first")}</span><span>{t("변동 금액","Change")}</span></div>
-    <div className={css.list} role="list" aria-label={t("종목별 변동 기여 목록","Contributions by holding")}>{[...ranked].sort((a,b)=>Math.abs(b.changeKrw)-Math.abs(a.changeKrw)).map(row=><div key={row.key} role="listitem" className={css.driver}><span>{instrumentLabel(row)}</span><strong data-tone={tone(row.changeKrw)}>{amountWithUnit(row.changeKrw)}</strong><i data-tone={tone(row.changeKrw)} style={{"--strength":100*Math.abs(row.changeKrw)/peak+"%"} as CSSProperties}/></div>)}{!ranked.length&&<p>{t("비교할 종목 정보가 없어요.","No comparable holdings.")}</p>}</div></>;
-  const heat=<>{header("heat")}<div className={css.period}><span>{trendPeriod}</span><div role="group" aria-label={t("종목 흐름 기간","Trend period")}>{([7,14] as const).map(n=><Button variant="bare" key={n} aria-pressed={days===n} onClick={()=>setDays(n)}>{n}{t("일","d")}</Button>)}</div></div><div className={css.heat}><HomeFlow view={view} maxDates={days} journey/></div><div className={css.legend}><span>−2%</span><i/><span>+2%</span><small>{t("비교 없음","Unavailable")}</small></div></>;
-  function action(page:"heat"|"drivers"){return <Button variant="bare" type="button" onClick={()=>visit(page)}>{page==="heat"?<Grid2X2/>:<ChartNoAxesColumn/>}{labels[page]}</Button>;}
-  return <dialog ref={sheet} className={css.dialog} data-v38-movement aria-label={labels[current]} tabIndex={-1} onCancel={e=>{e.preventDefault();close();}} onClick={e=>{if(e.target===e.currentTarget)close();}}>
-    <div ref={viewport} className={css.viewport} data-flight-scene onScroll={paint} onClick={e=>{if((e.target as Element).matches('[data-step],[data-flight-scene]'))close();}} onWheel={()=>setDestination(null)} onTouchStart={()=>setDestination(null)}>
-      {steps.map((p,i)=><section className={css.step} data-step={p} key={p}><div className={css.slot}><article className={css.card} inert={p!==current} data-flight-card data-current={p===current} data-beta-panel>{p==="overview"?overview:p==="heat"?heat:drivers}</article>
-      {p!==current&&<Button variant="bare" className={css.peek} aria-label={labels[p]} onClick={()=>visit(p)}/>}</div>
-      <nav className={css.actions} data-flight-actions inert={p!==current} aria-label={labels[p]}>{p==="overview"?<>{action("heat")}{action("drivers")}<RecoveryJourneyLink href={betaHref("/beta/history",context)}><Clock3/>{t("내 거래","Trades")}</RecoveryJourneyLink></>:<><Button variant="bare" onClick={()=>visit(steps[Math.max(i-1,0)])}><ArrowLeft/>{t("이전 카드","Previous card")}</Button>{action(p==="heat"?"drivers":"heat")}</>}</nav></section>)}
+  const title = t("종목별 변동", "Holding changes");
+  const summary = <div className={css.summary}>
+    <span>{t("오늘의 변동", "Today's change")}</span>
+    <div>
+      <strong data-tone={tone(net)}>{amountWithUnit(net)}</strong>
+      {rate != null && <b data-tone={tone(rate)}>{formatPercent(rate, 2, true)}</b>}
+    </div>
+    {partial && <p>{t("비교 " + partial.includedCount + "종목 소계 · 제외 " + partial.excludedCount + "종목",
+      "Subtotal · " + partial.includedCount + " included, " + partial.excludedCount + " excluded")}</p>}
+    {partial && partial.excludedCount > 0 && <details>
+      <summary>{t("제외 사유", "Reasons for exclusion")}</summary>
+      {excluded.length ? <ul>{excluded.map((row, index) => <li key={index}>
+        {row.assetName ?? row.ticker ?? t("종목 확인 전", "Unknown holding")} · {movementExclusionLabel(row.reason)}
+      </li>)}</ul> : t("제외 사유 확인 전", "Exclusion reasons unavailable")}
+    </details>}
+    {review && <p>{t("오전 7시 마감 평가액 대비", "Compared with the 7 AM closing valuation")}</p>}
+    {manualNames && <p>{t("수동 평가액 유지 · ", "Manual valuations carried forward · ")}{manualNames}
+      {market && t(" · 시세 비교 " + market.includedCount + "종목", " · " + market.includedCount + " holdings with market comparisons")}</p>}
+    {context.currency === "USD" && (rate != null || ranked.some(row => row.returnPct != null)) &&
+      <p>{t("변동률은 원화 기준", "Return in KRW")}</p>}
+    {context.currency === "USD" && net != null && money(net) === "—" &&
+      <p>{t("환산할 환율 확인 전", "Exchange rate unavailable")}</p>}
+  </div>;
+  const empty = <p role="status">{(unavailable || domain?.movementState === "unavailable") && domain?.message ||
+    t("비교할 종목 정보가 없어요.", "No comparable holdings.")}</p>;
+
+  return <dialog ref={sheet} className={css.dialog} data-v38-movement aria-label={title}
+    onCancel={event => { event.preventDefault(); close(); }}>
+    <div className={css.card} data-flight-card data-beta-panel>
+      <header className={css.header}>
+        <Button variant="bare" type="button" data-dialog-close aria-label={t("홈으로 돌아가기", "Back to home")} onClick={close}>
+          <ChevronLeft size={24} aria-hidden="true"/>
+        </Button>
+        <h2>{title}</h2>
+        {context.mode !== "domain" && <span>{caption}</span>}
+      </header>
+      <div className={`${tabs.strip} ${css.tabs}`} role="tablist" aria-label={t("변동 살펴보기", "Explore changes")}>
+        {pages.map((page, index) =>
+          <Button variant="bare" type="button" role="tab" key={page} id={id + "-tab-" + page}
+            aria-selected={page === current} aria-controls={id + "-panel-" + page} tabIndex={page === current ? 0 : -1}
+            onClick={() => visit(page)}
+            onKeyDown={event => {
+              const targets: Record<string, number> = {
+                ArrowLeft: (index + pages.length - 1) % pages.length,
+                ArrowRight: (index + 1) % pages.length,
+                Home: 0, End: pages.length - 1,
+              };
+              const next = targets[event.key];
+              if (next === undefined) return;
+              event.preventDefault();
+              visit(pages[next]);
+              document.getElementById(id + "-tab-" + pages[next])?.focus({preventScroll:true});
+            }}>{labels[page]}</Button>
+        )}
+      </div>
+      <div ref={viewport} className={css.viewport} data-beta-panel-scroll role="region" aria-label={title} tabIndex={0}>
+        {context.mode === "domain" && <p className={css.scope}>{caption}</p>}
+        <section role="tabpanel" id={id + "-panel-overview"} aria-labelledby={id + "-tab-overview"} hidden={current !== "overview"}>
+          {summary}
+          {rows.length > 0 && <>
+            <svg className={css.landscape} viewBox="0 0 320 72" preserveAspectRatio="none" role="img" aria-label={t("종목별 오늘의 평가액 기여","Daily valuation change by holding")}>
+              <path d="M3 36H317" />
+              {rows.map(({row}, index) => {
+                const height = Math.max(2, Math.abs(row.changeKrw) / peak * 30);
+                const spacing = 310 / rows.length;
+                const width = spacing * 0.74;
+                const y = row.changeKrw > 0 ? 34 - height : row.changeKrw < 0 ? 38 : 35;
+                return <rect key={row.key} data-tone={tone(row.changeKrw)} x={5 + index * spacing + (spacing - width) / 2}
+                  y={y} width={width} height={height} rx={Math.min(width / 2, height / 2, 5)}>
+                  <title>{rowLabel(row) + " " + withUnit(row.changeKrw)}</title>
+                </rect>;
+              })}
+            </svg>
+            <div className={css.key}><span data-tone="up">{t("상승","Up")} {rising.length}</span><span data-tone="down">{t("하락","Down")} {falling.length}</span></div>
+          </>}
+          <div className={css.tools}>
+            <span>{t("비교 " + rows.length + "종목", rows.length + " holdings")}</span>
+            <div className={css.sort}>
+              <Select aria-label={t("종목 정렬 기준", "Sort holdings")} value={sort} onChange={event => setSort(event.target.value)}>
+                <option value="value">{t("평가액순", "By value")}</option>
+                <option value="change">{t("변동 금액순", "By change")}</option>
+                <option value="name">{t("이름순", "By name")}</option>
+              </Select>
+              <ChevronDown size={18} aria-hidden="true"/>
+            </div>
+          </div>
+          <div className={css.listLabels}><span>{t("종목 · 평가액", "Holding · value")}</span><span>{t("오늘의 변동", "Today's change")}</span></div>
+          <ul className={css.list} role="list" aria-label={t("종목별 평가액과 오늘의 변동", "Value and change by holding")}>
+            {rows.map(({row, value}) => <li className={css.holding} key={row.key}>
+              <div><b>{rowLabel(row)}</b><small>{withUnit(value, false)}</small></div>
+              <div data-tone={tone(row.changeKrw)}><strong>{withUnit(row.changeKrw)}</strong><small>{formatPercent(row.returnPct, 2, true)}</small></div>
+            </li>)}
+          </ul>
+          {!rows.length && empty}
+          <RecoveryJourneyLink className={css.related} href={betaHref("/beta/history", context)}>{t("내 거래 기록 보기", "View my trades")}</RecoveryJourneyLink>
+        </section>
+        <section role="tabpanel" id={id + "-panel-heat"} aria-labelledby={id + "-tab-heat"} hidden={current !== "heat"}>
+          <div className={css.heat}>
+            <div className={css.period}>
+              <span>{trendPeriod}</span>
+              <div role="group" aria-label={t("종목 흐름 기간", "Trend period")}>
+                {([7, 14] as const).map(n => <Button type="button" variant="bare" key={n} aria-pressed={days === n}
+                  onClick={() => setDays(n)}>{n}{t("일", "d")}</Button>)}
+              </div>
+            </div>
+            {showHeat && <HomeFlow view={view} maxDates={days} journey/>}
+          </div>
+          <div className={css.legend}><span>−2%</span><i/><span>+2%</span><small>{t("비교 없음", "Unavailable")}</small></div>
+        </section>
+        <section role="tabpanel" id={id + "-panel-drivers"} aria-labelledby={id + "-tab-drivers"} hidden={current !== "drivers"}>
+          {summary}
+          <div className={css.totals}>
+            {[[t("상승","Up"), rising.length, positive], [t("하락","Down"), falling.length, negative]].map(([label, count, value]) =>
+              <div key={label}><span>{label} {count}{t("종목", " holdings")}</span>
+                <strong data-tone={tone(Number(value))}>{amountWithUnit(ranked.length ? Number(value) : null)}</strong>
+              </div>)}
+          </div>
+          <div className={css.split} aria-hidden="true"><i data-tone="up" style={{flex:positive}}/><i data-tone="down" style={{flex:-negative}}/></div>
+          <div className={css.listLabels}><span>{t("기여가 큰 종목부터", "Largest contributions first")}</span><span>{t("변동 금액", "Change")}</span></div>
+          <ul className={css.list} role="list" aria-label={t("종목별 변동 기여 목록", "Contributions by holding")}>
+            {[...ranked].sort((a,b) => Math.abs(b.changeKrw) - Math.abs(a.changeKrw)).map(row =>
+              <li key={row.key} className={css.driver}>
+                <span>{rowLabel(row)}</span><strong data-tone={tone(row.changeKrw)}>{amountWithUnit(row.changeKrw)}</strong>
+                <i data-tone={tone(row.changeKrw)} style={{"--strength":100 * Math.abs(row.changeKrw) / peak + "%"} as CSSProperties}/>
+              </li>)}
+          </ul>
+          {!ranked.length && empty}
+        </section>
+      </div>
     </div>
   </dialog>;
 }
-

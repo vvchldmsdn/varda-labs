@@ -3,6 +3,7 @@
 import { Button, Field, Input, Select } from "@/components/cairn-ui";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { ChevronDown, Search } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useId, useRef, useState, type CSSProperties } from "react";
 import { useI18n } from "@/components/i18n/locale-provider";
@@ -15,11 +16,12 @@ import { remainingWorkspaceHref } from "@/lib/cairn-v2/remaining-workspace-contr
 import { normalizeTradeRecordHint } from "@/lib/trade-record-intent";
 import { mobileAllocationColor } from "./mobile-allocation-palette";
 import { HoldingReadStatus, useHoldingRead } from "./v16-holding-read";
-import { useBetaExistingCrudAvailable, useBetaReadFreshness } from "./beta-provider";
+import { useBetaExistingCrudAvailable, useBetaReadFreshness, useBetaPreferences } from "./beta-provider";
 import { useMobileTradeEntry } from "./mobile-trade-entry-context";
 import css from "./mobile-asset-workspace.module.css";
+import viewTabs from "./mobile-view-tabs.module.css";
 
-type Props = { view: BetaView; context: BetaContext; onCurrency: (currency: BetaContext["currency"]) => void };
+type Props = { view: BetaView; context: BetaContext; displayBinding?: string; onCurrency: (currency: BetaContext["currency"]) => void };
 const tabs = ["holdings", "targets"] as const;
 const percent = (value: number | null) => value === null ? "—" : value.toFixed(1) + "%";
 
@@ -27,20 +29,33 @@ function Price({amount, unit}: {amount: string; unit: string}) {
   return amount.endsWith(unit) ? <>{amount.slice(0, -unit.length)}<small>{unit.trim()}</small></> : <>{amount}</>;
 }
 
-export function MobileAssetWorkspace({ view, context, onCurrency }: Props) {
+export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding }: Props) {
   const { t } = useI18n();
   const canManage = useBetaExistingCrudAvailable(), freshness = useBetaReadFreshness();
   const openTrade = useMobileTradeEntry();
   const panelId = useId();
   const searchInput = useRef<HTMLInputElement>(null);
-  const [tab, setTab] = useState<typeof tabs[number]>("holdings");
-  const [searching,setSearching]=useState(false);
+  const { positions } = useBetaPreferences();
+  const pathname = usePathname();
+  const filterKey = context.mode==="domain" && !displayBinding ? null :
+    JSON.stringify([context.mode,context.scope,context.fixture,displayBinding]);
+  const [saved] = useState(()=>{
+    if (!filterKey || typeof window==="undefined" || location.hash || new URLSearchParams(location.search).has("assetId")) return;
+    return positions?.assetFilters(filterKey);
+  });
+  const [tab, setTab] = useState<typeof tabs[number]>(saved?.tab ?? "holdings");
+  const [searching,setSearching]=useState(saved?.searching ?? false);
   const anchor=useRef<{row:HTMLElement;top:number}|null>(null);
   const pendingId=useRef<string|null>(null);
   const requested=useRef<string|null>(null);
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState("value");
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [query, setQuery] = useState(saved?.query ?? "");
+  const [sort, setSort] = useState(saved?.sort ?? "value");
+  const [expanded, setExpanded] = useState<string | null>(saved?.expanded ?? null);
+  useLayoutEffect(()=>{
+    if (filterKey) positions?.saveAssets({key:filterKey,tab,searching,query,sort,expanded});
+  },[filterKey,positions,tab,searching,query,sort,expanded]);
+  const rememberList = () => positions?.navigate("assets","assets",
+    JSON.stringify([pathname,context.mode,context.scope,context.currency]), window.scrollY);
   const source = view.domain?.currentValuePresentation;
   const composition = useMemo(()=>source ? originalCurrentComposition(source, context.currency) : null,[source,context.currency]);
   const { rows, state, count } = useHoldingRead({ view, composition, currency: context.currency });
@@ -78,6 +93,8 @@ export function MobileAssetWorkspace({ view, context, onCurrency }: Props) {
     if(match) {
       pendingId.current=null;
       requested.current=id;
+      setQuery("");
+      setSearching(false);
       setExpanded(match.key);
       requestAnimationFrame(()=>document.getElementById(panelId+"-asset-"+match.key)?.closest("details")?.scrollIntoView({block:"center"}));
     }
@@ -96,9 +113,7 @@ export function MobileAssetWorkspace({ view, context, onCurrency }: Props) {
   const scopeTrade = (accountId: string, assetId: string, action?: string) =>
     remainingWorkspaceHref("ledger", { ...context, scope: "account:" + accountId }, freshness?.store.pendingEpoch(), { accountId, assetId, action });
 
-  return <section className={css.workspace} aria-labelledby={panelId + "-heading"}>
-    <header className={css.heading}><h1 id={panelId + "-heading"}>{t("자산", "Assets")}</h1>
-      {context.mode !== "domain" && <span>{t("예시", "Example")}</span>}</header>
+  return <section className={css.workspace} aria-label={t("자산", "Assets")}>
     <section className={css.overview} aria-label={t("보유 자산 요약", "Asset summary")}>
       <div className={css.valueTitle}>
         <span>{partial ? t("확인 가능한 소계", "Confirmed subtotal") : t("전체 평가액", "Total value")}</span>
@@ -114,15 +129,15 @@ export function MobileAssetWorkspace({ view, context, onCurrency }: Props) {
     </section>
     <div className={css.settings}>
       {editors && <>
-        <Link prefetch={false} href={ownedManagementHref("groups",context,epoch)}>{t("그룹 관리","Manage groups")}</Link>
-        <Link prefetch={false} href={targetEditorHref(context,epoch)}>{t("목표 편집","Edit targets")}</Link>
+        <Link prefetch={false} onNavigate={rememberList} href={ownedManagementHref("groups",context,epoch)}>{t("그룹 관리","Manage groups")}</Link>
+        <Link prefetch={false} onNavigate={rememberList} href={targetEditorHref(context,epoch)}>{t("목표 편집","Edit targets")}</Link>
       </>}
     </div>
     {usdMissing ? <div className={css.empty} role="status"><p>{t("달러 평가 자료가 없어요.","USD valuations are unavailable.")}</p>
       <Button type="button" variant="bare" onClick={()=>onCurrency("KRW")}>{t("원화로 보기","Show KRW")}</Button></div>
     : !hasValues ? <HoldingReadStatus state={state} className={css.status}/> : <>
       <div className={css.toolbar}>
-        <div role="tablist" aria-label={t("자산 보기","Asset view")} className={css.tabs} onKeyDown={e=>{
+        <div role="tablist" aria-label={t("자산 보기","Asset view")} className={`${viewTabs.strip} ${css.tabs}`} onKeyDown={e=>{
           const next = e.key === "Home" ? "holdings" : e.key === "End" ? "targets" : ["ArrowLeft","ArrowRight"].includes(e.key) ? (targetTab ? "holdings" : "targets") : null;
           if (next) { e.preventDefault(); setTab(next); document.getElementById(panelId + "-" + next)?.focus(); }
         }}>
@@ -160,7 +175,7 @@ export function MobileAssetWorkspace({ view, context, onCurrency }: Props) {
             }} aria-controls={panelId + "-asset-" + row.key}><i aria-hidden="true" className={css.stone}/><span className={css.rowTitle}><b>{row.name}</b>
               {targetTab ? <small>{gap}</small> : row.fullName!==row.name ? <small>{row.fullName}</small> : row.ticker && row.ticker!==row.name ? <small>{row.ticker}</small> : null}
               {!noAccounts && <small>{row.account || t("계좌 정보 미제공","Account unavailable")}</small>}</span>
-              {targetTab ? <span className={css.targetValues}><span>{percent(row.weight)}</span><b>{percent(target)}</b></span> : <span className={css.rowValue}><strong><Price amount={row.amount} unit={row.unit}/></strong><small>{percent(row.weight)}</small></span>}
+              {targetTab ? <span className={css.targetValues}><span>{percent(row.weight)}</span><b>{percent(target)}</b></span> : <span className={css.rowValue} data-wide={row.amount.length>12 || undefined}><strong><Price amount={row.amount} unit={row.unit}/></strong><small>{percent(row.weight)}</small></span>}
               <ChevronDown size={14} aria-hidden="true" className={css.caret}/>
               {targetTab && <span className={css.track} aria-hidden="true">{row.weight !== null && <i style={{width:row.weight + "%"}}/>}{target !== null && <em style={{left:`clamp(1px, ${target}%, calc(100% - 1px))`}}/>}</span>}
             </summary>

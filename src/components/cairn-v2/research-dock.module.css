@@ -40,18 +40,20 @@
   :is(.result,.point):hover,.dock[data-research-dock=future] .main:hover{color:var(--mobile-down)}
   .replay:hover>svg{transform:rotate(-25deg)}
 }
-@media(max-width:600px){
-  .dock{margin-top:8px}
-  .top{padding:5px 17px 3px;gap:10px}.main{min-height:73px;gap:12px;padding-block:8px}
-  .copy>b{font-size:17px;line-height:1.45}.copy>small{font-size:12px;margin-bottom:5px}
+@media(max-width:760px),(max-width:1024px) and (max-height:500px) and (pointer:coarse){
+  .dock{margin-top:8px;border-radius:24px}
+  .top{padding:2px 14px;gap:10px}.main{min-height:62px;gap:12px;padding-block:7px}
+  .copy>b{font-size:16px;line-height:1.4;font-weight:600}.copy>small{font-size:12px;margin-bottom:3px}
+  .dock .edit{width:34px;height:34px}
+  .dock .edit svg{width:18px!important;height:18px!important}
   .bottom{margin-inline:20px;gap:10px;min-height:53px}:is(.result,.point){min-height:53px;padding-bottom:15px;gap:8px}
-  .info{min-height:53px}.settings{min-height:68px;min-width:50px}
+  .info{min-height:53px}.dock .settings{min-height:62px;min-width:46px;padding-block:4px;gap:1px}
 }
 @media(max-width:360px){
   .top{padding-inline:14px;gap:7px}.main{gap:9px}.copy>b{font-size:16px}
-  .edit{width:42px;height:42px}.main>svg{margin-right:0;width:11px!important;height:11px!important}
+  .main>svg{margin-right:0;width:11px!important;height:11px!important}
   .bottom{margin-inline:17px;gap:8px}:is(.result,.point){font-size:13px;gap:6px}:is(.result,.point)>b{font-size:12px}
-  .info{font-size:12px!important;padding-left:10px!important}.replay{width:40px;min-width:40px;padding:10px}
+  .info{font-size:12px!important;padding-left:10px!important}
 }
 
 .top>div:first-child,.bottom>div:first-child{flex:1;min-width:0}
@@ -70,7 +72,6 @@
 @media(max-width:760px) and (max-height:750px){
  .dock .top{padding-block:1px}
  .dock .main,.dock .settings{min-height:62px;padding-block:5px}
- .dock .edit{width:34px;height:34px}
  .dock .bottom{min-height:46px}
  .dock .bottom button{min-height:44px;padding-block:8px!important;margin-bottom:0}
 }
@@ -94,6 +95,8 @@
  .period form button{min-height:44px;border-radius:24px;border:1px solid var(--mobile-line)}
  .period form button:first-of-type{background:var(--mobile-ink,var(--cairn-v2-ink));color:var(--mobile-solid,var(--cairn-v2-paper))}
  .period p{font:400 13px/1.55 SUIT,sans-serif;margin:10px 0}
+ /* The same status remains visible in the adjacent chart panel. */
+ .dock[data-panel] .period > [data-comparison-status]{display:none}
 }
 @media(min-width:1024px) and (max-width:1199px){
  :global(section):has(>.dock[data-panel]){grid-template-columns:minmax(0,1fr) 278px}

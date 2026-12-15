@@ -331,6 +331,56 @@ dialog.root[data-graph-panel] [data-beta-panel] .scroll {padding:2px 30px 14px}
 }
 
 .clip[data-history-sheet] {grid-template-rows:auto minmax(0,1fr) auto}
+.mobileBack {display:none}
+@media (max-width:760px), (max-width:1024px) and (max-height:500px) and (pointer:coarse) {
+  dialog.root[data-mobile-surface] [data-beta-panel] {
+    --visible:var(--visible-height,100dvh);
+    --safe-top:env(safe-area-inset-top,0px);
+    --gutter-start:max(16px,env(safe-area-inset-left));
+    --gutter-end:max(16px,env(safe-area-inset-right));
+    inset:var(--visible-top,0px) 0 auto; width:100%; height:var(--visible); max-height:var(--visible);
+    border:0; border-radius:12px 12px 0 0; transform:none; background:var(--mobile-detail,var(--drawer-bg));
+  }
+  dialog.root[data-mobile-surface=sheet] [data-beta-panel] {
+    --safe-top:0px;
+    top:auto; bottom:calc(100dvh - var(--visible-top,0px) - var(--visible));
+    height:fit-content; max-height:calc(var(--visible) - env(safe-area-inset-top,0px) - 8px);
+    display:flex; flex-direction:column;
+  }
+  dialog.root[data-mobile-surface] .clip {
+    position:relative; min-height:0; width:100%; border-radius:inherit;
+    display:flex; flex-direction:column;
+  }
+  dialog.root[data-mobile-surface=sheet] .clip {height:auto}
+  dialog.root[data-mobile-surface] .header {
+    flex:none; gap:4px; min-height:calc(56px + var(--safe-top));
+    padding:var(--safe-top) calc(42px + var(--gutter-end)) 0 var(--gutter-start);
+  }
+  dialog.root[data-mobile-surface] .header>svg {display:none}
+  dialog.root[data-mobile-surface] .header h2 {font:650 1.125rem/1.35 SUIT,sans-serif;letter-spacing:-.025em}
+  dialog.root[data-mobile-surface] [data-dialog-close] {
+    inset:calc(6px + var(--safe-top)) calc(var(--gutter-end) - 10px) auto auto;
+    background:transparent; color:inherit;
+  }
+  dialog.root[data-mobile-surface] .header button {margin-left:-10px}
+  dialog.root[data-mobile-surface] [data-mobile-holdings-list]>h3 {margin:0 0 4px;min-height:0;font:500 14px/1.5 SUIT,sans-serif;color:var(--drawer-muted)}
+  dialog.root[data-mobile-surface] [data-mobile-holdings-list]>h3>span {display:none}
+  dialog.root[data-mobile-surface] [data-mobile-holdings-list]>h3:not(:has(small)) {display:none}
+  dialog.root[data-mobile-surface=page] .header:not(:has(button)) {padding-inline:calc(var(--gutter-start) + 36px) var(--gutter-end)}
+  dialog.root[data-mobile-surface=page] [data-dialog-close]:has(.mobileBack) {left:calc(var(--gutter-start) - 10px);right:auto}
+  [data-dialog-close]:has(.mobileBack)>svg:first-child {display:none}
+  .mobileBack {display:block}
+  dialog.root[data-mobile-surface] [data-beta-panel] .scroll {
+    flex:1 1 auto; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:auto;
+    padding:6px var(--gutter-end) calc(16px + env(safe-area-inset-bottom,0px)) var(--gutter-start);
+  }
+  dialog.root[data-mobile-surface=sheet] .scroll>:is([data-scope-content],[data-settings-content]) {padding:0}
+  dialog.root[data-mobile-surface=sheet] .scroll>:is([data-scope-content],[data-settings-content])>h2 {display:none}
+  dialog.root[data-reduced=true][data-mobile-surface] [data-beta-panel] {background:var(--drawer-bg)}
+  @media (prefers-reduced-motion:reduce),(prefers-reduced-transparency:reduce) {
+    dialog.root[data-mobile-surface] [data-beta-panel] {background:var(--drawer-bg);backdrop-filter:none}
+  }
+}
 .historyTitle p {margin:5px 0 0;color:var(--drawer-muted);font:500 12px/1.4 SUIT,sans-serif}
 .historyActions {display:flex;justify-content:flex-end;align-items:center;gap:6px;padding:6px 12px calc(7px + env(safe-area-inset-bottom));border-top:1px solid var(--drawer-line)}
 .historyActions button {min-height:44px;background:transparent;color:var(--drawer-fg);font:600 12px SUIT,sans-serif;padding:8px 15px;border:0;border-radius:18px}

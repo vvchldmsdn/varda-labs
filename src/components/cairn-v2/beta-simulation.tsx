@@ -195,7 +195,7 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
         hasResult ? <div className={styles.result}><SimulationResultDetail read={visible} context={context} fixed={fixed} heading={false} dirty={dirty}
           inspectPathAction={visible === read ? inspectPathAction : undefined} /></div> :
         visible.state === "idle" ? <p role="status">{t("계산 조건을 열고 시뮬레이션을 실행해 주세요.", "Open settings to run the simulation.")}</p> :
-        visible.state === "loading" ? <ResearchPending message="시뮬레이션 결과를 불러오고 있어요…" /> :
+        visible.state === "loading" ? <ResearchPending message={t("시뮬레이션 결과를 불러오고 있어요…","Loading simulation results…")} /> :
         <EmptyState title="연구를 완료할 수 없어요"
           description={visible.model?.historyRecovery?t("요청한 기준일에서 공통 자료가 부족합니다. 기준일은 바꾸지 않았습니다.","The requested end date has insufficient common data and was kept unchanged."):visible.message}
           action={visible.model?.historyRecovery?<a href={betaHref('/beta/simulation',{...context,end:visible.model.historyRecovery.verifiedEndServiceDate,run:'1'})}>검증된 {visible.model.historyRecovery.verifiedEndServiceDate} 기준으로 보기 ↗</a>:undefined} />}

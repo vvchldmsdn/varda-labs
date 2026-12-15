@@ -19,3 +19,12 @@
 .rows small { margin-left: auto; font-size: 14px; font-variant-numeric: tabular-nums; }
 .current { margin: 0; font-size: 15px; }
 @media (max-width: 600px) { .rows { grid-template-columns: minmax(0, 1fr); } }
+@media(max-width:760px),(max-width:1024px) and (max-height:500px) and (pointer:coarse) {
+  .panel[data-guided] { margin:14px 0 0; }
+  .panel[data-guided] .content { gap:14px; padding-bottom:12px; }
+  .panel[data-guided] .content .tableInput { min-height:144px; }
+  .panel[data-guided] .reviewHeading { padding-top:12px; }
+  .panel[data-guided] .note,.rows button { font-size:14px; }
+  .rows button { padding:12px; }
+  .rows small { overflow-wrap:anywhere; }
+}

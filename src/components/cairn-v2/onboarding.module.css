@@ -7,7 +7,12 @@
 .evidence summary{display:flex;align-items:center;min-height:48px;cursor:pointer}
 .evidence p{margin:12px 0;line-height:1.7}
 .workspace :focus-visible{outline:2px solid var(--cairn-v2-brand);outline-offset:3px}
-@media(max-width:700px){.workspace{padding:18px 0}.reused{margin-top:8px}}
+@media(max-width:760px),(max-width:1024px) and (max-height:500px) and (pointer:coarse){
+ .workspace{padding:0 0 16px;overflow-wrap:anywhere}
+ .workspace[data-holding-onboarding-read-state]>a:first-child{display:none}
+ .reused{margin-top:0}
+ .evidence{margin-top:16px;font-size:14px}
+}
 
 .workspace a.primary{display:flex;justify-content:center;color:var(--cairn-v2-paper);background:var(--cairn-v2-ink);border-radius:24px;margin-top:24px;text-decoration:none}
 .workspace>p{margin-block:12px;line-height:1.65}

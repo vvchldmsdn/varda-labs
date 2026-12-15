@@ -124,18 +124,20 @@ export function MemberProfile({context, summary, receipt, epoch, displayBinding}
     unknown:t("완료 여부를 확인하지 못했어요. 다시 시도하면 먼저 처리 결과를 확인해요.","Completion is unconfirmed. Retrying checks the previous request first."),
   };
 
-  return <main className={styles.page} data-dark={dark} data-beta-root="" data-read-mode={context.mode ?? "demo"}>
+  return <main className={styles.page} data-cairn-mobile-form data-dark={dark} data-beta-root="" data-read-mode={context.mode ?? "demo"}>
     <div className={styles.card}>
       {done ? <section role="status">
         <h1>{t("서버 계정을 삭제했어요","Your account has been deleted")}</h1>
         {done==="local_pending" && <p>{t("이 기기의 초안을 모두 정리하지 못했어요. 브라우저에서 이 사이트의 저장 데이터를 확인해 주세요.","Some local drafts could not be cleared. Check this site’s storage in your browser.")}</p>}
         <a className={styles.row} href="/auth/sign-in">{t("로그인 화면으로","Go to sign in")}</a>
       </section> : <>
-        <header><span>cairn labs</span><Link prefetch={false} href={home} aria-label={t("계정 및 설정 닫기","Close account and settings")}><X aria-hidden="true" size={21}/></Link></header>
-        <div className={styles.heading}><div>
-          <h1>{t("계정 및 설정","Account and settings")}</h1>
-          <p>{summary ? t("내 모든 계좌의 투자 기록","Records across all my accounts") : t("개인 기록을 확인할 수 없어요.","Your records are unavailable.")}</p>
-        </div><span className={styles.mark} aria-hidden="true"><i/><i/><i/></span></div>
+        <div className={styles.intro}>
+          <header><span>cairn labs</span><Link prefetch={false} href={home} aria-label={t("계정 및 설정 닫기","Close account and settings")}><X aria-hidden="true" size={21}/></Link></header>
+          <div className={styles.heading}><div>
+            <h1>{t("계정 및 설정","Account and settings")}</h1>
+            <p><strong className={styles.context}>{t("내 공간","My portfolio")}</strong>{summary ? t("내 모든 계좌의 투자 기록","Records across all my accounts") : t("개인 기록을 확인할 수 없어요.","Your records are unavailable.")}</p>
+          </div><span className={styles.mark} aria-hidden="true"><i/><i/><i/></span></div>
+        </div>
         {stats}
         {!summary && <Button variant="bare" className={styles.row} type="button" onClick={()=>location.reload()}>{t("다시 불러오기","Reload")}</Button>}
         <section><h2>{t("내 자산","My assets")}</h2>

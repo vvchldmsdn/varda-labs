@@ -630,8 +630,18 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
       const node = event.target as HTMLElement;
       if (node.matches("input, select, textarea") && node.closest("[data-trade-scroll]")) fieldFocus.current = node;
     }} noValidate>
-      {editing && <header className={styles.editHeading}><div><p>{account.name} · {instrumentLabel(asset ?? {})} · {kind === "buy" ? t("매수","Buy") : t("매도","Sell")}</p><h2 data-edit-title tabIndex={-1}>{voiding ? t("기록 삭제","Delete record") : reviewOpen ? t("수정 내용 확인","Review changes") : t("기록 수정","Edit record")}</h2></div><CairnButton variant="bare" type="button" aria-label={t("닫기","Close")} disabled={busy || uncertain} onClick={cancelCorrection}><span aria-hidden="true">×</span></CairnButton></header>}
+      {editing && <header className={styles.editHeading} data-trade-titlebar>
+        <div>
+          <p>{account.name} · {instrumentLabel(asset ?? {})} · {kind === "buy" ? t("매수","Buy") : t("매도","Sell")}</p>
+          <h2 data-edit-title tabIndex={-1}>{voiding ? t("기록 삭제","Delete record") : reviewOpen ? t("수정 내용 확인","Review changes") : t("기록 수정","Edit record")}</h2>
+        </div>
+        <CairnButton variant="bare" type="button" disabled={busy || uncertain} onClick={cancelCorrection}>
+          <span className={styles.closeIcon}><span aria-hidden="true">×</span><span className="sr-only">{t("닫기","Close")}</span></span>
+          <span className={styles.cancelLabel}><span className="sr-only">{voiding ? t("기록 삭제 ","Delete record · ") : t("기록 수정 ","Edit record · ")}</span>{t("취소","Cancel")}</span>
+        </CairnButton>
+      </header>}
       <div className={styles.entryBody} data-trade-scroll={inSheet || !!entrySheet || undefined} ref={inSheet || entrySheet ? observeTradeBody : undefined}>
+      {inSheet && <p className={styles.editContext}>{account.name} · {instrumentLabel(asset ?? {})} · {kind === "buy" ? t("매수","Buy") : t("매도","Sell")}</p>}
       {account && !signedOut && compact && <TradeSnapshotStatus accountId={account.id} saved={success && !savedOpening} />}
       {editing && inSheet && error && <CairnStatus as="p" role="alert" tone="danger">{errorMessage(error)} {conflict && <CairnButton type="button" variant="secondary" onClick={() => void load(true)}>{t("최신 정보 확인","Review latest holdings")}</CairnButton>}</CairnStatus>}
       {editing && latestChanges && <CairnStatus as="div" role="status" tone="warning">

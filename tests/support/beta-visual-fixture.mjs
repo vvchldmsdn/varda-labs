@@ -5,7 +5,7 @@ export function betaVisualFixture(base, blank) {
     const changeKrw = index === 2 ? -4500 : 8000-index*750;
     const fxChangeKrw = index === 2 ? 0 : -1000;
     const previousValueKrw = row.valueKrw-changeKrw;
-    return {key:row.key,name:row.name,ticker:row.ticker,account:'QA',accountLabel:'QA account',market:row.market,currency:index===2?'KRW':'USD',changeKrw,priceChangeKrw:changeKrw-fxChangeKrw,fxChangeKrw,returnPct:changeKrw/previousValueKrw*100,previousValueKrw,tradeFlowKrw:0,source:'daily_position_snapshot',identityStatus:'matched'};
+    return {key:row.key,name:row.name,ticker:row.ticker,account:'QA',accountLabel:'QA account',market:row.market,currency:index===2?'KRW':'USD',currentValueKrw:row.valueKrw,changeKrw,priceChangeKrw:changeKrw-fxChangeKrw,fxChangeKrw,returnPct:changeKrw/previousValueKrw*100,previousValueKrw,tradeFlowKrw:0,source:'daily_position_snapshot',identityStatus:'matched'};
   });
   const sum = key => movements.reduce((total,row) => total+row[key],0);
   const previousValueKrw = sum('previousValueKrw');
@@ -36,7 +36,8 @@ export function betaVisualFixture(base, blank) {
     historyDisplayCurrency:'KRW',comparisonDate:'2026-10-01',refreshedAt:'2026-10-03T02:00:00Z',
     scopes:[{key:'all',label:'QA portfolio',detail:'Synthetic presentation'}],
     moneyBasis:{structure:{usdKrwRate:1400,rateDate:null},dashboard:{usdKrwRate:1400,rateDate:'2026-10-02'}},
-    currentHoldingMovement:{basis:'current_quantity_price_fx',changeKrw,priceChangeKrw:sum('priceChangeKrw'),fxChangeKrw:sum('fxChangeKrw'),returnPct:previousValueKrw>0?changeKrw/previousValueKrw*100:null,previousValueKrw,includedCount:rows.length,excludedCount:1,partial:true,valuationChangeKrw:null,quantityChangeKrw:null,rows:movements,exclusions:[]},
+    currentHoldingMovement:{basis:'current_quantity_price_fx',changeKrw,priceChangeKrw:sum('priceChangeKrw'),fxChangeKrw:sum('fxChangeKrw'),returnPct:previousValueKrw>0?changeKrw/previousValueKrw*100:null,previousValueKrw,includedCount:rows.length,excludedCount:1,partial:true,valuationChangeKrw:null,quantityChangeKrw:null,rows:movements,
+      exclusions:[{subject:'holding',reason:'missing_baseline_price',source:'daily_position_snapshot',holdingId:null,snapshotId:null,ticker:null,assetName:'QA 제외 종목',account:'QA',currency:'KRW',valueKrw:null}]},
     investmentReturn:{basis:'investment_assets_excluding_cash',currency:'KRW',costKrw:null,pnlKrw:null,returnPct:null,reason:'missing_cost_evidence',coverage:{confirmed:1,total:rows.length,knownCostKrw:1000000,knownPnlKrw:-10000,knownReturnPct:-1}},
   }};
 }
