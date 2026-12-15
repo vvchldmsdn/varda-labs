@@ -280,7 +280,14 @@ export async function runBetaVisualCases({page,check,url,output}) {
       await page.reload();
       await expect(page.locator('[data-home-dashboard]')).toHaveAttribute('data-home-theme','dark');
       await valueTrigger.click();
-      await expect(page.getByRole('dialog').locator('[data-beta-panel]')).toHaveCSS('background-color','rgb(38, 54, 65)');
+      const darkPanel=page.getByRole('dialog').locator('[data-beta-panel]');
+      if (mobile) {
+        // The inset mobile window paints the dark home canvas under a translucent layer.
+        await expect(darkPanel).toHaveCSS('background-image',/radial-gradient\(.+linear-gradient\(rgb\(25, 31, 40\)/);
+        await expect(darkPanel).toHaveCSS('mask-image',/^radial-gradient\(/);
+      } else {
+        await expect(darkPanel).toHaveCSS('background-color','rgb(38, 54, 65)');
+      }
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await page.getByRole('button',{name:'라이트 모드로 전환'}).click();
@@ -660,9 +667,13 @@ export async function runBetaVisualCases({page,check,url,output}) {
       await expect(home.getByText('평가 기준이 다른 계좌를 함께 보고 있어요.')).toBeVisible();
       await home.getByRole('button',{name:'평가액',exact:true}).click();
       await expect(home.locator('[data-history-series]')).toHaveCount(0);
-      await home.getByRole('button',{name:'계좌 선택',exact:true}).click();
+      const scopeTrigger=home.getByRole('button',{name:'계좌 선택',exact:true});
+      await scopeTrigger.click();
       await expect(page.getByRole('dialog',{name:'조회 범위',exact:true})).toBeVisible();
       await page.keyboard.press('Escape');
+      // Let the history traversal finish before the next case navigates.
+      await expect(panel).toHaveCount(0);
+      await expect(scopeTrigger).toBeFocused();
     } finally {
       await page.unroute(endpoint,mixed);
     }
