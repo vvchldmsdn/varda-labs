@@ -1,9 +1,11 @@
 "use client";
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import styles from "./beta.module.css";
+import { handleDialogEscape } from "./dialog-escape";
 import tokens from "./ui/tokens.module.css";
 import motionStyles from "./dialog-motion.module.css";
 import drawer from "./v16-drawer.module.css";
+import { Button } from "@/components/cairn-ui/forms";
 import { DismissButton } from "@/components/cairn-ui/atoms";
 import { Layers2 } from "lucide-react";
 import { useI18n } from "@/components/i18n/locale-provider";
@@ -69,6 +71,16 @@ export function BetaDialog({
   const closingRef = useRef(false);
   const closedRef = useRef(false);
   const closeRef = useRef(onClosed);
+  const previousKind = useRef(drawerKind);
+  useLayoutEffect(() => {
+    const before = previousKind.current;
+    previousKind.current = drawerKind;
+    if (before === "history" && drawerKind === "heatmap") {
+      panelRef.current?.querySelector<HTMLElement>("[data-flow-back]")?.focus({ preventScroll:true });
+    } else if (before === "heatmap" && drawerKind === "history") {
+      panelRef.current?.querySelector<HTMLElement>("[data-show-flow]")?.focus({ preventScroll:true });
+    }
+  }, [drawerKind]);
   const finishCloseRef = useRef<(() => void) | null>(null);
   const { reduceEffects } = useBetaPreferences();
   const { t } = useI18n();
@@ -270,14 +282,7 @@ export function BetaDialog({
       }}
       onKeyDown={(event) => {
         if ((event.target as Element).closest("dialog") !== event.currentTarget) return;
-        // Keep the native dialog open throughout the exit animation. On
-        // some platforms the close request after Escape cannot be canceled.
-        if (event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing) {
-          event.preventDefault();
-          event.stopPropagation();
-          (onBack ?? close)();
-          return;
-        }
+        handleDialogEscape(event, onBack ?? close);
         if (event.key !== "Tab") return;
         const items = Array.from(
           event.currentTarget.querySelectorAll<HTMLElement>(
@@ -310,7 +315,7 @@ export function BetaDialog({
       >
         <div data-history-sheet={onShowFlow ? "" : undefined} className={`${styles.panelClip} ${v16 ? drawer.clip : ""}`}>
           {v16 && <header className={drawer.header}>
-            {onBack ? <DismissButton back label={t("이전 화면","Back")} onClick={onBack}/>
+            {onBack ? <DismissButton back data-flow-back="" label={t("이전 화면","Back")} onClick={onBack}/>
               : drawerKind === "structure" ? <CairnMark width={24} height={24} data-structure-panel-stones />
               : <Layers2 size={17} aria-hidden />}
             {onShowFlow ? <div className={drawer.historyTitle}><h2>{t("자산의 흐름", "Value history")}</h2></div> : <h2>{label}</h2>}
@@ -318,7 +323,7 @@ export function BetaDialog({
           <DismissButton className={styles.close} data-dialog-close label={t(label + " 닫기","Close " + label)}
             mobileBackClass={v16 && mobilePage && !onBack ? drawer.mobileBack : undefined} onClick={onBack ?? close}/>
           <div data-beta-panel-scroll className={`${styles.panelScroll} ${v16 ? drawer.scroll : ""}`}>{children}</div>
-          {onShowFlow && <footer className={drawer.historyActions}><button type="button" onClick={onShowFlow}>{t("종목 흐름 보기", "View holding movements")}</button></footer>}
+          {onShowFlow && <footer className={drawer.historyActions}><Button variant="bare" type="button" data-show-flow="" onClick={onShowFlow}>{t("종목 흐름 보기", "View holding movements")}</Button></footer>}
         </div>
       </div>
     </dialog>

@@ -2,6 +2,7 @@
 
 import { Button as CairnButton } from "@/components/cairn-ui";
 
+import { useBackStep, type BackStepRef } from "./use-transient-back";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { CairnMark } from "@/components/brand-logo";
 import { useI18n } from "@/components/i18n/locale-provider";
@@ -56,9 +57,10 @@ export function formatQuoteTime(value: string | null) {
   return value && Number.isFinite(Date.parse(value)) ? kst.format(new Date(value)) + " KST" : "—";
 }
 
-export function V16WealthRefresh({ activeOnly=false }: {activeOnly?:boolean} = {}) {
+export function V16WealthRefresh({ activeOnly=false, backStepRef }: {activeOnly?:boolean; backStepRef?:BackStepRef} = {}) {
   const { live, asOf } = useContext(QuoteContext);
   const [origin, setOrigin] = useState<ExpansionOrigin | null>(null);
+  useBackStep(backStepRef, origin ? () => setOrigin(null) : null);
   const { t } = useI18n();
   const status = quoteStatus(live, t);
   const progress = live?.receipt?.progress;

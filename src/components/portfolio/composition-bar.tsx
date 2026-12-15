@@ -25,6 +25,6 @@ export function CompositionBar({ entries, selectedKey, hoveredKey, onHover, onSe
         onPointerEnter={event => { if (event.pointerType !== "touch") onHover(row.key); }}
         onFocus={() => onHover(row.key)} onBlur={() => onHover(null)} onClick={() => onSelect(row.key)} />)}
     </div>
-    {hovered && <span id={id} role="tooltip" className={styles.tooltip}>{hovered.label}<small>{hovered.share.toFixed(2)}%</small></span>}
+    {hovered && <span id={id} role="tooltip" className={styles.tooltip}><span>{hovered.label}</span><small>{hovered.share.toFixed(2)}%</small></span>}
   </div>;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type PointerEvent } from "react";
+import { useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { Button, Input } from "./forms";
 import styles from "./date-range.module.css";
 
@@ -9,11 +9,13 @@ type Side = keyof Range;
 type Drag = { id: number; side: Side; origin: number; step: number };
 
 /** Dates are distinct, ascending observations, so a step can never select a missing day. */
-export function DateRange({ dates, value, presets, disabled, onChange, locale = "ko" }: {
+export function DateRange({ dates, value, presets, disabled, onChange, locale = "ko", compact, actions }: {
+  compact?: boolean;
+  actions?: ReactNode;
   locale?: "ko" | "en";
   dates: readonly string[];
   value: Range;
-  presets: readonly (Range & { label: string })[];
+  presets: readonly (Range & { label: string; title?: string })[];
   disabled?: boolean;
   onChange: (value: Range) => void;
 }) {
@@ -61,6 +63,8 @@ export function DateRange({ dates, value, presets, disabled, onChange, locale = 
     const first = event.clientX < (a + b) / 2;
     const delta = event.clientX - (first ? a : b);
     const origin = base + (first ? 0 : hit - step) + (Math.abs(delta) <= hit / 2 ? delta : 0);
+    // Keep focus on the thumb for arrow keys and Escape. touch-action still permits pan-y.
+    event.preventDefault();
     node.setPointerCapture(event.pointerId);
     (first ? left : right).focus({ preventScroll: true });
     drag.current = { id: event.pointerId, side: first ? "start" : "end", origin, step };
@@ -71,11 +75,20 @@ export function DateRange({ dates, value, presets, disabled, onChange, locale = 
     drag.current = null;
     setPreview(null);
   }
-  return <div className={styles.range} role="group" aria-label={t("기간 조절", "Adjust dates")}>
+  return <div className={styles.range} data-compact={compact || undefined} role="group" aria-label={t("기간 조절", "Adjust dates")}
+    onKeyDown={event => {
+      const active = drag.current;
+      if (!active || event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      drag.current = null;
+      setPreview(null);
+    }}>
     {start >= 0 && end > start && <>
       <div className={styles.labels}>
-        <span>{t("시작일", "Start")}<b>{shown.start.replaceAll("-", ".")}</b></span>
-        <span>{t("종료일", "End")}<b>{shown.end.replaceAll("-", ".")}</b></span>
+        <span>{!compact && t("시작일", "Start")}<b>{shown.start.replaceAll("-", ".")}</b></span>
+        {compact && <span>{t("비교 기간", "Period")}</span>}
+        <span>{!compact && t("종료일", "End")}<b>{shown.end.replaceAll("-", ".")}</b></span>
       </div>
       <div className={styles.track} onPointerDown={begin} onPointerMove={event => seek(event)}
         onPointerUp={event => seek(event, true)} onPointerCancel={cancel} onLostPointerCapture={cancel}>
@@ -90,12 +103,13 @@ export function DateRange({ dates, value, presets, disabled, onChange, locale = 
             </span>)}
         </div>
       </div>
-      <div className={styles.limits}><span>{dates[0]}</span><span>{dates.at(-1)}</span></div>
+      {!compact && <div className={styles.limits}><span>{dates[0]}</span><span>{dates.at(-1)}</span></div>}
     </>}
     <div className={styles.presets}>
-      {presets.map(({ start, end, label }) => <Button key={label} type="button" variant="bare"
+      {presets.map(({ start, end, label, title }) => <Button key={label} type="button" variant="bare" title={title}
         disabled={disabled} aria-pressed={shown.start === start && shown.end === end}
         onClick={() => onChange({ start, end })}>{label}</Button>)}
+      {actions}
     </div>
   </div>;
 }

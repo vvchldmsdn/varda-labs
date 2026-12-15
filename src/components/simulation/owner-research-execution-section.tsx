@@ -11,7 +11,7 @@ import { ResearchFanChart } from "./research-fan-chart";
 import { SimulationTerminalRiskMetrics } from "./simulation-terminal-risk-metrics";
 import { simulationReturnLabel, simulationReturnTone } from "./simulation-presentation";
 import styles from "./simulation-workspace.module.css";
-import { SectionTitle as CairnSectionTitle } from "@/components/cairn-ui";
+import { FactList, InfoDisclosure, SectionTitle as CairnSectionTitle } from "@/components/cairn-ui";
 
 
 type ReadyExecution = Extract<
@@ -60,7 +60,6 @@ export function OwnerResearchExecutionSection({
           label={{ ko: "계산 과정", en: "How it works" }}
           title={{ ko: "시뮬레이션, 이렇게 계산해요", en: "How the simulation is calculated" }}
         />
-          <p className="text-sm leading-6 text-[var(--muted)]"><SimulationText ko="어떤 종목이 포함됐는지 먼저 확인하세요. 계산 방식과 용어는 ‘계산 과정’에서 순서대로 볼 수 있습니다." en="Check which holdings were included below. The How it works guide walks through the method and terms." /></p>
           <details className="mt-4 border-y border-[var(--line)] py-3">
             <summary className="cursor-pointer text-sm font-medium"><SimulationText ko="계산 기준 상세" en="Detailed calculation criteria" /></summary>
           <div className="mt-4 grid gap-6 text-sm leading-7 text-[var(--muted)] sm:grid-cols-2">
@@ -188,6 +187,15 @@ export function OwnerResearchExecutionSection({
           {execution.coverage.modeledCurrentValuePct.toFixed(1)}<SimulationText ko={"% 포함"} />{" "}</span>
         {execution.coverage.omittedWeightBps > 0 ? <span className="text-[var(--warning)]"><SimulationText ko={"일부 종목 제외"} /></span> : null}
       </p>
+      {execution.instruments.length > 0 && <InfoDisclosure summary={<SimulationText ko="포함·제외 종목" en="Included and excluded holdings" />}>
+        <FactList rows={execution.instruments.map(row => ({
+          key: row.instrumentKey,
+          label: [row.name, row.ticker].filter(Boolean).join(" · "),
+          value: <SimulationText ko={row.executionRole === "omitted_manual_history" ? "수동 평가 제외"
+            : row.executionRole === "omitted_zero_weight" ? "비중 없음"
+            : execution.status === "ready" ? "포함" : "입력 확인 필요"} />,
+        }))}/>
+      </InfoDisclosure>}
       {execution.status === "ready" ? (
         <ReadyOwnerExecution pathDetail={pathDetail} pathDetailNotice={pathDetailNotice} execution={execution} />
       ) : (
@@ -236,7 +244,7 @@ function ReadyOwnerExecution({ execution, pathDetail, pathDetailNotice }: { exec
     >
       <dl className={styles.resultSummary}>
         <div>
-          <dt><SimulationText ko="마지막 수익률 중간값" en="Middle final return" /></dt>
+          <dt><SimulationText ko="마지막 수익률 중간값 · P50" en="Median final return · P50" /></dt>
           <dd data-value-tone={simulationReturnTone(execution.terminal.p50ReturnPct)}>
             <SimulationText ko={simulationReturnLabel(100 + execution.terminal.p50ReturnPct)} />
           </dd>
@@ -250,10 +258,11 @@ function ReadyOwnerExecution({ execution, pathDetail, pathDetailNotice }: { exec
         <div>
           <dt><SimulationText ko="최대 낙폭 중앙값 · P50" en="Median maximum drawdown · P50" /></dt>
           <dd className="text-[var(--negative)]">{execution.terminal.maxDrawdownP50Pct.toFixed(1)}%</dd>
-          <p><SimulationText ko={`P90 ${execution.terminal.maxDrawdownP90Pct.toFixed(1)}% · 약 10% 경로는 이보다 더 하락`} en={`P90 ${execution.terminal.maxDrawdownP90Pct.toFixed(1)}% · About 10% of paths had a larger drawdown`} /></p>
+          <p><SimulationText ko={`고점 대비 최대 하락폭 · P90 ${execution.terminal.maxDrawdownP90Pct.toFixed(1)}%보다 크게 하락한 경로는 약 10%`} en={`Largest peak-to-trough fall · About 10% of paths exceeded P90 (${execution.terminal.maxDrawdownP90Pct.toFixed(1)}%)`} /></p>
         </div>
       </dl>
       <ResearchFanChart pathDetail={pathDetail} pathDetailNotice={pathDetailNotice} large execution={execution} />
+      <p className="text-xs leading-5 text-[var(--muted)]"><SimulationText ko="각 시점의 P10~P90은 모형 경로의 가운데 약 80%예요. 실제 수익률을 보장하지 않아요." en="P10–P90 covers roughly the middle 80% of modeled paths at each step. Actual returns can fall outside this range." /></p>
 
     </div>
   );

@@ -7,8 +7,9 @@ import { authClient } from "@/lib/auth/auth-client";
 import { authErrorMessage } from "@/lib/auth/auth-error-message";
 import { AUTH_EMAIL_VERIFIED_PATH } from "@/lib/auth/auth-methods";
 import { AuthElement, AuthText } from "./auth-localized";
+import { T } from "@/components/i18n/localized-text";
 import styles from "./auth-experience.module.css";
-import { Button as CairnButton, Field as CairnField, Fieldset as CairnFieldset, Status as CairnStatus } from "@/components/cairn-ui";
+import { Button as CairnButton, Field as CairnField, Fieldset as CairnFieldset, InfoDisclosure, Status as CairnStatus } from "@/components/cairn-ui";
 
 
 export function EmailVerificationForm({
@@ -33,7 +34,7 @@ export function EmailVerificationForm({
   const [pending, setPending] = useState<"send" | "verify" | null>(null);
   const [seconds, setSeconds] = useState(initialCooldownSeconds);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [requested, setRequested] = useState(false);
   const unavailable = !enabled && !preview;
   const signInHref = `/auth/sign-in${preview ? "?preview=design" : "?verified=1"}`;
 
@@ -47,7 +48,7 @@ export function EmailVerificationForm({
     if (pending || seconds > 0 || unavailable) return;
     setPending("send");
     setError("");
-    setNotice("");
+    setRequested(false);
     try {
       if (!preview) {
         const result = await authClient.sendVerificationEmail({
@@ -63,9 +64,7 @@ export function EmailVerificationForm({
       setOtp("");
       setStep("code");
       setSeconds(60);
-      setNotice(preview
-        ? "화면 미리보기입니다. 메일 전송과 실제 인증은 수행하지 않습니다."
-        : "인증 코드를 요청했습니다. 해당 이메일의 미인증 계정이 있다면 메일이 발송됩니다. 스팸함도 확인해 주세요.");
+      setRequested(true);
     } catch {
       setError(authErrorMessage(null));
     } finally {
@@ -78,7 +77,7 @@ export function EmailVerificationForm({
     if (pending || unavailable || !/^[0-9]{6}$/.test(otp)) return;
     setPending("verify");
     setError("");
-    setNotice("");
+    setRequested(false);
     const submittedCode = otp;
     setOtp("");
     try {
@@ -105,7 +104,7 @@ export function EmailVerificationForm({
     if (pending) return;
     setOtp("");
     setError("");
-    setNotice("");
+    setRequested(false);
     if (onBack) onBack();
     else setStep("email");
   }
@@ -154,11 +153,10 @@ export function EmailVerificationForm({
             <>
               <div className={styles.verificationState}>
                 <MailCheck size={22} aria-hidden="true" />
-                <strong><AuthText>{"이메일의 인증 코드를 입력해 주세요"}</AuthText></strong>
+                <strong><T ko="메일의 6자리 코드를 입력해 주세요" en="Enter the 6-digit code in your email" /></strong>
               </div>
               <p className={styles.note} id={`${id}-hint`}>
                 <span className={styles.emailAddress}>{email}</span>
-                <br /><AuthText>{"메일에 있는 6자리 숫자를 입력해 주세요. 만료된 코드는 다시 요청할 수 있습니다."}</AuthText>
               </p>
               <div className={styles.field}>
                 <CairnField htmlFor={`${id}-otp`}><AuthText>{"인증 코드"}</AuthText></CairnField>
@@ -180,7 +178,10 @@ export function EmailVerificationForm({
             </>
           )}
           {error ? <CairnStatus as="p" tone="danger" className={styles.error} role="alert"><AuthText>{error}</AuthText></CairnStatus> : null}
-          {notice ? <CairnStatus as="p" tone="neutral" className={styles.notice} role="status"><AuthText>{notice}</AuthText></CairnStatus> : null}
+          {requested && <CairnStatus as="p" tone="neutral" className={styles.notice} role="status">
+            {preview ? <AuthText>{"화면 미리보기입니다. 메일 전송과 실제 인증은 수행하지 않습니다."}</AuthText>
+              : <T ko="코드를 요청했어요. 이 이메일로 가입한 미인증 계정이 있으면 메일이 발송돼요." en="Code requested. An email will be sent if this address has an unverified account." />}
+          </CairnStatus>}
           <CairnButton variant="primary" type="submit" className={styles.primaryButton} aria-busy={!!pending}
             disabled={step === "email" ? seconds > 0 : !/^[0-9]{6}$/.test(otp)}>
             <AuthText>{pending === "verify" ? "확인 중" : pending === "send" ? "요청 중" : step === "code" ? "인증하고 계속" : "인증 코드 요청"}</AuthText>
@@ -192,6 +193,9 @@ export function EmailVerificationForm({
         </CairnFieldset>
       </AuthElement>
       {unavailable ? <p className={styles.note}><AuthText>{"이메일 인증은 준비 중입니다."}</AuthText></p> : null}
+      {step === "code" && !preview && !unavailable && <InfoDisclosure summary={<T ko="코드를 받지 못했나요?" en="Didn't get a code?" />}>
+        <T ko="이메일 주소와 스팸함을 확인해 주세요. 코드가 만료되면 다시 요청할 수 있어요." en="Check your address and spam folder. Request a new code if the previous one expired." />
+      </InfoDisclosure>}
       {step === "code" ? (
         <>
           <CairnButton variant="secondary" type="button" className={styles.secondaryButton} onClick={sendCode}

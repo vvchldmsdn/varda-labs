@@ -1,12 +1,14 @@
 "use client";
-import { useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
+import { createContext, useContext, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import { acquireBodyScrollLock } from "@/lib/body-scroll-lock";
+import { handleDialogEscape } from "../dialog-escape";
 import { returnSurface } from "../card-return";
-import { useTransientBack } from "../use-transient-back";
+import { useBackStep, useTransientBack, type BackStepRef } from "../use-transient-back";
 import { V38_MOBILE_QUERY } from "../use-v38-mobile";
 import styles from "./native-ledger-view.module.css";
 
-export type TradeEditSheetHandle = { cancel: () => void; acceptsSubmission: () => boolean };
+export type TradeEditSheetHandle = { cancel: () => void; back: () => void; acceptsSubmission: () => boolean };
+const TradeBackStep = createContext<BackStepRef | undefined>(undefined);
 
 // The form can mount after showModal. A long account name, a validation error
 // or larger type can take up the remaining space even on a tall viewport.
@@ -41,11 +43,17 @@ function originFrame(dialog: HTMLDialogElement, trigger: HTMLElement | null, ope
   return `translate(${x}px,${y}px) scale(${scale})`;
 }
 
-export function TradeEditSheet({ active, title, children, onCancel, locked, origin, returnScrollY, transient, choice, ref }: {
+export function TradeEditSheet({ active, title, children, onCancel, locked, origin, returnScrollY, transient, choice, backStep, ref }: {
   active: boolean; title: string; children: ReactNode; onCancel: () => void; locked: boolean; origin: HTMLElement | null; ref?: Ref<TradeEditSheetHandle>;
   returnScrollY?: number; transient?: boolean; choice?: boolean;
+  backStep?: (() => void) | null;
 }) {
+  // A compact entry renders inside the launcher's dialog. Its review owns Back first.
+  const parent = useContext(TradeBackStep);
+  const child = useRef<(() => void) | null>(null);
+  useBackStep(!active ? parent : undefined, locked ? () => {} : backStep ?? null);
   const panel = useRef<HTMLDialogElement>(null);
+  const restoreStep = useRef(false);
   const trigger = useRef<HTMLElement | null>(null);
   const motion = useRef<Animation | null>(null);
   const finishClose = useEffectEvent(() => onCancel());
@@ -79,9 +87,16 @@ export function TradeEditSheet({ active, title, children, onCancel, locked, orig
       onCancel();
     }, () => {});
   }
-  useTransientBack(active && !!transient, cancel);
+  function back() {
+    if (locked || panel.current?.inert) return false;
+    const step = child.current ?? backStep;
+    if (!step) return cancel();
+    step();
+    return false;
+  }
+  useTransientBack(active && !!transient, back);
   useImperativeHandle(ref, () => ({
-    cancel, acceptsSubmission:() => !!panel.current?.open && !panel.current.inert
+    cancel, back, acceptsSubmission:() => !!panel.current?.open && !panel.current.inert
   }));
   useLayoutEffect(() => {
     const dialog = panel.current;
@@ -142,7 +157,19 @@ export function TradeEditSheet({ active, title, children, onCancel, locked, orig
     viewport?.addEventListener("resize", resize);
     viewport?.addEventListener("scroll", syncTop);
     dialog.showModal();
-    dialog.querySelector<HTMLElement>("[data-edit-title]")?.focus({preventScroll:true});
+    const heading = dialog.querySelector<HTMLElement>("[data-edit-title]");
+    heading?.focus({preventScroll:true});
+    // The first render after the record lookup may drop title focus. Don't
+    // override an input, another sheet or a deliberate keyboard transition.
+    const restoreTitle = (event: FocusEvent) => {
+      if (event.relatedTarget) return;
+      requestAnimationFrame(() => {
+        if (dialog.open && !dialog.inert && document.activeElement === document.body) {
+          heading?.focus({preventScroll:true});
+        }
+      });
+    };
+    heading?.addEventListener("blur", restoreTitle, {once:true});
     dialog.querySelector<HTMLElement>("[data-trade-scroll]")?.scrollTo({ top: 0, behavior: "instant" });
     if (canAnimate(dialog) && window.matchMedia(V38_MOBILE_QUERY).matches) {
       motion.current = dialog.animate([
@@ -156,6 +183,7 @@ export function TradeEditSheet({ active, title, children, onCancel, locked, orig
     ],{duration:480,easing:"cubic-bezier(.2,.75,.25,1)"});
     return () => {
       cancelAnimationFrame(frame);
+      heading?.removeEventListener("blur", restoreTitle);
       motion.current?.cancel(); motion.current = null;
       window.removeEventListener("resize", resize);
       document.removeEventListener("visibilitychange", stopMotion);
@@ -171,9 +199,28 @@ export function TradeEditSheet({ active, title, children, onCancel, locked, orig
     };
   }, [active,origin,returnScrollY]);
   if (!active) return <>{children}</>;
-  return <dialog aria-label={title} data-trade-choice={choice || undefined} className={styles.editSheet} ref={panel} onCancel={event => { event.preventDefault(); event.stopPropagation(); cancel(); }} onClick={event => {
-    if (event.target !== event.currentTarget) return;
-    const box = event.currentTarget.getBoundingClientRect();
-    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) cancel();
-  }}>{children}</dialog>;
+  return <dialog aria-label={title} data-trade-choice={choice || undefined} className={styles.editSheet} ref={panel}
+    onKeyDown={event => handleDialogEscape(event, back)}
+    onCancel={event => {
+      if (event.target !== event.currentTarget) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const staysOpen = back() === false;
+      restoreStep.current = !event.cancelable && staysOpen;
+    }}
+    onClose={event => {
+      // System close requests can bypass a cancelable event. Don't leave the
+      // document locked behind a closed dialog, or abort an in-flight save.
+      const dialog = event.currentTarget;
+      if (event.target !== dialog || dialog.open || !dialog.isConnected || dialog.inert) return;
+      if (locked || restoreStep.current) {
+        restoreStep.current = false;
+        dialog.showModal();
+      } else onCancel();
+    }}
+    onClick={event => {
+      if (event.target !== event.currentTarget) return;
+      const box = event.currentTarget.getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) cancel();
+    }}><TradeBackStep.Provider value={child}>{children}</TradeBackStep.Provider></dialog>;
 }

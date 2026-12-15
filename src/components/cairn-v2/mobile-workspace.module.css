@@ -17,12 +17,14 @@
 @media(max-height:640px){.entry{padding-block:16px 15px}.entry>header{margin-bottom:10px}}
 
 /* Use the home palette for the research surface and its landscape dialog at every width. */
+.palette,
 .root[data-mobile-v38]{
    color-scheme:only light;--mobile-up:#996650;--mobile-down:#50778c;--mobile-detail:linear-gradient(160deg,#e9eff8ee,#dce5f3ed);
    --mobile-ink:#293443;--mobile-muted:#58677a;--mobile-line:#47597624;--mobile-border:#f6f9ff35;--mobile-control:#f4f7ff47;--mobile-selected:#f7faff6b;--mobile-solid:#e6edf7;
    --mobile-glass:linear-gradient(155deg,#f5f8ff9c,#eef3fc65);--mobile-shadow:inset 0 1px 0 #ffffff40,0 5px 24px #52618509;
    --mobile-canvas:radial-gradient(ellipse 110% 37% at 102% 45%,#efbe9fb8,transparent 68%),radial-gradient(ellipse 115% 43% at 8% 69%,#789bcdd1,transparent 72%),radial-gradient(ellipse 102% 39% at 106% 77%,#aaa0c5b8,transparent 72%),linear-gradient(180deg,#e9f1f9,#dfe9ed 31%,#e1e5df 45%,#c3cce0 73%,#d1d8e6);
 }
+.palette[data-dark=true],
 .root[data-mobile-v38][data-home-theme=dark],
 :global(body:has(#cairn-theme-init[data-dark=true])) .root[data-mobile-v38]:not([data-beta-ready]),
 :global(body:has(#cairn-theme-init[data-dark=true]):not(:has([data-beta-ready]))) .root[data-beta-loading],

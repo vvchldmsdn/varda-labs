@@ -63,8 +63,8 @@ function AllocationCanvas({ data, state, context }: {
   const assets = betaReadHref(betaHref("/beta/portfolio/structure", context), epoch);
   const content = <div className={styles.detail}><h3>{t("상장시장 구성", "Listing markets")}</h3>
         {data.markets.map(item => <div className={styles.market} key={item.key}><span>{listing[item.key]}</span><span className={styles.marketTrack} aria-hidden="true"><i data-market={item.key} style={{ width: item.share + "%" }}/></span><b>{percent(item.share)}%</b></div>)}
-        <p className={styles.note}>{t("상장시장 기준 · 환율 노출과는 달라요", "Listing markets and currency exposure are measured separately.")}</p><h3>{t("목표와의 간격", "Target differences")}</h3>
-        {data.differences.map(item => <div key={item.key} className={styles.gap}><span>{item.name}</span><b>{delta(item.difference)}</b>
+        <p className={styles.note}>{t("상장시장 기준 · 환율 노출과는 달라요", "Listing markets and currency exposure are measured separately.")}</p><h3>{t("계좌별 목표와의 간격", "Target gaps by account")}</h3>
+        {data.differences.map(item => <div key={item.key} className={styles.gap}><span>{item.name}<small>{item.account ?? t("계좌 확인 전","Unknown account")}</small></span><b>{delta(item.difference)}</b>
           <span className={styles.driftTrack} aria-hidden="true"><i data-under={item.difference < 0 || undefined} style={{ width: Math.abs(item.difference) / Math.max(1, Math.abs(drift?.difference ?? 0)) * 47 + "%", [item.difference < 0 ? "right" : "left"]: "50%" }} /></span>
           <small>{t("현재", "Current")} {percent(item.share)}% <span>{t("목표", "Target")} {percent(item.target)}%</span></small></div>)}
         {!drift && <p>{state === "partial" ? t("전체 평가액이 확인되면 목표와 비교할 수 있어요.", "Target gaps require a complete portfolio valuation.") : t("확인된 목표 비중이 없어요.", "No confirmed target weights.")}</p>}
@@ -90,7 +90,7 @@ function AllocationCanvas({ data, state, context }: {
           </svg>
           <div className={styles.reading} aria-live="polite"><span>{current?.name ?? title}</span>
             <div><strong>{percent(current?.share ?? data.topShare)}</strong><small>%</small></div>
-            <CairnButton variant="bare" type="button" onClick={() => setSelected(null)}>{state === "partial" ? t("확인 소계 기준", "Confirmed subtotal") : current ? title : t("평가액 기준", "By holding value")}</CairnButton>
+            <CairnButton variant="bare" type="button" onClick={() => setSelected(null)}>{state === "partial" ? t("확인 소계 기준", "Confirmed subtotal") : current ? title : context.scope.startsWith("account:") ? t("평가액 기준", "By holding value") : t("계좌 합산 · 평가액 기준", "Combined by value")}</CairnButton>
           </div>
         </div>
         <div className={styles.legend}>{data.top.map((item, index) => <CairnButton variant="bare" key={item.key} type="button"
@@ -101,7 +101,7 @@ function AllocationCanvas({ data, state, context }: {
       {inline ? <section className={styles.inlineDetail}>{content}</section> : <CairnButton variant="bare" type="button" className={styles.dock} aria-haspopup="dialog" aria-expanded={!!origin} onClick={event => setOrigin(event.currentTarget)}>
         <b>{t("포트 들여다보기", "Explore portfolio")}<Scan size={16}/></b>
         <span className={styles.dockStats}><span><small>{t("상장시장", "Listing market")}</small>{largest && <><b>{listing[largest.key]}</b><em>{percent(largest.share)}%</em></>}</span>
-        <span><small>{t("목표와 가장 큰 차이", "Largest target gap")}</small>{drift ? <><b>{drift.name}</b><em>{delta(drift.difference)}</em></> : t("목표 확인 전", "Target unavailable")}</span></span>
+        <span><small>{t("목표와 가장 큰 차이", "Largest target gap")}</small>{drift ? <><b>{drift.name} · {drift.account ?? t("계좌 확인 전","Unknown account")}</b><em>{delta(drift.difference)}</em></> : t("목표 확인 전", "Target unavailable")}</span></span>
       </CairnButton>}
     </> : <div className={styles.empty}>{state === "ready" ? <p>{t("비중을 계산할 평가액이 없어요.", "No valued positions to compare.")}</p> :
       <HoldingReadStatus state={state} className={styles.note} />}<Link href={assets} prefetch={false}>{t("자산 보기", "View assets")}</Link></div>}

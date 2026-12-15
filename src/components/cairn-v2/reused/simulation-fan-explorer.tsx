@@ -370,7 +370,7 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
         pathIndex={focusedIdentity ?? null} step={displayedStep} indexValue={pathPoint.indexValue}/>;
     return <div className={styles.surface} data-mobile-reading={mobileReading || undefined}>
       {mobileReading && band && <div className={styles.mobileReading} data-fan-readout>
-        <small>{executionName} · {t(`가상 ${displayedStep}단계`,`Simulated step ${displayedStep}`)}</small>
+        <small>{executionName}{fixedHolding && t(" · 변동 종목"," · Variable")} · {t(`가상 ${displayedStep}단계`,`Simulated step ${displayedStep}`)}</small>
         <strong>{unit === "return" ? simulationReturnLabel(pathPoint?.indexValue ?? band.p50) : format(pathPoint?.indexValue ?? band.p50)}</strong>
         <span>{pathPoint && focusedIdentity != null ? t("경로 " + (focusedIdentity + 1),"Path " + (focusedIdentity + 1)) : t("중앙값","Median")} · {unit === "return" ? t("수익률","Return") : t("지수 · 시작값 100","Index · starts at 100")}</span>
         <small>P10 {format(band.p10)}　 P90 {format(band.p90)}</small>
@@ -390,9 +390,9 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
         <span>{selected ? t("상세 보기","Details") : t("살펴보기","Explore")}</span>
       </CairnButton>}
       {PointSheet && !expansion && pathCount > 0 && <PointSheet slot="point" title={t("종목별 시점 정보","Holdings at a point in time")}
-        buttonLabel={selected ? pointLabel : undefined} tools={
+        buttonLabel={selected ? t("종목별 상세","Holdings detail") : undefined} tools={
         <div className={styles.pointTools}>
-          <CairnField label={pathLabel}>
+          <CairnField label={t("경로 번호","Path number")}>
             <PathNumber label={t("살펴볼 경로 번호","Path to inspect")} path={selectedPath} count={pathCount} select={selectPath}/>
           </CairnField>
           <CairnField label={t(`${displayedStep}단계`,`Step ${displayedStep}`)}>

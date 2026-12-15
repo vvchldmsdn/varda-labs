@@ -35,17 +35,16 @@ export function PortfolioStructureRiskAnalytics({
       className="border-t border-[var(--line)] pt-9 lg:pt-12"
       data-section="portfolio-risk-landscape"
     >
-      <MethodDetails topic="risk" />
       <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
         <div>
-          <p className="text-[11px] font-medium text-[var(--muted)]">RISK LANDSCAPE</p>
+          <p className="text-sm font-medium text-[var(--muted)]"><PortfolioText ko="현재 구성으로 추정 · 원화 기준" en="Estimated from today's allocation · KRW" /></p>
           <CairnSectionTitle
             className="mt-2 text-2xl font-medium tracking-normal text-[var(--ink)] sm:text-3xl"
             id="portfolio-risk-landscape-title"
           >
-            <PortfolioText ko={"위험 지형"} />{" "}</CairnSectionTitle>
+            <PortfolioText ko="종목 간 상관관계와 위험 집중도" en="Holding correlations and risk concentration" /></CairnSectionTitle>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--muted)]">
-            <PortfolioText ko={"각 종목이 따로 움직이는지, 하락할 때 함께 무너지는지, 위험이 몇 종목에 집중되는지를 같은 KRW 투자자 수익률로 봅니다."} />{" "}</p>
+            <PortfolioText ko="현재 비중과 같은 날짜의 시장 자료로 위험을 추정합니다. 실제 매매·입출금은 반영하지 않습니다." en="Risk estimates use current weights and aligned market dates. Actual trades and external cash flows are excluded." /></p>
         </div>
 
         <div className="flex items-center gap-1 border-b border-[var(--line)] text-sm">
@@ -120,10 +119,11 @@ export function PortfolioStructureRiskAnalytics({
             )}
           </div>
 
+          <MethodDetails topic="risk" />
           <RiskMetricGuide />
         </>
       ) : (
-        <RiskUnavailable model={model} />
+        <><RiskUnavailable model={model} /><MethodDetails topic="risk" /></>
       )}
     </section>
   );

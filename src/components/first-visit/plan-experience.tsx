@@ -71,13 +71,13 @@ export function PlanExperience({ personal, fromQuick = false }: { personal: bool
       }
       if (restored) { setCurrency(restored.input.currency); setAsOf(restored.input.asOf); setVersioned(restored.input.version === 2); setRows(formRows(restored.input)); setAmount(String(restored.input.amount)); setResult(restored.input); setDraft(restored); setStorageNote("이 브라우저에서 계산한 입력을 복원했습니다."); }
       else { localStorage.removeItem(PLAN_STORAGE_KEY); setAsOf(new Date().toISOString()); }
-    } catch { if (fromQuick) setQuickBlocked(true); setAsOf(new Date().toISOString()); setStorageNote("브라우저 임시 저장을 사용할 수 없습니다. 화면에서는 계산할 수 있지만 인증 후 복원하려면 브라우저 저장을 허용해 주세요."); }
+    } catch { if (fromQuick) setQuickBlocked(true); setAsOf(new Date().toISOString()); setStorageNote("이 화면에서 계산할 수 있어요. 임시 저장을 사용할 수 없어 로그인 후에는 입력이 복원되지 않아요."); }
     setLoaded(true);});
     return()=>cancelAnimationFrame(frame);
   }, [personal, fromQuick]);
   useEffect(() => {
     if (!draft) return;
-    const expire = () => { try { const current = parseDraft(localStorage.getItem(PLAN_STORAGE_KEY)); if (!current || current.id === draft.id) localStorage.removeItem(PLAN_STORAGE_KEY); } catch {} setDraft(null); setStorageNote("임시 보관 기간이 끝났습니다. 저장하려면 다시 계산해 주세요."); };
+    const expire = () => { try { const current = parseDraft(localStorage.getItem(PLAN_STORAGE_KEY)); if (!current || current.id === draft.id) localStorage.removeItem(PLAN_STORAGE_KEY); } catch {} setDraft(null); setStorageNote("저장하려면 다시 계산해 주세요. 임시 보관 기간이 끝났어요."); };
     const timer = setTimeout(expire, Math.max(0, draft.expiresAt - Date.now()));
     return () => clearTimeout(timer);
   }, [draft]);
@@ -89,7 +89,7 @@ export function PlanExperience({ personal, fromQuick = false }: { personal: bool
         calculationId: draft?.id ?? null, quickId: quickOrigin.current, currency, amount, rows, asOf, versioned, calculated: Boolean(result) };
       if (!parsePlanEditor(JSON.stringify(value))) throw new Error('invalid_editor');
       localStorage.setItem(PLAN_EDITOR_KEY, JSON.stringify(value));
-    } catch { setStorageNote("임시 저장에 실패했습니다. 결과는 볼 수 있지만 인증 후 입력 복원이 불가능합니다. 브라우저 저장을 허용한 뒤 다시 계산해 주세요."); }
+    } catch { setStorageNote("입력은 화면에 남아 있어요. 임시 저장에 실패해 로그인 후 복원할 수 없어요."); }
   }, [personal, loaded, quickBlocked, draft, currency, amount, rows, asOf, versioned, result]);
   const input: PlanInput = { currency, amount: parseMoneyInput(amount, currency) ?? NaN, rows: rows.map(row => ({ name: row.name, value: parseMoneyInput(row.value, currency) ?? NaN, targetBps: Math.round(readNumber(row.target, 2) * 100) })), ...(versioned ? { version: 2, asOf } : {}) };
   const sampleCalculation = personal ? null : calculatePlan(input);
@@ -101,7 +101,7 @@ export function PlanExperience({ personal, fromQuick = false }: { personal: bool
     const next = createPlanDraft(input,draft);
     setDraft(next);
     let persisted = false;
-    try { localStorage.setItem(PLAN_STORAGE_KEY, JSON.stringify(next)); persisted = true; setStorageNote("계산한 입력을 이 브라우저에 최대 24시간 임시 보관합니다."); } catch { setStorageNote("임시 저장에 실패했습니다. 결과는 볼 수 있지만 인증 후 입력 복원이 불가능합니다. 브라우저 저장을 허용한 뒤 다시 계산해 주세요."); }
+    try { localStorage.setItem(PLAN_STORAGE_KEY, JSON.stringify(next)); persisted = true; setStorageNote("계산한 입력을 이 브라우저에 최대 24시간 임시 보관합니다."); } catch { setStorageNote("입력은 화면에 남아 있어요. 임시 저장에 실패해 로그인 후 복원할 수 없어요."); }
     trackFirstVisit("personal_result", next.id);
     if (fromQuick && persisted) router.replace("/try?mode=personal", { scroll: false });
     requestAnimationFrame(() => resultRef.current?.focus());
@@ -124,10 +124,10 @@ export function PlanExperience({ personal, fromQuick = false }: { personal: bool
   const storageEnglish: Record<string, string> = {
     "목표 비중과 이번 투자금만 더하면 돼요.": "Add your target weights and this month’s investment.",
     "이 브라우저에서 계산한 입력을 복원했습니다.": "Your previous inputs are restored.",
-    "브라우저 임시 저장을 사용할 수 없습니다. 화면에서는 계산할 수 있지만 인증 후 복원하려면 브라우저 저장을 허용해 주세요.": "Calculations work, but allow browser storage to keep inputs through sign-in.",
-    "임시 보관 기간이 끝났습니다. 저장하려면 다시 계산해 주세요.": "Your temporary draft expired. Calculate again to save it.",
+    "이 화면에서 계산할 수 있어요. 임시 저장을 사용할 수 없어 로그인 후에는 입력이 복원되지 않아요.": "You can calculate here. Temporary storage is unavailable, so your inputs will not be restored after sign-in.",
+    "저장하려면 다시 계산해 주세요. 임시 보관 기간이 끝났어요.": "Calculate again to save. The temporary draft expired.",
     "계산한 입력을 이 브라우저에 최대 24시간 임시 보관합니다.": "Your inputs stay in this browser for up to 24 hours.",
-    "임시 저장에 실패했습니다. 결과는 볼 수 있지만 인증 후 입력 복원이 불가능합니다. 브라우저 저장을 허용한 뒤 다시 계산해 주세요.": "The result is visible, but inputs could not be kept for sign-in. Allow browser storage and calculate again.",
+    "입력은 화면에 남아 있어요. 임시 저장에 실패해 로그인 후 복원할 수 없어요.": "Your inputs are still on screen. The temporary save failed, so they cannot be restored after sign-in.",
     "이 브라우저의 임시 입력을 삭제했습니다.": "The temporary inputs were removed from this browser.",
     "임시 입력 삭제에 실패했습니다. 브라우저 저장 권한을 확인하고 다시 시도해 주세요.": "Temporary inputs could not all be removed. Check browser storage permissions and try again.",
   };
@@ -152,7 +152,7 @@ export function PlanExperience({ personal, fromQuick = false }: { personal: bool
         {error ? <CairnStatus as="p" tone="danger" ref={errorRef} tabIndex={-1} role="alert" className={styles.error}>{errorCopy}</CairnStatus> : null}
         {personal ? <CairnButton variant="primary" className={styles.primary} type="submit">{t("내 배분 결과 보기", "Calculate allocation")} <ArrowUpRight size={17} /></CairnButton> : null}
       </CairnForm>}
-      {personal ? <>{storageFailed ? <CairnStatus as="p" tone="danger" role="alert" className={styles.error}>{t(storageNote, storageEnglish[storageNote])}</CairnStatus> : null}<details className={styles.privacy}><summary>{t("입력 보관 안내", "Temporary storage")}</summary><p>{storageNote && !storageFailed ? t(storageNote, storageEnglish[storageNote]) : t("계산한 입력은 이 브라우저에 최대 24시간 보관됩니다. 공용 기기에서는 사용 후 삭제해 주세요.", "Inputs stay in this browser for up to 24 hours. Remove them after using a shared device.")}</p><CairnButton variant="danger" type="button" className={styles.remove} onClick={clear}>{t("임시 입력 삭제", "Remove temporary inputs")}</CairnButton></details></> : <div className={styles.actions}><Link className={styles.primary} href="/try?mode=personal">{t("내 자산으로 계산하기", "Use my own assets")} <ArrowUpRight size={17} /></Link></div>}
+      {personal ? <>{storageFailed ? <CairnStatus as="p" tone="danger" role="alert" className={styles.error}>{t(storageNote, storageEnglish[storageNote])}{!storageNote.includes("삭제") && <><br />{t("브라우저 저장을 허용한 뒤 다시 계산해 주세요.", "Allow browser storage and calculate again.")}</>}</CairnStatus> : null}<details className={styles.privacy}><summary>{t("입력 보관 안내", "Temporary storage")}</summary><p>{storageNote && !storageFailed ? t(storageNote, storageEnglish[storageNote]) : t("저장이 허용되면 입력을 최대 24시간 보관해요. 공용 기기에서는 사용 후 삭제해 주세요.", "When storage is available, inputs stay here for up to 24 hours. Remove them after using a shared device.")}</p><CairnButton variant="danger" type="button" className={styles.remove} onClick={clear}>{t("임시 입력 삭제", "Remove temporary inputs")}</CairnButton></details></> : <div className={styles.actions}><Link className={styles.primary} href="/try?mode=personal">{t("내 자산으로 계산하기", "Use my own assets")} <ArrowUpRight size={17} /></Link></div>}
     </section>
     <div id="plan-result" ref={resultRef} tabIndex={-1}>
       {personal ? result ? <><PlanResults input={result} /><div className={styles.actions}><CairnButton variant="primary" className={styles.primary} onClick={save}>{t("저장하고 다음 투자 때 이어서 사용하기", "Save for your next investment")}</CairnButton></div><p className={styles.privacy}>{t("저장은 가입·로그인 후 가능합니다. 취소해도 결과는 남아요.", "Sign in to save. Cancelling sign-in keeps your result here.")}</p></> : !quickBlocked ? <div className={styles.empty}><p className={styles.eyebrow}>{t("계산하면 알 수 있어요", "SEE YOUR NEXT STEP")}</p><CairnSectionTitle>{t("어디에 얼마를 더할지,", "How much to add,")}<br/>{t("목표에 얼마나 가까워질지.", "and how close you get.")}</CairnSectionTitle><div className={styles.emptyDiagram} aria-hidden="true"><span/><span/><span/></div><p className={styles.privacy}>{t("가입 없이 계산하고, 원할 때 저장하세요.", "Calculate first. Save when you’re ready.")}</p></div> : null : sampleCalculation?.ok ? <PlanResults input={input} sample /> : <CairnStatus as="p" tone="danger" role="alert" className={styles.error}>{sampleCalculation && !sampleCalculation.ok ? planErrorCopy(sampleCalculation.error, currency, locale) : ""}</CairnStatus>}

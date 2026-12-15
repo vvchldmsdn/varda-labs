@@ -2,7 +2,7 @@
 
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { ChevronDown } from "lucide-react";
-import { DismissButton, Button, Select } from "@/components/cairn-ui";
+import { DismissButton, Button, InfoDisclosure, Select } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { RecoveryJourneyLink } from "@/components/recovery/recovery-return";
 import { betaHref, type BetaContext } from "@/lib/cairn-v2/navigation";
@@ -114,12 +114,11 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
     </div>
     {partial && <p>{t("비교 " + partial.includedCount + "종목 소계 · 제외 " + partial.excludedCount + "종목",
       "Subtotal · " + partial.includedCount + " included, " + partial.excludedCount + " excluded")}</p>}
-    {partial && partial.excludedCount > 0 && <details>
-      <summary>{t("제외 사유", "Reasons for exclusion")}</summary>
+    {partial && partial.excludedCount > 0 && <InfoDisclosure summary={t("제외 사유", "Reasons for exclusion")}>
       {excluded.length ? <ul>{excluded.map((row, index) => <li key={index}>
         {row.assetName ?? row.ticker ?? t("종목 확인 전", "Unknown holding")} · {movementExclusionLabel(row.reason)}
       </li>)}</ul> : t("제외 사유 확인 전", "Exclusion reasons unavailable")}
-    </details>}
+    </InfoDisclosure>}
     {review && <p>{t("오전 7시 마감 평가액 대비", "Compared with the 7 AM closing valuation")}</p>}
     {manualNames && <p>{t("수동 평가액 유지 · ", "Manual valuations carried forward · ")}{manualNames}
       {market && t(" · 시세 비교 " + market.includedCount + "종목", " · " + market.includedCount + " holdings with market comparisons")}</p>}
@@ -179,7 +178,7 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
             <div className={css.key}><span data-tone="up">{t("상승","Up")} {rising.length}</span><span data-tone="down">{t("하락","Down")} {falling.length}</span></div>
           </>}
           <div className={css.tools}>
-            <span>{t("비교 " + rows.length + "종목", rows.length + " holdings")}</span>
+            <span>{(!partial || rows.length !== partial.includedCount) && t("비교 " + rows.length + "종목", rows.length + " holdings")}</span>
             <div className={css.sort}>
               <Select aria-label={t("종목 정렬 기준", "Sort holdings")} value={sort} onChange={event => setSort(event.target.value)}>
                 <option value="value">{t("평가액순", "By value")}</option>

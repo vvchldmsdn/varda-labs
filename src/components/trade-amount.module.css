@@ -1,0 +1,23 @@
+.total {
+  container-type: inline-size;
+  width: 100%;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.total strong.amount {
+  display: block;
+  overflow-x: auto;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  user-select: all;
+  -webkit-user-select: all;
+  font: 550 clamp(16px, calc(145cqw / var(--trade-characters)), 32px)/1.4 SUIT, sans-serif;
+  letter-spacing: -.025em;
+  color: var(--ink);
+  scrollbar-width: thin;
+}
+
+.total strong.amount small { font-size: .76em; color: var(--muted); }
+.copy { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: center; font-size: 13px; color: var(--muted); }
+.copy button[data-cairn-button] { min-height: 44px; padding-inline: 0; }

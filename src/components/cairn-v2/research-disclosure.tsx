@@ -6,7 +6,7 @@ import { ChevronRight, RotateCcw, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { targetEditorHref } from "@/lib/cairn-v2/target-editor-contract";
 import type { BetaContext } from "@/lib/cairn-v2/navigation";
-import { Button } from "@/components/cairn-ui";
+import { Button, InfoDisclosure } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { useBetaPreferences } from "./beta-provider";
 import { useV38Mobile } from "./use-v38-mobile";
@@ -145,10 +145,9 @@ export function ResearchDisclosure({ tools, title, caption, buttonLabel = title,
   </Button>;
   return <>{target && createPortal(<>{targets.desktop && !origin && tools}{button}</>, target)}
     {inline && destination && createPortal(collapsible ?
-      <details id={id} className={styles.inlineDetail} onToggle={e=>setOpened(e.currentTarget.open)}>
-        <summary>{title}</summary>
+      <InfoDisclosure id={id} summary={title} className={styles.inlineDetail} onToggle={e=>setOpened(e.currentTarget.open)}>
         {opened && <div className={styles.sheetContent}>{tools}{children}</div>}
-      </details> :
+      </InfoDisclosure> :
       <section id={id} tabIndex={-1} aria-label={title} className={styles.inlineDetail}>
         <h2>{title}</h2>
         <div className={styles.sheetContent}>{tools}{children}</div>

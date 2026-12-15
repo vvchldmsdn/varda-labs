@@ -31,7 +31,7 @@
 .detailHeader .eyebrow {
   margin: 0 0 7px;
   color: var(--cairn-ui-muted, #6c6d68);
-  font-size: var(--cairn-ui-caption-size, 11px);
+  font-size: var(--cairn-ui-caption-size, 12px);
   line-height: 1.5;
 }
 .description, .detailHeader .description, .sectionHeading .description, .emptyState .description {
@@ -60,12 +60,12 @@
 .metric[data-cairn-metric] > dt {
   margin: 0;
   color: var(--cairn-ui-muted, #6c6d68);
-  font-size: var(--cairn-ui-caption-size, 11px);
+  font-size: var(--cairn-ui-caption-size, 12px);
   line-height: 1.5;
 }
 .metric[data-cairn-metric] > .metricValue { margin: 8px 0 0; font-size: var(--cairn-ui-metric-size, 28px); font-weight: 400; line-height: 1.25; }
 .metric[data-size=hero] > .metricValue { font-size: var(--cairn-ui-hero-size, 48px); font-weight: 350; }
-.metric[data-cairn-metric] > .metricNote { margin: 8px 0 0; color: var(--cairn-ui-muted, #6c6d68); font-size: 11px; font-weight: 400; line-height: 1.6; letter-spacing: 0; }
+.metric[data-cairn-metric] > .metricNote { margin: 8px 0 0; color: var(--cairn-ui-muted, #6c6d68); font-size: var(--cairn-ui-caption-size, 12px); font-weight: 400; line-height: 1.6; letter-spacing: 0; }
 .emptyState { display: grid; align-content: center; justify-items: start; min-height: 120px; padding: 24px; border: 1px solid var(--cairn-ui-line, #e1e1dc); border-radius: var(--cairn-ui-radius-control, 14px); }
 .emptyState .emptyTitle { margin: 0; font-size: 14px; font-weight: 500; line-height: 1.6; }
 .emptyAction { margin-top: 16px; }
@@ -76,4 +76,38 @@
   .metricGroup { gap: 20px 16px; }
   .metric[data-cairn-metric] > .metricValue { font-size: 24px; }
   .metric[data-size=hero] > .metricValue { font-size: 38px; }
+}
+
+.facts[data-cairn-facts] {
+  display: grid;
+  gap: var(--cairn-ui-space-2, 8px);
+  margin: 0;
+  min-width: 0;
+  line-height: 1.55;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.facts[data-cairn-facts] > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--cairn-ui-space-3, 12px);
+}
+.facts[data-cairn-facts] dt {
+  flex: 1 0 auto;
+  max-width: 100%;
+  font-size: var(--cairn-ui-caption-size, 12px);
+  font-weight: 450;
+  color: var(--cairn-ui-muted, var(--muted, inherit));
+}
+.facts[data-cairn-facts] dd {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--cairn-ui-ink, var(--ink, inherit));
+  font-size: var(--cairn-ui-fact-size, 14px);
+  font-weight: var(--cairn-ui-title-weight, 550);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  text-wrap: pretty;
 }

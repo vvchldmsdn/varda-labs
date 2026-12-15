@@ -162,7 +162,7 @@ export async function runRecoveryUiCases({ page, check, account, asset, url, out
     await page.goto(`${url}/beta/history?${new URLSearchParams({ mode: 'domain', scope, currency: 'KRW' })}`);
     // Route transitions can retain an inactive copy. Assert against the active workspace.
     const historyMain = page.getByRole('main');
-    await expect(historyMain.getByText('현재 평가 · 저장 전', { exact: true })).toBeVisible();
+    await expect(historyMain.getByText('현재 평가 · 아직 저장되지 않음', { exact: true })).toBeVisible();
     const periods = historyMain.getByRole('group', { name: '히스토리 기간', exact: true });
     const metrics = historyMain.getByRole('group', { name: '히스토리 보기', exact: true });
     await periods.getByRole('button', { name: '6개월', exact: true }).click();
@@ -183,7 +183,7 @@ export async function runRecoveryUiCases({ page, check, account, asset, url, out
     };
     await openRecords(displayDraft);
     await page.getByRole('button', { name: returnLabel, exact: true }).click();
-    await expect(historyMain.getByText('현재 평가 · 저장 전', { exact: true })).toBeVisible();
+    await expect(historyMain.getByText('현재 평가 · 아직 저장되지 않음', { exact: true })).toBeVisible();
     assertDraft(page.url(), '/beta/history', displayDraft, '#history-evidence');
     await expect(periods.getByRole('button', { name: '6개월', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(metrics.getByRole('button', { name: '평가액', exact: true })).toHaveAttribute('aria-pressed', 'true');

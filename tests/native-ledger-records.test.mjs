@@ -122,6 +122,28 @@ it('keeps the records route read-only, private and bound to the resolved session
     assert.equal((await get(`?accountId=${account}`+bad)).status,400);
 });
 
+it('shows one account heading and page count, and replaces stale records with a refresh action',async t=>{
+  const values=[];
+  let cursor=0,effect,changed=false;
+  t.mock.method(globalThis,'fetch',async()=>changed ? Response.json({},{status:409}) : Response.json({...ready(),sessionKey:sid}));
+  const [view]=await importUiWithPorts(['src/components/native-ledger-records.tsx'],{react:{
+    useRef:current=>({current}),
+    useState:initial=>{const i=cursor++;values[i]??=initial;return [values[i],next=>{values[i]=typeof next==='function'?next(values[i]):next;}];},
+    useEffect:(callback,deps)=>{if(deps.includes(sid))effect=callback;},
+  }});
+  const render=()=>{cursor=0;return renderToStaticMarkup(view.NativeLedgerRecords({accountId:account,accountName:'A',sessionKey:sid,locale:'en',journal:true}));};
+  render();const dispose=effect();await new Promise(r=>setImmediate(r));
+  const html=render();
+  assert.match(html,/<h2[^>]*>A<\/h2>.*Search by date or holding.*1 shown · Page 1.*VOO/);
+  assert.doesNotMatch(html,/>Recorded transactions<|Records changed/);
+  dispose();
+  changed=true;const cleanup=effect();await new Promise(r=>setImmediate(r));
+  const stale=render();
+  assert.match(stale,/Records changed.*Refresh<\/button>/);
+  assert.doesNotMatch(stale,/VOO|1 shown/);
+  cleanup();
+});
+
 it('renders transaction types in both languages and retains decimal display without raw diagnostics',async()=>{
   const [view]=await importUiWithPorts(['src/components/native-ledger-records.tsx'],{});
   const record=projectNativeLedgerRecord(row(),account);

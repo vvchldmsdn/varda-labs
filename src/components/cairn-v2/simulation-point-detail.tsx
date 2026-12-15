@@ -79,7 +79,7 @@ function SelectedPoint({ openAssets,toggleAsset,handle, notice, pathIndex, step,
   const retryable = failure === "execution_preparing" || !failureText;
   return <section className={styles.point} aria-label={t("선택 경로의 시점 상세", "Selected path and step")}>
     <header ref={heading} className={styles.heading}>
-      <span>{t(`경로 ${pathIndex+1} · ${step}단계`, `Path ${pathIndex+1} · Step ${step}`)}</span>
+      <span className={toggleAsset ? "sr-only" : undefined}>{t(`경로 ${pathIndex+1} · ${step}단계`, `Path ${pathIndex+1} · Step ${step}`)}</span>
       {point?.valueKrw != null
         ? <div><strong>{won(point.valueKrw)}</strong><small>{t("변동 종목 가상 평가액", "Simulated variable holdings")}</small></div>
         : <div><strong>{formatNumber(index, { maximumFractionDigits: 2, minimumFractionDigits: 2 })}</strong><small>{t("모형 지수", "model index")}</small></div>}

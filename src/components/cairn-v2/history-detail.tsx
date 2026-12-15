@@ -1,5 +1,5 @@
 "use client";
-import { Button as CairnButton, SectionTitle as CairnSectionTitle, Status as CairnStatus, InfoDisclosure, ActionGroup, ActionContent } from "@/components/cairn-ui";
+import { Button as CairnButton, SectionTitle as CairnSectionTitle, FactList, StatusPill, Status as CairnStatus, InfoDisclosure, ActionGroup, ActionContent } from "@/components/cairn-ui";
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
@@ -16,7 +16,7 @@ import { useBetaExistingCrudAvailable, useBetaPreferences, useBetaReadFreshness 
 import { RecoveryNotice } from "@/components/recovery/recovery-notice";
 import { HistoryChart, historyRows } from "./beta-charts";
 import { CairnSelect } from "./reused/cairn-select";
-import { MetricControls, PeriodControls } from "./history-detail-controls";
+import { HistoryDate, MetricControls, PeriodControls } from "./history-detail-controls";
 import { V16JoinedTabs } from "./v16-joined-tabs";
 import { PeriodAttributionPanel } from "./period-attribution-panel";
 import { usePeriodPerformance } from "./home-performance";
@@ -24,7 +24,6 @@ import { PerformanceDetail } from "./performance-detail";
 import styles from "./history-detail.module.css";
 import {
   CURRENT_VALUATION_SOURCE,
-  currentValuationTime,
   historyWithCurrentValue,
 } from "@/lib/cairn-v2/history-current";
 import { buildReturnTimeline, returnTimelineLabel } from "@/lib/return-timeline";
@@ -117,13 +116,22 @@ function SavedHistoryDetail({ view: inputView, context, source, setSource, perio
   const { returnPoint, selectedDate, selected, latestDate } = selectHistoryPoint(rows, timeline, historyDate);
   const isCurrent = selected?.source === CURRENT_VALUATION_SOURCE;
   const isReviewed = selected?.source === reviewedSource;
-  const comparison = historyComparison(
-    rows.filter((row) => row.source !== CURRENT_VALUATION_SOURCE),
-    !!view.domain,
+  // The plot can replace today's saved point with a live quote. Compare the
+  // original records inside that same visible calendar window.
+  const start = period !== "ALL" && rows.length ? historyWindowStart(rows.at(-1)!.date, period) : undefined;
+  const savedRows = historyRows(historySource.view, "ALL").filter(row =>
+    row.source !== CURRENT_VALUATION_SOURCE && (!start || row.date >= start)
   );
+  // A live point can make the plot readable even when saved history failed to load.
+  const historyState = historySource.view.domain?.historyState;
+  const readStatus = historySource.view.domain?.historyReadStatus;
+  const unavailable = historyState === "unavailable" || readStatus === "unavailable";
+  const comparison = unavailable
+    ? {value:null, reason:t("저장 기록 조회 불가", "Saved history unavailable")}
+    : historyComparison(savedRows, !!view.domain);
+  const change = displayMoney(comparison.value, true);
   const stateText = readStateText(view.domain?.historyState, "저장된 평가가 없습니다.");
-  const historyState = view.domain?.historyState;
-  const recoveryKind = historyState === "unavailable" || view.domain?.historyReadStatus === "partial" ? "retry" : historyState === "empty" || historyState === "partial" || rows.filter(row => row.source !== CURRENT_VALUATION_SOURCE).length < 2 ? "history" : null;
+  const recoveryKind = unavailable || readStatus === "partial" ? "retry" : historyState === "empty" || historyState === "partial" || savedRows.length < 2 ? "history" : null;
   const returnHref = selectedDate && !isCurrent ? historyReturnHref(context, selectedDate, freshness?.store.pendingEpoch(), new URLSearchParams({
     _historyDate:selectedDate,_historyPeriod:period,_historyMetric:metric,_historyScope:context.scope,_historyCurrency:context.currency,_historyReturn:"origin",
   })) : historyDisplayReturnHref(context, {period,metric}, freshness?.store.pendingEpoch());
@@ -132,14 +140,14 @@ function SavedHistoryDetail({ view: inputView, context, source, setSource, perio
   const sourceControl =
     historySource.options.length > 1 ? (
       <CairnSelect
-        label="이력 출처"
+        label={t("이력 출처", "History source")}
         value={historySource.selected}
         options={historySource.options}
         onValueChange={setSource}
         className={styles.sourceSelect}
       />
     ) : (
-      <p className={styles.sourceLabel}>{view.domain ? "저장된 관측 이력" : "가상 데이터"}</p>
+      !view.domain && <p className={styles.sourceLabel}>{t("가상 데이터", "Example data")}</p>
     );
   if (stateText && !timeline.length)
     return (
@@ -159,13 +167,15 @@ function SavedHistoryDetail({ view: inputView, context, source, setSource, perio
       : returnPoint
         ? returnPoint.returnPct
         : selected?.exampleReturnPct;
+  const selectedText = metric === "value" ? displayMoney(selected?.valueKrw ?? null) : selectedValue?.toFixed(2) ?? "—";
+  const isRecovered = returnPoint?.basis === "recovered";
   const caption =
     metric === "value"
-      ? isReviewed ? "사용자 확인 복원 평가액" : isCurrent
-        ? "홈과 같은 현재 투자자산 평가액"
+      ? isReviewed ? t("사용자 확인 복원 평가액", "Reviewed valuation") : isCurrent
+        ? t("현재 평가 · 아직 저장되지 않음", "Current value · not yet saved")
         : selected?.rowKind === "partial"
-          ? "확인 소계 · 부분 이력"
-          : "선택 날짜의 저장 평가액"
+          ? t("확인 소계 · 부분 이력", "Confirmed subtotal · partial records")
+          : view.domain ? t("저장된 평가액", "Saved valuation") : t("예시 평가액", "Example value")
       : returnPoint
         ? returnTimelineLabel(returnPoint)
         : selected?.rowKind === "partial"
@@ -180,53 +190,27 @@ function SavedHistoryDetail({ view: inputView, context, source, setSource, perio
     : selected?.account !== "all"
       ? selected?.account
       : null;
+  const sourceName = isCurrent ? t("홈의 투자자산 평가", "Home investment valuation")
+    : isRecovered ? t("복구 수익률 · 추정", "Reconstructed return · estimated")
+    : isReviewed ? t("거래 내역으로 복원", "Reconstructed from transactions")
+    : historySource.label || (selected?.source ? sourceNames[sourceFamily(selected.source)] : t("확인 전", "Unconfirmed"));
   const families = rows.map((row) => sourceFamily(row.source));
   const sourceKinds = [...new Set(families)];
   return (
     <div className={styles.surface}>
-      <div className={styles.toolbar}>
-        {sourceControl}
-        <div className={styles.toolbarActions}>
-          <CairnButton variant="secondary"
-            type="button"
-            className={styles.latestButton}
-            onClick={() => setHistoryDate(latestDate ?? null)}
-          >
-            {t("최신으로", "Latest")}
-          </CairnButton>
-          {metricControls}
-        </div>
-      </div>
+      {(sourceControl || metricControls) && <div className={styles.toolbar}>{metricControls}{sourceControl}</div>}
       <div className={styles.stage}>
-        <aside className={styles.hero} aria-label="선택 날짜와 기간 요약">
+        <aside className={styles.hero} aria-label={t("선택 날짜와 기간 요약", "Selection and period summary")}>
           <div>
-            <p className={styles.eyebrow}>{isCurrent ? "현재 평가 · 저장 전" : "선택한 관측일"}</p>
-            <p className={styles.date}>
-              {isCurrent ? currentValuationTime(view) : (returnPoint?.date ?? selected?.date)?.replaceAll("-", ".") ?? "기록 없음"}
+            <div className={styles.dateRow}>
+              <p className={styles.date}>{selectedDate ? <HistoryDate date={selectedDate} /> : t("기록 없음", "No records")}</p>
+              <CairnButton variant="secondary" type="button" className={styles.latestButton}
+                onClick={() => setHistoryDate(latestDate ?? null)}>{t("최신으로", "Latest")}</CairnButton>
+            </div>
+            <p className={styles.value} data-tone={metric === "return" ? tone(selectedValue) : "neutral"} data-history-selected-value>
+              {selectedText}{selectedText !== "—" && <small>{metric === "return" ? "%" : unit}</small>}
             </p>
-            <p
-              className={styles.value}
-              data-tone={metric === "return" ? tone(selectedValue) : "neutral"}
-              data-history-selected-value
-            >
-              {metric === "value"
-                ? displayMoney(selected?.valueKrw ?? null)
-                : (selectedValue?.toFixed(2) ?? "—")}
-              <small>{metric === "return" ? "%" : unit}</small>
-            </p>
-            <p className={styles.caption}>{caption}</p>
-            {view.domain?.historyObservationPolicy && !isReviewed && !isCurrent && (
-              <p className={styles.note}>
-                  <>
-                    관측일 기준
-                    {!selected?.storageSnapshotDate
-                      ? " · 저장 조회일 확인 전"
-                      : selected.storageSnapshotDate !== selected.date
-                        ? " · 저장 조회일 " + selected.storageSnapshotDate
-                        : " · 저장 조회일과 같음"}
-                  </>
-              </p>
-            )}
+            <div className={styles.caption}><StatusPill>{caption}</StatusPill></div>
           </div>
         </aside>
         <div className={styles.plot}>
@@ -277,22 +261,20 @@ function SavedHistoryDetail({ view: inputView, context, source, setSource, perio
       </div>
       <div className={styles.comparison}>
           <div className={styles.periodSummary}>
-            <p className={styles.eyebrow}>저장 기간 평가액 변화</p>
-            <p
-              className={styles.periodValue}
-              data-tone={tone(comparison.value)}
-              data-history-period-change
-            >
-              {displayMoney(comparison.value, true)}
-              <small>{unit}</small>
+            <p className={styles.eyebrow}>{t("저장 기간 평가액 변화", "Change in saved value")}</p>
+            <p className={styles.periodValue} data-tone={change === "—" ? "neutral" : tone(comparison.value)} data-history-period-change>
+              {change === "—" ? t("기간 비교 보류", "Comparison unavailable") : <>{change}<small>{unit}</small></>}
             </p>
-            <p className={styles.note}>{comparison.reason}</p>
-            {comparison.value !== null && <p className={styles.note}>투자 수익·손실과 다릅니다.</p>}
+            <p className={styles.note}>{change === "—" && comparison.value !== null
+              ? t("표시 환율을 확인할 수 없어요.", "The display exchange rate is missing.")
+              : comparison.reason}</p>
+            {change !== "—" && <p className={styles.note}>{t("투자 수익·손실과 다릅니다.", "This is not investment profit or loss.")}</p>}
           </div>
-          <p className={styles.range}>
-            {rows[0]?.date ?? "기록 없음"} — {rows.at(-1)?.date ?? "기록 없음"}
-            <span>{rows.length}개 관측점 · 달력 기간</span>
-          </p>
+          {!unavailable && <p className={styles.range}>
+            {savedRows.length > 0 && <HistoryDate date={savedRows[0].date} />}
+            {savedRows.length > 1 && <> – <HistoryDate date={savedRows.at(-1)!.date} /></>}
+            <span>{t(`저장 기록 ${savedRows.length}건`, `${savedRows.length} saved records`)}</span>
+          </p>}
       </div>
       {recoveryNotice(selectedValue == null ? "blocking" : "inline")}
       <footer className={styles.footer}>
@@ -308,7 +290,7 @@ function SavedHistoryDetail({ view: inputView, context, source, setSource, perio
                   metric,
                 })}
               >
-                <ActionContent title="이날 거래 보기" description={selectedDate} />
+                <ActionContent title="이날 거래 보기" description={selectedDate.replaceAll("-", ".")} />
               </Link>
               {!isCurrent && !isReviewed && selected && (
                 <Link
@@ -326,47 +308,27 @@ function SavedHistoryDetail({ view: inputView, context, source, setSource, perio
             </>
           )}
         </ActionGroup>
-        <details className={styles.evidence}>
-          <summary>출처·포함 범위 근거</summary>
-          <dl>
-            <div>
-              <dt>조회 범위</dt>
-              <dd>{view.scopeLabel}</dd>
-            </div>
-            <div>
-              <dt>화면 조회 시각</dt>
-              <dd>{view.asOf || "확인 전"}</dd>
-            </div>
-            <div>
-              <dt>선택 출처</dt>
-              <dd>{historySource.label || "기존 이력"}</dd>
-            </div>
-            <div>
-              <dt>관측일 / 저장 조회일</dt>
-              <dd>
-                {selectedDate ?? "—"} / {selected?.storageSnapshotDate ?? "해당 날짜의 저장 행 없음"}
-              </dd>
-            </div>
-            <div>
-              <dt>출처 코드</dt>
-              <dd>{returnPoint?.basis === "recovered" ? "복구 기간 수익률 · 추정" : selected?.source ?? "확인 전"}</dd>
-            </div>
-            <div>
-              <dt>기록 종류 / 포함 계좌</dt>
-              <dd>
-                {selected?.rowKind ?? "확인 전"} / {included ?? "범위 확인 전"}
-              </dd>
-            </div>
-          </dl>
-          <p>
-            {isReviewed ? "선택 날짜는 거래 내역으로 복원한 값입니다." : "저장된 원래 금액과 수익률을 표시합니다."} 표시 통화가 바뀌어도 과거 KRW 기록을 현재 환율로
-            환산해 과거 USD 성과로 만들지 않습니다.
-          </p>
-          <p>
-            부분 기록과 수익률은 근거가 달라지는 구간을 분리합니다. 날짜별 거래·이벤트 근거와 저장된
-            평가의 지원 범위는 각 작업 화면에서 확인합니다.
-          </p>
-        </details>
+        <InfoDisclosure className={styles.evidence} summary={t("출처·포함 범위 근거", "Source and scope")}>
+          <FactList rows={[
+            {label:t("기준일", "Valuation date"), value:selectedDate ? <HistoryDate date={selectedDate} /> : "—"},
+            {label:t("출처", "Source"), value:sourceName},
+            {label:t("포함 계좌", "Included accounts"), value:isCurrent ? view.scopeLabel : included ?? t("범위 확인 전", "Unconfirmed")},
+            ...(!isCurrent && !isRecovered && !isReviewed && selected?.storageSnapshotDate ? [
+              {label:t("저장 조회일", "Snapshot date"), value:<HistoryDate date={selected.storageSnapshotDate} />},
+            ] : []),
+          ]}/>
+          <InfoDisclosure summary={t("기술 정보", "Technical details")}>
+            <FactList rows={[
+              {label:t("조회 범위", "Scope"), value:view.scopeLabel},
+              {label:t("조회 시각", "Read at"), value:view.asOf || "—"},
+              ...(isCurrent ? [{label:t("평가 시각", "Valued at"), value:selected.liveAsOf || "—"}] : []),
+              ...(!isRecovered && selected ? [
+                {label:t("출처 코드", "Source code"), value:selected.source ?? "—"},
+                {label:t("기록 종류", "Record type"), value:selected.rowKind ?? "—"},
+              ] : []),
+            ]}/>
+          </InfoDisclosure>
+        </InfoDisclosure>
       </footer>
     </div>
   );

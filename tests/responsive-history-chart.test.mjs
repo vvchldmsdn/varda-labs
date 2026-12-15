@@ -5,6 +5,76 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {importUiWithPorts} from './helpers/import-ui-with-ports.mjs';
 import {betaVisualFixture,returnVisualFixture} from './support/beta-visual-fixture.mjs';
 
+it('compares exactly the saved records in the live calendar window, even with a saved value on the live date', async () => {
+  const context = {mode:'domain',scope:'all',currency:'KRW',fixture:'standard'};
+  const prefs = {metric:'value',period:'1M',historyDate:null,setPeriod(){},setMetric(){},setHistoryDate(){}};
+  const [ui,history] = await importUiWithPorts([
+    'src/components/cairn-v2/history-detail.tsx','src/lib/cairn-v2/read-presentation.ts',
+  ],{
+    'next/link':{default:({href,children})=>React.createElement('a',{href},children)},
+    '@/components/recovery/recovery-notice':{RecoveryNotice:({kind})=>React.createElement("div",{"data-recovery":kind})},
+    '@/components/cairn-v2/beta-provider':{useBetaPreferences:()=>prefs,useBetaReadFreshness:()=>null,useBetaExistingCrudAvailable:()=>false},
+    '@/components/cairn-v2/home-performance':{usePeriodPerformance:()=>null,PerformanceStatus:()=>null},
+    '@/components/cairn-v2/beta-charts':{HistoryChart:()=>null,historyRows:(view,period)=>history.historyRows(view,period)},
+  });
+  const saved=(date,valueKrw)=>({date,valueKrw,source:'varda_daily_snapshot_v1',rowKind:'complete',account:'retirement'});
+  const view={history:[saved('2026-10-02',1),saved('2026-10-03',100),saved('2026-11-03',150)],
+    totalKrw:999,scopeLabel:'Retirement',
+    domain:{state:'ready',valueState:'ready',historyState:'ready',historyDisplayCurrency:'KRW',refreshedAt:'2026-11-03T01:00:00Z'}};
+  const render=()=>renderToStaticMarkup(React.createElement(ui.HistoryDetail,{view,context}));
+  let html=render();
+  assert.match(html,/data-history-selected-value="true">999/);
+  assert.match(html,/현재 평가 · 아직 저장되지 않음/);
+  assert.match(html,/data-history-period-change="true">\+50/);
+  assert.match(html,/2026\.10\.03<\/time> – <time[^>]*>2026\.11\.03<\/time><span>저장 기록 2건/);
+  assert.doesNotMatch(html,/기존 이력|해당 날짜의 저장 행 없음|저장된 원래 금액|저장된 평가 확인/);
+  view.history.pop();
+  html=render();
+  assert.match(html,/기간 비교 보류/);
+  assert.match(html,/저장 기록 1건/);
+  assert.doesNotMatch(html,/—<small>원|2026\.10\.02/);
+  view.history=[];
+  view.domain.historyState='empty';
+  assert.match(render(),/저장 기록 0건/);
+  view.domain.historyState='unavailable';
+  view.domain.historyReadStatus='unavailable';
+  html=render();
+  assert.match(html,/data-history-selected-value="true">999/);
+  assert.match(html,/저장 기록 조회 불가/);
+  assert.match(html,/기간 비교 보류/);
+  assert.match(html,/data-recovery="retry"/);
+  assert.doesNotMatch(html,/저장 기록 0건/);
+});
+
+it('reports a global event cap separately from selected-day missing evidence and keeps the admitted account link', async () => {
+  const account='11111111-1111-4111-8111-111111111111';
+  const context={mode:'domain',scope:'account:'+account,currency:'USD',fixture:'standard'};
+  const date='2026-11-10';
+  const [ui,events]=await importUiWithPorts(['src/components/cairn-v2/beta-events.tsx','src/lib/cairn-v2/event-contract.ts'],{
+    'next/link':{default:({href,children})=>React.createElement('a',{href},children)},
+    'next/navigation':{useRouter:()=>({}),useSearchParams:()=>new URLSearchParams({...context,date})},
+    '@/components/cairn-v2/beta-provider':{useBetaReadFreshness:()=>null},
+    '@/components/cairn-v2/beta-shell':{BetaShell:({children})=>children},
+  });
+  const base={...events.blankEvents(context,date,'idle',''),queryKey:events.eventKey(context,date),scopes:[{key:context.scope}]};
+  const record={eventDate:'2026-11-11',eventKind:'trade',eventType:'buy',accountName:'Retirement',accountCode:'ira',
+    recordedAt:null,ticker:'XX',assetName:'Example',assetReferenceStatus:'linked',correctionStatus:'none',
+    evidenceStatus:'partial',missingFields:[],amountKrw:100,quantityDelta:2};
+  const render=(rows,limited=false,admitted=true)=>{
+    const read=events.adaptEvents({...base,scopes:admitted?base.scopes:[]},{state:'partial',rowLimitExceeded:limited,events:rows});
+    return renderToStaticMarkup(React.createElement(ui.BetaEvents,{read}));
+  };
+  const capped=render([record],true);
+  assert.match(capped,/최근 100건에서 이날 기록을 찾지 못했어요/);
+  assert.match(capped,new RegExp('/beta/portfolio/ledger\\?[^"]*accountId='+account));
+  assert.doesNotMatch(capped,/아래 누락|근거를 확인해 주세요|Example|↗/);
+  assert.doesNotMatch(render([record]),/최근 100건에서 이날|아래 누락|근거를 확인해 주세요/);
+  assert.doesNotMatch(render([record],true,false),/portfolio\/ledger/);
+  const selected={...record,eventDate:date};
+  assert.match(render([selected],true),/이날 기록 1건의 근거를 확인해 주세요/);
+  assert.doesNotMatch(render([record,{...selected,evidenceStatus:'complete'}]),/근거를 확인해 주세요/);
+});
+
 it('refreshes a visible return chart after the Korean close with a bounded late-job retry', async () => {
   const [ui] = await importUiWithPorts(['src/components/cairn-v2/home-performance.tsx'], {
     '@/components/cairn-v2/beta-provider': {useBetaPreferences: () => null},
@@ -90,12 +160,12 @@ it('keeps linked performance, daily evidence, and separately saved returns disti
   const render = () => renderToStaticMarkup(React.createElement(ui.HistoryDetail,{context,view}));
   let html = render();
   assert.match(html,/원화 기준/); assert.match(html,/2026-11-15 기준 누적 수익률/);
-  assert.match(html,/일간 수익률 \+2\.50%/); assert.match(html,/이전에 확인한 평가액/);
+  assert.match(html,/일간 수익률<\/span><strong>\+2\.50%<\/strong>/); assert.match(html,/이전에 확인한 평가액/);
   assert.match(html,/\/beta\/history\/events\?[^"]*date=2026-11-16/); assert.match(html,/currency=USD/);
   assert.match(html,/기존 저장·복구 수익률 보기/); assert.doesNotMatch(html,/99\.00/);
   prefs.historyDate = dates[2];
   html = render();
-  assert.match(html,/일간 수익률 —/); assert.match(html,/보유 수량 변화와 매매 기록을 맞출 수 없어요/);
+  assert.match(html,/일간 수익률<\/span><strong>—<\/strong>/); assert.match(html,/보유 수량 변화와 매매 기록을 맞출 수 없어요/);
   assert.match(html,new RegExp('/beta/portfolio/ledger\\?[^"]*accountId='+account));
   assert.doesNotMatch(html,/history\/events|2026-11-15 기준 누적 수익률/);
   prefs.historyDate = null;
@@ -104,7 +174,7 @@ it('keeps linked performance, daily evidence, and separately saved returns disti
   data.points.push({date:data.range.end,segment:dates[0],dailyReturnPct:null,returnPct:4.5,estimatedFx:true,
     liveAsOf:'2026-11-18T16:12:00Z'});
   html = render();
-  assert.match(html,/2026\.11\.18/); assert.match(html,/\+4\.50%/); assert.match(html,/일간 수익률 —/);
+  assert.match(html,/2026\.11\.18/); assert.match(html,/\+4\.50%/); assert.match(html,/일간 수익률<\/span><strong>—<\/strong>/);
   assert.match(html,/누적 변화만 확인/); assert.match(html,/평가 환율을 적용한 추정치/);
   assert.match(html,/잠정 수익률 · 평가 시각/); assert.match(html,/11\.19 01:12 KST/);
   delete data.points.at(-1).liveAsOf;
@@ -114,7 +184,7 @@ it('keeps linked performance, daily evidence, and separately saved returns disti
   performance = {status:'error',data:null,retry(){}};
   html = render();
   assert.match(html,/다시 조회/); assert.match(html,/히스토리 기간/); assert.match(html,/히스토리 보기/);
-  assert.doesNotMatch(html,/data-history-selected-value|일간 수익률 —/);
+  assert.doesNotMatch(html,/data-history-selected-value|일간 수익률/);
 });
 
 it('keeps required heatmap weights when the full-app visual fixture is serialized',async()=>{

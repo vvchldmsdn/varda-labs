@@ -174,6 +174,7 @@ function Period({ group, macro = false }: { group: Group; macro?: boolean }) {
         <strong className="text-xl">{horizon}개 시장 구간</strong>
         <span className={muted}>{latest ? "기준일 " + latest : "등록 전"}</span>
       </h3>
+      <p className={muted}>KODEX 200 50% · VOO 50% · 원화 기준 · 최초 배분 후 매매 없이 보유</p>
       <p className="my-2 text-sm">
         채점 완료 {scored}건{group.kind === "live" && " · 대기 " + pending + "건"}
       </p>
@@ -279,10 +280,8 @@ function Coverage({ series }: Pick<ForecastReport, "series">) {
   return (
     <section id="forecast-series" className="scroll-mt-6 py-6">
       <h2 className={heading}>경제지표 수집</h2>
-      <p className={muted}>
-        관측일 기준입니다. 월별 값은 해당 월 1일로 표기합니다. 과거에 처음 발표한 시각이나 당시 수치가 확인된
-        자료는 아닙니다.
-      </p>
+      <p className={muted}>관측일 기준 · 월별 값은 해당 월 1일로 표시</p>
+      <p className="text-sm leading-6 text-[var(--warning)]">최초 발표 시각과 당시 공개된 수치는 확인되지 않았습니다.</p>
       <div className="mt-4 divide-y divide-[var(--line)] border-y border-[var(--line)]">
         {sorted.map((item) => (
           <details key={item.key}>
@@ -290,7 +289,7 @@ function Coverage({ series }: Pick<ForecastReport, "series">) {
               <span className="inline-grid w-[92%] gap-x-4 align-top md:grid-cols-[1fr_9rem_12rem]">
                 <span>{item.name}</span>
                 <span className="font-normal text-[var(--muted)]">
-                  {item.last ? "최근 " + item.last : "관측값 없음"}
+                  {item.last ? "최근 관측 " + item.last : "관측값 없음"}
                 </span>
                 <span className={attention(item) ? "text-[var(--warning)]" : "text-[var(--muted)]"}>
                   {seriesStatus(item)}
@@ -375,10 +374,6 @@ export function ForecastReportView({ report, enabled }: { report: ForecastReport
       <header className="pb-5 pt-2">
         <p className="text-xs font-semibold tracking-wide text-[var(--brand)]">CAIRN LABS · 관리자</p>
         <h1 className="mt-1 text-3xl font-semibold">예측 검증</h1>
-        <p className="mt-2 text-sm leading-6">
-          KODEX 200과 VOO에 각각 50%를 배분한 고정 비교 대상입니다. 원화 기준으로 매매 없이 보유한 수익률을
-          평가합니다.
-        </p>
         <nav className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="검증 요약">
           {[
             [

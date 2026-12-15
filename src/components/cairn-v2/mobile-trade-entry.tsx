@@ -25,15 +25,24 @@ export function MobileTradeEntry({origin, context, hint, writable, scopes, onClo
   const [busy, setBusy] = useState(false);
 
   const sheet = useRef<TradeEditSheetHandle>(null);
+  const accountInput = useRef<HTMLSelectElement>(null);
+  const manual = useRef<HTMLButtonElement>(null);
   const accounts = scopes.filter(scope => scope.key.startsWith("account:"));
   const scopedId = context.scope.startsWith("account:") ? context.scope.slice(8) : undefined;
   const requested = hint?.accountId ?? scopedId ?? picked;
   const selected = accounts.find(scope => scope.key === "account:" + requested && (!scopedId || requested === scopedId));
   const selection = { accountId: requested, assetId: hint?.assetId, action: hint?.action === "sell" ? "sell" : "buy" };
   const choosing = !writable || !selected || !direct;
-  return <TradeEditSheet ref={sheet} active transient choice={choosing} locked={busy} title={t("매수/매도 기록","Trade entry")} origin={origin} onCancel={onClosed}>
+  const hasPrevious = writable && !hint && !!selected && (direct || !!picked);
+  const previous = hasPrevious ? () => {
+    if (direct) setDirect(false);
+    else setPicked("");
+    requestAnimationFrame(() => (direct ? manual : accountInput).current?.focus({ preventScroll:true }));
+  } : null;
+  return <TradeEditSheet ref={sheet} backStep={previous} active transient choice={choosing} locked={busy} title={t("매수/매도 기록","Trade entry")} origin={origin} onCancel={onClosed}>
     <div className={css.entry}>
       <header data-trade-titlebar>
+        {hasPrevious && <DismissButton back label={t("이전 화면","Back")} disabled={busy} onClick={()=>sheet.current?.back()}/>}
         <div><h2 data-edit-title tabIndex={-1}>{t("매수·매도 기록","Trade entry")}</h2></div>
         {choosing ? <DismissButton label={t("닫기","Close")} disabled={busy} onClick={()=>sheet.current?.cancel()}/>
           : <Button variant="bare" type="button" disabled={busy} onClick={()=>sheet.current?.cancel()}>{t("취소","Cancel")}</Button>}
@@ -42,7 +51,7 @@ export function MobileTradeEntry({origin, context, hint, writable, scopes, onClo
       {!writable ? <p role="status">{t("거래 기록은 기록 권한이 있는 실제 계좌에서 사용할 수 있어요.","Trade records are available in an authorized live account.")}</p>
         : selected && !direct ? <div className={css.methods}>
           <a href={tradePhotoImportHref({accountId:requested},context.currency,true)}>{t("사진으로 기록","Record from photos")}</a>
-          <Button variant="bare" type="button" onClick={e=>{e.currentTarget.closest("dialog")?.querySelector<HTMLElement>("[data-edit-title]")?.focus();setDirect(true);}}>{t("직접 입력","Enter manually")}</Button>
+          <Button ref={manual} variant="bare" type="button" onClick={e=>{e.currentTarget.closest("dialog")?.querySelector<HTMLElement>("[data-edit-title]")?.focus();setDirect(true);}}>{t("직접 입력","Enter manually")}</Button>
         </div>
         : selected ? <Suspense fallback={<p role="status">{t("기록 입력을 준비하고 있어요…","Preparing trade entry…")}</p>}>
           <LocaleProvider initialLocale={locale}><NativeTrade key={selected.key} compact scopedAccountId={requested} initialSelection={selection} reportingCurrency={context.currency}
@@ -50,7 +59,10 @@ export function MobileTradeEntry({origin, context, hint, writable, scopes, onClo
         </Suspense>
         : requested || !accounts.length ? <p role="status">{t("거래를 기록할 수 있는 계좌를 확인하지 못했어요.","No eligible account is available for this trade.")}</p>
         : <Field>{t("계좌","Account")}
-          <Select value="" onChange={e => setPicked(e.target.value)}><option value="">{t("계좌 선택","Select account")}</option>{accounts.map(account => <option key={account.key} value={account.key.slice(8)}>{account.label}</option>)}</Select>
+          <Select ref={accountInput} value="" onChange={e => {
+            setPicked(e.target.value);
+            requestAnimationFrame(() => manual.current?.focus({ preventScroll:true }));
+          }}><option value="">{t("계좌 선택","Select account")}</option>{accounts.map(account => <option key={account.key} value={account.key.slice(8)}>{account.label}</option>)}</Select>
         </Field>}
     </div>
   </TradeEditSheet>;

@@ -37,8 +37,8 @@ describe("investment lab presentation", () => {
     const html = renderToStaticMarkup(createElement(LabComparisonResult, { rows }));
     assert.match(html, /2026\.10\.12/);
     for (const value of ["110원", "105원", "+5원"]) assert.ok(html.indexOf(value) < html.indexOf("<svg") && html.includes(value));
-    assert.match(html, /type="range"/);
-    assert.match(html, /aria-valuetext="[^"]*실제 110원[^"]*KODEX 200 105원/);
+    assert.match(html, /<svg[^>]*tabindex="0"[^>]*role="slider"[^>]*aria-label="비교 날짜"[^>]*aria-valuemin="0"[^>]*aria-valuemax="1"[^>]*aria-valuenow="1"/i);
+    assert.match(html, /aria-valuetext="[^"]*포트 110원[^"]*KODEX 200 105원[^"]*포트 − KODEX 200 \+5원/);
     assert.equal(renderToStaticMarkup(createElement(LabComparisonResult, { rows: [] })), "");
   });
   it("chooses an available comparison without ranking its returns", () => {

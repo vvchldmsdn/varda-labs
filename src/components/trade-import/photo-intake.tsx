@@ -8,6 +8,9 @@ import { useI18n } from "@/components/i18n/locale-provider";
 import type { BalanceTextLine } from "@/lib/balance-photo";
 import styles from "./photo-intake.module.css";
 
+export const MAX_PHOTOS = 10;
+export const MAX_BALANCE_PHOTO_ROWS = 50;
+
 type Attachment = { id: string; file: File; url: string; text?: string; read?: boolean };
 export type PhotoPage = { id: string; lines: BalanceTextLine[]; width: number; height: number; text: string };
 export function useLocalPhotos(disabled: boolean) {
@@ -40,8 +43,8 @@ export function useLocalPhotos(disabled: boolean) {
   const { t } = useI18n();
   async function attach(files: File[]) {
     if (task.current || disabled || !files.length) return;
-    if (files.length + photos.length > 10) {
-      setError(t("사진은 한 번에 최대 10장까지 선택할 수 있어요.", "Choose up to 10 photos at a time."));
+    if (files.length + photos.length > MAX_PHOTOS) {
+      setError(t(`사진은 한 번에 최대 ${MAX_PHOTOS}장까지 선택할 수 있어요.`, `Choose up to ${MAX_PHOTOS} photos at a time.`));
       return;
     }
     const controller = (task.current = new AbortController());
@@ -222,11 +225,15 @@ export function PhotoIntake({
         .map((p) => (
           <PhotoEvidence key={p.id} photo={p} />
         ))}
+      {balance && pending.length > 0 && <p>{t(
+        `사진에서 최대 ${MAX_BALANCE_PHOTO_ROWS}건을 읽고, 이번에 등록할 종목을 골라요.`,
+        `Read up to ${MAX_BALANCE_PHOTO_ROWS} rows, then choose which holdings to register now.`,
+      )}</p>}
       <div className={styles.buttons}>
         <Button
           type="button"
           variant={pending.length ? "secondary" : "primary"}
-          disabled={busy || source.photos.length >= 10}
+          disabled={busy || source.photos.length >= MAX_PHOTOS}
           onClick={() => input.current?.click()}
         >
           <ImagePlus size={19} aria-hidden="true" />
@@ -242,7 +249,8 @@ export function PhotoIntake({
           </Button>
         )}
       </div>
-      <p>{t("이 기기에서만 읽어요. 최대 10장 · 50건", "Read only on this device. Up to 10 photos and 50 rows.")}</p>
+      <p>{balance ? t("사진은 이 기기에서만 읽어요.", "Photos are read only on this device.")
+        : t(`이 기기에서만 읽어요. 최대 ${MAX_PHOTOS}장 · 50건`, `Read only on this device. Up to ${MAX_PHOTOS} photos and 50 rows.`)}</p>
       {source.progress && (
         <div role="status">
           {source.progress}

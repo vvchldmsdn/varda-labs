@@ -103,8 +103,8 @@ describe("contribution assumption display", () => {
     assert.match(summaries.B, /수량 미확정/);
     assert.doesNotMatch(summaries.A + summaries.B, /기본 배분|보충|예상 매수 원금/);
     const details = visibleText(html);
-    assert.match(details, /기본 배분 600원 120일선 감액 −300원 .*기본 배분에 ×0.50 적용 .*목표 매수액 300원/);
-    assert.match(details, /기본 배분 400원 목표 여력 보충 \+100원 .*80%에 맞춰 보충 목표 매수액 500원/);
+    assert.match(details, /기본 배분액 600원 120일선 감액 −300원 .*기본 배분에 ×0.50 적용 .*수량 조정 전 배분액 300원/);
+    assert.match(details, /기본 배분액 400원 목표 여력 보충 \+100원 .*80%에 맞춰 보충 수량 조정 전 배분액 500원/);
     assert.match(details, /금액이 바뀌지 않은 규칙 .*원·달러 환율 자료 부족 · 배수 미적용/);
   });
   it("shows sized shares, unit quotes and the reason when no gold unit fits", async () => {
@@ -135,9 +135,9 @@ describe("contribution assumption display", () => {
     assert.match(visibleText(assetDetails), /90원 지금 매수 · 3주/);
     assert.doesNotMatch(assetDetails, /금현물|1g당/);
     assert.doesNotMatch(fund, /80원|1주당/);
-    assert.match(visibleText(html), /1주당 30원 목표 매수액 80원 주문 수량 조정 \+10원 예상 매수 원금 90원/);
+    assert.match(visibleText(html), /1주당 30원 수량 조정 전 배분액 80원 주문 수량 조정 \+10원 예상 매수 원금 90원/);
     assert.match(gold, /0원 예산·주문 단위 적용 후 매수 수량 없음/);
-    assert.match(visibleText(html), /1g당 60원 목표 매수액 15원 주문 수량 조정 −15원 예상 매수 원금 0원/);
+    assert.match(visibleText(html), /1g당 60원 수량 조정 전 배분액 15원 주문 수량 조정 −15원 예상 매수 원금 0원/);
     assert.match(pending, /수량 미확정 단가·환율·단위 확인 필요/);
     assert.doesNotMatch(pending, /0주/);
     assert.match(holdingSummaries(render(undefined)).fund, /주문 기준 미확인/);

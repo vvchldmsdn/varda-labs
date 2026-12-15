@@ -5,8 +5,9 @@ import { instrumentLabel } from "@/lib/instrument-display";
 
 import { useActionFormReset } from "@/components/cairn-ui/client";
 
+import { T } from "@/components/i18n/localized-text";
 import { ManagementText } from "@/components/i18n/management-text";
-import { useActionState, useState } from "react";
+import { useActionState, useState, type ReactNode } from "react";
 
 import {
   archivePortfolioGroup,
@@ -51,7 +52,7 @@ export function PortfolioGroupCreateForm({
       <FormFooter
         pending={pending}
         state={edited ? INITIAL_STATE : state}
-        submitLabel="분석 범위 만들기"
+        submitLabel={<T ko="그룹 만들기" en="Create group"/>}
       />
     </CairnForm>
   );
@@ -106,7 +107,7 @@ export function PortfolioGroupEditor({
         <FormFooter
           pending={savePending}
           state={edited ? INITIAL_STATE : saveState}
-        submitLabel="변경 저장"
+        submitLabel={<ManagementText>변경 저장</ManagementText>}
         />
       </CairnForm>
 
@@ -128,14 +129,14 @@ export function PortfolioGroupEditor({
             type="checkbox"
             value="yes"
           />
-          <span><ManagementText>{"과거 기록을 유지한 채 이 분석 범위를 목록에서 삭제합니다."}</ManagementText></span>
+          <span><T ko="과거 기록을 유지한 채 이 그룹을 목록에서 삭제합니다." en="Remove this group from the list and keep historical records."/></span>
         </CairnField>
         <CairnButton variant="danger"
           className="rounded-md border border-[var(--warning-soft)] bg-white px-4 py-2 text-sm font-semibold text-[var(--negative)] disabled:cursor-not-allowed disabled:opacity-50"
           disabled={archivePending}
           type="submit"
         >
-          <ManagementText>{archivePending ? "삭제 중" : "분석 범위 삭제"}</ManagementText>
+          {archivePending ? <ManagementText>삭제 중</ManagementText> : <T ko="그룹 삭제" en="Delete group"/>}
         </CairnButton>
         <ActionMessage state={archiveState} />
       </CairnForm>
@@ -152,7 +153,7 @@ function TextFields({
 }) {
   return (
     <div className="space-y-3">
-      <CairnField className="block text-sm font-semibold text-[var(--ink)]"><ManagementText>{"분석 범위 이름"}</ManagementText><CairnInput
+      <CairnField className="block text-sm font-semibold text-[var(--ink)]"><T ko="그룹 이름" en="Group name"/><CairnInput
           className={fieldClassName}
           defaultValue={name}
           maxLength={100}
@@ -190,7 +191,7 @@ function MembershipFields({
     <div className="space-y-4">
       <CairnFieldset>
         <legend className="text-sm font-semibold text-[var(--ink)]"><ManagementText>{"계좌 전체 포함"}</ManagementText></legend>
-        <p className="mt-1 text-xs text-[var(--muted)]"><ManagementText>{"선택한 계좌에 나중에 추가되는 종목도 자동으로 이 분석 범위에 포함됩니다."}</ManagementText></p>
+        <p className="mt-1 text-xs text-[var(--muted)]"><T ko="이 계좌에 새로 추가되는 종목도 그룹에 포함돼요." en="Holdings added to these accounts will also join the group."/></p>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           {accounts.map((account) => (
             <CairnField className={checkboxClassName} key={account.id}>
@@ -249,7 +250,7 @@ function FormFooter({
 }: {
   pending: boolean;
   state: PortfolioGroupManagementActionState;
-  submitLabel: string;
+  submitLabel: ReactNode;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-3 border-t border-[var(--wash)] pt-4">
@@ -258,7 +259,7 @@ function FormFooter({
         disabled={pending}
         type="submit"
       >
-        <ManagementText>{pending ? "저장 중" : submitLabel}</ManagementText>
+        {pending ? <ManagementText>저장 중</ManagementText> : submitLabel}
       </CairnButton>
       <ActionMessage state={state} />
     </div>

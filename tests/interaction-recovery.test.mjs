@@ -4,6 +4,31 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { importUiWithPorts } from './helpers/import-ui-with-ports.mjs';
 import { buildCurrentHoldingMovement } from '../src/lib/current-holding-movement.ts';
+import { handleDialogEscape } from '../src/components/cairn-v2/dialog-escape.ts';
+
+test('repeated trade dialog Escape presses consume the native close and only step back once per press', () => {
+  const dialog = {};
+  let steps = 0;
+  const press = (overrides = {}) => {
+    const event = {
+      key:'Escape', nativeEvent:{isComposing:false}, currentTarget:dialog,
+      target:{closest:()=>dialog}, defaultPrevented:false, stopped:false,
+      preventDefault(){this.defaultPrevented=true;}, stopPropagation(){this.stopped=true;},
+      ...overrides,
+    };
+    handleDialogEscape(event, () => steps++);
+    return [event.defaultPrevented, event.stopped];
+  };
+  for (let i=0;i<4;i++) {
+    assert.deepEqual(press(), [true,true]);
+    assert.deepEqual(press({repeat:true}), [true,true]);
+  }
+  assert.deepEqual(press({nativeEvent:{isComposing:true}}), [false,false]);
+  assert.deepEqual(press({target:{closest:()=>({})}}), [false,false]);
+  assert.deepEqual(press({defaultPrevented:true}), [true,false]);
+  assert.deepEqual(press({key:'Tab'}), [false,false]);
+  assert.equal(steps,4);
+});
 
 const walk=node=>node==null||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(walk):[node,...walk(node.props?.children)];
 const text=node=>node==null?'':typeof node!=='object'?String(node):Array.isArray(node)?node.map(text).join(''):text(node.props?.children);
@@ -223,6 +248,42 @@ test('beta trade sheet separates orders, consideration and fees without managing
     assert.match(original,/수수료 · USD.*세금 · KRW/);
     assert.doesNotMatch(original,/현금|출금|입금|결제 통화|netTotal/);
   }
+});
+
+test('sell all uses the exact current quantity, while past-sale availability remains unconfirmed',async()=>{
+  const h=hooks(),changes=[];
+  const [ui]=await importUiWithPorts(['src/components/native-trade-fields.tsx'],{...i18n,react:h.react});
+  const render=historical=>{h.begin();return ui.TradeExecutionFields({
+    fields:{tradeKind:'fractional',orderAmountKrw:'120000',quantity:'8.123456',price:'12345.6789'},
+    t:ko=>ko,v40:true,entrySheet:true,unit:'USD',kind:'sell',quantity:'8.123456',historical,
+    edit:(field,value)=>changes.push([field,value]),
+  });};
+  const current=render(false);
+  assert.match(text(current),/현재 보유.*8\.123456 주/);
+  assert.match(text(current),/100,289\.5793342784 USD/);
+  walk(current).find(row=>row.type==='button' && text(row)==='전량').props.onClick();
+  assert.deepEqual(changes,[['quantity','8.123456']]);
+  const past=render(true);
+  assert.match(text(past),/현재 전량.*체결 당시 수량/);
+  const hint=walk(past).find(row=>row.props?.name==='quantity').props['aria-describedby'];
+  assert.ok(hint && walk(past).some(row=>row.props?.id===hint && text(row).includes('매도 가능 수량')));
+});
+
+test('balance photos distinguish the recognition limit from the remaining registration capacity',async()=>{
+  const [balance,photo]=await importUiWithPorts(['src/components/onboarding/balance-photo-panel.tsx','src/components/trade-import/photo-intake.tsx'],{
+    ...i18n,'next/image':{default:()=>null},'@/components/onboarding/instrument-search':{InstrumentSearch:()=>null},
+  });
+  const render=(stage,remaining,initialRows=[])=>renderToStaticMarkup(createElement(balance.BalancePhotoPanel,{stage,remaining,initialRows,disabled:false}));
+  const start=render('provide',10);
+  assert.match(start,/사진 최대 10장 · 한 번에 등록 12종목.*10종목을 더.*잔고 사진 선택/);
+  assert.doesNotMatch(start,/50건/);
+  const pending=renderToStaticMarkup(createElement(photo.PhotoIntake,{balance:true,source:{photos:[{id:'one',url:'data:image/png;base64,abc'}]},disabled:false}));
+  assert.match(pending,/50건.*사진 1장 읽기/);
+  const rows=Array.from({length:3},(_,index)=>({key:String(index),manual:true,label:'Holding '+index,quantity:'1'}));
+  const over=render('review',2,rows);
+  assert.match(over,/1개를 제외.*Holding 0/);
+  assert.match(over,/<button[^>]*disabled=""[^>]*>3종목 확인 목록에 담기/);
+  assert.doesNotMatch(render('review',3,rows),/개를 제외/);
 });
 
 test('ready lab price evidence is explicit without claiming all research requirements passed',async()=>{

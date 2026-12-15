@@ -6,6 +6,10 @@ import { historyPeriods } from "@/lib/cairn-v2/read-presentation";
 import { useV38Mobile } from "./use-v38-mobile";
 import { useI18n } from "@/components/i18n/locale-provider";
 
+export function HistoryDate({ date }: { date: string }) {
+  return <time dateTime={date}>{date.replaceAll("-", ".")}</time>;
+}
+
 /** Existing home/detail controls; state ownership and button semantics are unchanged. */
 export function MetricControls({ compact = false, impactActive = false, onImpactChange }: {
   compact?: boolean; impactActive?: boolean; onImpactChange?: (active: boolean) => void;
@@ -23,7 +27,7 @@ export function MetricControls({ compact = false, impactActive = false, onImpact
   </ChoiceGroup>;
 }
 
-export function PeriodControls({ detail = false, abbreviated = false }: { detail?: boolean; abbreviated?: boolean } = {}) {
+export function PeriodControls({ detail = false }: { detail?: boolean } = {}) {
   const { period, setPeriod } = useBetaPreferences();
   const { t } = useI18n();
   const mobile = useV38Mobile();
@@ -32,7 +36,7 @@ export function PeriodControls({ detail = false, abbreviated = false }: { detail
   const labels = { "1M": t("1개월", "1M"), "3M": t("3개월", "3M"), "6M": t("6개월", "6M"), "1Y": t("1년", "1Y"), "ALL": t("전체", "All") };
   return <ChoiceGroup appearance="segmented" label={detail ? t("히스토리 기간", "History period") : t("조회 기간", "Date range")}>
     {options.map(option => <CairnButton variant={detail ? "selection" : "bare"} key={option} type="button" aria-label={labels[option]} aria-pressed={option === period} onClick={() => setPeriod(option)}>
-      {abbreviated && option !== "ALL" ? option : labels[option]}
+      {labels[option]}
     </CairnButton>)}
   </ChoiceGroup>;
 }

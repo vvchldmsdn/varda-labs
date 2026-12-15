@@ -31,7 +31,8 @@
 .details > details > summary {color:var(--quiet);font-size:13px}
 .details details > summary:focus-visible {outline:2px solid var(--mobile-down,var(--cairn-v2-brand));outline-offset:2px}
 .details details .values {margin:4px 0 14px}
-.schedule {border-block:1px solid var(--line);padding:20px 0 8px;margin:10px 0 18px}
+.schedule {border-top:1px solid var(--line);padding:8px 0;margin:0}
+.schedule p:only-child {margin:4px 0}
 .schedule h3 {margin:0;font-size:16px;font-weight:650}
 .schedule small, .details p {font-size:13px;color:var(--quiet)}
 .schedule ol {padding:0;margin:0;list-style:none}

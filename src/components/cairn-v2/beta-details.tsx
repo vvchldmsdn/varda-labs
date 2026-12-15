@@ -2,7 +2,8 @@
 
 import { instrumentLabel } from "@/lib/instrument-display";
 import Link from "next/link";
-import { ActionGroup, ActionContent } from "@/components/cairn-ui";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { ActionGroup, ActionContent, FactList, StatusPill } from "@/components/cairn-ui";
 import { Target } from "lucide-react";
 import { layoutPortfolioTreemap } from "@/lib/portfolio-structure-treemap";
 import structureLayout from "./structure-detail.module.css";
@@ -10,7 +11,7 @@ import { HoldingHeatmap } from "./holding-heatmap";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { V16JoinedTabs } from "./v16-joined-tabs";
 import drawer from "./v16-drawer.module.css";
-import { ContributionDetail, TargetDetail, driftNumber, targetMessage } from "./planning-details";
+import { ContributionDetail, TargetDetail, driftNumber } from "./planning-details";
 import { ReadSummary } from "./read-summary";
 import { readStateText } from "@/lib/cairn-v2/read-presentation";
 import { displayReadMoney, type DomainRead } from "@/lib/cairn-v2/read-contract";
@@ -35,13 +36,16 @@ function StructureDetail({
   view,
   context,
   workspace,
+  visualOnly,
   onTargetDrift,
 }: {
   view: FixtureView;
   context: BetaContext;
   workspace: boolean;
+  visualOnly?: boolean;
   onTargetDrift?: () => void;
 }) {
+  const { t } = useI18n();
   const freshness = useBetaReadFreshness();
   const displayMoney = (n: number | null, c: BetaContext["currency"], signed = false) =>
     displayReadMoney(view, n, c, signed);
@@ -77,54 +81,27 @@ function StructureDetail({
     (!compositionRequested || currentRead?.kind === "legacy" && composition?.complete) && view.domain?.planning?.targets.state === "ready"
       ? view.domain.planning.targets.rows.find((row) => row.key === active?.key)
       : null;
-  const selectedFacts = active && (
-    <>
-      <p className={styles.muted}>
-        {active.account ? `${view.domain ? "소유 계좌" : "가상 계좌"} ${active.account} · ` : ""}
-        {active.currency ?? "통화 확인 필요"}
-        {view.domain && <> · {activePriceTime.label} {activePriceTime.value ?? "미제공"}</>}
-        {active.manuallyEntered && <> · 직접 입력한 가격</>}
-      </p>
-      <dl className={evidence.holdingFacts}>
-        <div>
-          <dt>평가액</dt>
-          <dd>
-            {formatAmount(active.amount)} {context.currency}
-          </dd>
-        </div>
-        <div>
-          <dt>{composition && !composition.complete ? "확인된 소계 내 비중" : "현재 비중"}</dt>
-          <dd>{active.weightPct.toFixed(2)}%</dd>
-        </div>
-        <div>
-          <dt>목표 비중</dt>
-          <dd>
-            {(view.domain ? target?.effectiveTargetPct : active.targetPct)?.toFixed(2) ??
-              "—"}
-            %
-          </dd>
-        </div>
-        <div>
-          <dt>목표 편차</dt>
-          <dd>
-            {view.domain
-              ? driftNumber(target?.driftPct, 2)
-              : active.targetPct === null
-                ? "—"
-                : (active.weightPct - (active.targetPct ?? 0)).toFixed(2)}
-            %p
-          </dd>
-        </div>
-      </dl>
-      {view.domain && (
-        <p className={evidence.holdingNote}>
-          {target
-            ? "저장한 목표비중 기준"
-            : compositionRequested && currentRead?.kind === "tracked" ? "목표와의 차이는 목표비중 화면에서 확인하세요." : targetMessage(view)}
-        </p>
-      )}
-    </>
-  );
+  const targetPct = view.domain ? target?.effectiveTargetPct : active?.targetPct;
+  const drift = view.domain ? target?.driftPct : active && targetPct != null ? active.weightPct - targetPct : null;
+  const unregistered = view.domain?.planning?.targets.state === "missing";
+  const targetStatus = unregistered ? t("목표 미설정", "No target set") : t("목표 확인 전", "Target unconfirmed");
+  const unit = context.currency === "KRW" ? t("원", "KRW") : "USD";
+  const selectedFacts = active && <>
+    <FactList rows={[
+      ...(!workspace ? [
+        {label:t("평가액", "Value"), value:formatAmount(active.amount) === "—" ? "—" : formatAmount(active.amount) + " " + unit},
+        {label:composition && !composition.complete ? t("확인된 소계 내 비중", "Weight in confirmed subtotal") : t("현재 비중", "Current weight"), value:active.weightPct.toFixed(1) + "%"},
+      ] : []),
+      {label:t("계좌", "Account"), value:active.account || t("확인 전", "Unconfirmed")},
+      {label:t("종목 통화", "Holding currency"), value:active.currency || t("확인 전", "Unconfirmed")},
+      ...(view.domain ? [{label:activePriceTime.label, value:activePriceTime.value ?? t("미제공", "Unavailable")}] : []),
+      ...(active.manuallyEntered ? [{label:t("가격 출처","Price source"),value:t("직접 입력","Manual entry")}] : []),
+      ...(targetPct == null ? [{label:t("목표", "Target"), value:<StatusPill>{targetStatus}</StatusPill>}] : [
+        {label:t("목표 비중", "Target weight"), value:targetPct.toFixed(2) + "%"},
+        {label:t("목표 편차", "Target drift"), value:drift == null ? t("비교 보류", "Unavailable") : driftNumber(drift, 2) + "%p"},
+      ]),
+    ]}/>
+  </>;
   return (
     <>
       <div className={styles.structureHeading}>
@@ -158,7 +135,7 @@ function StructureDetail({
         </p>
       ))}</details>}
       <div className={`${structureLayout.layout} ${workspace ? structureLayout.workspace : ""}`}>
-        <aside className={structureLayout.summary}>
+        {!visualOnly && <aside className={structureLayout.summary}>
           <p className={styles.muted}>
             {excluded.length || composition && !composition.complete
               ? "확인 가능한 소계"
@@ -173,8 +150,8 @@ function StructureDetail({
           <p className={styles.muted}>보유 건수</p>
           <p>{composition?.counts.positions ?? view.rows.length}건{composition && composition.counts.unidentifiedPositions === 0 ? ` · ${composition.counts.instruments}종목` : ""}</p>
           <p className={styles.muted}>목표비중</p>
-          <p>{view.domain ? view.domain.planning?.targets.state === "ready" ? "설정됨" : targetMessage(view) : view.rows.length ? "가상 설정됨" : "없음"}</p>
-        </aside>
+          <p>{view.domain ? view.domain.planning?.targets.state === "ready" ? "설정됨" : targetStatus : view.rows.length ? "가상 설정됨" : "없음"}</p>
+        </aside>}
         <div className={structureLayout.visual}>
           {structureView === "ring" ? (
             <PortfolioAllocationRing
@@ -214,11 +191,11 @@ function StructureDetail({
             </div>
           )}
         </div>
-        {workspace && rows.length > 0 && <section className={structureLayout.holdings} aria-label="보유 목록">
+        {workspace && !visualOnly && rows.length > 0 && <section className={structureLayout.holdings} aria-label="보유 목록">
           <h3>보유 자산</h3>
           {rows.map(row => <Fragment key={row.key}><button type="button" aria-pressed={row.key === active?.key} onClick={() => setSelected(row.key)}>
             <i aria-hidden style={{background:row.color}} /><span>{instrumentLabel(row)}<small>{row.account}</small></span>
-            <strong>{formatAmount(row.amount)} <small>{context.currency}</small></strong><span>{row.weightPct.toFixed(2)}%</span>
+            <strong>{formatAmount(row.amount)}{formatAmount(row.amount) !== "—" && <small>{unit}</small>}</strong><span>{row.weightPct.toFixed(1)}%</span>
           </button>
           {row.key === active?.key && <div role="region" aria-label={`${instrumentLabel(row)} 상세`} className={`${structureLayout.inlineFacts} ${evidence.surface} ${evidence.holdingEvidence}`}>
             {selectedFacts}
@@ -240,20 +217,20 @@ function StructureDetail({
           />
           {active ? (
             <>
-              <h3>{instrumentLabel(active)}</h3>
+              {!visualOnly && <h3>{instrumentLabel(active)}</h3>}
               {active.ticker && <p className={evidence.holdingIdentity}>{active.ticker}</p>}
               {selectedFacts}
-              {!view.domain && (
+              {!view.domain && !workspace && active.targetPct != null && (
                 <>
                   <p className={styles.targetMeaning}>
                     현재 / 목표{" "}
                     <span>
-                      {active.weightPct.toFixed(2)}% / {active.targetPct?.toFixed(2) ?? "—"}%
+                      {active.weightPct.toFixed(2)}% / {active.targetPct.toFixed(2)}%
                     </span>
                   </p>
                   <div className={styles.targetTrack}>
                     <span style={{ width: `${active.weightPct}%` }} />
-                    <i style={{ left: `${active.targetPct ?? 0}%` }} />
+                    <i style={{ left: `${active.targetPct}%` }} />
                   </div>
                 </>
               )}
@@ -291,6 +268,7 @@ export function BetaDetail({
   view,
   context,
   workspace = false,
+  visualOnly = false,
   v16 = false,
   initialInvestmentSettings = false,
   investmentAmount,
@@ -304,6 +282,7 @@ export function BetaDetail({
   view: FixtureView;
   context: BetaContext;
   workspace?: boolean;
+  visualOnly?: boolean;
   v16?: boolean;
   initialInvestmentSettings?: boolean;
   investmentAmount?: string;
@@ -354,7 +333,7 @@ export function BetaDetail({
           {structureTab === "current" ? <StructureDetail workspace={false} view={view} context={context} onTargetDrift={onTargetDrift} /> : <TargetDetail view={view} />}
         </V16JoinedTabs>
       ) : kind === "structure" ? (
-        <StructureDetail workspace={workspace} view={view} context={context} onTargetDrift={onTargetDrift} />
+        <StructureDetail visualOnly={visualOnly} workspace={workspace} view={view} context={context} onTargetDrift={onTargetDrift} />
       ) : view.domain && kind === "heatmap" ? (
         <HoldingHeatmap view={view} />
       ) : view.domain && kind === "simulation" ? (
@@ -369,7 +348,7 @@ export function BetaDetail({
             prefetch={false}
             href={readHref(betaHref("/beta/simulation", { ...context, run: undefined }))}
           >
-            현재 보유 연구에서 실행 ↗
+            현재 보유 연구에서 실행
           </Link>
         </div>
       ) : view.domain && kind === "contribution" ? (
@@ -401,7 +380,7 @@ export function BetaDetail({
             <>
               <p>이 기능의 계산·편집·저장은 기존 화면에서 계속할 수 있습니다.</p>
               <a className={styles.continueLink} href={originalHref(cardOriginals[kind], context)}>
-                기존 화면에서 계속 ↗
+                기존 화면에서 계속
               </a>
             </>
           )}
@@ -420,7 +399,7 @@ export function BetaDetail({
                 ),
               )}
             >
-              해당 작업 화면에서 이어보기 ↗
+              해당 작업 화면에서 이어보기
             </Link>
           )}
         </footer>

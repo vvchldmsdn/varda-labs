@@ -1,5 +1,6 @@
 'use client';
 import {useActionFormReset} from '@/components/cairn-ui/client';
+import { AccountEvidence, AccountReferences } from "./account-evidence";
 import { ActionGroup, ActionContent, Button as CairnButton, Checkbox as CairnCheckbox, Field as CairnField, Fieldset as CairnFieldset, Form as CairnForm, Input as CairnInput, SectionTitle as CairnSectionTitle, Status as CairnStatus } from "@/components/cairn-ui";
 import { Wallet } from 'lucide-react';
 
@@ -78,28 +79,20 @@ export function BetaAccountManagement({read}:{read:AccountManagementRead}) {
   shell.domain!.scopes=blocked?[]:read.scopes;
   return <BetaShell context={context} setContext={navigate} readView={shell} workspace="accounts" originalPath="/portfolio/accounts">
     <section className={styles.workspace} id="account-management" data-account-management-state={state} aria-busy={blocked}>
-      <DetailHeader title="계좌 관리" actions={<Link className={styles.textLink} prefetch={false} href={accountsHref(context,store?.pendingEpoch())}>계좌 현황 ↗</Link>} />
+      <DetailHeader title="계좌 관리" actions={<Link className={styles.textLink} prefetch={false} href={accountsHref(context,store?.pendingEpoch())}>계좌 현황</Link>} />
       {(blocked||read.state!=='ready')&&<CairnStatus as="p" className={styles.readStatus} role="status">{blocked?'계좌를 확인하고 있어요':read.message}</CairnStatus>}
       {!available&&<p className={styles.notice}>이 실행 환경에서는 계좌 저장 기능이 연결되지 않았습니다. 현재 화면에서 변경을 보낼 수 없습니다.</p>}
       {completion?.generation===generation&&completion.message&&<CairnStatus as="p" tone="success" className={styles.success} role="status">{completion.message}</CairnStatus>}
       {!blocked&&read.state==='unavailable'&&<CairnButton variant="secondary" className={styles.secondary} type="button" onClick={()=>reread()}>계좌 관리 다시 조회</CairnButton>}
-      {!blocked&&read.state==='unauthorized'&&<Link className={styles.textLink} prefetch={false} href={managementHref({...context,scope:'all'},store?.pendingEpoch())}>전체 계좌 목록에서 접근 다시 확인 ↗</Link>}
+      {!blocked&&read.state==='unauthorized'&&<Link className={styles.textLink} prefetch={false} href={managementHref({...context,scope:'all'},store?.pendingEpoch())}>전체 계좌 목록에서 접근 다시 확인</Link>}
       {/* Keep form DOM and drafts mounted during the accepted read refresh. */}
       <div className={styles.forms} data-read-blocked={!ready} aria-hidden={!ready} inert={!ready}>
         <ManagementWorkbench label="계좌" create={<CreateAccount generation={generation} enabled={enabled} onSuccess={complete}/>} items={[
-          ...active.map(account=>({id:account.id,name:account.name,meta:account.currency+' · 보유 기록 '+account.activeHoldingCount,group:'활성 계좌',content:<ActiveAccount account={account} generation={generation} enabled={enabled} onSuccess={complete}/>})),
-          ...archived.map(account=>({id:account.id,name:account.name,meta:account.currency+' · 보관',group:'보관 계좌',content:<ArchivedAccount account={account} generation={generation} enabled={enabled} onSuccess={complete}/>})),
+          ...active.map(account=>({id:account.id,name:account.name,meta:account.currency,group:'활성 계좌',content:<ActiveAccount account={account} generation={generation} enabled={enabled} onSuccess={complete}/>})),
+          ...archived.map(account=>({id:account.id,name:account.name,meta:account.currency,group:'보관 계좌',content:<ArchivedAccount account={account} generation={generation} enabled={enabled} onSuccess={complete}/>})),
         ]}/>
       </div>
       {ready&&<ActionGroup label="계좌와 연결된 자산" className={styles.related}><Link prefetch={false} href={ownedManagementHref('holdings',context,store?.pendingEpoch())}><ActionContent icon={<Wallet size={22}/>} title="보유 종목 관리" description="수량과 매입가 확인" /></Link></ActionGroup>}
-      <details className={styles.evidence}>
-        <summary>계좌 상태와 저장 근거</summary>
-        <p>상단 범위는 현재 접근과 이동 문맥입니다. 관리 목록은 로그인한 소유자의 전체 계좌를 포함하며 표시 통화 선택으로 계좌의 저장 통화를 바꾸지 않습니다.</p>
-        <p>새 계좌는 기존 규칙에 따라 투자 계좌·KRW 기준으로 생성됩니다. 보유 종목의 시장·원통화는 별도이며 USD 종목을 보유할 수 있습니다.</p>
-        <p>보관은 기록 삭제가 아닙니다. 미보관 보유 기록 또는 미종료 분석 범위 연결이 있으면 보관할 수 없습니다. 수량 0인 미보관 보유 기록도 원본 검사에 포함됩니다.</p>
-        <p>이름 수정·보관·복원은 읽은 갱신 시각으로 동시 변경을 확인합니다. 충돌 시 최신 계좌를 다시 읽은 뒤 내용을 확인해 주세요. 거래·보유·목표·분석 범위 편집은 이 화면에 연결하지 않았습니다.</p>
-        <p className={styles.muted}>범위 연결 판정일 {ready?(read.serviceDate??'확인 전'):'확인 중'} · 읽은 시각 {ready?(read.readAt??'확인 전'):'확인 중'}</p>
-      </details>
     </section>
   </BetaShell>;
 }
@@ -138,7 +131,6 @@ function ActiveAccount({account,generation,enabled,onSuccess}:FormProps&{account
   const confirmed=confirmation.version===account.updatedAt&&confirmation.value;
   return <article className={styles.accountRow} aria-busy={busy}>
     <div className={styles.accountHeading}><h4>{account.name}</h4><span className={styles.muted}>{account.accountType} · {account.currency}</span></div>
-    <dl className={styles.references}><div><dt>보유 기록</dt><dd>{account.activeHoldingCount}</dd></div><div><dt>연결된 분석 범위</dt><dd>{account.openGroupReferenceCount}</dd></div></dl>
     <CairnForm action={update.formAction} onSubmit={update.onSubmit} onReset={update.onReset} aria-label={account.name+' 이름 수정'}>
       <CairnFieldset className={styles.fields} disabled={!enabled||busy}>
         <IdentityFields account={account}/>
@@ -147,18 +139,22 @@ function ActiveAccount({account,generation,enabled,onSuccess}:FormProps&{account
       </CairnFieldset>
       <ActionMessage state={update.state} pending={update.pending}/>
     </CairnForm>
-    <details className={styles.archiveDisclosure}><summary>계좌 보관</summary>
+    <details className={styles.archiveDisclosure}><summary>계좌 보관 · {archiveBlocked?'지금은 보관할 수 없어요':'보관 가능'}</summary>
+    {archiveBlocked&&<>
+      <p className={styles.notice}>다음 기록이나 그룹 연결이 남아 있어요.</p>
+      <AccountReferences account={account}/>
+    </>}
+    <p className={styles.muted}>보관해도 과거 거래와 보유 기록은 유지돼요. 나중에 계좌를 복원할 수 있어요.</p>
     <CairnForm className={styles.archiveForm} action={archive.formAction} onSubmit={archive.onSubmit} onReset={archive.onReset} aria-label={account.name+' 보관'}>
       <CairnFieldset className={styles.archiveFields} disabled={!enabled||busy||archiveBlocked}>
         <IdentityFields account={account}/>
         <CairnField className={styles.confirm}><CairnCheckbox name="archiveConfirmed" value="yes" required checked={confirmed} onChange={event=>setConfirmation({version:account.updatedAt,value:event.target.checked})}/><span>기록을 유지한 채 계좌를 보관합니다.</span></CairnField>
         <CairnButton variant="danger" type="submit">{archive.pending?'보관 중…':'계좌 보관'}</CairnButton>
       </CairnFieldset>
-      {archiveBlocked&&<p className={styles.notice}>보관 불가: {account.activeHoldingCount>0?'미보관 보유 기록 '+account.activeHoldingCount+'개':''}{account.activeHoldingCount>0&&account.openGroupReferenceCount>0?' · ':''}{account.openGroupReferenceCount>0?'미종료 범위 연결 '+account.openGroupReferenceCount+'개':''}가 있습니다.</p>}
       <ActionMessage state={archive.state} pending={archive.pending}/>
     </CairnForm>
     </details>
-    <AccountEvidence account={account}/>
+    <AccountEvidence account={account} includeReferences={!archiveBlocked}/>
   </article>;
 }
 
@@ -182,12 +178,7 @@ function IdentityFields({account}:{account:ManagedAccount}) {
   return <><input name="accountId" type="hidden" value={account.id}/><input name="expectedUpdatedAt" type="hidden" value={account.updatedAt}/></>;
 }
 function ActionMessage({state,pending}:{state:AccountManagementActionState;pending:boolean}) {
-  return <CairnStatus as="p" className={styles.actionMessage} data-action-state={pending?'pending':state.status} role="status" aria-live="polite">{pending?'저장 중…':state.message}</CairnStatus>;
-}
-function AccountEvidence({account}:{account:ManagedAccount}) {
-  return <details className={styles.rowEvidence}><summary>계좌 기록 근거</summary><dl>
-    <dt>기록 갱신 시각 (UTC)</dt><dd>{account.updatedAt}</dd>
-    <dt>미보관 보유 기록</dt><dd>{account.activeHoldingCount}개 · 수량 0을 포함한 미보관 저장 행 수이며 현재 평가액이 아닙니다.</dd>
-    <dt>미종료 범위 연결</dt><dd>{account.openGroupReferenceCount}개 · 기존 판정에 따라 미래 시작 연결이나 보관된 분석 범위 참조도 포함할 수 있습니다.</dd>
-  </dl></details>;
+  return <CairnStatus as="p" className={styles.actionMessage} data-action-state={pending?'pending':state.status} role="status" aria-live="polite">{pending?'저장 중…':state.message}
+    {!pending&&state.status==='conflict'&&<span> 최신 계좌 정보를 다시 불러온 뒤 변경 내용을 확인해 주세요.</span>}
+  </CairnStatus>;
 }

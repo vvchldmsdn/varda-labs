@@ -190,7 +190,8 @@ export async function runBetaVisualCases({page,check,url,output}) {
       await expect(quoteDetails.getByRole('status')).toHaveText('시세 갱신 미연결');
       await expect(quoteDetails.getByText('최근 가격 기준',{exact:true})).toBeVisible();
       await expect(quoteDetails.locator('dd')).toHaveText('—');
-      await page.keyboard.press('Escape');
+      if (width === 360) await page.goBack();
+      else await page.keyboard.press('Escape');
       await expect(quoteDetails).toHaveCount(0);
       await expect(quoteStatus).toBeFocused();
       if (mobile) {
@@ -634,8 +635,9 @@ export async function runBetaVisualCases({page,check,url,output}) {
         top>=10 && top<=40 && innerHeight-bottom>=4 && innerHeight-bottom<=14;
     })).toBe(true);
     await dialog.getByRole("button",{name:"종목 흐름 보기"}).click();
-    await expect(dialog.getByRole("button",{name:"이전 화면"})).toBeVisible();
+    await expect(dialog.getByRole("button",{name:"이전 화면"})).toBeFocused();
     await page.goBack();
+    await expect(dialog.getByRole("button",{name:"종목 흐름 보기"})).toBeFocused();
     await expect(dialog.locator("input[type=date]")).toBeVisible();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await page.keyboard.press('Escape');

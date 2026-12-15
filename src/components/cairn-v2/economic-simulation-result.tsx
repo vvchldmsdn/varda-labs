@@ -1,5 +1,6 @@
 "use client";
 
+import { InfoDisclosure } from "@/components/cairn-ui";
 import type { ReactNode } from "react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { SimulationRead } from "@/lib/cairn-v2/simulation-contract";
@@ -51,8 +52,7 @@ export function EconomicSimulationResult({ read, evidence, dirty, inspectPathAct
         <div><dt>{t("종료수익률 하위 5% 평균","Bottom 5% mean return")}</dt><dd>{formatPercent(result.terminal.lowerTailMeanReturnPct,2,true)}</dd></div>
       </dl>}
       <SimulationPeriodSummary read={read} />
-      <details className={styles.disclosure} open={!ready}>
-        <summary>{t("경제모형과 데이터", "Economic model and data")}<span aria-hidden="true">＋</span></summary>
+      <InfoDisclosure className={styles.disclosure} summary={t("경제모형과 데이터", "Economic model and data")}>
         {ready && <dl className={styles.methodGrid}>{result.currentFactors.map(factor =>
           <div key={factor.factorKey}>
             <dt>{factor.factorKey === "usdkrw" ? t("원·달러 환율", "USD/KRW")
@@ -62,9 +62,8 @@ export function EconomicSimulationResult({ read, evidence, dirty, inspectPathAct
               : factor.factorKey === "us_10y_yield" ? "%" : t("%p", "pp")} · {factor.factorDate}</dd>
           </div>)}</dl>}
         {evidence}
-      </details>
-      {instruments.length > 0 && <details className={styles.disclosure} open={!ready}>
-        <summary>{t("포함 종목과 제외 사유", "Holdings and exclusions")}<span aria-hidden="true">＋</span></summary>
+      </InfoDisclosure>
+      {instruments.length > 0 && <InfoDisclosure className={styles.disclosure} open={!ready} summary={t("포함 종목과 제외 사유", "Holdings and exclusions")}>
         <div className={styles.tableScroll} role="region" tabIndex={0} aria-label={t("종목별 준비 상태", "Holding readiness")}>
           <table><thead><tr>
             <th>{t("종목", "Holding")}</th><th>{t("현재 비중", "Current weight")}</th>
@@ -84,7 +83,7 @@ export function EconomicSimulationResult({ read, evidence, dirty, inspectPathAct
             </tr>;
           })}</tbody></table>
         </div>
-      </details>}
+      </InfoDisclosure>}
     </ResearchDisclosure>
   </section>;
 }

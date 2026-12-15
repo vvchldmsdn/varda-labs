@@ -28,8 +28,8 @@ export function Welcome({step,children}: {step:"portfolio"|"account"|"holding";c
     </header>
     <section key={step}>
       <div className={styles.stones} ref={stones} aria-hidden="true"><i/><i/><i/></div>
-      <h1 tabIndex={-1} ref={heading}>{step==="portfolio"?"반가워요":step==="account"?"첫 계좌를 만들어 볼까요?":"보유한 종목부터 시작해요"}</h1>
-      <p>{step==="portfolio"?"지금 가진 자산을 담고, 나만의 투자 기록을 쌓아 보세요.":step==="account"?"계좌번호나 금융기관 비밀번호는 필요 없어요.":"잔고 사진이나 직접 입력으로 시작할 수 있어요. 매입가는 나중에 추가해도 돼요."}</p>
+      <h1 tabIndex={-1} ref={heading}>{step==="portfolio"?"반가워요":step==="account"?"첫 계좌를 만들어 볼까요?":"잔고를 등록할 계좌를 선택해 주세요"}</h1>
+      {step!=="holding" && <p>{step==="portfolio"?"지금 가진 자산을 담고, 나만의 투자 기록을 쌓아 보세요.":"계좌번호나 금융기관 비밀번호는 필요 없어요."}</p>}
       {children}
       <Link href="/portfolio/onboarding?step=quick">간편 포트폴리오로 시작</Link>
     </section>

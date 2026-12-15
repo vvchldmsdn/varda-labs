@@ -14,10 +14,14 @@ const segment = (role, days) => ({ role, rows: days.map(serviceDate => ({ servic
 const issue = (date, reason = 'fx_missing') => ({ date, label: '테스트 ETF', reason });
 
 test('period controls use one series, keep missing dates out of shortcuts and require distinct handles', async () => {
-  const [{ labPeriodDates, labPeriodPresets }, { DateRange }] = await importUiWithPorts([
+  const [{ labPeriodDates, labPeriodPresets, labPeriodScale }, { DateRange }] = await importUiWithPorts([
     'src/components/cairn-v2/lab-presentation.ts', 'src/components/cairn-ui/date-range.tsx',
   ], {});
   const days = ['2026-02-15', '2026-03-02', '2026-03-08', '2026-03-10'];
+  assert.equal(labPeriodScale(days.slice(1,3), days), days, 'a narrower result can expand to the same observed scale');
+  for (const changed of [[days[0], days[2]], [days[0], '2026-02-16'], [], [days[1]]]) {
+    assert.equal(labPeriodScale(changed, days), changed, 'never stitch different observations');
+  }
   const segments = [segment('legacy_display', ['2025-05-01', '2025-05-02']),
     segment('current_writer', dates), segment('current_writer', days)];
   assert.deepEqual(labPeriodDates({ observedHistory: { segments } }, false), days);
@@ -55,6 +59,9 @@ test('comparison details round only the summary and distinguish pending, empty a
   assert.match(html, /1,200원.*1,211원.*1,200\.25원.*1,210\.875원.*-10\.625원/);
   assert.match(html, /가격 관측일.*2026-01-05/);
   assert.match(html, /반영을 기다리는 매매/);
+  const nearDate = render([dates[3], dates[0], dates[0], dates[0], dates[1], dates[2]].map(executionServiceDate =>
+    ({direction:'inflow',eventDate:dates[0],executionServiceDate,executionPriceDate:dates[0],amountKrw:1200})));
+  assert.match(nearDate,/선택일 반영.*1건.*다음 가상 반영일.*2026-01-07/);
   assert.match(html, /총 3건 · 매수 2건 · 매도 1건/);
   assert.match(render([]), /반영된 가상 매매가 없습니다/);
   assert.match(render(undefined), /일정은 확인할 수 없습니다/);
@@ -87,9 +94,9 @@ test('one observation in each segment does not form a range, even with two dates
   assert.equal(labTradePeriod(period, segments, { blocked: [issue('2025-01-01')] }), null);
 });
 
-test('the comparison notice shows the affected publicly named trade, an explicit dated run button, and no financial totals', async () => {
+async function comparisonComponents() {
   const query = new URLSearchParams(params);
-  const [{ BetaLab }, { labKey }] = await importUiWithPorts([
+  return importUiWithPorts([
     'src/components/cairn-v2/beta-lab.tsx', 'src/lib/cairn-v2/lab-contract.ts',
   ], {
     'next/navigation': { usePathname: () => '/beta/investment-lab', useSearchParams: () => query, useRouter: () => ({ push() { throw Error('render navigated'); } }) },
@@ -100,6 +107,29 @@ test('the comparison notice shows the affected publicly named trade, an explicit
     '@/components/recovery/recovery-notice': { RecoveryNotice: () => null },
     '@/components/investment-lab/investment-lab-comparison-chart': { InvestmentLabComparisonChart: () => { throw Error('rendered a blocked result'); } },
   });
+}
+
+test('the comparison plot has both date handles directly after it without opening a sheet', async () => {
+  const [{ BetaLab }, { labKey }] = await comparisonComponents();
+  const rows = dates.map((serviceDate,i) => ({ serviceDate, actualMarketValueKrw: 5000 + i, scenarioMarketValueKrw: 5000 + i * 2,
+    differenceKrw: i, valuationPriceDate: serviceDate, valuationCarryDays: 0 }));
+  const read = {
+    state: 'ready', message: '', scopes: [], queryKey: labKey(params),
+    model: { period: { ...period, status: 'selected' }, scopeEvidence: { includedAccountCodes: ['brokerage'] },
+      observedHistory: { status: 'ready', segments: [], coverage: { admittedDateCount: rows.length, skippedDateCount: 0 } },
+      comparison: { status: 'ready', rows, coverage: { pendingAtEndRows: 0, delayedExecutionRows: 0 }, schedule: [], blockers: [] } },
+  };
+  const html = renderToStaticMarkup(createElement(BetaLab, {read}));
+  const plot = html.indexOf('data-research-plot');
+  const bar = html.indexOf('data-period-bar');
+  assert.ok(plot > 0 && bar > plot);
+  assert.equal(html.match(/type="range"/g)?.length, 2);
+  assert.match(html.slice(bar), /시작일 조절.*종료일 조절.*최대/s);
+  assert.doesNotMatch(html, /관측일 순서/);
+});
+
+test('the comparison notice shows the affected publicly named trade, an explicit dated run button, and no financial totals', async () => {
+  const [{ BetaLab }, { labKey }] = await comparisonComponents();
   const segments = [segment('current_writer', dates)];
   const tradeEvidence = labTradePeriod(period, segments, { blocked: [issue(dates[1]), issue(dates[1])] });
   const read = {
@@ -300,5 +330,25 @@ test('beta uses only the requested study and matches the full study for both rea
       assert.deepEqual(compact.model.rows, []);
       if (events.length) assert.ok(compact.model.blockers.includes('account_composition_incomplete'));
     }
+  }
+});
+
+test('daily comparison evidence keeps all dates reachable and renders one selected week at a time', async () => {
+  const [{ LabObservations }] = await importUiWithPorts(['src/components/cairn-v2/lab-observations.tsx'], {});
+  const rows = Array.from({ length: 386 }, (_, i) => ({
+    serviceDate: new Date(Date.UTC(2025, 10, 25 + i)).toISOString().slice(0, 10),
+    valuationPriceDate: '2025-11-25', valuationCarryDays: i, hasPendingExecution: i === 200,
+    actualMarketValueKrw: 20000.25 + i, scenarioMarketValueKrw: 21000.875 + i, differenceKrw: 1000.625,
+  }));
+  for (const selected of [0, 200, 385]) {
+    const html = renderToStaticMarkup(createElement(LabObservations, { rows, selected }));
+    const body = html.split('<tbody>')[1].split('</tbody>')[0];
+    assert.equal((body.match(/<tr /g) ?? []).length, 7);
+    assert.equal((html.match(/<option /g) ?? []).length, 386);
+    assert.ok(body.includes(rows[selected].serviceDate));
+    assert.doesNotMatch(body, /\.875|\.25<\/td>/);
+    assert.match(html, /-1,001원/);
+    assert.match(html, /-1000\.625/);
+    assert.ok(html.includes(selected === 200 ? '있음' : '없음'));
   }
 });

@@ -43,7 +43,13 @@
 .workspace[data-owned-management-kind=groups] fieldset input[type=checkbox] {accent-color:var(--cairn-v2-brand);margin:0;flex:none;width:18px;height:18px}
 .workspace[data-owned-management-kind=groups] textarea {min-height:70px}
 @media(max-width:760px) {
- .workspace[data-owned-management-kind=groups]{padding-block:8px calc(84px + env(safe-area-inset-bottom,0px))}
+ .workspace[data-owned-management-kind=groups]{padding-block:8px calc(20px + env(safe-area-inset-bottom,0px))}
+ .workspace[data-owned-management-kind=groups] button[data-variant=primary] {
+   --cairn-ui-ink:var(--mobile-ink);
+   --cairn-ui-paper:var(--mobile-solid);
+   --cairn-ui-primary-hover:color-mix(in srgb,var(--mobile-ink) 90%,var(--mobile-solid));
+   width:100%;border-radius:24px;
+ }
  .workspace[data-owned-management-kind=groups] h3{font:var(--cairn-title);margin-bottom:6px}
  .workspace[data-owned-management-kind=groups] fieldset>div {max-height:none;overflow:visible;padding-right:0}
 }

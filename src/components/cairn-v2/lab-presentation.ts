@@ -9,6 +9,14 @@ export function labPeriodDates(model: LabModel | null, ready: boolean) {
   return segment?.rows.map(row => row.serviceDate) ?? [];
 }
 
+// A shorter server response may still sit inside the previous slider scale.
+// Carry dates only, and only when the new observations are an exact slice.
+export function labPeriodScale(dates: readonly string[], previous?: readonly string[]) {
+  if (!previous || dates.length < 2 || dates.length >= previous.length) return dates;
+  const at = previous.indexOf(dates[0]);
+  return at >= 0 && dates.every((date,i) => date === previous[at+i]) ? previous : dates;
+}
+
 export function labPeriodPresets(dates: readonly string[]) {
   const end = dates.at(-1);
   if (!end || dates.length < 2) return [];

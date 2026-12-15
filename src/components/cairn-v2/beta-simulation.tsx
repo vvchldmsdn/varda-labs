@@ -2,7 +2,7 @@
 import { HoldingAnalysisRecovery } from "@/components/holding-analysis-recovery";
 import { RecoveryNotice } from '@/components/recovery/recovery-notice';
 import { simulationRecoveryReasons } from '@/lib/cairn-v2/simulation-recovery';
-import { Button as CairnButton, ChoiceGroup, Field as CairnField, Form as CairnForm, Input as CairnInput, Select as CairnSelect } from "@/components/cairn-ui";
+import { InfoDisclosure, Button as CairnButton, ChoiceGroup, Field as CairnField, Form as CairnForm, Input as CairnInput, Select as CairnSelect } from "@/components/cairn-ui";
 
 
 import { useLayoutEffect, useMemo, useState, useTransition, type ReactNode } from "react";
@@ -144,16 +144,16 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
           const next = { ...context, recordPeriod:String(data.get("recordPeriod")), marketSteps:String(data.get("marketSteps")), horizon: String(data.get("horizon")), end: String(data.get("end")) || undefined, run: "1" };
           startRun(() => { if (simulationKey(next) === key) router.refresh(); else setContext(next); });
         }}>
-        <CairnField>{t("실제 기록 조회 기간", "Personal record period")}
+        <CairnField>{t("내 기록 · 비교용", "Personal records · reference")}
           <CairnSelect disabled={visible.state === "loading"} name="recordPeriod" value={recordPeriod} onChange={event => setEdited({...edited, key, recordPeriod:event.currentTarget.value})}>
             {RECORD_PERIODS.map(period => <option key={period} value={period}>{recordLabel(period)}</option>)}
           </CairnSelect>
         </CairnField>
-        <CairnField>{t("과거 시장 입력 기간", "Market input period")}
+        <CairnField>{t("과거 시장 자료 · 모형 계산용", "Market data · model input")}
           <CairnSelect disabled={visible.state === "loading"} name="marketSteps" value={marketSteps} onChange={event => setEdited({...edited, key, marketSteps:event.currentTarget.value})}>
             {SIMULATION_MARKET_PERIOD_POLICY.allowedSteps.map(steps => <option key={steps} value={steps}
               disabled={(economic && steps !== ECONOMIC_MARKET_STEPS || policy && steps!==POLICY_MARKET_STEPS) && String(steps) !== marketSteps}>
-              {t(`수익률 ${steps}개`, `${steps} returns`)}{economic && steps !== ECONOMIC_MARKET_STEPS && t(" · 과거 경로 전용", " · Historical only")}
+              {t(`수익률 ${steps}개`, `${steps} returns`)}{steps===252 ? t(" · 약 1년"," · ~1 year") : steps===504 ? t(" · 약 2년"," · ~2 years") : ""}{economic && steps !== ECONOMIC_MARKET_STEPS && t(" · 과거 경로 전용", " · Historical only")}
             </option>)}
           </CairnSelect>
         </CairnField>
@@ -165,19 +165,19 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
           </CairnSelect>
         </CairnField>
         {endField}
+        <p id="simulation-condition-help">
+          {!edited.end && t("최근 공통 자료 사용 · ", "Latest common data · ")}
+          {policy ? t("원화 기준 · 252구간 중 경제지표 변화 189개 이상 필요. 참고환율은 경제 상태에만 사용합니다.", "KRW · 189 complete transitions out of 252 required. Reference FX is for state changes only.")
+            : economic ? t("90구간 중 금리·환율과 겹치는 구간 45개 이상 필요", "At least 45 of 90 returns must align with FX and yields")
+            : marketSteps === "90" ? t("최대 3일 전 저장 환율 허용","Stored FX up to 3 days earlier allowed")
+            : t("각 관측일의 환율 필요 · 실제 기간은 휴장일에 따라 달라요", "Same-day FX required · calendar span varies with market holidays")}
+        </p>
         {dirty && <p role="status">{t("새 조건을 적용하려면 다시 실행해 주세요.", "Run to apply the new settings.")}</p>}
         <CairnButton variant="primary" type="submit" disabled={!selected || visible.state === "loading" || visible.state === "unauthorized" || (policy && (marketSteps!==String(POLICY_MARKET_STEPS) || context.currency!=="KRW")) || (economic && (context.currency !== "KRW" || marketSteps !== String(ECONOMIC_MARKET_STEPS)))}>{running ? t("계산 중…", "Running…") : hasResult && !dirty ? t("완료","Done") : t("시뮬레이션 실행", "Run simulation")}</CairnButton>
-        {hasResult && !dirty && context.mode==="domain" && <details>
-          <summary>{t("경로 상세를 다시 불러오려면","Restore unavailable path details")}</summary>
+        {hasResult && !dirty && context.mode==="domain" && <InfoDisclosure summary={t("경로 상세 다시 불러오기","Restore unavailable path details")}>
           <CairnButton variant="bare" type="submit" disabled={running} value="rerun">{t("같은 조건으로 다시 실행","Run again with these settings")}</CairnButton>
-        </details>}
+        </InfoDisclosure>}
         {!hasResult && !["idle","loading"].includes(visible.state) && <p role="alert">{blocker ? unsupported : visible.message}</p>}
-        <p id="simulation-condition-help">{policy
-          ? t("원화 기준입니다. 과거 252개 구간 중 경제지표의 전후 변화가 확인되는 구간이 189개 이상 필요해요. 참고환율은 경제 상태에만 사용해요.", "KRW only. At least 189 of 252 transitions need complete data. Reference FX is used for state changes only.")
-          : economic
-          ? t("개인 기록은 비교용입니다. 시장 수익률 90개 중 환율·금리와 겹치는 관측이 45개 이상 필요합니다. 기준일을 비우면 최근 공통 가격과 현재 경제 상태를 사용합니다.",
-            "Personal records are for reference. At least 45 of 90 returns must align with FX and yields. Leave the date blank to use the latest common prices and current economic state.")
-          : t("개인 기록은 비교용입니다. 시장 기준일을 비우면 최근 공통 자료를 사용해요. 기존 90개 모형은 최대 3일 전 저장 환율을 허용하고, 장기 모형은 해당 날짜의 환율을 요구해요. 수익률 252개는 약 1년치이며 실제 날짜는 휴장일에 따라 달라집니다.", "Personal records are for reference. Leave the market end date blank to use the latest common data. 252 returns span roughly a year, depending on trading holidays.")}</p>
       </CairnForm>
       </ResearchDisclosure>
       {dirty && hasResult && <p role="status" className={styles.previous}>{t("이전 조건의 결과입니다.", "Previous result.")} {recordLabel(applied.recordPeriod)} · {t("시장", "Market")} {applied.marketSteps} · {t("미래", "Future")} {applied.horizon} · {applied.end || t("최근 공통일", "Latest common date")}</p>}
@@ -199,7 +199,7 @@ export function BetaSimulation({ read: payload, chart, economicEvidence, inspect
         visible.state === "loading" ? <ResearchPending message={t("시뮬레이션 결과를 불러오고 있어요…","Loading simulation results…")} /> :
         <EmptyState title="연구를 완료할 수 없어요"
           description={visible.model?.historyRecovery?t("요청한 기준일에서 공통 자료가 부족합니다. 기준일은 바꾸지 않았습니다.","The requested end date has insufficient common data and was kept unchanged."):visible.message}
-          action={visible.model?.historyRecovery?<a href={betaHref('/beta/simulation',{...context,end:visible.model.historyRecovery.verifiedEndServiceDate,run:'1'})}>검증된 {visible.model.historyRecovery.verifiedEndServiceDate} 기준으로 보기 ↗</a>:undefined} />}
+          action={visible.model?.historyRecovery?<a href={betaHref('/beta/simulation',{...context,end:visible.model.historyRecovery.verifiedEndServiceDate,run:'1'})}>검증된 {visible.model.historyRecovery.verifiedEndServiceDate} 기준으로 보기</a>:undefined} />}
       {showRecovery && !dirty && visible === read && ['partial','blocked','empty'].includes(visible.state) &&
         <ResearchAlternatives future context={context} epoch={freshness?.store.pendingEpoch()}/>}
       {showRecovery && visible === read && !['loading','unauthorized','invalid','idle'].includes(visible.state) && <HoldingAnalysisRecovery key={`${context.scope}:${read.readReceipt}:${read.readEpoch}`} scope={context.scope} />}

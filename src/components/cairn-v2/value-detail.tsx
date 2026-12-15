@@ -2,7 +2,7 @@
 import { isCollectionPriceSource } from "@/lib/quote-time-basis";
 import { T } from "@/components/i18n/localized-text";
 import { valuationFxLabel } from "@/lib/valuation-fx-basis";
-import { InfoDisclosure } from "@/components/cairn-ui";
+import { Button, InfoDisclosure } from "@/components/cairn-ui";
 import { useId, useState } from "react";
 import Link from "next/link";
 import type { BetaView } from "@/lib/cairn-v2/read-contract";
@@ -66,10 +66,10 @@ export function ValueDetail({ view, context }: { view: BetaView; context: BetaCo
           <table>
             <thead><tr><th scope="col">종목 / 계좌</th><th scope="col" className={styles.number}>평가액 ({unit})</th><th scope="col" className={styles.number}>비중</th></tr></thead>
             <tbody>{view.rows.map(row => <tr key={row.key} data-selected={row.key === active?.key} onPointerEnter={event => {if(event.pointerType !== "touch") setHoveredKey(row.key);}} onPointerLeave={() => setHoveredKey(null)}>
-              <th scope="row"><button type="button" className={styles.holdingButton} aria-pressed={row.key === active?.key} aria-controls={`${id}-holding`} onFocus={() => setHoveredKey(row.key)} onBlur={() => setHoveredKey(null)} onClick={() => setSelectedKey(row.key)}>
+              <th scope="row"><Button variant="bare" type="button" className={styles.holdingButton} aria-pressed={row.key === active?.key} aria-controls={`${id}-holding`} onFocus={() => setHoveredKey(row.key)} onBlur={() => setHoveredKey(null)} onClick={() => setSelectedKey(row.key)}>
                 <span className={styles.dot} style={{ background: row.color }} aria-hidden="true" />
                 <span><strong>{instrumentLabel(row)}</strong><small>{row.account}{row.ticker ? " · " + row.ticker : ""}</small></span>
-              </button></th>
+              </Button></th>
               <td className={styles.number}>{money(row.valueKrw)}</td>
               <td className={styles.number} title={String(row.weightPct) + "%"}>{row.weightPct.toFixed(2)}<small>%</small></td>
             </tr>)}</tbody>
@@ -124,6 +124,6 @@ export function ValueDetail({ view, context }: { view: BetaView; context: BetaCo
         {active && <><div><dt>선택 종목 평가액 원본 (KRW)</dt><dd>{snapshotDecimal(active.valueKrw)}</dd></div><div><dt>원본 비중</dt><dd>{String(active.weightPct)}%</dd></div></>}
       </dl>
     </details>
-    <Link prefetch={false} className={styles.link} href={betaReadHref(betaHref("/beta/portfolio/structure", context), freshness?.store.pendingEpoch())}>보유 평가·비중 보기 ↗</Link>
+    <Link prefetch={false} className={styles.link} href={betaReadHref(betaHref("/beta/portfolio/structure", context), freshness?.store.pendingEpoch())}>보유 평가·비중 보기</Link>
   </div>;
 }

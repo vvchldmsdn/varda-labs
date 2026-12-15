@@ -2,7 +2,7 @@
 import { carryRecoveryFragment } from '@/lib/recovery-navigation';
 import { RecoveryBackLink, RecoveryJourneyLink } from '@/components/recovery/recovery-return';
 import { RecoveryNotice } from '@/components/recovery/recovery-notice';
-import { Button as CairnButton, Status as CairnStatus } from "@/components/cairn-ui";
+import { FactList, InfoDisclosure, Button as CairnButton, Status as CairnStatus } from "@/components/cairn-ui";
 
 import { DetailHeader } from './ui/molecules';
 
@@ -34,17 +34,23 @@ export function BetaTargetEditor({read}:{read:TargetEditorRead}){
  const navigate=(next:typeof context)=>{current.current='navigation';setNotice(null);startTransition(()=>router.push(carryRecoveryFragment(targetEditorHref(next,store?.pendingEpoch()),location.hash),{scroll:false}));};
  return <div style={{display:'contents'}} onClickCapture={event=>{if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;const link=(event.target as Element).closest?.('a[href]') as HTMLAnchorElement|null;if(link&&link.target!=='_blank'){const next=new URL(link.href,location.href);if(next.pathname+next.search!==location.pathname+location.search)current.current='navigation';}}}><BetaShell context={context} setContext={navigate} readView={shell} workspace="targets" originalPath="/portfolio/targets">
   <section className={styles.workspace} id="target-editor" data-target-editor-state={blocked?'loading':read.state} aria-busy={blocked}>
-   <DetailHeader title="목표비중" headingProps={{ref:heading,tabIndex:-1}} actions={<><RecoveryJourneyLink prefetch={false} href={href('/beta/portfolio/structure')}>포트 구조 ↗</RecoveryJourneyLink><RecoveryBackLink href={href('/beta','#beta-contribution')}>추가 투자 계산 ↗</RecoveryBackLink><RecoveryJourneyLink prefetch={false} href={originalHref('/portfolio/targets',context)}>기존 목표 화면 ↗</RecoveryJourneyLink></>} />
+   <DetailHeader title="목표비중" headingProps={{ref:heading,tabIndex:-1}} actions={<><RecoveryJourneyLink prefetch={false} href={href('/beta/portfolio/structure')}>포트 구조</RecoveryJourneyLink><RecoveryBackLink href={href('/beta','#beta-contribution')}>추가 투자 계산</RecoveryBackLink><RecoveryJourneyLink prefetch={false} href={originalHref('/portfolio/targets',context)}>기존 목표 화면</RecoveryJourneyLink></>} />
    {(blocked||read.state!=='ready')&&<CairnStatus as="p" role="status">{blocked?'불러오는 중…':read.message}</CairnStatus>}
-   {readable&&<p className={styles.muted}>KRW 기준 · {read.rows.length}종목 · {read.policyStatus==='available'?'저장된 목표': '저장 전'}</p>}
-   {readable&&read.policyStatus!=='available'&&<p className={styles.warning}>{read.startingWeightSource==='current_allocation_starting_point'?'현재 비중에서 시작해요. 원하는 비중으로 바꾼 뒤 저장하세요.':'종목별 비중을 입력해 주세요. 보유를 유지하지 않을 종목은 0%로 지정할 수 있어요.'}</p>}
+   {readable&&<p className={styles.muted}>KRW 기준 · {read.rows.length}종목</p>}
+   {readable&&read.policyStatus!=='available'&&<p className={styles.muted}>{read.startingWeightSource==='current_allocation_starting_point'?'현재 비중에서 시작해요. 원하는 비중으로 바꾼 뒤 저장하세요.':'종목별 비중을 입력해 주세요. 보유를 유지하지 않을 종목은 0%로 지정할 수 있어요.'}</p>}
    {readable&&notice&&notice.epoch===read.readEpoch&&<CairnStatus as="p" role="status">{notice.message}</CairnStatus>}
    {!blocked&&read.state==='unavailable'&&<CairnButton variant="secondary" type="button" className={styles.retry} onClick={()=>refresh()}>목표 자료 다시 조회</CairnButton>}
    {!blocked&&read.state==='blocked'&&available&&<RecoveryNotice beta kind="holdings" scope={context.scope} />}
    <div key={generation} hidden={!readable} inert={!enabled} aria-hidden={!readable} onSubmitCapture={(event:FormEvent)=>{if(!enabled)event.preventDefault()}}>
-    {readable&&read.universeHash&&<TargetPolicyEditor draftOwnerKey={read.draftOwnerKey} rows={read.rows} accounts={read.accounts} scopeKey={context.scope} universeHash={read.universeHash} approvalId={read.approvalId} approvalRevision={read.approvalRevision} policyRevision={read.policyRevision} action={action}/>}
+    {readable&&read.universeHash&&<TargetPolicyEditor hasSavedPolicy={read.policyStatus==='available'} draftOwnerKey={read.draftOwnerKey} rows={read.rows} accounts={read.accounts} scopeKey={context.scope} universeHash={read.universeHash} approvalId={read.approvalId} approvalRevision={read.approvalRevision} policyRevision={read.policyRevision} action={action}/>}
    </div>
-   {!blocked&&<details className={styles.evidence}><summary>승인·계산 근거</summary><p>정책 {read.policyVersion??'승인본 없음'} · 적용일 {read.effectiveDate??'—'} · 상태 {read.policyStatus}. 합계 100%, 현재 구성과 승인본 번호는 기존 v2 백엔드가 저장 시 다시 확인합니다. 이전 승인본은 이력으로 남으며 목표 승인은 거래·자산·시세를 생성하지 않습니다.</p><p>구성 기준: {read.universeHash??'—'} · 화면 갱신 {read.readAt??'—'}</p></details>}
+   {readable&&<InfoDisclosure className={styles.evidence} summary="승인·계산 근거">
+     <FactList rows={[
+       {label:"적용일",value:read.effectiveDate??"확인 전"},
+       {label:"저장 기준",value:"목표 합계 100% · 현재 종목 구성과 마지막 저장 내용을 확인해요."},
+       {label:"변경 이력",value:"이전 목표는 기록에 남아요. 목표를 저장해도 실제 거래는 일어나지 않아요."},
+     ]}/>
+   </InfoDisclosure>}
   </section>
  </BetaShell></div>;
 }

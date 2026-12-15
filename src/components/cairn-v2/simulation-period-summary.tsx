@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@/components/cairn-ui";
+import { Button, InfoDisclosure } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { SimulationRead } from "@/lib/cairn-v2/simulation-contract";
 import { formatNumber, formatPercent } from "./ui/format";
@@ -42,10 +42,9 @@ export function SimulationPeriodSummary({ read, fixedOnly = false }: { read: Sim
           : t(`${periods.horizon}단계 요청 · 경로 미생성`, `${periods.horizon} steps requested · no paths generated`)}</dd>
       </div>
     </dl>
-    {periods.marketSteps===90 && !!carried?.length && <details className={styles.disclosure}>
-      <summary>{t(`이전 환율 적용 · ${carried.length}일`, `Earlier FX rates · ${carried.length} days`)}<span aria-hidden="true">＋</span></summary>
+    {periods.marketSteps===90 && !!carried?.length && <InfoDisclosure className={styles.disclosure} summary={t(`이전 환율 적용 · ${carried.length}일`, `Earlier FX rates · ${carried.length} days`)}>
       <p>{t("당일 환율이 없어 최대 3일 전의 저장 환율을 적용했습니다.", "Same-day FX was missing. The stored rate was up to 3 days old.")} {carried.join(", ")}</p>
-    </details>}
+    </InfoDisclosure>}
     {marketError && <>
       {marketError.calendar==="insufficient" && <p>{t("기준일 이전의 시장 관측 수가 부족해요.","Not enough observations before this date.")}</p>}
       {marketError.calendar === "unavailable" && <p>{t("기준일이 거래 관측일이 아니거나 검증된 시장 달력(2024~2026년)의 범위를 벗어납니다.", "The date is outside the verified 2024–2026 calendar or is not an observed trading day.")}</p>}
@@ -53,8 +52,7 @@ export function SimulationPeriodSummary({ read, fixedOnly = false }: { read: Sim
         `Longest verified common interval in this scan: ${common.from} — ${common.to} · ${common.steps} returns.`)
         : t("조회 범위에서 연속된 공통 수익률을 확인하지 못했습니다.", "No continuous common returns were verified within this scan.")}</p>
       {marketError.blockers.length > 0 && <p>{t("중복 또는 유효하지 않은 시장 자료", "Duplicate or invalid market data")} · {marketError.blockers.join(", ")}</p>}
-      {missing.length > 0 && <details className={styles.disclosure} open>
-        <summary>{t(`자료가 부족한 종목 ${missing.length}개`, `${missing.length} holdings with missing data`)}<span aria-hidden="true">＋</span></summary>
+      {missing.length > 0 && <InfoDisclosure className={styles.disclosure} open summary={t(`자료가 부족한 종목 ${missing.length}개`, `${missing.length} holdings with missing data`)}>
         <ul>{missing.map(row => {
           const coverage = row.storedCoverage;
           const reasons = Array.isArray(coverage.reasons) ? coverage.reasons : [];
@@ -73,17 +71,16 @@ export function SimulationPeriodSummary({ read, fixedOnly = false }: { read: Sim
             {row.provenance.sourceDateFrom && <small>{row.provenance.sourceDateFrom} — {row.provenance.sourceDateTo}</small>}
           </li>;
         })}</ul>
-      </details>}
+      </InfoDisclosure>}
     </>}
-    {records && <details className={styles.disclosure}>
-      <summary>{t("개인 평가와 저장 수익률", "Personal valuations and saved returns")}<span aria-hidden="true">＋</span></summary>
+    {records && <InfoDisclosure className={styles.disclosure} summary={t("개인 평가와 저장 수익률", "Personal valuations and saved returns")}>
       <p>{count ? `${first} — ${last}` : t("승인된 관측이 없습니다.", "No verified records.")}
         {" · "}{t("입력 버전", "Input revision")} {records.revision.slice(0,10)}</p>
       <p>{t("평가액은 현금을 제외합니다. 저장 수익률은 각 기록의 기준을 따릅니다. 개인 평가액 증감은 시장 표본에서 제외하며, 확인되지 않은 값은 —로 표시합니다.",
         "Valuations exclude cash. Saved returns retain their original basis. Personal valuation changes are excluded from market sampling. A dash marks an unverified value.")}</p>
       {records.reasons.length > 0 && <p>{records.reasons.join(" · ")}</p>}
       {count > 0 && <PersonalRecords key={read.readReceipt} points={records.points} />}
-    </details>}
+    </InfoDisclosure>}
   </section>;
 }
 

@@ -57,7 +57,9 @@ export function ResearchComparisonPlot({ rows, at, onSelect, width, height, read
   return <svg viewBox={`0 0 ${width} ${height}`} className={styles.pastPlot} data-research-plot tabIndex={0}
     role="slider" aria-label={t("비교 날짜", "Comparison date")} aria-valuemin={0} aria-valuemax={rows.length - 1} aria-valuenow={at} aria-valuetext={reading}
     onKeyDown={e => {
-      const next = e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : e.key === "ArrowLeft" ? at-1 : e.key === "ArrowRight" ? at+1 : null;
+      const next = e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 :
+        e.key === "ArrowLeft" || e.key === "ArrowDown" ? at-1 :
+        e.key === "ArrowRight" || e.key === "ArrowUp" ? at+1 : null;
       if (next !== null) { e.preventDefault(); onSelect(Math.max(0, Math.min(rows.length - 1, next))); }
     }}
     onPointerDown={e => { if(!e.isPrimary){cancelMove();gesture.current=null;return;} gesture.current={x:e.clientX,y:e.clientY,id:e.pointerId}; }}

@@ -1,7 +1,5 @@
 import { LabText } from "./lab-text";
 import { T } from "@/components/i18n/localized-text";
-import { InvestmentLabEvidenceGroup } from "./investment-lab-evidence-group";
-import explanationStyles from "./investment-lab-explanation.module.css";
 import { InvestmentLabDialog } from "./investment-lab-dialog";
 import { InvestmentLabComparisonChart } from "./investment-lab-comparison-chart";
 import { InvestmentLabCashComparisonView } from "./investment-lab-cash-comparison";
@@ -13,7 +11,7 @@ import type { InvestmentLabFountRuntimeScope } from "@/lib/investment-lab-fount-
 import type { InvestmentLabPeriodSelection } from "@/lib/investment-lab-period-selection";
 import type { PortfolioAnalysisScope } from "@/lib/portfolio-analysis-scope";
 import type { InvestmentLabPerformanceData } from "@/db/queries/investment-lab-performance";
-import { SectionTitle as CairnSectionTitle, Status as CairnStatus } from "@/components/cairn-ui";
+import { InfoDisclosure, SectionTitle as CairnSectionTitle, Status as CairnStatus } from "@/components/cairn-ui";
 
 export function InvestmentLabPerformanceDetails({ data }: { data: InvestmentLabPerformanceData }) {
  const { model, period, fountScopeAdjustment, selectedScope, ...scenarios } = data;
@@ -36,26 +34,26 @@ function InvestmentLabCalculationEvidence({
 }) {
   return (
     <div>
-      <p className={explanationStyles.intro}><T ko="먼저 수익률이 계산된 방식을 확인하세요. 다른 기준선과 날짜별 원자료는 필요한 항목만 펼쳐 볼 수 있습니다." en="Start with how returns were calculated. Open other baselines and date-level records only when you need them." /></p>
-      <InvestmentLabEvidenceGroup title={{ ko: "투자금을 더 넣은 효과를 구분해요", en: "Separate performance from adding more money" }} description={{ ko: "실제·가상 추정수익률과 계산에 쓴 금액", en: "Actual and hypothetical estimated returns and the values behind them" }} open>
-        <ReturnEstimateSection model={model} />
-      </InvestmentLabEvidenceGroup>
-      <InvestmentLabEvidenceGroup title={{ ko: "가격이 전혀 움직이지 않았다면?", en: "What if prices had not moved?" }} description={{ ko: "매수·매도 금액만 반영한 수익률 0% 기준선", en: "A zero-return baseline reflecting purchase and sale amounts only" }}>
+      <p className="mb-3 text-sm text-[var(--muted)]"><T ko="실제 기록과 전액 KODEX 200 비교 · 원화 기준" en="Actual records vs. 100% KODEX 200 · KRW" /></p>
+      <ReturnEstimateSection model={model} />
+      <CairnSectionTitle level="h3" className="mt-6"><T ko="다른 비교 방식" en="Other comparisons" /></CairnSectionTitle>
+      <InfoDisclosure summary={<T ko="가격 변동 0% · 매수·매도 금액만 반영" en="Zero return · Buy and sell amounts only" />}>
         <InvestmentLabCashComparisonView comparison={model.cashComparison} />
-      </InvestmentLabEvidenceGroup>
-      <InvestmentLabEvidenceGroup title={{ ko: "미국 지수에 투자했다면?", en: "What if you had invested in the US index?" }} description={{ ko: "VOO 가격과 날짜별 환율을 사용한 비교", en: "A comparison using VOO prices and date-specific FX" }}>
+      </InfoDisclosure>
+      <InfoDisclosure summary={<T ko="미국 지수 · VOO 가격과 날짜별 환율" en="US index · VOO prices and dated FX" />}>
         <VooComparisonSection model={model} />
-      </InvestmentLabEvidenceGroup>
-      <InvestmentLabEvidenceGroup title={{ ko: "추가 투자 방식을 바꿔 봐요", en: "Explore a different contribution method" }} description={{ ko: "연구용 추가 투자 시나리오와 비교 조건", en: "Historical contribution scenarios and their comparison rules" }}>
+      </InfoDisclosure>
+      <InfoDisclosure summary={<T ko="추가 투자 방식별 가상 비교" en="Hypothetical contribution strategies" />}>
         <InvestmentLabContributionExperiment
           fixedMixWeights={fixedMixWeights}
           key={`${observedSummary.startServiceDate}:${observedSummary.endServiceDate}:${fixedMixWeights?.kodexWeightBps ?? 0}`}
           scenarios={model.contributionExperimentScenarios}
         />
-      </InvestmentLabEvidenceGroup>
+      </InfoDisclosure>
 
+      <CairnSectionTitle level="h3" className="mt-6"><T ko="계산 자료" en="Calculation data" /></CairnSectionTitle>
       {model.status === "ready" ? (
-        <InvestmentLabEvidenceGroup title={{ ko: "날짜별 원자료를 확인해요", en: "Inspect the records date by date" }} description={{ ko: "평가액 · 비교 가격 · 반영한 매매", en: "Values, comparison prices, and applied trades" }}>
+        <InfoDisclosure summary={<T ko="날짜별 평가액·가격·매매" en="Daily values, prices and trades" />}>
         <section className="overflow-hidden border-y border-[var(--line)]">
           <div className="flex flex-col gap-1 border-b border-[var(--wash)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -106,10 +104,10 @@ function InvestmentLabCalculationEvidence({
             </table>
           </div>
         </section>
-        </InvestmentLabEvidenceGroup>
+        </InfoDisclosure>
       ) : null}
 
-      <InvestmentLabEvidenceGroup title={{ ko: "얼마나 많은 근거를 썼나요?", en: "How much evidence was used?" }} description={{ ko: "비교일과 저장값 개수 · 처리 중인 거래", en: "Counts of comparison dates and records, plus pending trades" }}>
+      <InfoDisclosure summary={<T ko="비교일 수·저장 자료·대기 거래" en="Comparison dates, records and pending trades" />}>
       <section className="border-y border-[var(--line)] py-5">
         <CairnSectionTitle className="text-lg font-semibold"><LabText value="데이터 상태" /></CairnSectionTitle>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -131,7 +129,7 @@ function InvestmentLabCalculationEvidence({
           />
         </div>
       </section>
-      </InvestmentLabEvidenceGroup>
+      </InfoDisclosure>
     </div>
   );
 }

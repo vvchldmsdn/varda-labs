@@ -51,13 +51,13 @@ type Props = {
 };
 const valueText = (value: number|null, fixed = false) => value == null ? "—" : value.toLocaleString("ko-KR",{minimumFractionDigits:fixed?1:0,maximumFractionDigits:1});
 
-function Ring({parts,count,selected}: {parts: ReturnType<typeof ringShapes>;count: number|null;selected?: HoldingSummary}) {
+function Ring({parts,count,selected,summary}: {summary?: {label:string; value:string; unit:string};parts: ReturnType<typeof ringShapes>;count: number|null;selected?: HoldingSummary}) {
   const {t} = useI18n();
   return <><svg viewBox="0 0 160 160" className={s.ring} aria-hidden="true">
     {!parts.length && <circle cx="80" cy="80" r="63" fill="none" stroke="currentColor" opacity=".12" strokeWidth="18"/>}
     {parts.map(part=><path key={part.key} d={part.d} fill={part.color} data-highlight={selected?(part.key===selected.key?"selected":"muted"):undefined}/>)}
-  </svg><span className={s.center}><span>{selected?.name ?? t("포트 구성","Allocation")}</span>
-    <strong>{selected?valueText(selected.weight,true):count??"—"}<small>{selected ? (selected.weight!==null?"%":"") : t("종목","assets")}</small></strong>
+  </svg><span className={s.center}><span>{selected?.name ?? summary?.label ?? t("포트 구성","Allocation")}</span>
+    {summary && !selected ? <strong className={s.totalReading}>{summary.value}<small>{summary.unit}</small></strong> : <strong>{selected?valueText(selected.weight,true):count??"—"}<small>{selected ? (selected.weight!==null?"%":"") : t("종목","assets")}</small></strong>}
     {selected && <span className={s.targetReading}>{t("목표 ","Target ")}{valueText(selected.target)}{selected.target!==null && "%"}</span>}
   </span></>;
 }
@@ -97,6 +97,7 @@ function AllocationSheet({context,rows,count,state,balance,scopeLabel,unit,onDri
   const [selectedKey, select] = useState<string|null>(null);
   const selected=rows.find(row=>row.key===selectedKey);
   const total = balance?.endsWith(" "+unit) ? balance.slice(0,-unit.length-1) : balance;
+  const summary = { label: state==="partial" ? t("확인된 평가 소계","Confirmed subtotal") : t("전체 평가액","Total value"), value: total ?? "—", unit: total ? unit : "" };
   return <dialog data-cairn-window="" id={id} ref={sheet} className={s.sheet} aria-labelledby={id+"-title"} tabIndex={-1}
     onCancel={e=>{e.preventDefault();motion.current?.close();}}
     onClick={e=>{if(e.target!==e.currentTarget)return; const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)motion.current?.close();}}>
@@ -105,8 +106,7 @@ function AllocationSheet({context,rows,count,state,balance,scopeLabel,unit,onDri
         <DismissButton back className={s.close} label={t("포트 구성 닫기","Close allocation")} onClick={()=>motion.current?.close()}/>
       </header>
       <div className={s.content} data-beta-panel-scroll="">
-      <div ref={hero} className={s.hero} data-allocation-hero=""><Ring parts={parts} count={count} selected={selected}/></div>
-      <div className={s.total}><span>{state==="partial"?t("확인된 평가 소계","Confirmed subtotal"):t("전체 평가액","Total value")}</span><strong>{total??"—"}{total && <small>{unit}</small>}</strong></div>
+      <div ref={hero} className={s.hero} data-allocation-hero=""><Ring parts={parts} count={count} selected={selected} summary={summary}/></div>
       <div className={s.columns}><span>{t("종목 · 평가액","Holding · Value")}</span><span className={s.pair}><span>{t("현재","Current")}</span><span>{t("목표","Target")}</span></span></div>
       <div className={s.list}>
         {rows.map((row,index)=><Button key={row.key} variant="bare" type="button" className={s.row} aria-pressed={row.key===selectedKey} onClick={()=>select(row.key===selectedKey?null:row.key)}>

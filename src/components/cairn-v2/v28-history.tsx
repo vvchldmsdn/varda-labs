@@ -16,7 +16,7 @@ import type { DomainRead } from "@/lib/cairn-v2/read-contract";
 import { useV38Mobile } from "./use-v38-mobile";
 import { ArrowUpRight, Maximize } from "lucide-react";
 import { useBetaPreferences } from "./beta-provider";
-import { PeriodControls } from "./history-detail-controls";
+import { HistoryDate, PeriodControls } from "./history-detail-controls";
 import { PerformanceCaption, PerformanceStatus, usePeriodPerformance } from "./home-performance";
 import { useBetaScopePicker } from "./beta-shell";
 import { HistoryDateEvidence } from "./history-date-evidence";
@@ -182,21 +182,21 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
   </ChoiceGroup>;
   return <section className={styles.history} data-v28-history={detail ? "detail" : "home"} data-v38-chart={mobileHome || undefined} data-v38-history-detail={mobileDetail || undefined} data-motion={reduceEffects ? "reduced" : undefined}>
     <div className={styles.heading}>
-      {!detail && <h2>{t("자산의 흐름", "Value history")}{mobileHome && date && <time dateTime={date}>{date.replaceAll("-", ".")}</time>}</h2>}
+      {!detail && <h2>{t("자산의 흐름", "Value history")}{mobileHome && date && <HistoryDate date={date} />}</h2>}
       {!mobileDetail && controls}
       {onExpand && <Button className={styles.expand} variant="bare" type="button" aria-label={t("추이 상세", "View history details")} data-expand onClick={event => onExpand(event.currentTarget)}>{mobileHome ? <Maximize size={15} strokeWidth={1.4} aria-hidden /> : <ArrowUpRight size={15} aria-hidden />}</Button>}
     </div>
     <div className={styles.surface}>
       <div className={styles.toolbar}>
         <div className={styles.reading}>
-          <span hidden={mobileChart && !!date && !partialLabel}>{!mobileHome || !date ? date?.replaceAll("-", ".") ?? t("조회 가능한 날짜 없음", "No recorded date") : null}
+          <span hidden={mobileHome && !!date && !partialLabel}>{!date ? t("조회 가능한 날짜 없음", "No recorded date") : !mobileHome && <HistoryDate date={date} />}
             {partialLabel && <b className={styles.partialReading}> · {partialLabel}</b>}</span>
           <div className={styles.amounts}>
             {series.value && <strong style={mobileHome ? {"--digits":valueText.length} as CSSProperties : undefined}>{valueText}{valueText !== "—" && <small>{unit}</small>}</strong>}
             {series.return && <strong data-return-reading>{returnText}</strong>}
           </div>
         </div>
-        {mobileDetail ? controls : <PeriodControls abbreviated={mobileHome} />}
+        {mobileDetail ? controls : <PeriodControls />}
         {detail && hasPlot && <Field className={styles.dateInput}><span className={mobileDetail ? styles.help : undefined}>{t("날짜 선택", "Select date")}</span><Input type="date" min={axis.dates[0]} max={axis.dates.at(-1)} value={date ?? ""} onChange={event => selectDate(event.currentTarget.value)} /></Field>}
       </div>
       <span id={descriptionId} className={styles.help}>{t("평가액은 실선, 수익률은 점선입니다. 방향키로 날짜를 선택할 수 있어요.", "Solid line for value, dashed line for return. Use the arrow keys to choose a date.")}</span>
@@ -282,7 +282,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
       <div className={styles.dates} aria-hidden="true">
         {(mobileHome && axis.dates.length ? [...new Set([axis.dates[0], axis.dates.at(-1)!])] : mobileDetail && axis.dates.length ? [...new Set([axis.dates[0], axis.dates[Math.floor((axis.dates.length - 1) / 2)], axis.dates.at(-1)!])] : axis.labels).map(day => <span key={day} style={{ left: 100 * x(day) / width + "%" }}>{day.slice(5).replace("-", ".")}</span>)}
       </div>
-      {mobileDetail && <div className={styles.detailPeriods}><PeriodControls abbreviated /></div>}
+      {mobileDetail && <div className={styles.detailPeriods}><PeriodControls /></div>}
       {detail && series.return && available.return && (data ? <PerformanceCaption data={data} /> : <p className={styles.note}>{t("저장·복구 수익률은 기준이 다른 구간을 이어 그리지 않아요.", "Saved and reconstructed returns with different bases are shown separately.")}</p>)}
     </div>
     {detail && evidence && <HistoryDateEvidence date={date} row={valueRows.find(row => row.date === date)}

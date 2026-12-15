@@ -43,7 +43,7 @@
   .dock:active,.legend button:active{transform:scale(.98)}
   :global([data-reduced=true]) .figure path{transition:none}
   .hero>strong{font-size:48px}
-  .sheetContent>details:first-child[open]>summary{display:list-item}
+  .sheetContent>details:first-child[open]:not([data-cairn-disclosure])>summary{display:list-item}
   .sheetContent form{margin:0;padding:10px 0 0;gap:17px 12px}
   .sheetContent form label{min-width:0;max-width:none}
   .sheetContent form input,.sheetContent form select{width:100%;border:1px solid var(--mobile-border);border-radius:14px;background:var(--mobile-control);padding:8px;font-size:16px}
@@ -130,4 +130,19 @@
  .stage{flex:none;min-height:340px}
  .inlineDetail .detail{padding:0}
  .inlineDetail .detail h3:first-child{margin-top:0}
+}
+
+.sheetContent .resultStats { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,96px),1fr)); gap:12px; font-variant-numeric:tabular-nums }
+.sheetContent .resultStats>div+div { border:0; padding:0 }
+.sheetContent .resultStats dd { font-size:clamp(18px,5vw,22px) }
+.sheetContent .bandSummary dd { font-size:16px }
+@media(max-width:760px) and (max-height:680px) {
+ .pastStage { height:clamp(128px,calc(100dvh - 440px - env(safe-area-inset-bottom,0px)),210px); min-height:128px }
+ .pastLegend { min-height:34px; padding-block:0 }
+ .hero>strong { font-size:34px }
+}
+@media(max-width:365px) {
+ .sheetContent .resultStats {grid-template-columns:1fr}
+ .sheetContent .resultStats>div { display:flex; align-items:baseline; justify-content:space-between; gap:0 8px; flex-wrap:wrap }
+ .sheetContent .resultStats small { width:100%; text-align:end }
 }

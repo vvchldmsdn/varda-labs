@@ -1,0 +1,11 @@
+.log { margin-block:12px; min-width:0; font-variant-numeric:tabular-nums }
+.step { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:4px; align-items:center }
+.step button[data-cairn-button],.log th button[data-cairn-button] { padding:0 5px; font-size:13px; min-width:44px; min-height:44px; color:inherit }
+.step select { width:100%; min-width:0; font-size:14px; max-width:100% }
+.scroll { overflow:auto; max-height:23rem; margin-top:12px; scroll-padding-top:40px }
+.log .scroll table { width:100%; min-width:0; font:500 13px/1.5 SUIT,sans-serif; border-collapse:separate; border-spacing:0; text-align:right; white-space:nowrap }
+.log .scroll :is(th,td) { padding:0 4px; border:0; text-align:right; border-bottom:1px solid var(--mobile-line,var(--cairn-v2-line)) }
+.log .scroll thead th { position:sticky; top:0; z-index:1; font-weight:550; background:var(--cairn-ui-paper,var(--cairn-v2-paper)); padding-block:8px }
+.log .scroll th:first-child { text-align:left }
+.scroll [data-active=true] { background:color-mix(in srgb,currentColor 8%,transparent); font-weight:700 }
+.log small { display:block; margin:8px 0 14px; font-size:12px }

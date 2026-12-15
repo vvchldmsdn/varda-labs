@@ -159,9 +159,9 @@ function AllocationRow({holding, result, showAccount, showTiming, formatWon, ris
     </>;
   const contents = <div className={styles.body}>
       {quote && hasPlan && <p>{formatOrderUnitPrice(quote, t)}</p>}
-      {hasPlan && <dl className={styles.amounts}>
+      {hasPlan && <dl className={styles.amounts} aria-label={t("예상 원금 계산 내역","Principal calculation")}>
         {Number.isFinite(row.strategicAllocationKrw) && (changes.length > 0 || row.strategicAllocationKrw !== row.allocationKrw) &&
-          <div><dt>{t("기본 배분", "Base allocation")}</dt><dd>{formatWon(row.strategicAllocationKrw)}</dd></div>}
+          <div><dt>{t("기본 배분액", "Base allocation")}</dt><dd>{formatWon(row.strategicAllocationKrw)}</dd></div>}
         {changes.map(step => <div key={step.rule}>
           <dt>{t(...ruleNames[step.rule])}</dt>
           <dd className={step.deltaKrw < 0 ? styles.cut : styles.extra}>{signedAmount(step.deltaKrw, formatWon)}</dd>
@@ -169,7 +169,7 @@ function AllocationRow({holding, result, showAccount, showTiming, formatWon, ris
             ? <details><summary>{t("계산 근거", "Calculation details")}</summary>{evidenceForStep(step, row, result, t, risk)}</details>
             : evidenceForStep(step, row, result, t, risk)}</dd>
         </div>)}
-        <div><dt>{t("목표 매수액", "Target buy amount")}</dt><dd>{formatWon(row.allocationKrw)}</dd></div>
+        <div><dt>{t("수량 조정 전 배분액", "Allocation before sizing")}</dt><dd>{formatWon(row.allocationKrw)}</dd></div>
         {plannedPrincipalKrw !== null && sizingDelta !== null && sizingDelta !== 0 && <>
           <div><dt>{t("주문 수량 조정", "Order sizing adjustment")}</dt><dd>{signedAmount(sizingDelta, formatWon)}</dd></div>
           <div className={styles.sum}><dt>{t("예상 매수 원금", "Estimated buy principal")}</dt><dd>{formatWon(plannedPrincipalKrw)}</dd></div>

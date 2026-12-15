@@ -7,7 +7,7 @@ import { getReadOnlyTenantFirstPortfolioAnalysis, type FirstPortfolioAnalysisQue
 import type { PortfolioAnalysisScope } from "@/lib/portfolio-analysis-scope";
 import type { TenantContext } from "@/lib/session-resolver-contract";
 import styles from "./first-portfolio-analysis.module.css";
-import { ActionContent, ActionGroup, InfoDisclosure, PageTitle as CairnPageTitle, SectionTitle as CairnSectionTitle } from "@/components/cairn-ui";
+import { ActionContent, ActionGroup, FactList, InfoDisclosure, PageTitle as CairnPageTitle, SectionTitle as CairnSectionTitle } from "@/components/cairn-ui";
 import { RecoveryNotice } from "@/components/recovery/recovery-notice";
 import { FirstDayReplay } from "./first-day-replay";
 
@@ -28,7 +28,7 @@ export function FirstPortfolioAnalysisView({ result, scopeKey, designPreview = f
   const href = (path: string) => `${path}?${query}`;
   const replayHref = `/investment-lab?${new URLSearchParams({ ...Object.fromEntries(query), view: "composition" })}`;
   const entries = readiness.state === "ready" ? readiness.entries : [];
-  const preparedCount = entries.filter((entry) => entry.readiness.state === "ready").length;
+  const prepared = entries.filter((entry) => entry.readiness.state === "ready");
   const unprepared = entries.filter((entry) => entry.readiness.state !== "ready");
   const money = (value: number | null | undefined) => value === null || value === undefined ? "—" : `₩${Math.round(value).toLocaleString("en-US")}`;
 
@@ -60,10 +60,22 @@ export function FirstPortfolioAnalysisView({ result, scopeKey, designPreview = f
       </section> : null}
       <FirstDayReplay result={result.replay} />
       <section className={styles.readiness} id="first-market-data" tabIndex={-1}>
-        <div className={styles.sectionTitle}><CairnSectionTitle><T ko="시장 자료 준비 상태" en="Market data readiness" /></CairnSectionTitle>{readiness.state === "ready" && entries.length > 0 ? <span><Check size={15} aria-hidden="true" />{preparedCount}/{entries.length}</span> : null}</div>
-        <InfoDisclosure summary={<T ko="분석 기준" en="Analysis basis" />}><p><T ko="시장 가격 이력으로 분석합니다. 아래 일수는 가입 후 기록한 기간이 아닌 시장 가격 기록 수입니다. 종목별 자료가 준비되어도 공통 날짜나 환율이 부족하면 일부 분석은 제한될 수 있어요." en="Analysis uses market price history. These counts refer to market records, not days since you joined. Shared dates or exchange-rate coverage may still limit analysis." /></p><p><T ko="과거 보유 내역을 추측해 실제 기록으로 채우지 않습니다." en="Past holdings are not inferred or added to your actual record." /></p></InfoDisclosure>
+        <div className={styles.sectionTitle}><CairnSectionTitle><T ko="시장 자료 준비 상태" en="Market data readiness" /></CairnSectionTitle>{entries.length > 0 && <span><Check size={15} aria-hidden="true" /><T ko={`${prepared.length}/${entries.length}종목`} en={`${prepared.length}/${entries.length} holdings`} /></span>}</div>
         {readiness.state !== "ready" ? <p className={styles.warning}><T ko="시장 자료 상태를 확인하지 못했습니다. 현재 구성은 계속 살펴볼 수 있어요." en="Market data readiness could not be checked. You can still explore your current composition." /></p> : null}
-        {unprepared.length > 0 ? <div className={styles.preparation}>{unprepared.map((entry) => <div key={entry.holdingId}><b>{instrumentLabel(entry)}</b>{designPreview ? <small><T ko={`${entry.readiness.observationCount}개 가격 기록 · 예시에서는 조회하지 않습니다.`} en={`${entry.readiness.observationCount} price records · Preparation is disabled in this example.`} /></small> : <HoldingAnalysisDataForm holdingId={entry.holdingId} readiness={entry.readiness} />}</div>)}</div> : readiness.state === "ready" && entries.length > 0 ? <p className={styles.ready}><Check size={17} aria-hidden="true" /><T ko="등록한 종목의 가격 이력이 준비되어 있습니다." en="Historical prices are available for your registered holdings." /></p> : null}
+        {unprepared.length > 0 && <div className={styles.preparation}>{unprepared.map((entry) => <div key={entry.holdingId}>
+          <b>{instrumentLabel(entry)}</b>
+          {designPreview ? <small><T ko={`시장 자료 ${entry.readiness.observationCount}일 · 예시에서는 조회하지 않아요.`} en={`${entry.readiness.observationCount} days of market data · Preparation is disabled in this example.`} /></small>
+            : <HoldingAnalysisDataForm holdingId={entry.holdingId} readiness={entry.readiness} />}
+        </div>)}</div>}
+        {result.replay.state === "unavailable" && result.replay.reason === "history" && !unprepared.length && prepared.length > 0 &&
+          <p className={styles.warning}><T ko="종목별 가격은 있지만 같은 기간의 가격과 환율을 연결한 비교 자료가 부족해요." en="Individual prices are available, but matched dates and FX coverage are insufficient for this comparison." /> <Link href={replayHref}><T ko="비교 조건 확인" en="Check comparison settings" /></Link></p>}
+        {prepared.length > 0 && <InfoDisclosure summary={<T ko="종목별 시장 자료" en="Market data by holding" />}>
+          <FactList rows={prepared.map(entry => ({
+            key:entry.holdingId, label:instrumentLabel(entry),
+            value:<T ko={`시장 자료 ${entry.readiness.observationCount}일`} en={`${entry.readiness.observationCount} days of market data`} />,
+          }))}/>
+          <p><T ko="종목별 가격이 있는 날짜를 셌어요. 가입 전 시장 자료도 사용하며 실제 보유 기록은 그대로 유지합니다." en="Counts include dated prices from before signup. Your actual holdings history stays unchanged." /></p>
+        </InfoDisclosure>}
       </section>
       <section className={styles.next}>
         <div className={styles.sectionTitle}><CairnSectionTitle><T ko="조금 더 살펴볼까요?" en="Explore a little further" /></CairnSectionTitle></div>

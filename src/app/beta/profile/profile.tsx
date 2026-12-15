@@ -17,6 +17,7 @@ import { ownedManagementHref } from "@/lib/cairn-v2/owned-management-contract";
 import { onboardingHref } from "@/lib/cairn-v2/onboarding-contract";
 import { targetEditorHref } from "@/lib/cairn-v2/target-editor-contract";
 import type { MemberSummary } from "@/lib/auth/member-profile";
+import mobile from "@/components/cairn-v2/mobile-workspace.module.css";
 import styles from "./profile.module.css";
 
 async function send(body: object) {
@@ -112,8 +113,8 @@ export function MemberProfile({context, summary, receipt, epoch, displayBinding}
     <Link className={styles.row} href={href} prefetch={false}><span>{label}{detail && <small>{detail}</small>}</span><ChevronRight size={17} aria-hidden="true"/></Link>;
   const note = busy==="export" ? t("파일을 준비하는 중이에요…","Preparing your file…") : download;
   const stats = <dl className={styles.stats}>
-    <div><dt>{t("보유 종목","Holdings")}</dt><dd>{summary?.holdings.toLocaleString(locale) ?? "—"}<small>{t("종목","positions")}</small></dd></div>
-    <div><dt>{t("거래 기록","Trade records")}</dt><dd>{summary?.trades.toLocaleString(locale) ?? "—"}<small>{t("건","records")}</small></dd></div>
+    <div><dt>{t("보유 종목","Holdings")}</dt><dd>{summary ? <>{summary.holdings.toLocaleString(locale)}<small>{t("종목","positions")}</small></> : "—"}</dd></div>
+    <div><dt>{t("거래 기록","Trade records")}</dt><dd>{summary ? <>{summary.trades.toLocaleString(locale)}<small>{t("건","records")}</small></> : "—"}</dd></div>
   </dl>;
   const messages: Record<string,string> = {
     reauthenticate:t("보안을 위해 다시 로그인한 뒤 5분 안에 이 화면에서 탈퇴를 진행해 주세요.","Sign out and sign in again, then return here within five minutes."),
@@ -124,7 +125,7 @@ export function MemberProfile({context, summary, receipt, epoch, displayBinding}
     unknown:t("완료 여부를 확인하지 못했어요. 다시 시도하면 먼저 처리 결과를 확인해요.","Completion is unconfirmed. Retrying checks the previous request first."),
   };
 
-  return <main className={styles.page} data-cairn-mobile-form data-dark={dark} data-beta-root="" data-read-mode={context.mode ?? "demo"}>
+  return <main className={`${mobile.palette} ${styles.page}`} data-cairn-mobile-form data-dark={dark} data-beta-root="" data-read-mode={context.mode ?? "demo"}>
     <div className={styles.card}>
       {done ? <section role="status">
         <h1>{t("서버 계정을 삭제했어요","Your account has been deleted")}</h1>
@@ -162,14 +163,20 @@ export function MemberProfile({context, summary, receipt, epoch, displayBinding}
             {t("회원 탈퇴","Delete account")}<ChevronRight size={17} aria-hidden="true"/></Button>
         </section>
         {context.mode && <SignOutButton/>}
-        {open && <dialog className={styles.dialog} ref={dialog} aria-labelledby="close-title" onCancel={event=>{event.preventDefault();cancel();}}>
+        {open && <dialog className={styles.dialog} ref={dialog} aria-labelledby="close-title" aria-describedby="delete-warning" onCancel={event=>{event.preventDefault();cancel();}}>
           <header><span>{t("기록 관리","Records")}</span><Button variant="bare" type="button" disabled={!!busy} onClick={cancel} aria-label={t("회원 탈퇴 닫기","Close account deletion")}><X size={21} aria-hidden="true"/></Button></header>
           <h2 id="close-title">{t("회원 탈퇴","Delete account")}</h2>
-          <p>{t("로그인 계정과 모든 계좌의 자산·거래·목표·계획·초안·분석 자료, 활동 기록을 삭제합니다. 탈퇴 후 복구할 수 없어요.","This permanently deletes your login, all accounts, holdings, trades, targets, plans, drafts, analysis and activity records.")}</p>
+          <p id="delete-warning" className={styles.warning}>{t("삭제 후 복구할 수 없어요.","Deletion is permanent.")}</p>
           {stats}
-          <p>{t("이 브라우저의 해당 계정 입력 초안도 정리해요. 기기 원본 사진, 외부 로그인 서비스 계정과 증권사 기록은 그대로예요.","This browser’s drafts for your account will be cleared. Original photos, external sign-in accounts and broker records stay unchanged.")}</p>
-          <Button variant="bare" type="button" className={styles.row} disabled={!!busy} onClick={saveFile}>{t("삭제 전 내 기록 내보내기","Export before deleting")}<Download size={18} aria-hidden="true"/></Button>
-          <p>{t("JSON에는 보유·초기 자산, 목표 비중, 매수·매도 기록만 포함돼요.","The JSON file includes only holdings, openings, target weights and trades.")}</p>
+          <dl className={styles.scope}>
+            <div><dt>{t("삭제","Deleted")}</dt><dd>{t("로그인 계정, 모든 계좌의 자산·거래·목표·계획·분석·활동 기록, 저장된 초안과 이 브라우저의 계정 초안","Your login, all accounts, holdings, trades, targets, plans, analysis, activity and drafts, including this browser’s drafts for your account")}</dd></div>
+            <div><dt>{t("유지","Kept")}</dt><dd>{t("기기의 원본 사진, 외부 로그인 계정, 증권사 기록","Original photos on this device, external sign-in accounts and broker records")}</dd></div>
+          </dl>
+          <Button variant="bare" type="button" className={styles.row} disabled={!!busy} onClick={saveFile}>
+            <span>{t("삭제 전 내 기록 내보내기","Export before deleting")}
+              <small>{t("보유·초기 자산, 목표 비중, 매수·매도 기록만 포함 · JSON","Only holdings, openings, targets and trades · JSON")}</small>
+            </span><Download size={18} aria-hidden="true"/>
+          </Button>
           {note && <p role="status">{note}</p>}
           <Field className={styles.consent}><Checkbox checked={consent} disabled={!!busy} onChange={event=>setConsent(event.target.checked)}/>{t("복구할 수 없음을 이해하고 회원 탈퇴에 동의합니다.","I understand that account deletion is permanent.")}</Field>
           {error && <p role="alert" className={styles.danger}>{messages[error] ?? messages.unknown}</p>}

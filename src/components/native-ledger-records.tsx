@@ -35,8 +35,8 @@ function useRecordFilters(initialAssetId?: string) {
     month, setMonth, assetId, setAssetId, side, setSide, reset };
 }
 
-export function NativeLedgerRecords({ accountId, sessionKey, refreshKey = "", locale = "ko", journal = false, entryHref, initialAssetId, onEdit, editingDisabled }: {
-  accountId: string; sessionKey: string; journal?: boolean; initialAssetId?: string; refreshKey?: string | number; locale?: "ko" | "en"; entryHref?: string; onEdit?: EditRecord; editingDisabled?: boolean;
+export function NativeLedgerRecords({ accountId, accountName, sessionKey, refreshKey = "", locale = "ko", journal = false, entryHref, initialAssetId, onEdit, editingDisabled }: {
+  accountId: string; accountName?: string; sessionKey: string; journal?: boolean; initialAssetId?: string; refreshKey?: string | number; locale?: "ko" | "en"; entryHref?: string; onEdit?: EditRecord; editingDisabled?: boolean;
 }) {
   const [retry, setRetry] = useState(0), [state, setState] = useState<ReadState | null>(null);
   const filters = useRecordFilters(initialAssetId);
@@ -75,7 +75,6 @@ export function NativeLedgerRecords({ accountId, sessionKey, refreshKey = "", lo
   }, [accountId, sessionKey, key, url]);
 
   const pageRecords = visible?.result?.records ?? [];
-  const limited = !!visible?.result?.hasMore || cursors.length > 0;
   const records = journal ? pageRecords.filter(record =>
     (!filters.assetId || record.assetId === filters.assetId)
     && (!filters.month || recordMonth(record) === filters.month)
@@ -105,24 +104,32 @@ export function NativeLedgerRecords({ accountId, sessionKey, refreshKey = "", lo
   const firstPage = () => setPage({cursors:[]});
   const reset = () => { filters.reset(); firstPage(); };
   const createAction = (icon: boolean) => <JournalCreateAction icon={icon} label={t("매수·매도 기록","Record a trade")} accountId={accountId} assetId={filters.assetId} side={filters.side} entryHref={entryHref} canWrite={!!onEdit}/>;
-  const refreshButton = <Button type="button" variant="ghost" size="sm" onClick={() => { setPage({cursors:[]});setRetry(value => value + 1); }} disabled={!visible}>{t("새로고침", "Refresh")}</Button>;
+  const refreshButton = <Button type="button" variant={visible?.changed ? "secondary" : "ghost"} size="sm"
+    onClick={() => { firstPage(); setRetry(value => value + 1); }} disabled={!visible}>
+    {visible?.error && !visible.changed ? t("다시 시도", "Retry") : t("새로고침", "Refresh")}
+  </Button>;
   return <section id="native-records" tabIndex={-1} className={styles.section} data-mobile-journal={journal || undefined} aria-busy={!visible} aria-label={t("직접 기록한 거래", "Recorded transactions")}>
-    {journal && <JournalHeading locale={locale} count={visible?.result ? records.length : undefined} limited={limited} action={createAction(true)}/>}
-    <header className={styles.header}><div><SectionTitle>{t("직접 기록한 거래", "Recorded transactions")}</SectionTitle>
-      {visible?.result && <p aria-live="polite">{visible.result.account.name}
-        {limited && t(` · ${cursors.length+1}페이지`, ` · Page ${cursors.length+1}`)}
-        {" · "}{t(`${records.length}건 표시`, `${records.length} shown`)}</p>}</div>
-      {entryHref ? <div className={styles.headerActions}>
+    <header className={styles.header}>
+      <SectionTitle>{visible?.result?.account.name ?? accountName ?? t("계좌", "Account")}</SectionTitle>
+      {journal && <div className={styles.mobileHeading}>{createAction(true)}</div>}
+      {entryHref && <div className={styles.headerActions}>
         <JournalEntryLink href={entryHref} accountId={accountId} assetId={filters.assetId} side={filters.side} label={t("거래 기록하기", "Record a transaction")} />
-        {refreshButton}
-      </div> : refreshButton}</header>
+      </div>}
+    </header>
     <RecordFilters filters={filters} journal={journal} records={pageRecords} locale={locale} firstPage={firstPage} reset={reset}/>
     {!visible ? <div className={styles.recordLoading} role="status">
       <p>{t("기록을 불러오고 있어요…", "Loading records…")}</p>
       {journal && <div className={styles.loadingRows} aria-hidden="true"><span /><span /><span /></div>}
-    </div> : visible.error ? <Status as="p" tone="warning" role="status">{visible.changed
-      ? t("다른 창에서 기록이 바뀌었어요. 새로고침하면 첫 페이지부터 볼 수 있어요.", "Records changed. Refresh to start from page one.")
-      : t("기록을 불러오지 못했어요. 다시 시도해 주세요.", "Records could not be loaded. Try again.")}</Status> : visible.result && <>
+    </div> : visible.error ? <Status as="div" tone="warning" role="status">
+      <p>{visible.changed
+        ? t("다른 창에서 기록이 바뀌었어요. 새로고침하면 첫 페이지부터 볼 수 있어요.", "Records changed. Refresh to start from page one.")
+        : t("기록을 불러오지 못했어요. 다시 시도해 주세요.", "Records could not be loaded. Try again.")}</p>
+      {refreshButton}
+    </Status> : visible.result && <>
+      <div className={styles.pageInfo}>
+        <p aria-live="polite">{t(`${records.length}건 표시 · ${cursors.length+1}페이지`, `${records.length} shown · Page ${cursors.length+1}`)}</p>
+        {refreshButton}
+      </div>
       {journal ? <RecordJournal records={records} locale={locale} limited={visible.result.hasMore} reset={hasFilter ? reset : undefined}
         createAction={createAction(false)} onEdit={edit} editingDisabled={editingDisabled}/> : records.length===0 ? <p>{t("해당 조건의 거래가 없어요.", "No transactions found.")}</p> : <ol className={styles.list}>{records.map(record => <NativeRecordItem key={record.id} record={record} locale={locale} onEdit={edit} editingDisabled={editingDisabled} />)}</ol>}
       {(cursors.length > 0 || visible.result.hasMore) && <div className={styles.pages}>
@@ -222,9 +229,9 @@ function RecordFilters({ filters, journal, records, locale, firstPage, reset }: 
   </>;
 }
 
-function JournalHeading({locale,count,limited,action}:{locale:"ko"|"en";count?:number;limited?:boolean;action:React.ReactNode}) {
+function JournalHeading({locale,count,action}:{locale:"ko"|"en";count?:number;action:React.ReactNode}) {
   return <header className={styles.mobileHeading}><h2>{locale==="ko" ? "매수·매도" : "Trades"}
-    {count!==undefined && <small>{limited && (locale==="ko" ? "이 페이지 " : "This page · ")}{count}{locale==="ko" ? "건" : " records"}</small>}</h2>{action}</header>;
+    {count!==undefined && <small>{count}{locale==="ko" ? "건" : " records"}</small>}</h2>{action}</header>;
 }
 
 export function FixtureRecordJournal() {

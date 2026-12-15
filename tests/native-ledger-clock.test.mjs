@@ -56,6 +56,7 @@ function elements(tree) {if(!tree||typeof tree!=='object')return [];if(Array.isA
 function hooks() {
   const state=[],refs=[];let s=0,r=0,effect;
   return {begin(){s=0;r=0;},effect(){effect();},react:{
+    useId:()=>'ledger-confirmation',
     useEffect:callback=>{effect??=callback;},
     useState:initial=>{const i=s++;if(!(i in state))state[i]=typeof initial==='function'?initial():initial;return [state[i],next=>{state[i]=typeof next==='function'?next(state[i]):next;}];},
     useRef:initial=>{const i=r++;return refs[i]??=( {current:initial} );},
@@ -127,6 +128,54 @@ for (const pendingResult of ['committed','cancelled']) it('compact reload after 
   assert.equal(h.findTime(),undefined);
 });
 
+it('missing opening confirmation focuses the checkbox and only clears its own warning when checked',async t=>{
+  const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',opening:true});
+  const checkbox=()=>h.render().find(el=>el.props?.name==='openingConfirmation');
+  assert.equal(checkbox().props.required,true);
+  const frames=[],calls=[];
+  globalValue(t,'requestAnimationFrame',callback=>frames.push(callback));
+  const checked={type:'checkbox',name:checkbox().props.name,validity:{valueMissing:true},isConnected:true,
+    closest:tag=>tag==='label'?{scrollIntoView:({block})=>calls.push(block)}:null,
+    focus(){document.activeElement=this;calls.push('focus');}};
+  globalValue(t,'document',{activeElement:null});
+  await h.submit([checked]);
+  for(const frame of frames)frame();
+  assert.deepEqual(calls,['focus','center']);
+  assert.equal(h.sent.length,0);
+  const warnings=()=>h.render().filter(row=>row.props?.role==='alert');
+  assert.equal(warnings().length,1);
+  assert.equal(warnings()[0].props.id,checkbox().props['aria-describedby']);
+  assert.equal(checkbox().props['aria-invalid'],true);
+  checkbox().props.onChange({target:{checked:true}});
+  assert.equal(checkbox().props['aria-invalid'],undefined);
+  assert.equal(warnings().length,0);
+  h.findTime().props.onChange('2026-09-30T12:00');
+  await h.submit();
+  assert.match(text(warnings()),/date and time/);
+  checkbox().props.onChange({target:{checked:false}});
+  await h.submit([checked]);
+  assert.equal(warnings().length,2);
+  checkbox().props.onChange({target:{checked:true}});
+  assert.equal(warnings().length,1);
+  assert.match(text(warnings()),/date and time/);
+  assert.equal(h.sent.length,0);
+});
+
+it('manual entry precedes the photo switch and distinguishes a past sale from current holdings',async t=>{
+  const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',entrySheet:{current:{acceptsSubmission:()=>true}}});
+  const fields=()=>h.render().find(row=>typeof row.props?.edit==='function').props;
+  h.render().find(row=>row.type==='button' && text(row)==='Sell').props.onClick();
+  const tree=h.render();
+  const disclosure=tree.find(row=>row.props?.summary==='Change entry method');
+  assert.ok(disclosure && elements(disclosure).some(row=>row.props?.onApply));
+  assert.ok(tree.findIndex(row=>row.props?.edit)<tree.indexOf(disclosure));
+  assert.equal(fields().historical,false);
+  fields().edit('tradeDate','2026-09-22');
+  assert.equal(fields().historical,true);
+  assert.equal(fields().quantity,'10');
+  assert.equal(h.sent.length,0);
+});
+
 it('manual buy waits for an unresolved photo import including expired payloads, without issuing a new trade',async t=>{
   const h=await harness(t,0,{entry:"src/components/cairn-v2/reused/native-ledger-view.tsx"});
   const key="cairn:trade-photo:v1:"+"a".repeat(64)+":pending";
@@ -166,6 +215,28 @@ it('trade review starts at its heading when the keyboard hands scrolling back to
   assert.equal(focused,true);
   assert.equal(dialog.scrollTop,0);
   assert.equal(body.scrollTop,0);
+});
+
+it('abandoning confirmation during another tab’s lock never sends the previously reviewed order', async t => {
+  const entrySheet={current:{acceptsSubmission:()=>true}};
+  const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',entrySheet});
+  await h.submit();
+  const back=h.render().find(e=>typeof e.props?.backStep==='function').props.backStep;
+  let grant;
+  const locks=navigator.locks;
+  const request=locks.request;
+  locks.request=async (_name,callback)=>{grant=callback;};
+  await h.submit();
+  back();
+  await grant();
+  assert.equal(h.sent.length,0);
+  locks.request=request;
+  h.render().find(e=>typeof e.props?.edit==='function').props.edit('quantity','2');
+  await h.submit();
+  assert.equal(h.sent.length,0);
+  await h.submit();
+  assert.equal(h.sent.length,1);
+  assert.equal(h.sent[0].mutation.event.quantity,'2');
 });
 
 it('mobile trade entry reviews the exact amount before invoking the existing writer, and never sends while closing',async t=>{
@@ -463,6 +534,13 @@ it('beta journal edits a scoped original outside the latest trades, compares exa
   assert.ok(h.render().find(el=>el.type==='button'&&el.props.type==='submit').props.disabled);
   input().props.edit('memo','corrected');input().props.edit('notInOpening','yes');input().props.edit('reason','correct memo');
   await h.submit();assert.equal(h.sent.length,0);assert.match(text(h.render()),/original.*corrected/s);
+  const review=h.render();
+  const changes=review.find(el=>el.type==='section' && text(el).startsWith('Before → After'));
+  const details=review.find(el=>el.props?.summary==='Full trade after correction');
+  assert.ok(changes && details && review.indexOf(changes)<review.indexOf(details));
+  assert.match(text(changes),/original.*corrected.*2026-09-26/s);
+  assert.doesNotMatch(text(changes),/701\.263896/);
+  assert.match(text(details),/701\.263896/);
   await h.submit();const saved=h.sent[0].mutation;
   assert.equal(saved.history.replaces,id);assert.equal(saved.accountId,accountId);assert.equal(saved.event.quantity,event.quantity);
   assert.equal(saved.event.price,event.executionUnitPrice.amount);assert.deepEqual(saved.event.orderUnitPrice,event.orderUnitPrice);
@@ -574,6 +652,8 @@ for (const selected of [0,1]) it('identifies the exact original trade when voidi
   const summary=h.render().find(e=>e.type==='section' && e.props['aria-live']==='polite' && text(e).includes('Review the trade to delete'));
   assert.ok(summary);
   const value=text(summary);
+  assert.ok(value.includes('The original is retained.'));
+  assert.doesNotMatch(text(h.render()),/Before → After|Effective record/);
   assert.match(value,/Executed quantity2 shares/);
   assert.ok(value.includes(selected ? 'Execution price40 USD':'Execution price30 USD'));
   assert.ok(value.includes(selected ? '80.00 USD':'60.00 USD'));

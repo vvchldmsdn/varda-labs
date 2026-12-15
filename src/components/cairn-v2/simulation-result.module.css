@@ -56,10 +56,8 @@
 .coverageCaption strong { color:var(--cairn-v2-ink); font-weight:500; }
 .coverageCopy { font-size:12px; color:var(--cairn-v2-muted); line-height:1.8; margin:0; }
 .disclosure { border-top:1px solid var(--cairn-v2-line); }
-.disclosure>summary { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:64px; cursor:pointer; list-style:none; font-size:14px; font-weight:500; }
+.disclosure>summary { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:48px; cursor:pointer; list-style:none; font-size:14px; font-weight:500; }
 .disclosure>summary::-webkit-details-marker { display:none; }
-.disclosure>summary>span { color:var(--cairn-v2-muted); font-size:18px; transition:transform 160ms; }
-.disclosure[open]>summary>span { transform:rotate(45deg); }
 .disclosure>summary:focus-visible,.disclosure a:focus-visible,.tableScroll:focus-visible { outline:2px solid var(--cairn-v2-brand); outline-offset:4px; }
 .disclosure p { color:var(--cairn-v2-muted); font-size:12px; line-height:1.8; margin:12px 0 20px; max-width:80em; }
 .tableScroll { overflow:auto; max-width:100%; margin-bottom:20px; }
@@ -100,5 +98,20 @@
 .priceEvidence details{margin-top:4px}.priceEvidence summary{cursor:pointer;padding:8px 0;min-height:40px;display:flex;align-items:center;list-style:revert}
 .priceEvidence summary:focus-visible{outline:2px solid var(--cairn-ui-brand,#c64623);outline-offset:3px}
 .priceEvidence details p{margin:0 0 5px;max-width:80ch}
-@media(prefers-reduced-motion:reduce) { .disclosure>summary>span { transition:none; } }
-:global([data-reduced=true]) .disclosure>summary>span { transition:none; }
+
+/* Use the same visual plane for results, coverage and their supporting dates. */
+.coverage[aria-label], .priceEvidence[data-price-frontier][role], .fixedSummary[aria-label] {
+  padding:14px 0;
+  margin:12px 0;
+  background:none;
+  box-shadow:none;
+  border:0;
+  border-radius:0;
+  border-block-start:1px solid var(--mobile-line,var(--cairn-v2-line));
+}
+.coverage[aria-label] { gap:12px }
+.context { margin:12px 0; gap:8px; flex-wrap:wrap }
+.priceEvidence span { color:var(--mobile-muted,var(--cairn-v2-muted)) }
+.periods > dl > div { padding:6px 0 }
+.periods > dl dt { font-size:13px; font-weight:550 }
+.methodGrid dt { font-weight:600; color:var(--mobile-ink,var(--cairn-v2-ink)) }

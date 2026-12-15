@@ -12,9 +12,9 @@
 .summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin:28px 0!important}.summary>div{min-width:0;overflow-wrap:anywhere}.summary dt{display:flex;align-items:center;gap:7px}.summary [data-series] dt:before{content:"";width:16px;height:3px;background:var(--cairn-v2-ink);flex-shrink:0}.summary [data-series=scenario] dt:before{background:var(--cairn-v2-brand)}
 .summary dd{font-size:clamp(24px,2.5vw,36px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;letter-spacing:-.04em}
 .funding{display:flex;gap:36px;flex-wrap:wrap;margin:26px 0 16px!important}.funding dd{font-size:14px}.empty{margin:24px 0!important}
-.evidence{border-top:1px solid var(--cairn-v2-line);margin-top:28px;padding:12px 0}.evidence summary{display:list-item;cursor:pointer;font-size:13px;min-height:44px;padding:12px 0}.evidence p{margin:12px 0;color:var(--cairn-v2-muted)}
+.evidence{border-top:1px solid var(--cairn-v2-line);margin-top:28px;padding:12px 0}.evidence summary{display:flex;list-style:none;cursor:pointer;font-size:13px;min-height:44px;padding:12px 0}.evidence p{margin:12px 0;color:var(--cairn-v2-muted)}
 .evidence pre{font:11px/1.8 monospace;white-space:pre-wrap;overflow-wrap:anywhere}.tableScroll{overflow:auto;max-width:100%;margin:18px 0}
-.workspace table{border-collapse:collapse;min-width:780px;width:100%;font-size:12px}.workspace th,.workspace td{padding:12px 8px;border-bottom:1px solid var(--cairn-v2-line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.workspace th{font-weight:500}.workspace :is(th,td):nth-child(-n+2){text-align:left}
+.tableScroll table{border-collapse:collapse;min-width:780px;width:100%;font-size:12px}.tableScroll th,.tableScroll td{padding:12px 8px;border-bottom:1px solid var(--cairn-v2-line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.tableScroll th{font-weight:500}.tableScroll :is(th,td):nth-child(-n+2){text-align:left}
 @media(max-width:699px){.conditions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.conditions input{width:100%;max-width:100%}.conditions button{width:100%}.summary{grid-template-columns:minmax(0,1fr);gap:22px}.workspace{padding-top:16px}.context{gap:18px 26px}.context>div{flex:1 1 140px}.summary dd{font-size:30px}}
 
 .context .dateRange>span{display:inline-block;white-space:nowrap}
@@ -63,8 +63,6 @@
 .comparison .summary > div {padding:14px 12px}
 .comparison .summary > div:first-child {padding-left:0}
 .comparison .chart svg {display:block;min-height:0;width:100%;height:auto;touch-action:pan-y}
-.comparison .chartControl[data-cairn-field] {display:flex;align-items:center;gap:12px;color:var(--cairn-v2-muted);font-size:12px}
-.chartControl input {--cairn-ui-brand:var(--cairn-v2-brand);min-width:0;flex:1;height:44px;cursor:pointer}
 @media(max-width:699px){
   .heading{margin-bottom:12px}.heading h2{line-height:1.25;margin:4px 0 6px}
   .comparison{margin-top:14px}.comparison .summary > div{padding:6px 0}
@@ -76,3 +74,6 @@
 .period + .evidence {margin-top:0;border-top:0}
 .evidence {margin-top:12px;padding:4px 0}
 .period summary, .evidence summary {font-size:14px;font-weight:550}
+
+.evidence[data-cairn-disclosure] summary { display:flex; align-items:center; gap:10px; justify-content:space-between }
+.tableScroll thead th { position:sticky; top:0; background:var(--cairn-ui-paper,var(--cairn-v2-paper)); z-index:1 }

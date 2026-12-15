@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Button } from "@/components/cairn-ui";
+import { Button, InfoDisclosure, FactList } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { LabModel } from "@/lib/cairn-v2/lab-contract";
 import styles from "./lab-comparison-details.module.css";
@@ -16,9 +16,17 @@ export function LabComparisonDetails({ current, comparison, periodLabel }: {
   const [expanded, setExpanded] = useState(false);
   const [all, setAll] = useState(false);
   const buys = useMemo(() => schedule?.filter(flow => flow.direction === "inflow").length, [schedule]);
+  const byDate = useMemo(() => schedule?.toSorted((a, b) =>
+    a.executionServiceDate < b.executionServiceDate ? -1 : a.executionServiceDate > b.executionServiceDate ? 1 : 0
+  ) ?? [], [schedule]);
+  const index = byDate.findIndex(flow => flow.executionServiceDate >= current.serviceDate);
+  const first = index < 0 ? Math.max(0, byDate.length - 3) : index;
+  const selectedCount = byDate.filter(flow => flow.executionServiceDate === current.serviceDate).length;
+  const upcoming = byDate.find(flow => flow.executionServiceDate > current.serviceDate);
+  const preview = byDate.slice(first, first + 3);
   const difference = -current.differenceKrw;
   const money = (krw: number, signed = false, exact = false) => {
-    const format = { signDisplay: signed ? "exceptZero" : "auto", maximumFractionDigits: exact || Math.abs(krw) < 1 ? 20 : 0 } as const;
+    const format = { signDisplay: signed ? "exceptZero" : "auto", maximumFractionDigits: exact ? 20 : 0 } as const;
     return krw.toLocaleString(locale, format) + t("원", " KRW");
   };
   const portfolio = t("포트 경로", "Portfolio");
@@ -37,34 +45,36 @@ export function LabComparisonDetails({ current, comparison, periodLabel }: {
       <div><dt>{portfolio}</dt><dd>{money(current.actualMarketValueKrw)}</dd></div>
       <div><dt>{scenario}</dt><dd>{money(current.scenarioMarketValueKrw)}</dd></div>
     </dl>
-    <details>
-      <summary>{t("선택일 상세 금액과 가격 기준", "Exact values and price date")}</summary>
-      <dl className={styles.values}>
-        <div><dt>{portfolio}</dt><dd>{money(current.actualMarketValueKrw, false, true)}</dd></div>
-        <div><dt>{scenario}</dt><dd>{money(current.scenarioMarketValueKrw, false, true)}</dd></div>
-        <div><dt>{label}</dt><dd>{money(difference, true, true)}</dd></div>
-        <div><dt>{t("가격 관측일", "Price date")}</dt><dd>{current.valuationPriceDate}</dd></div>
-        <div><dt>{t("가격 유지 일수", "Days carried")}</dt><dd>{current.valuationCarryDays}</dd></div>
-      </dl>
-    </details>
+    <FactList rows={[{label:t("가격 관측일","Price date"), value:current.valuationPriceDate},
+      ...(current.valuationCarryDays ? [{label:t("가격 유지 일수","Days carried"),value:current.valuationCarryDays}] : [])]}/>
+    <InfoDisclosure summary={t("반올림 전 금액", "Unrounded values")}>
+      <FactList rows={[
+        {label:portfolio,value:money(current.actualMarketValueKrw, false, true)},
+        {label:scenario,value:money(current.scenarioMarketValueKrw, false, true)},
+        {label,value:money(difference, true, true)}
+      ]}/>
+    </InfoDisclosure>
     {current.hasPendingExecution && <p>{t("선택일에 반영을 기다리는 매매가 있어요.", "Some trades were still pending on this date.")}</p>}
     <section className={styles.schedule} aria-label={scheduleTitle}>
-      <h3>{scheduleTitle}</h3>
-      <small>{periodLabel} · {rows.length}{t("개 관측 기록", " observations")}</small>
+      {!!schedule?.length && <><h3>{scheduleTitle}</h3>
+      <small>{periodLabel} · {rows.length}{t("개 관측 기록", " observations")}</small></>}
+      {(selectedCount > 0 || upcoming) && <FactList rows={[
+        ...(selectedCount ? [{label:t("선택일 반영","Applied on selected day"),value:t(`${selectedCount}건`,`${selectedCount} trades`)}] : []),
+        ...(upcoming ? [{label:t("다음 가상 반영일","Next scenario date"),value:upcoming.executionServiceDate}] : []),
+      ]}/>}
       {schedule && buys !== undefined ? schedule.length ?
-        <details onToggle={event => setExpanded(event.currentTarget.open)}>
-          <summary>{t(`총 ${schedule.length}건 · 매수 ${buys}건 · 매도 ${schedule.length - buys}건`,
-            `${schedule.length} trades · ${buys} buys · ${schedule.length - buys} sells`)}</summary>
+        <InfoDisclosure onToggle={event => setExpanded(event.currentTarget.open)} summary={t(`총 ${schedule.length}건 · 매수 ${buys}건 · 매도 ${schedule.length - buys}건`,
+            `${schedule.length} trades · ${buys} buys · ${schedule.length - buys} sells`)}>
           {expanded && <>
             <p>{t("시작 평가액에 포함된 거래는 한 번만 반영해요. 매매일과 가상 반영일은 다를 수 있어요.",
               "Trades in the opening valuation are counted once. Trade and scenario dates may differ.")}</p>
             <ol aria-label={t("가상 매매 일정", "Simulated trade schedule")}>
-              {(all ? schedule : schedule.slice(0, 3)).map((flow, i) =>
+              {(all ? byDate : preview).map((flow, i) =>
                 <li key={i}>
                   <div>
                     <time dateTime={flow.eventDate}>{flow.eventDate}</time>
                     <b>{flow.direction === "inflow" ? buy : sell}</b>
-                    <strong>{money(flow.amountKrw, false, true)}</strong>
+                    <strong>{money(flow.amountKrw)}</strong>
                   </div>
                   <dl className={styles.values}>
                     <div><dt>{t("가격 관측일", "Price date")}</dt><dd>{flow.executionPriceDate}</dd></div>
@@ -72,12 +82,12 @@ export function LabComparisonDetails({ current, comparison, periodLabel }: {
                   </dl>
                 </li>)}
             </ol>
-            {schedule.length > 3 && <Button variant="bare" type="button" aria-expanded={all} onClick={() => setAll(!all)}>
-              {all ? t("접기", "Show less") : t(`나머지 ${schedule.length - 3}건 보기`, `Show ${schedule.length - 3} more`)}
+            {schedule.length > preview.length && <Button variant="bare" type="button" aria-expanded={all} onClick={() => setAll(!all)}>
+              {all ? t("접기", "Show less") : t(`전체 ${schedule.length}건 보기`, `Show all ${schedule.length} trades`)}
             </Button>}
           </>}
-        </details>
-        : <p>{t("이 기간에 반영된 가상 매매가 없습니다.", "No simulated trades were applied.")}</p>
+        </InfoDisclosure>
+        : <p>{t("반영된 가상 매매가 없습니다.", "No simulated trades were applied.")}</p>
         : <p>{t("개별 가상 매매 일정은 확인할 수 없습니다.", "The itemized simulated schedule is unavailable.")}</p>}
       {coverage.pendingAtEndRows > 0 && <p>{t("기간 말 반영 대기", "Pending at period end")} {coverage.pendingAtEndRows}</p>}
     </section>

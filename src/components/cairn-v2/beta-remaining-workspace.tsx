@@ -60,20 +60,20 @@ export function BetaRemainingWorkspace({read,projection,reason,projectionOwner,u
  const ledgerNavigation=betaLedgerNavigation(context,store?.pendingEpoch(),read.selection);
  return <BetaShell workspace={read.kind} context={context} setContext={move} readView={shell} originalPath={read.kind==='ledger'?'/portfolio/ledger':'/plans'}>
   <section className={styles.workspace} id={read.kind==='ledger'?'trade-ledger':'saved-plans'} data-remaining-kind={read.kind} data-remaining-state={blocked?'loading':read.state} aria-busy={blocked}>
-   {!ready && <DetailHeader title={read.kind==='ledger'?'거래 기록':'저장된 투자계획'} actions={<Link prefetch={false} href={home}>홈으로 ↗</Link>} />}
+   {!ready && <DetailHeader title={read.kind==='ledger'?'거래 기록':'저장된 투자계획'} actions={<Link prefetch={false} href={home}>홈으로</Link>} />}
    {(blocked||read.state!=='ready')&&<p role="status">{blocked?'불러오는 중…':read.message}</p>}
 
    {ready&&saved&&saved.epoch===read.readEpoch&&saved.queryKey===read.queryKey&&<CairnStatus as="p" tone="success" role="status"><T ko="기록했어요. 아래 거래 목록에서 확인할 수 있어요." en="Recorded. You can review it in the transaction list below." /></CairnStatus>}
-   {ready && choosingTradeAccount && <div className={styles.accountChoice}>
+   {ready && selectLedgerAccount && <div id="choose-record-account" className={styles.accountChoice}>
      {read.scopes.some(scope=>scope.key.startsWith('account:')) ? <CairnField>
-       <T ko="어느 계좌의 거래인가요?" en="Which account is this trade for?" />
+       {choosingTradeAccount ? <T ko="어느 계좌의 거래인가요?" en="Which account is this trade for?" /> : <T ko="계좌" en="Account" />}
        <CairnSelect value="" onChange={event=>move({...context,scope:event.currentTarget.value})}>
          <option value="" disabled><T ko="계좌 선택" en="Choose an account" /></option>
          {read.scopes.filter(scope=>scope.key.startsWith('account:')).map(scope=><option key={scope.key} value={scope.key}>{scope.label}</option>)}
        </CairnSelect>
      </CairnField> : <Link prefetch={false} href={ledgerNavigation.accountsHref}><T ko="거래를 기록할 계좌 추가" en="Add an account to record trades" /></Link>}
    </div>}
-   {ready && selectLedgerAccount && !choosingTradeAccount && <p id="choose-record-account" role="status">계좌별 거래 기록은 상단에서 계좌를 선택해 확인하세요. <Link prefetch={false} href={betaReadHref(betaHref("/beta/history",context),store?.pendingEpoch())}>이 범위의 평가 기록 보기 →</Link></p>}
+   {ready && selectLedgerAccount && !choosingTradeAccount && <p><Link prefetch={false} href={betaReadHref(betaHref("/beta/history",context),store?.pendingEpoch())}><T ko="이 범위의 평가 기록 보기 →" en="View valuation history →" /></Link></p>}
    {read.kind==='plans'?<div hidden={!ready} inert={!ready} aria-hidden={!ready}>
     <SavedPlanLibrary generation={generation} suspended={!ready} projectionOwner={projectionOwner} projection={ready && <>
      <PlanProjection key={generation} amount={budget} allocation={allocation} basis={projection}

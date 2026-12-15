@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { Workflow, X } from "lucide-react";
 
 import type { AdditionalContributionResultPreview } from "@/lib/additional-contribution-view";
-import { Button as CairnButton, SectionTitle as CairnSectionTitle } from "@/components/cairn-ui";
+import { Button as CairnButton, FactList, Field, InfoDisclosure, SectionTitle as CairnSectionTitle, Select } from "@/components/cairn-ui";
 
 
 export function AdditionalContributionLogicDialog({
@@ -21,6 +21,7 @@ export function AdditionalContributionLogicDialog({
   const pt = usePortfolioText();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
+  const [holding, setHolding] = useState("");
   useEffect(() => {
     if (!open) return;
     return acquireBodyScrollLock(document.body);
@@ -32,6 +33,7 @@ export function AdditionalContributionLogicDialog({
       left.name.localeCompare(right.name, "ko"),
   );
 
+  const selected = rows.find(row => holdingKey(row) === holding) ?? rows[0];
   return (
     <>
       <CairnButton variant="secondary"
@@ -53,11 +55,10 @@ export function AdditionalContributionLogicDialog({
         <div className="flex max-h-[88dvh] flex-col">
           <header className="varda-dialog-header flex shrink-0 items-start justify-between gap-5">
             <div>
-              <p className="text-[11px] font-medium text-[var(--muted)]">CALCULATION LOGIC</p>
               <CairnSectionTitle id="contribution-logic-title" className="mt-1 text-xl font-medium">
-                <PortfolioText ko={"이번 추가 투입안이 만들어진 과정"} />{" "}</CairnSectionTitle>
+                <T ko="종목별 배분 결과" en="Allocation by holding" /></CairnSectionTitle>
               <p className="mt-1 text-sm text-[var(--muted)]">
-                <PortfolioText ko={"실제 주문이 아닌 읽기 전용 계산입니다. 각 단계의 재원과 종목별 판단을 그대로 표시합니다."} />{" "}</p>
+                <T ko="계산만 수행하며 주문은 전송하지 않아요." en="Calculation only. No orders are sent." /></p>
             </div>
             <CairnButton variant="ghost"
               type="button"
@@ -70,7 +71,27 @@ export function AdditionalContributionLogicDialog({
           </header>
 
           <div className="varda-dialog-content min-h-0 overflow-y-auto overscroll-contain">
-            <MethodDetails topic="contribution" />
+            {selected && <section className="mb-5 grid min-w-0 gap-3 [overflow-wrap:anywhere]">
+              <Field label={<T ko="종목" en="Holding" />} className="min-w-0">
+                <Select value={holdingKey(selected)} onChange={event => setHolding(event.target.value)} className="w-full min-w-0">
+                  {rows.map(row => <option key={holdingKey(row)} value={holdingKey(row)}>{row.name} · {row.accountName}{row.ticker ? " · " + row.ticker : ""}</option>)}
+                </Select>
+              </Field>
+              <strong className={actionTone(selected.action)}><PortfolioText ko={actionLabel(selected)} /></strong>
+              <FactList rows={[
+                { label:<T ko="현재 → 목표 비중" en="Current → target weight" />, value:`${formatPercent(selected.currentWeightPct)} → ${formatPercent(selected.targetWeightPct)}` },
+                ...(selected.action === "trim" ? [] : [
+                  { label:<T ko="기본 매수액" en="Base buy" />, value:formatKrw(selected.strategicAllocationKrw) },
+                  ...(selected.ma120ReductionKrw > 0 ? [{ label:<T ko="120일선 감액" en="MA120 reduction" />, value:"−" + formatKrw(selected.ma120ReductionKrw) }] : []),
+                  ...(selected.modifierBreakdown ? [
+                    { label:<T ko="감액 후" en="After reductions" />, value:formatKrw(selected.modifierBreakdown.penalizedAllocationKrw) },
+                    { label:<T ko="추가 배분" en="Top-up" />, value:formatKrw(selected.modifierBreakdown.topupAllocationKrw) },
+                  ] : []),
+                ]),
+              ]}/>
+              <p className="text-sm leading-6"><PortfolioText ko={decisionReason(selected)} /></p>
+            </section>}
+            <InfoDisclosure summary={<T ko="전체 매수·매도 재원" en="Funding for all buys and sales" />}>
             <section aria-labelledby="calculation-flow-title">
               <CairnSectionTitle level="h3" id="calculation-flow-title" className="text-sm font-medium"><PortfolioText ko={"금액 흐름"} /></CairnSectionTitle>
               <div className="mt-3 grid gap-px overflow-hidden rounded-md border border-[var(--line)] bg-[var(--line)] sm:grid-cols-5">
@@ -82,6 +103,9 @@ export function AdditionalContributionLogicDialog({
               </div>
             </section>
 
+            </InfoDisclosure>
+            <InfoDisclosure summary={<T ko="기본 규칙과 계산식" en="Rules and formulas" />}>
+            <MethodDetails topic="contribution" />
             <section className="mt-5 grid gap-4 border-y border-[var(--line)] py-5 md:grid-cols-3">
               <PolicyFact
                 label="1. 초과 종목 정리"
@@ -133,6 +157,7 @@ export function AdditionalContributionLogicDialog({
               <p><T ko="MA120 감액 합계는 기본 배분액에서 추세 배수로 줄인 금액의 합입니다. 이후 적격 종목에 더한 금액은 보충액으로 따로 표시합니다." en="Total MA120 reductions add up the trend cuts to the base buys. Subsequent top-ups appear separately." /></p>
             </details>
 
+            </InfoDisclosure>
             <details className="mt-4" aria-labelledby="holding-calculation-title">
               <summary className="min-h-11 cursor-pointer py-3">
                 <div>
@@ -159,7 +184,7 @@ export function AdditionalContributionLogicDialog({
                   </thead>
                   <tbody>
                     {rows.map((row) => (
-                      <tr key={row.allocationKey ?? `${row.accountCode}:${row.market}:${row.currency}:${row.ticker ?? row.name}`} className="border-t border-[var(--wash)] align-top">
+                      <tr key={holdingKey(row)} className="border-t border-[var(--wash)] align-top">
                         <td className="px-2 py-3">
                           <p className="font-medium">{row.name}</p>
                           <p className="mt-0.5 text-xs text-[var(--muted)]">{row.accountName}{row.ticker ? ` · ${row.ticker}` : ""}</p>
@@ -192,6 +217,10 @@ export function AdditionalContributionLogicDialog({
       </dialog>
     </>
   );
+}
+
+function holdingKey(row: AdditionalContributionResultPreview["rows"][number]) {
+  return row.allocationKey ?? `${row.accountCode}:${row.market}:${row.currency}:${row.ticker ?? row.name}`;
 }
 
 function FlowStep({ index, label, value }: { index: string; label: string; value: string }) {

@@ -112,6 +112,9 @@ export function HoldingStateCorrectionForm({
         >
           <ManagementText>{state.message}</ManagementText>
         </CairnStatus>
+        {state.status === "conflict" && <p className={styles.hint}>
+          <T ko="입력한 내용은 이 화면에 남아 있어요. 새 탭에서 최신 보유 정보를 확인한 뒤 다시 입력해 주세요." en="Your edits remain here. Check the latest holding in a new tab before re-entering them." />
+        </p>}
         <InfoDisclosure summary={<T ko="정정 기준" en="How corrections work" />}><p><T ko="매입가만 바꾸면 현재 평가액과 수량은 유지됩니다. 과거 거래와 저장된 평가 기록은 바뀌지 않습니다. 미등록 매입가는 나중에 입력할 수 있습니다." en="Changing only average cost keeps the current value and quantity unchanged. Past trades and saved valuations are not rewritten. You can add an unrecorded cost later." /></p>{currency === "USD" ? <p><T ko="USD 매입가 · 원화 손익은 현재 환율 기준, 매입 이후 환차손익 제외" en="Cost in USD · KRW profit/loss uses current FX and excludes FX gains or losses since purchase" /></p> : null}</InfoDisclosure>
       </CairnForm>
     </details>

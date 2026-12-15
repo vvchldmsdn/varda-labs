@@ -273,7 +273,7 @@ test('the actual beta value card shows original partial coverage and never subst
     '@/components/cairn-v2/target-drift-home':{TargetDriftHome:empty},
     '@/components/cairn-v2/holding-heatmap':{HoldingHeatmap:empty},
     '@/components/cairn-v2/home-simulation':{HomeSimulation:empty,HomeSimulationPending:empty},
-    '@/components/cairn-v2/history-detail-controls':{MetricControls:empty,PeriodControls:empty},
+    '@/components/cairn-v2/history-detail-controls':{HistoryDate:empty,MetricControls:empty,PeriodControls:empty},
     '@/components/cairn-v2/beta-charts':{HistoryChart:empty},
     '@/components/cairn-v2/portfolio-allocation-ring':{PortfolioAllocationRing:({entries})=>{ringEntries=entries;return null;}},
   });
@@ -401,7 +401,7 @@ test('beta structure keeps ring and treemap on current valuation and exposes eve
     '@/components/cairn-v2/holding-heatmap':{HoldingHeatmap:empty},
     '@/components/cairn-v2/read-summary':{ReadSummary:empty},
     '@/components/cairn-v2/history-detail':{HistoryDetail:empty},
-    '@/components/cairn-v2/history-detail-controls':{MetricControls:empty,PeriodControls:empty},
+    '@/components/cairn-v2/history-detail-controls':{HistoryDate:empty,MetricControls:empty,PeriodControls:empty},
     '@/components/cairn-v2/reused/cairn-select':{CairnSelect:empty},
     '@/components/cairn-v2/portfolio-allocation-ring':{PortfolioAllocationRing:props=>{entries=props.entries;return null;}},
   });
@@ -415,10 +415,10 @@ test('beta structure keeps ring and treemap on current valuation and exposes eve
   const observation=read.evidence.current.positions[0].observation;
   Object.assign(observation,{priceKind:'live',timestampBasis:'collection',priceFetchedAt:at});
   view.domain.currentValuePresentation=await r.read('KRW');
-  html=render().replaceAll('<!-- -->','');assert.match(html,/시세 수집 시각 2026-09-02T00:00:00Z/);assert.doesNotMatch(html,/가격 관측 미제공/);
+  html=render().replaceAll('<!-- -->','');assert.match(html,/시세 수집 시각<\/dt><dd[^>]*>2026-09-02T00:00:00Z/);assert.doesNotMatch(html,/가격 관측 미제공/);
   Object.assign(observation,{priceKind:'close',timestampBasis:'daily_close',priceReferenceDate:'2026-09-01'});delete observation.priceObservedAt;
   view.domain.currentValuePresentation=await r.read('KRW');
-  html=render().replaceAll('<!-- -->','');assert.match(html,/종가 기준일 2026-09-01/);assert.doesNotMatch(html,/가격 관측 미제공/);
+  html=render().replaceAll('<!-- -->','');assert.match(html,/종가 기준일<\/dt><dd[^>]*>2026-09-01/);assert.doesNotMatch(html,/가격 관측 미제공/);
   view.domain.currentValuePresentation={kind:'unavailable'};
   html=render();assert.match(html,/현재 평가를 불러오지 못했어요/);assert.doesNotMatch(html,/1,950,000|비중 지도/);
 });

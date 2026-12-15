@@ -1,5 +1,6 @@
 "use client";
 
+import { InfoDisclosure } from "@/components/cairn-ui";
 import { type DomainRead } from "@/lib/cairn-v2/read-contract";
 import type { BetaContext } from "@/lib/cairn-v2/navigation";
 import { useI18n } from "@/components/i18n/locale-provider";
@@ -24,14 +25,14 @@ export function BetaWorkspace({ kind, initialContext, read }: { kind: "history" 
     <HistoryReturnBoundary context={context} view={view}>
       <BetaDetail kind={kind} view={view} context={context} historyRead={read} onAllHistoryAccounts={() => setContext({ ...context, scope: "all" })} workspace/>
     </HistoryReturnBoundary>
-  </HomePerformanceProvider> : <BetaDetail kind={kind} view={view} context={context} workspace/>;
+  </HomePerformanceProvider> : <BetaDetail kind={kind} view={view} context={context} workspace visualOnly={mobile}/>;
   const fixtureJournal = mobile && kind === "history" && context.mode !== "domain";
   return <BetaShell context={context} setContext={setContext} readView={view} workspace={kind} originalPath={kind === "history" ? "/history" : "/portfolio/structure"}>
     <div className={styles.workspacePaper}>{fixtureJournal ? <><FixtureRecordJournal/>
       <details className={assets.more}><summary>{t("평가액 이력","Valuation history")}</summary>{detail}</details></>
       : mobile && kind === "structure" ? <><MobileAssetWorkspace key={JSON.stringify([context.mode,context.scope,context.fixture,read?.displayBinding])} view={view} context={context} displayBinding={read?.displayBinding}
           onCurrency={currency=>setContext({...context,currency})}/>
-        <details className={assets.more}><summary>{t("포트 구조 상세","Portfolio structure details")}</summary>{detail}</details></>
+        <InfoDisclosure className={assets.more} summary={t("포트 구조 상세","Portfolio structure details")}>{detail}</InfoDisclosure></>
       : detail}</div>
   </BetaShell>;
 }

@@ -56,3 +56,17 @@ export function EmptyState({ title, description, action, className }: {
     {action && <div className={styles.emptyAction}>{action}</div>}
   </div>;
 }
+
+/** Supporting facts, separate from the main result. The caller owns units and missing-value semantics. */
+export function FactList({ rows, className, ...props }: Omit<ComponentProps<"dl">, "children"> & {
+  rows: ReadonlyArray<{ label: ReactNode; value: ReactNode; key?: string }>;
+}) {
+  return <dl {...props} className={classes(styles.facts, className)} data-cairn-facts>
+    {rows.map(({ label, value, key }, index) => (
+      <div key={key ?? (typeof label === "string" ? label : index)}>
+        <dt>{label}</dt>
+        <dd>{value}</dd>
+      </div>
+    ))}
+  </dl>;
+}

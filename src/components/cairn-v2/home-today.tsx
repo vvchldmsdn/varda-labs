@@ -40,7 +40,7 @@ export function HomeToday({ view, currency, onMobileDetail }: { view: BetaView; 
   if (currency === "USD" && rate != null) notes.push("변동률은 KRW 기준");
   if (onMobileDetail) return <div data-mobile-daily>
     <Button variant="bare" type="button" onClick={e => onMobileDetail(e.currentTarget)} aria-haspopup="dialog">
-      <span>{t("오늘","Today")}</span><b data-tone={change == null || change === 0 ? "neutral" : change < 0 ? "negative" : "positive"}>
+      <span>{!unavailable && !reviewChange && (market?.partial || market?.excludedCount) ? t("오늘 소계","Today · subtotal") : t("오늘","Today")}</span><b data-tone={change == null || change === 0 ? "neutral" : change < 0 ? "negative" : "positive"}>
         {amount}{!unavailable && (currency === "KRW" ? t("원"," KRW") : " USD")}</b>
       {rate != null && <><span aria-hidden>·</span><b data-tone={rate === 0 ? "neutral" : rate < 0 ? "negative" : "positive"}>{formatPercent(rate,2,true)}</b></>}
     </Button>
@@ -49,7 +49,7 @@ export function HomeToday({ view, currency, onMobileDetail }: { view: BetaView; 
       fxChangeKrw={domain ? factors?.fxChangeKrw ?? null : view.fxMoveKrw}
       quantityChangeKrw={reviewedMovement?.quantityChangeKrw}/>}
     {unavailable ? <small>{t("비교 근거 확인 전","Comparison unavailable")}</small>
-      : !reviewChange && (market?.partial || market?.excludedCount) ? <small>{t("비교 " + market.includedCount + "종목 소계 · 제외 " + market.excludedCount + "종목","Subtotal · " + market.includedCount + " included, " + market.excludedCount + " excluded")}</small> : null}
+      : !reviewChange && (market?.partial || market?.excludedCount) ? <small>{t("비교 " + market.includedCount + "종목 · 제외 " + market.excludedCount + "종목","Subtotal · " + market.includedCount + " included, " + market.excludedCount + " excluded")}</small> : null}
     {!unavailable && currency === "USD" && rate != null && <small>{t("변동률은 원화 기준","Return in KRW")}</small>}
   </div>;
   return <div className={styles.body} data-available={!unavailable}>

@@ -59,7 +59,7 @@ export function HomeSimulationResult({read,context,detail=false}:{read:Simulatio
 }
 
 function HomeSimulationMessage({detail,message,state,recovery,context}:{detail?:boolean;message:string;state?:string;recovery?:{requestedEndServiceDate:string;verifiedEndServiceDate:string}|null;context?:BetaContext}){
- const action=recovery&&context?<a href={betaHref('/beta/simulation',{...context,end:recovery.verifiedEndServiceDate,run:'1'})}>검증된 {recovery.verifiedEndServiceDate} 기준으로 보기 ↗</a>:undefined;
+ const action=recovery&&context?<a href={betaHref('/beta/simulation',{...context,end:recovery.verifiedEndServiceDate,run:'1'})}>검증된 {recovery.verifiedEndServiceDate} 기준으로 보기</a>:undefined;
  const explanation=recovery?'요청한 기준일에 공통 자료가 부족합니다. 이전에 검증된 구간을 선택할 수 있습니다.':message;
  return detail ? <section className={styles.unavailableDetail} data-home-simulation-state={state}><DetailHeader title="시뮬레이션"/><EmptyState title="현재 연구를 표시할 수 없습니다" description={explanation} action={action}/></section> : <p className={styles.status} role="status" data-home-simulation-state={state}>{explanation}{action&&<><br/>{action}</>}</p>;
 }

@@ -68,17 +68,10 @@ export function BetaHoldingOnboarding({read,collectionEnabled=false}:{read:Holdi
    {(blocked||!readable)&&<CairnStatus as="p" role="status">{message}</CairnStatus>}
    {!available&&<p>이 실행 환경에서는 등록 요청을 보낼 수 없습니다.</p>}
    {!blocked&&state==='unavailable'&&<CairnButton variant="secondary" className={styles.retry} type="button" onClick={retry}>등록 자료 다시 조회</CairnButton>}
-   {!blocked&&state==='unauthorized'&&<Link prefetch={false} href={onboardingHref({...context,scope:'all'},store?.pendingEpoch())}>전체 범위에서 접근 다시 확인 ↗</Link>}
+   {!blocked&&state==='unauthorized'&&<Link prefetch={false} href={onboardingHref({...context,scope:'all'},store?.pendingEpoch())}>전체 범위에서 접근 다시 확인</Link>}
    <div className={styles.reused} hidden={!readable} aria-hidden={!readable} inert={!enabled} onSubmitCapture={preventBlocked} key={generation}>
-    {readable&&(read.options&&read.options.accounts.length>0?<HoldingOnboardingForm options={read.options} action={createBetaHoldingBatch} onComplete={afterSuccess} initialAccountId={initialAccountId} accountSelectionProvided={Boolean(initialAccountId)} nativeAccountIds={read.nativeAccountIds} persistAccountContext={false}/>:<ActionGroup label="계좌 등록"><Link prefetch={false} href={managementHref(context,store?.pendingEpoch())}><ActionContent icon={<Wallet size={22}/>} title="먼저 계좌를 만들어 주세요" description="내 종목을 담을 계좌 등록" /></Link></ActionGroup>)}
+    {readable&&(read.options&&read.options.accounts.length>0?<HoldingOnboardingForm collectionEnabled={collectionEnabled} options={read.options} action={createBetaHoldingBatch} onComplete={afterSuccess} initialAccountId={initialAccountId} accountSelectionProvided={Boolean(initialAccountId)} nativeAccountIds={read.nativeAccountIds} persistAccountContext={false}/>:<ActionGroup label="계좌 등록"><Link prefetch={false} href={managementHref(context,store?.pendingEpoch())}><ActionContent icon={<Wallet size={22}/>} title="먼저 계좌를 만들어 주세요" description="내 종목을 담을 계좌 등록" /></Link></ActionGroup>)}
    </div>
-   <details className={styles.evidence}><summary>등록 안내</summary>
-    <p>폼에서 선택한 계좌에 보유 기록을 추가합니다. 매수·매도는 거래 기록에서 입력해 주세요.</p>
-    {read.allowUnknownAverageCost&&<p>매입가는 나중에 추가할 수 있어요. 그룹을 선택하지 않으면 기본 그룹을 사용합니다.</p>}
-    <p>{collectionEnabled?'가격 확인에 시간이 걸릴 수 있어요. 확인 전까지 수량만 저장돼요.':'자동 가격 수집이 꺼져 있어요. 현재가는 선택 사항이에요.'}</p>
-    <p>종목의 원통화로 저장합니다. 증권사 표시 수익률은 원가를 대신하지 않습니다.</p>
-    <p>확인 시각 {readable?(read.readAt??'확인 전'):'확인 중'}</p>
-   </details>
   </section>
  </BetaShell>;
 }

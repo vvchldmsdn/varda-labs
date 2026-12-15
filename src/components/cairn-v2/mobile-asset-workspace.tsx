@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Field, Input, Select } from "@/components/cairn-ui";
+import { Button, FactList, Field, Input, Select, StatusPill } from "@/components/cairn-ui";
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -110,6 +110,9 @@ export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding
   const visible = rows.filter(row => [row.name, row.fullName, row.ticker, row.account].some(value=>value?.toLocaleLowerCase().includes(term)));
   if (sort === "name") visible.sort((a,b)=>a.name.localeCompare(b.name,"ko") || a.key.localeCompare(b.key));
   const targetTab = tab === "targets";
+  const targetMissing = view.domain?.planning?.targets.state === "missing";
+  const targetStatus = targetMissing ? t("목표 미설정","No target set") : t("목표 확인 전","Target unconfirmed");
+  const allTargetsUnknown = rows.length > 0 && rows.every(row => row.target == null);
   const scopeTrade = (accountId: string, assetId: string, action?: string) =>
     remainingWorkspaceHref("ledger", { ...context, scope: "account:" + accountId }, freshness?.store.pendingEpoch(), { accountId, assetId, action });
 
@@ -130,7 +133,7 @@ export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding
     <div className={css.settings}>
       {editors && <>
         <Link prefetch={false} onNavigate={rememberList} href={ownedManagementHref("groups",context,epoch)}>{t("그룹 관리","Manage groups")}</Link>
-        <Link prefetch={false} onNavigate={rememberList} href={targetEditorHref(context,epoch)}>{t("목표 편집","Edit targets")}</Link>
+        <Link prefetch={false} onNavigate={rememberList} href={targetEditorHref(context,epoch)}>{targetMissing ? t("목표 설정","Set targets") : t("목표 편집","Edit targets")}</Link>
       </>}
     </div>
     {usdMissing ? <div className={css.empty} role="status"><p>{t("달러 평가 자료가 없어요.","USD valuations are unavailable.")}</p>
@@ -155,8 +158,9 @@ export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding
       {noAccounts && <p className={css.status}>{t("계좌 정보 미제공","Account information unavailable")}</p>}
       {partial && context.currency==="USD" && <p role="status">{t("달러 평가액이 확인된 종목만 합산했어요.","Only confirmed USD amounts are included.")}</p>}
       <section id={panelId} role="tabpanel" aria-labelledby={panelId + "-" + tab}>
+        {targetTab && allTargetsUnknown && <StatusPill>{targetStatus}</StatusPill>}
         <div className={css.columns}><span aria-live="polite">{term ? t(`검색 결과 ${visible.length}건`, `${visible.length} matches`) : count === null ? t("확인된 보유", "Confirmed holdings") : t(`${count}개 보유`, `${count} holdings`)}</span>
-          {targetTab ? <span className={css.targetColumns}><span>{t("현재","Current")}</span><span>{t("목표","Target")}</span></span> : <span>{partial ? weightLabel : t("평가액 · 비중","Value · weight")}</span>}</div>
+          {targetTab ? allTargetsUnknown ? <span>{weightLabel}</span> : <span className={css.targetColumns}><span>{t("현재","Current")}</span><span>{t("목표","Target")}</span></span> : <span>{partial ? weightLabel : t("평가액 · 비중","Value · weight")}</span>}</div>
         <div className={css.list}>{visible.map(row=>{
           const target = row.target;
           const identity = normalizeTradeRecordHint({assetId:row.assetId,accountId:row.accountId});
@@ -173,14 +177,22 @@ export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding
               if(expanded && row.key!==expanded) anchor.current={row:el,top:el.getBoundingClientRect().top};
               setExpanded(row.key===expanded ? null : row.key);
             }} aria-controls={panelId + "-asset-" + row.key}><i aria-hidden="true" className={css.stone}/><span className={css.rowTitle}><b>{row.name}</b>
-              {targetTab ? <small>{gap}</small> : row.fullName!==row.name ? <small>{row.fullName}</small> : row.ticker && row.ticker!==row.name ? <small>{row.ticker}</small> : null}
+              {targetTab ? target == null ? !allTargetsUnknown && <small>{targetStatus}</small> : <small>{gap}</small> : row.fullName!==row.name ? <small>{row.fullName}</small> : row.ticker && row.ticker!==row.name ? <small>{row.ticker}</small> : null}
               {!noAccounts && <small>{row.account || t("계좌 정보 미제공","Account unavailable")}</small>}</span>
-              {targetTab ? <span className={css.targetValues}><span>{percent(row.weight)}</span><b>{percent(target)}</b></span> : <span className={css.rowValue} data-wide={row.amount.length>12 || undefined}><strong><Price amount={row.amount} unit={row.unit}/></strong><small>{percent(row.weight)}</small></span>}
+              {targetTab ? allTargetsUnknown ? <span>{percent(row.weight)}</span> : <span className={css.targetValues}><span>{percent(row.weight)}</span><b>{percent(target)}</b></span> : <span className={css.rowValue} data-wide={row.amount.length>12 || undefined}><strong><Price amount={row.amount} unit={row.unit}/></strong><small>{percent(row.weight)}</small></span>}
               <ChevronDown size={14} aria-hidden="true" className={css.caret}/>
-              {targetTab && <span className={css.track} aria-hidden="true">{row.weight !== null && <i style={{width:row.weight + "%"}}/>}{target !== null && <em style={{left:`clamp(1px, ${target}%, calc(100% - 1px))`}}/>}</span>}
+              {targetTab && !allTargetsUnknown && <span className={css.track} aria-hidden="true">{row.weight !== null && <i style={{width:row.weight + "%"}}/>}{target !== null && <em style={{left:`clamp(1px, ${target}%, calc(100% - 1px))`}}/>}</span>}
             </summary>
-            <div id={panelId + "-asset-" + row.key} className={css.detail}><dl>{[[t("평가액","Value"),<Price key="price" amount={row.amount} unit={row.unit}/>],[weightLabel,percent(row.weight)],[t("목표 비중","Target"),percent(target)]].map(([label,value])=><div key={String(label)}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-              <p>{gap}</p>
+            <div id={panelId + "-asset-" + row.key} className={css.detail}>
+              <FactList rows={[
+                {label:t("종목 통화","Holding currency"),value:row.nativeCurrency ?? t("미제공","Unavailable")},
+                {label:row.timeLabel ?? t("가격 기준","Price basis"),value:row.time ?? t("미제공","Unavailable")},
+                ...(targetTab ? [{label:t("평가액","Value"),value:<Price amount={row.amount} unit={row.unit}/>}] :
+                  target == null ? [{label:t("목표","Target"),value:<StatusPill>{targetStatus}</StatusPill>}] : [
+                    {label:t("목표 비중","Target weight"),value:percent(target)},
+                    {label:t("목표 편차","Target drift"),value:gap},
+                  ]),
+              ]}/>
               {recordable && <><div className={css.links}>{(["buy","sell"] as const).map(action=><Link key={action} prefetch={false} href={scopeTrade(identity.accountId!,identity.assetId!,action)}
                 onClick={e=>{ if (openTrade && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {e.preventDefault(); openTrade(e.currentTarget, {...identity,action});} }}>
                 {action==="buy"?t("매수 기록","Record buy"):t("매도 기록","Record sell")}</Link>)}</div>
@@ -188,7 +200,7 @@ export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding
             </div>
           </details>;
         })}{!visible.length && <div className={css.empty}><i aria-hidden="true"/><p>{term ? t("찾는 종목이 없어요", "No matching holdings") : t("표시할 보유 종목이 없어요.", "No holdings to display.")}</p>{term && <Button variant="bare" type="button" onClick={()=>{setQuery("");searchInput.current?.focus();}}>{t("검색 지우기","Clear search")}</Button>}</div>}</div>
-        {targetTab && <p className={css.key}><i/>{weightLabel}<span/>{t("목표 비중","Target weight")}</p>}
+        {targetTab && !allTargetsUnknown && <p className={css.key}><i/>{weightLabel}<span/>{t("목표 비중","Target weight")}</p>}
       </section>
     </>}
   </section>;

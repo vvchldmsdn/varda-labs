@@ -6,6 +6,51 @@ import { importUiWithPorts } from "./helpers/import-ui-with-ports.mjs";
 import { accountActionMessageKo, accountTypeLabel } from "../src/lib/i18n/account-management-copy.ts";
 
 describe("holding and account management usability", () => {
+  it("distinguishes a blank initial target from an entered zero and computes remaining weight in basis points", async () => {
+    const [ui] = await importUiWithPorts(["src/components/cairn-v2/reused/target-policy-editor.tsx"], {
+      "@/components/portfolio/target-approval-controls": { TargetApprovalControls: () => null },
+      "@/components/portfolio/target-buy-hold": { TargetBuyHoldField: () => null, useTargetBuyHolds: () => ({changed:false,field:()=>({})}) },
+      "@/components/cairn-v2/reused/onboarding-instrument-search": { OnboardingInstrumentSearch: () => null },
+    });
+    const render = weights => renderToStaticMarkup(createElement(ui.TargetPolicyEditor, {
+      accounts:[], scopeKey:"all", universeHash:"fixture",approvalRevision:0,hasSavedPolicy:false,
+      rows:weights.map((weight,i)=>({assetId:"row"+i,assetName:"Fund "+i,accountName:"Account",buyability:"buyable",
+        ticker:"SMP",market:"us",currency:"USD",editorTargetWeightBps:weight,heldAssetId:"row"+i,currentValueKrw:null})),
+      action:()=>assert.fail("rendering must not save a target"),
+    }));
+    const blank=render([null]);
+    assert.match(blank,/입력 전/);
+    assert.doesNotMatch(blank,/aria-invalid="true"|입력 오류|남은 비중 100%/);
+    assert.match(render([0]),/남은 비중 100%/);
+    assert.match(render([3333,3333]),/남은 비중 33\.34%/);
+    assert.match(render([9999,2]),/0\.01% 초과/);
+    assert.match(render([9999,1]),/100%로 맞춰졌어요/);
+  });
+
+  it("places archive limits before confirmation and distinguishes zero-quantity records from active holdings", async () => {
+    const context={mode:"domain",scope:"all",currency:"KRW",fixture:"standard"};
+    const blocked={id:"fixture",name:"First",accountType:"investment",currency:"KRW",isActive:true,
+      activeHoldingCount:5,openGroupReferenceCount:1,updatedAt:"2026-11-01T16:00:00.123456Z"};
+    const unused=()=>assert.fail("rendering must not write accounts");
+    const [ui,contract]=await importUiWithPorts(["src/components/cairn-v2/beta-account-management.tsx","src/lib/cairn-v2/account-management-contract.ts"],{
+      "next/navigation":{useRouter:()=>({}),useSearchParams:()=>new URLSearchParams(context)},
+      "@/components/recovery/recovery-return":{RecoveryJourneyLink:({children,href})=>createElement("a",{href},children)},
+      "@/components/cairn-v2/beta-provider":{useBetaExistingCrudAvailable:()=>true,useBetaReadFreshness:()=>null},
+      "@/components/cairn-v2/beta-shell":{BetaShell:({children})=>children},
+      "@/app/beta/portfolio/accounts/manage/actions":{createBetaAccount:unused,updateBetaAccount:unused,archiveBetaAccount:unused,restoreBetaAccount:unused},
+    });
+    const render=account=>renderToStaticMarkup(createElement(ui.BetaAccountManagement,{read:{
+      queryKey:contract.managementKey(context),state:"ready",scopes:[{key:"all"}],managementRows:[account],
+    }}));
+    const html=render(blocked);
+    const notice=html.indexOf("5건 · 수량 0 포함");
+    assert.ok(notice>0 && notice<html.indexOf('name="archiveConfirmed"'));
+    assert.match(html,/지금은 보관할 수 없어요[\s\S]*?<fieldset[^>]*disabled=""/);
+    assert.match(html,/마지막 변경[\s\S]*?<time[^>]*>[^<]*11[^<]*02[^<]*01:00/);
+    assert.match(html,/원본 시각[\s\S]*?2026-11-01T16:00:00\.123456Z/);
+    assert.match(render({...blocked,activeHoldingCount:0,openGroupReferenceCount:0}),/계좌 보관 · 보관 가능/);
+  });
+
   it("keeps the mobile asset currency, scoped editors and holding identity together", async () => {
     let canManage = true;
     const [component] = await importUiWithPorts(["src/components/cairn-v2/mobile-asset-workspace.tsx"], {

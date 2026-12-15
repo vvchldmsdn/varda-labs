@@ -7,8 +7,8 @@ import { InstrumentSearch, type InstrumentChoice } from "./instrument-search";
 import { balanceQuantity, parseBalancePhoto, type BalancePhotoRow } from "@/lib/balance-photo";
 import { photoInstrumentHint } from "@/lib/photo-instruments";
 import { tradePhotoNumber } from "@/lib/trade-photo";
-import { PhotoIntake, PhotoEvidence, useLocalPhotos, focusReviewError, type PhotoPage } from "../trade-import/photo-intake";
-import type { HoldingDraft } from "@/lib/holding-batch";
+import { MAX_BALANCE_PHOTO_ROWS, MAX_PHOTOS, PhotoIntake, PhotoEvidence, useLocalPhotos, focusReviewError, type PhotoPage } from "../trade-import/photo-intake";
+import { MAX_HOLDING_BATCH, type HoldingDraft } from "@/lib/holding-batch";
 import styles from "./balance-photo-panel.module.css";
 
 export type BalanceReviewRow = BalancePhotoRow & {
@@ -88,11 +88,11 @@ export function BalancePhotoPanel({
       const result = parseBalancePhoto(page.lines, page.width, page.height);
       if (result.state === "not_balance") wrong++;
       if (!result.rows.length) continue;
-      if (rows.length + next.length + result.rows.length > 50) {
+      if (rows.length + next.length + result.rows.length > MAX_BALANCE_PHOTO_ROWS) {
         setError(
           t(
-            "검토 목록이 50건을 넘어요. 이번 사진은 추가하지 않았어요. 사진을 나눠 읽어 주세요.",
-            "Over 50 rows. No new photos were added. Select a smaller batch.",
+            `검토 목록이 ${MAX_BALANCE_PHOTO_ROWS}건을 넘어요. 이번 사진은 추가하지 않았어요. 사진을 나눠 읽어 주세요.`,
+            `Over ${MAX_BALANCE_PHOTO_ROWS} rows. No new photos were added. Select a smaller batch.`,
           ),
         );
         return [];
@@ -185,7 +185,14 @@ export function BalancePhotoPanel({
           <p className={styles.note}>
             {t("종목명과 보유 수량이 보이는 잔고 화면을 선택해 주세요.", "Choose a balance screen showing holding names and quantities.")}
           </p>
-          <PhotoIntake balance source={photos} onRead={read} disabled={disabled || remaining < 1 || rows.length >= 50} />
+          <p className={styles.capacity}>{t(
+            `사진 최대 ${MAX_PHOTOS}장 · 한 번에 등록 ${MAX_HOLDING_BATCH}종목`,
+            `Up to ${MAX_PHOTOS} photos · Register ${MAX_HOLDING_BATCH} holdings at a time`,
+          )}</p>
+          {remaining < MAX_HOLDING_BATCH && <p className={styles.note}>{remaining > 0
+            ? t(`이번 목록에 ${remaining}종목을 더 담을 수 있어요.`, `Room for ${remaining} more holdings in this list.`)
+            : t("확인 목록을 먼저 저장한 뒤 추가해 주세요.", "Save your review list before adding more holdings.")}</p>}
+          <PhotoIntake balance source={photos} onRead={read} disabled={disabled || remaining < 1 || rows.length >= MAX_BALANCE_PHOTO_ROWS} />
           {!!rows.length && (
             <Button type="button" variant="secondary" onClick={onReview}>
               {t("읽어둔 내용 확인", "Review saved details")}
@@ -211,6 +218,14 @@ export function BalancePhotoPanel({
               {t("확인", "Verified")} {rows.filter((r) => r.verified).length}/{rows.length}
             </span>
           </div>
+          {rows.length > remaining && (
+            <Status as="p" tone="warning" role="status">
+              {t(
+                `이번에 담을 수 있는 종목은 ${remaining}개예요. ${rows.length - remaining}개를 제외하고 먼저 등록한 뒤, 제외한 종목은 사진을 다시 선택해 등록해 주세요.`,
+                `Room for ${remaining} holdings. Exclude ${rows.length - remaining} now, register this batch, then select photos again for the rest.`,
+              )}
+            </Status>
+          )}
           {rows.map((row, index) => {
             const open = expanded.has(row.key);
             const original = photos.photos.find((p) => p.id === row.sourceId);
@@ -357,14 +372,6 @@ export function BalancePhotoPanel({
               </div>
             );
           })}
-          {rows.length > remaining && (
-            <p className={styles.note}>
-              {t(
-                `${remaining}종목까지 담을 수 있어요. 일부를 제외한 뒤 나눠 등록해 주세요.`,
-                `Room for ${remaining} more holdings. Remove some and add them separately.`,
-              )}
-            </p>
-          )}
           <Button type="button" variant="primary" disabled={busy || rows.length > remaining} onClick={submit}>
             {t(`${rows.length}종목 확인 목록에 담기`, `Add ${rows.length} holdings to review`)}
           </Button>
@@ -375,7 +382,7 @@ export function BalancePhotoPanel({
           <Button
             type="button"
             variant="ghost"
-            disabled={busy || rows.length >= 50 || remaining < 1}
+            disabled={busy || rows.length >= MAX_BALANCE_PHOTO_ROWS || remaining < 1}
             onClick={() => append([{ key: crypto.randomUUID(), label: "", manual: true, quantity: "", confidence: 0, verified: false }])}
           >
             {t("종목 직접 추가", "Add holding manually")}
