@@ -74,6 +74,6 @@ export function homePerformanceMarks(sources: Awaited<ReturnType<typeof getReadO
     activeAccountIds: sources.accountRows.map(row => row.id),
     current: { at: asOf, source: "dashboard_investments", scopeComplete: true, positions },
     history: [], trades: null, maxFxAgeMs: CURRENT_VALUATION_FX_MAX_AGE_MS, maxPriceAgeMs: 10*86400000,
-    fx: rate ? [rate] : [],
+    openingFx: sources.openingFx, fx: rate ? [rate] : [],
   };
 }

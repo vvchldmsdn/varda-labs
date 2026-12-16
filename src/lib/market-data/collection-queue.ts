@@ -4,7 +4,7 @@ import { sqlClient } from "@/db/client";
 import { MARKET_COLLECTION_POLICY, latestCloseCollectionJob, normalizeCollectionJobs, type CollectionInput, type CollectionJob, type CollectionLane } from "@/lib/market-data/collection-policy";
 
 export type ClaimedCollectionJob = CollectionJob & { claimToken: string; attempts: number };
-export type CollectionPartition = { provider: "kis"; rawCloses?: boolean; historyOnly?: boolean } | { provider: "twelve_data"; scopeHash: string };
+export type CollectionPartition = { provider: "kis"; fxOnly?: boolean; rawCloses?: boolean; historyOnly?: boolean; finalUsClose?: { ticker: string; priceDate: string } } | { provider: "twelve_data"; scopeHash: string };
 const KIS_PARTITION: CollectionPartition = { provider: "kis" };
 
 export type CollectionProgressRow = {
@@ -25,6 +25,9 @@ export async function readCollectionProgress(keys: readonly string[]): Promise<C
 }
 
 function partitionPrefix(partition: CollectionPartition) {
+  if (partition.provider === "kis" && partition.fxOnly) return "kis:fx:USD:KRW";
+  if (partition.provider === "kis" && partition.finalUsClose)
+    return finalUsCloseJob(partition.finalUsClose.ticker, partition.finalUsClose.priceDate).key;
   if (partition.provider === "kis") return partition.rawCloses ? "kis:history:raw_close_v1:" : partition.historyOnly ? "kis:history:" : "kis:";
   if (partition.provider !== "twelve_data" || !/^[a-f0-9]{64}$/.test(partition.scopeHash)) throw new Error("collection_partition_invalid");
   return `twelve_data:${partition.scopeHash}:`;
@@ -34,6 +37,19 @@ function partitionPrefix(partition: CollectionPartition) {
 export async function enqueueMarketCollection(inputs: readonly CollectionInput[]) {
   const jobs = normalizeCollectionJobs(inputs);
   return enqueueJobs(jobs);
+}
+
+/** A provisional US close needs its own single-day claim. It must never be
+ * widened to an older research window which may contain protected prices. */
+function finalUsCloseJob(ticker: string, priceDate: string): CollectionJob {
+  const job = latestCloseCollectionJob({ ticker, market: "us", currency: "USD" }, priceDate);
+  return { ...job, key: job.key.replace("latest_close_v1:", "paired_v1:final_us:") };
+}
+
+export async function enqueueFinalUsCloses(rows: readonly { ticker: string; priceDate: string }[]) {
+  if (rows.length > MARKET_COLLECTION_POLICY.maximumEnqueueTargets) throw new Error("collection_target_limit");
+  const jobs = rows.map(row => finalUsCloseJob(row.ticker, row.priceDate));
+  return enqueueJobs([...new Map(jobs.map(job => [job.key, job])).values()]);
 }
 
 /** Older gaps keep the provider, queue and leases. Only research jobs use
@@ -184,6 +200,7 @@ const CLAIM_SQL = `with candidate as (
     and attempts < $3::integer
     and starts_with(key,$4)
   order by case
+    when $4='kis:history:' and starts_with(key,'kis:history:paired_v1:final_us:') then -1
     when right(key,length(':research_v1'))=':research_v1' then 2
     when $5='quotes' and kind='history' and greatest(enqueued_at,available_at)<now()-interval '5 minutes'
       and not exists (select 1 from market_collection_jobs recent where starts_with(recent.key,$4)

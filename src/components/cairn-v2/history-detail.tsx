@@ -192,7 +192,7 @@ function SavedHistoryDetail({ view: inputView, context, source, setSource, perio
       : null;
   const sourceName = isCurrent ? t("홈의 투자자산 평가", "Home investment valuation")
     : isRecovered ? t("복구 수익률 · 추정", "Reconstructed return · estimated")
-    : isReviewed ? t("거래 내역으로 복원", "Reconstructed from transactions")
+    : isReviewed ? t("거래 내역으로 복원", "Reconstructed from trade history")
     : historySource.label || (selected?.source ? sourceNames[sourceFamily(selected.source)] : t("확인 전", "Unconfirmed"));
   const families = rows.map((row) => sourceFamily(row.source));
   const sourceKinds = [...new Set(families)];

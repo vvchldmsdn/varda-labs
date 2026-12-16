@@ -1,5 +1,7 @@
 import { fxFactor, type FxEvidence } from "../currency-valuation.ts";
 import { Decimal } from "../money.ts";
+import { resolveSnapshotCycle } from "../snapshots/market-calendar.ts";
+import { ECB_VALUATION_POLICY, ECB_VALUATION_SOURCE, ecbReferenceDate } from "./ecb-valuation-fx.ts";
 
 export const RECENT_FX_OBSERVATION_LIMIT = 260;
 export const CURRENT_VALUATION_FX_MAX_AGE_MS = 3 * 86_400_000;
@@ -14,7 +16,31 @@ type ProviderRow = {
   status: string | null;
 };
 
-type CurrentFx = FxEvidence & { kind: "spot" | "daily_reference" };
+type CurrentFx = FxEvidence & { kind: "spot" | "daily_reference"; referenceDate?: string };
+type Opening = {
+  serviceDate: string; referenceDate: string; rate: string; fetchedAt: Date;
+  source: string; policy: string; evidenceKind: string;
+};
+
+export function serviceFxBoundary(asOf: Date) {
+  const { snapshotDate } = resolveSnapshotCycle(asOf);
+  return new Date(snapshotDate + "T07:00:00+09:00");
+}
+
+/** The fixing is effective at the service boundary. Never persist that effective
+ * time as a provider observation or use this carry for settlement or history. */
+export function openingValuationFx(row: Opening | null, asOf: Date): CurrentFx | null {
+  if (!row || !Number.isFinite(asOf.getTime())) return null;
+  const cutoff = serviceFxBoundary(asOf);
+  if (row.serviceDate !== resolveSnapshotCycle(asOf).snapshotDate ||
+      row.referenceDate !== ecbReferenceDate(row.serviceDate) ||
+      row.source !== ECB_VALUATION_SOURCE || row.policy !== ECB_VALUATION_POLICY ||
+      row.evidenceKind !== "closing_reference" || !(row.fetchedAt >= cutoff && row.fetchedAt <= asOf) ||
+      !(Number(row.rate) > 0) || !Number.isFinite(Number(row.rate))) return null;
+  return { base: "USD", quote: "KRW", kind: "daily_reference", rate: row.rate,
+    source: "daily_valuation_fx:" + row.source, referenceDate: row.referenceDate,
+    observedAt: cutoff.toISOString(), fetchedAt: row.fetchedAt.toISOString() };
+}
 
 /** Current holdings and live performance share a dated valuation quote. A
  * collection timestamp records when the app learned a rate, not its market time. */

@@ -62,7 +62,9 @@ describe("daily cutoff readiness through the legacy writer and Cron plan", () =>
 
   it("keeps a fresh execution quote ahead of the official $100 reference", async () => {
     const f = await fixture();
-    const result = await f.run();
+    const now=new Date("2026-09-10T04:15:00Z");
+    Object.assign(f.rows.live_price_quotes[0],{priceAsOf:now,fetchedAt:now});
+    const result = await f.run({now});
     assert.equal(result.results.brokerage.totalMarketValue, 1365000);
     const position = f.writes.find(row => row.table === "daily_position_snapshots").rows[0];
     assert.equal(Number(position.closePrice), 100);
@@ -71,7 +73,13 @@ describe("daily cutoff readiness through the legacy writer and Cron plan", () =>
 
   it("uses only a verified close fallback, and otherwise requests missing evidence", async () => {
     const fallback = await fixture({ live: false });
-    assert.equal((await fallback.run()).results.brokerage.totalMarketValue, 1300000);
+    const early=await fallback.run({dryRun:true});
+    assert.equal(early.writeReady,false);
+    fallback.rows.asset_price_snapshots[0].fetchedAt=observed;
+    const now=new Date("2026-09-10T04:15:00Z");
+    await assert.rejects(fallback.run({now}), error => error.code === "missing_cutoff_price_evidence");
+    fallback.rows.asset_price_snapshots[0].fetchedAt=now;
+    assert.equal((await fallback.run({now})).results.brokerage.totalMarketValue, 1300000);
     const missing = await fixture({ live: false, close: false });
     const result = await missing.run({ dryRun: true });
     assert.equal(result.writeReady, false);
@@ -255,7 +263,7 @@ async function fixture({ live = true, close = true, canonical = false } = {}) {
   const rows = { accounts: [{ id: "account-a", canonicalOwnerUserId: owner, code: "brokerage", name: "Synthetic", accountType: "investment", currency: "USD", isActive: true }], assets: [asset],
     daily_valuation_fx: [{ id: "fixture-fixing", serviceDate: "2026-09-10", referenceDate: "2026-09-09", rate: "1300", source: "ecb_eur_cross", evidenceKind: "closing_reference", fetchedAt: new Date("2026-09-10T07:01:00+09:00") }],
     fx_rates: [{ rateDate: "2026-09-09", usdKrw: "1300", source: "synthetic", status: "ok", isSample: false, observedAt: new Date(cutoff.getTime()+19*60_000), fetchedAt: new Date(cutoff.getTime()+19*60_000), rateKind: "spot" }],
-    asset_price_snapshots: close ? [{ ticker: asset.ticker, market: asset.market, currency: "USD", priceDate: "2026-09-09", closePrice: "100", source: "kis", isSample: false, fetchedAt: observed }] : [],
+    asset_price_snapshots: close ? [{ ticker: asset.ticker, market: asset.market, currency: "USD", priceDate: "2026-09-09", closePrice: "100", source: "kis_overseas_dailyprice:NAS", providerExchange:"NAS",providerSymbol:asset.ticker,isSample: false, fetchedAt:new Date("2026-09-10T04:10:00Z") }] : [],
     live_price_quotes: live ? [{ ticker: asset.ticker, market: asset.market, currency: "USD", provider: "kis", source: "kis_overseas_price:NAS", quoteType: "live", status: "ok", price: "105", priceAsOf: new Date(cutoff.getTime()+19*60_000), fetchedAt: new Date(cutoff.getTime()+19*60_000) }] : [] };
   const writes = [];
   const select = () => { let table; let condition; const query = { from(value) { table = getTableName(value); return query; }, where(value) { condition = value; return query; }, innerJoin() { return query; }, orderBy() { return query; }, limit() { return query; },

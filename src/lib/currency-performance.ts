@@ -40,12 +40,12 @@ export function calculateCurrencyModifiedDietz(input: { reporting: Currency; val
 
 /** Reconcile actual quantity changes against observed trade legs before attribution. */
 export type DatedSplit = { at: string; ratio: { n: string; d: string }; sequence: number };
-export function attributeCurrencyTrades(input: { beforeBoundary?: "before"; before: ValuationObservation; after: ValuationObservation; trades: { quantityDelta: string; price: string | null; currency: Currency; at: string; source: string; sequence?: number }[] | null; splits?: readonly DatedSplit[]; reporting: Currency; fx: readonly FxEvidence[]; beforeFx?: readonly FxEvidence[]; maxFxAgeMs: number }) {
+export function attributeCurrencyTrades(input: { beforeBoundary?: "before"; before: ValuationObservation; after: ValuationObservation; trades: { quantityDelta: string; price: string | null; currency: Currency; at: string; source: string; sequence?: number }[] | null; splits?: readonly DatedSplit[]; reporting: Currency; fx: readonly FxEvidence[]; beforeFx?: readonly FxEvidence[]; afterFx?: readonly FxEvidence[]; maxFxAgeMs: number }) {
   try {
     const { before, after, fx, reporting, maxFxAgeMs, trades } = input;
     if (!trades || before.currency !== after.currency || Date.parse(after.at) < Date.parse(before.at)) return { ok: false as const, reason: "trade_evidence_missing" };
-    const begin = valuePosition(before, reporting, input.beforeFx ?? fx, maxFxAgeMs), end = valuePosition(after, reporting, fx, maxFxAgeMs);
-    const f0 = Decimal.from(before.quantity).compare(0) === 0 ? { ok: true as const, value: Decimal.from(1) } : fxFactor(before.currency, reporting, before.at, input.beforeFx ?? fx, maxFxAgeMs), f1 = Decimal.from(after.quantity).compare(0) === 0 ? { ok: true as const, value: Decimal.from(1) } : fxFactor(after.currency, reporting, after.at, fx, maxFxAgeMs);
+    const begin = valuePosition(before, reporting, input.beforeFx ?? fx, maxFxAgeMs), end = valuePosition(after, reporting, input.afterFx ?? fx, maxFxAgeMs);
+    const f0 = Decimal.from(before.quantity).compare(0) === 0 ? { ok: true as const, value: Decimal.from(1) } : fxFactor(before.currency, reporting, before.at, input.beforeFx ?? fx, maxFxAgeMs), f1 = Decimal.from(after.quantity).compare(0) === 0 ? { ok: true as const, value: Decimal.from(1) } : fxFactor(after.currency, reporting, after.at, input.afterFx ?? fx, maxFxAgeMs);
     if (!begin.ok) return begin; if (!end.ok) return end; if (!f0.ok) return f0; if (!f1.ok) return f1;
     const splits = input.splits ?? [];
     if (splits.some(split => !Number.isFinite(Date.parse(split.at)) || (Date.parse(split.at) < Date.parse(before.at) || (input.beforeBoundary !== "before" && Date.parse(split.at) === Date.parse(before.at))) || Date.parse(split.at) > Date.parse(after.at) || !Number.isSafeInteger(split.sequence) || Decimal.from(split.ratio.n).compare(0) <= 0 || Decimal.from(split.ratio.d).compare(0) <= 0)) return { ok: false as const, reason: "invalid_split_evidence" };

@@ -1,14 +1,15 @@
 import { isCollectionPriceSource } from "@/lib/quote-time-basis";
 import "server-only";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db } from "@/db/client";
 import { getTenantLivePriceTargets } from "@/db/queries/tenant-live-price-targets";
-import { fxRates, livePriceQuotes } from "@/db/schema";
+import { livePriceQuotes } from "@/db/schema";
 import { resolveCurrentTenantContext } from "@/lib/auth/current-tenant-context";
 import { getKisProviderPolicy } from "@/lib/market-data/providers/kis";
 import { selectKisUsdKrwQuoteTarget } from "@/lib/market-data/providers/kis-fx";
-import { planTenantLiveFxSync } from "@/lib/market-data/tenant-live-fx-sync-policy";
+import { getCurrentUsdKrwEvidence } from "@/lib/market-data/session-fx-refresh";
+import { isFreshFxEvidence, planTenantLiveFxSync } from "@/lib/market-data/tenant-live-fx-sync-policy";
 import { planTenantLivePriceSync, TENANT_LIVE_PRICE_SYNC_POLICY, type TenantLivePriceTarget } from "@/lib/market-data/tenant-live-price-sync-policy";
 import { enqueueMarketCollection, readCollectionProgress } from "@/lib/market-data/collection-queue";
 import { scheduleMarketCollection } from "@/lib/market-data/collection-worker";
@@ -46,8 +47,13 @@ export async function POST(request: Request) {
     const readAt = new Date().toISOString();
     const [quotes, fxEvidence, native] = await Promise.all([getCurrentKisQuoteEvidence(targets), getCurrentUsdKrwEvidence(), manualNativeQuotes(targets, reason === "manual", startedAt).catch(() => ({available:false,pending:false,failed:true,version:"unavailable",items:[]}))]);
     const plan = planTenantLivePriceSync({ targets, quotes });
-    // A manual click does not force another provider request for a fresh shared quote.
-    const fxPlan = planTenantLiveFxSync({ currencies: targets.map(t => t.currency), evidence: fxEvidence, reason: "page_view" });
+    // Continue the click's freshness decision during polling without admitting
+    // more jobs if the publication becomes due halfway through a slow refresh.
+    const planFx = (checkedAt?: string | null) => planTenantLiveFxSync({
+      currencies: targets.map(t => t.currency), evidence: fxEvidence, checkedAt, requestedAt: new Date(startedAt),
+      reason: reason === "manual" || input.operation ? "manual" : "page_view",
+    });
+    const fxPlan = planFx();
     const fxTarget = input.operation ? targets.find(target => target.market.toLowerCase() === "us" && target.ticker.toUpperCase() === input.operation!.fxTicker) : selectKisUsdKrwQuoteTarget({ targets, quotes });
     const operation = input.operation ?? (reason === "manual" ? {
       ownerBinding, startedAt, targets: [...byKey.values()].map(target => ({ ticker: target.ticker.toUpperCase(), market: target.market.toLowerCase(), currency: target.currency.toUpperCase() })),
@@ -56,7 +62,7 @@ export async function POST(request: Request) {
     const configured = getKisProviderPolicy().configured;
     const finish = async (body: Record<string, unknown>, status = 200, headers: Record<string, string> = {}) => {
       const required = configured ? normalizeCollectionJobs(plan.targets.map(target => ({ ...target, kind: "live" as const }))) : [];
-      if (configured && fxPlan.hasUsdExposure && fxTarget) required.push(...normalizeCollectionJobs([{ kind: "fx", ticker: fxTarget.ticker, market: "us", currency: "USD" }]));
+      if (fxPlan.hasUsdExposure && fxTarget) required.push(...normalizeCollectionJobs([{ kind: "fx", ticker: fxTarget.ticker, market: "us", currency: "USD" }]));
       const keysAt = (at: string) => required.filter(job => job.kind === "live").map(job => latestCloseCollectionJob(job,
         closeCalendarReferenceDateForAsset(job, resolveSnapshotCycle(new Date(at)).snapshotDate)).key);
       const currentCloseKeys = keysAt(readAt);
@@ -80,13 +86,23 @@ export async function POST(request: Request) {
           .sort((a, b) => new Date(b.fetchedAt).getTime() - new Date(a.fetchedAt).getTime())[0];
         const evidence = job.kind === "fx" ? fxEvidence : quote;
         const price = job.kind === "fx" ? fxEvidence?.usdKrw : quote?.price;
-        const valid = evidence?.status === "ok" && Number.isFinite(Number(price)) && Number(price) > 0;
-        const checkedAt = evidence?.fetchedAt ? new Date(evidence.fetchedAt).toISOString() : null;
-        return refreshItem({ id: job.key, label: job.kind === "fx" ? "USD/KRW" : job.ticker, provider: "KIS", startedAt, readAt,
-          valid, fresh: valid && Date.parse(checkedAt ?? "") >= cutoff && Date.parse(checkedAt ?? "") <= Date.now() + 60_000,
-          checkedAt, priceAsOf: job.kind === "fx" || isCollectionPriceSource(quote?.source) ? null : quote?.priceAsOf?.toISOString() ?? null,
+        const progressRow = queued.find(row => row.key === job.key);
+        const receipt = evidence?.fetchedAt ? new Date(evidence.fetchedAt).toISOString() : null;
+        const checkedAt = job.kind === "fx" && fxEvidence?.source === "er-api_open_access" &&
+          progressRow?.status === "done" && progressRow.code === "fx_er_checked" && progressRow.completedAt &&
+          receipt && progressRow.completedAt > receipt && progressRow.completedAt < readAt ? progressRow.completedAt : receipt;
+        const valid = (job.kind !== "fx" || planFx(checkedAt).state === "fresh") && evidence?.status === "ok" && Number.isFinite(Number(price)) && Number(price) > 0;
+        const item = refreshItem({ id: job.key, label: job.kind === "fx" ? "USD/KRW" : job.ticker,
+          provider: job.kind !== "fx" ? "KIS" : fxEvidence?.source?.startsWith("daily_valuation_fx:") ? "ECB" :
+            fxEvidence?.rateKind === "spot" ? "USD/KRW" : "ExchangeRate-API", startedAt, readAt,
+          valid, fresh: valid && (job.kind === "fx" || Date.parse(checkedAt ?? "") >= cutoff && Date.parse(checkedAt ?? "") <= Date.now() + 60_000),
+          checkedAt, priceAsOf: job.kind === "fx" ? null : isCollectionPriceSource(quote?.source) ? null : quote?.priceAsOf?.toISOString() ?? null,
           priceCollectedAt: job.kind !== "fx" && isCollectionPriceSource(quote?.source) ? quote?.fetchedAt?.toISOString() ?? null : null,
-          job: queued.find(row => row.key === job.key) });
+          job: job.kind === "fx" && valid ? undefined : progressRow });
+        // The durable FX retry can wait an hour. Don't keep a foreground
+        // operation polling every two seconds through that cooldown.
+        return job.kind === "fx" && item.state === "delayed" && Date.parse(item.retryAt ?? "") - Date.now() > 60_000
+          ? { ...item, state: "failed" as const } : item;
       });
       items.push(...(native.items ?? []));
       if (native.failed && !native.items?.length) items.push(refreshItem({ id: "native:unavailable", label: "해외 시세·환율", provider: "Twelve Data", startedAt, valid: false, fresh: false, supported: false }));
@@ -103,17 +119,20 @@ export async function POST(request: Request) {
         readVersion: livePriceReadVersion(targets, quotes, fxEvidence, `${native.version}:${comparisonVersion}`), targetCount: targets.length }, state === "queued" ? 202 : status >= 400 ? status : 200,
         { ...headers, ...(state === "queued" ? { "Retry-After": String(retryAfterSeconds) } : {}) });
     };
-    const jobs: CollectionInput[] = plan.staleTargets.map(target => ({ ...target, kind: "live" }));
-    if (fxPlan.shouldRefresh && fxTarget) jobs.push({ kind: "fx", ticker: fxTarget.ticker, market: "us", currency: "USD" });
+    const jobs: CollectionInput[] = configured ? plan.staleTargets.map(target => ({ ...target, kind: "live" })) : [];
+    if (fxPlan.shouldRefresh && fxTarget && reason === "manual") {
+      const fxJob = { kind: "fx" as const, ticker: fxTarget.ticker, market: "us", currency: "USD" };
+      const [last] = isFreshFxEvidence(fxEvidence, new Date())
+        ? await readCollectionProgress([normalizeCollectionJobs([fxJob])[0].key]) : [];
+      // A repeated click for an unchanged daily quote needs no queue write.
+      // The queue's available_at still fences racing admissions.
+      if (planFx(last?.status === "done" && last.code === "fx_er_checked" && last.completedAt && last.completedAt < readAt
+          ? last.completedAt : null).shouldRefresh) jobs.push(fxJob);
+    }
     if (jobs.length === 0) {
       // Polling can wake another pending lane without admitting arbitrary instruments.
       scheduleMarketCollection();
       return finish({ freshTargetCount: plan.freshTargetCount, retryAfterSeconds: 10 });
-    }
-    if (!configured) {
-      if (!native.available) return finish({ state: "provider_unavailable" });
-      scheduleMarketCollection();
-      return finish({ unavailableProvider: "kis", retryAfterSeconds: 10 });
     }
     if (reason !== "manual") {
       scheduleMarketCollection();
@@ -159,31 +178,6 @@ async function getCurrentKisQuoteEvidence(
         inArray(livePriceQuotes.ticker, tickers),
       ),
     );
-}
-
-async function getCurrentUsdKrwEvidence() {
-  const [row] = await db
-    .select({
-      usdKrw: fxRates.usdKrw,
-      status: fxRates.status,
-      fetchedAt: fxRates.fetchedAt,
-    })
-    .from(fxRates)
-    .where(
-      and(
-        eq(fxRates.isSample, false),
-        eq(sql<string>`lower(trim(${fxRates.status}))`, "ok"),
-        sql`${fxRates.usdKrw} > 0`,
-      ),
-    )
-    .orderBy(
-      sql`${fxRates.fetchedAt} desc nulls last`,
-      desc(fxRates.rateDate),
-      desc(fxRates.createdAt),
-    )
-    .limit(1);
-
-  return row ?? null;
 }
 
 async function readRefreshReason(request: Request): Promise<{ reason: RefreshReason; startedAt: string; operation?: QuoteRefreshOperation } | null> {

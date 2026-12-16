@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { isAuthorizedAdminJob } from "@/lib/admin-auth";
 import { runRecentCloseCollection } from "@/lib/market-data/close-gap-collection";
+import { collectScheduledReference } from "@/lib/market-data/fx-collection";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -21,6 +22,11 @@ export async function GET(request: Request) {
   if (process.env.MARKET_CYCLE_CRON_WRITE_ENABLED !== "true") {
     return NextResponse.json({ ok: false, status: "disabled", writesEnabled: false }, { status: 409, headers: NO_STORE_HEADERS });
   }
-  const result = await runRecentCloseCollection({ deadline: Date.now() + 120_000, includeResearchHistory: true });
-  return NextResponse.json({ ok: result.status !== "provider_unavailable", ...result }, { headers: NO_STORE_HEADERS });
+  // Recover a missed publication even if no one opens the app. Never wait on
+  // the FX feed before starting the independent US close collection.
+  const [result, reference] = await Promise.all([
+    runRecentCloseCollection({ deadline: Date.now() + 120_000, includeResearchHistory: true }),
+    collectScheduledReference().catch(() => ({ ok: false })),
+  ]);
+  return NextResponse.json({ ok: result.status !== "provider_unavailable" && reference.ok, ...result, reference }, { headers: NO_STORE_HEADERS });
 }

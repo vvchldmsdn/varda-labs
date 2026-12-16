@@ -19,7 +19,11 @@ describe('07:00 contract followup independent regressions',()=>{
   const observation={price:'100',priceCurrency:'USD',priceKind:'close',basis:'raw',source:'kis',priceObservedAt:'2026-09-21T20:00:00Z',priceFetchedAt:'2026-09-21T21:00:00Z'};
   const input={instrument,observation,snapshotDate:'2026-09-22',cycleEndAt:cutoff,capturedAt:cutoff};
   assert.equal(isNativeCutoffObservation(input),false);
-  assert.equal(isNativeCutoffObservation({...input,observation:{...observation,timestampBasis:'daily_close',priceReferenceDate:'2026-09-21'}}),true);
+  const tagged={...observation,currency:'USD',timestampBasis:'daily_close',priceReferenceDate:'2026-09-21'};
+  assert.equal(isNativeCutoffObservation({...input,observation:tagged}),false);
+  const final={...tagged,source:'kis_overseas_dailyprice:NAS',priceFetchedAt:'2026-09-22T04:01:00Z'};
+  assert.equal(isNativeCutoffObservation({...input,observation:final}),false);
+  assert.equal(isNativeCutoffObservation({...input,capturedAt:new Date(final.priceFetchedAt),observation:final}),true);
  });
  it('does not classify a USD-denominated non-US instrument as US listed',()=>assert.equal(isUsdListedAsset({market:'hongkong',currency:'USD'}),false));
  it('fresh collection cannot make a stale market observation fresh',()=>assert.equal(selectSnapshotCutoffQuote({instrument,rows:[quote({priceAsOf:'2026-09-21T20:00:00Z'})],capturedAt:cutoff,cycleEndAt:cutoff}),null));

@@ -15,6 +15,7 @@ import type { TenantContext } from "@/lib/session-resolver-contract";
 import type { NativePortfolioState } from "@/lib/native-portfolio-ledger";
 import { closeCalendarReferenceDateForAsset } from "./market-calendar";
 import { admitSharedKisRawHistoricalPriceRows } from "@/lib/market-data/asset-price-consumer-admission";
+import { allowsSnapshotCloseReceipt } from "./official-close-receipt";
 
 /** A repair uses the original valuation instant and retained market evidence.
  * It never fetches a provider or changes holdings, cash, or the event ledger. */
@@ -130,7 +131,8 @@ async function historicalPositionTemplates(original: DailyPortfolioSnapshot, pos
       sql`${assetPriceSnapshots.providerSymbol} is not null`,sql`${assetPriceSnapshots.providerExchange} is not null`));
     // One unambiguous raw close from the exact original market session. An
     // adjusted close, current quote, or adjacent date cannot stand in for it.
-    const admitted=admitSharedKisRawHistoricalPriceRows(candidates).rows;
+    const asOf=new Date();
+    const admitted=admitSharedKisRawHistoricalPriceRows(candidates.filter(row=>allowsSnapshotCloseReceipt(row,asOf))).rows;
     if(!admitted.length||new Set(admitted.map(row=>`${row.closePrice}:${row.providerSymbol}:${row.providerExchange}`)).size!==1)continue;
     const price=admitted[0];
     // All nullable columns start unknown; the required columns are set below.
@@ -143,7 +145,7 @@ async function historicalPositionTemplates(original: DailyPortfolioSnapshot, pos
       quantity:"0",totalQuantity:"0",fractionalKrwValue:"0",fractionalAvgCost:"0",belowMa:false,isSample:false,
       fxRate:asset.currency==="KRW"?"1":original.usdKrw??original.fxRate,fxReferenceDate:positions[0]?.fxReferenceDate??null,
       cycleStartAt:original.cycleStartAt,cycleEndAt:original.cycleEndAt,capturedAt:original.capturedAt,
-      createdAt:new Date(),updatedAt:new Date(),description:`revision_price_basis=exact_official_close; price_reference_date=${date}`});
+      createdAt:new Date(),updatedAt:new Date(),description:`revision_price_basis=exact_official_close; price_reference_date=${date}; price_fetched_at=${price.fetchedAt!.toISOString()}`});
   }
   return templates;
 }

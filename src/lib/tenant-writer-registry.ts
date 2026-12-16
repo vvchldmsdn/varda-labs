@@ -813,6 +813,7 @@ export const TENANT_WRITER_REGISTRY = [
     authorization: "server_verified_session",
     entrypoints: ["/api/portfolio/live-prices/sync"],
     implementationPaths: [
+      "src/db/queries/daily-valuation-fx.ts",
       "src/lib/market-data/provider-budget.ts",
       "src/lib/market-data/collection-queue.ts",
       "src/lib/market-data/latest-close-revalidation.ts",
@@ -823,6 +824,7 @@ export const TENANT_WRITER_REGISTRY = [
       "src/db/queries/snapshot-cutoff-observations.ts",
     ],
     targets: [
+      sharedTarget("daily_valuation_fx", "insert"),
       adminTarget("market_provider_budgets", "insert", "update"),
       adminTarget("market_collection_jobs", "insert", "update", "delete"),
       adminTarget("market_data_sync_runs", "insert", "update"),
@@ -905,7 +907,7 @@ export const TENANT_WRITER_REGISTRY = [
     id: "cron_snapshot_retry",
     classification: "user_owned",
     authorization: "machine_admin",
-    entrypoints: ["/api/cron/snapshots/retry"],
+    entrypoints: ["/api/cron/snapshots/retry", "/api/cron/snapshots/reconcile"],
     implementationPaths: ["src/lib/snapshots/holdings-revision-repair.ts", "src/lib/snapshots/durable-work.ts", "src/lib/snapshots/daily.ts", "src/db/queries/native-portfolio-snapshots.ts"],
     targets: [userTarget("holdings_snapshot_repair_archive", "insert"), userTarget("daily_snapshot_work", "insert", "update"), userTarget("daily_portfolio_snapshots", "insert", "update"), userTarget("daily_position_snapshots", "insert", "update", "delete")],
     transition: USER_API_TRANSITION,
@@ -946,7 +948,7 @@ export const TENANT_WRITER_REGISTRY = [
     id: "cron_market_cycle_controller",
     classification: "mixed",
     authorization: "machine_admin",
-    entrypoints: ["/api/cron/market-cycle/run", "/api/cron/market-history/run"],
+    entrypoints: ["/api/cron/market-cycle/run", "/api/cron/market-history/run", "/api/cron/market-reference/run"],
     implementationPaths: ["src/lib/snapshots/holdings-revision-repair.ts",
       "src/lib/market-data/provider-budget.ts",
       "src/lib/market-data/collection-queue.ts",

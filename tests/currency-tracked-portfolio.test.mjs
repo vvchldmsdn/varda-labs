@@ -45,6 +45,18 @@ it("rejects duplicate positions, future or stale price observations, and unorder
   input.current.positions[0].observation.at="2026-08-01T00:00:00Z";assert.equal(buildTrackedCurrencyPortfolio(input).current.positions[0].reason,"price_stale");
   input.current.positions[0].observation.at=end;input.history.push(input.history[0]);assert.equal(buildTrackedCurrencyPortfolio(input).history[0].complete,false);
 });
+it("keeps the opening mark out of historical valuation, lot cost and transaction evidence",()=>{
+  const input=fixture();
+  input.fx.pop();
+  input.openingFx={...input.fx[0],rate:"1100",observedAt:"2026-09-01T22:00:00Z",fetchedAt:"2026-09-01T22:58:00Z",source:"daily_valuation_fx:ecb_eur_cross"};
+  input.current.positions[0].cost={amount:"90",currency:"USD",at:"2026-09-01T23:00:00Z",source:"trade_ledger"};
+  const view=buildTrackedCurrencyPortfolio(input);
+  assert.equal(view.current.positions[0].cost,"90000");
+  assert.equal(view.history[0].total,"100000");
+  assert.equal(view.current.total,"121000");
+  assert.equal(view.movement.attribution.exchange,"11000");
+  assert.equal(view.movement.attribution.price,"10000");
+});
 it("uses only actual dated cost evidence and leaves undated acquisition basis unavailable",()=>{
   const input=fixture();input.current.positions[0].cost={amount:"90",currency:"USD",at:start,source:"trade_ledger"};assert.equal(buildTrackedCurrencyPortfolio(input).current.positions[0].cost,"90000");
   input.current.positions[0].cost.at="";assert.equal(buildTrackedCurrencyPortfolio(input).current.positions[0].cost,null);

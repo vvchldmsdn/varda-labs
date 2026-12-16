@@ -45,6 +45,23 @@ async function workerPorts() {
   });
 }
 
+it('resumes a blocked same-day valuation once after the missing 07:00 fixing arrives',async()=>{
+  const owner=randomUUID(),account=randomUUID(),date='2026-02-13';
+  const [,,queue]=await workerPorts();
+  const target={ownerUserId:owner,accountId:account};
+  await pg.query("insert into app_users(id,status,role) values($1,'active','user')",[owner]);
+  await pg.query("insert into accounts(id,canonical_owner_user_id,code,name,account_type,currency) values($1,$2,'fx_retry','FX retry','brokerage','KRW')",[account,owner]);
+  await pg.query(`insert into daily_snapshot_work(canonical_owner_user_id,account_id,snapshot_date,stage,revision,status,reason,finished_at)
+    values($1,$2,$3,'legacy',0,'blocked','missing_fx_rate','2026-02-12T22:01:00Z')`,[owner,account,date]);
+  assert.equal(await queue.claimSnapshotWork('legacy',date,target),null);
+  await pg.query(`insert into daily_valuation_fx(service_date,base_currency,quote_currency,reference_date,rate,krw_per_eur,usd_per_eur,source,policy,evidence_kind,fetched_at)
+    values($1,'USD','KRW','2026-02-12',1400,1400,1,'ecb_eur_cross','ecb-eur-cross-2dp-prev-market-day-v1','closing_reference','2026-02-12T22:05:00Z')`,[date]);
+  const claim=await queue.claimSnapshotWork('legacy',date,target);
+  assert.equal(claim.accountId,account);
+  await queue.finishSnapshotWork(claim,'blocked','missing_fx_rate');
+  assert.equal(await queue.claimSnapshotWork('legacy',date,target),null);
+});
+
 it('replays late buys and sells against saved holdings marks, including dates outside daily discovery', async () => {
   const owner = randomUUID(), account = randomUUID(), asset = randomUUID(), code = 'late_fills';
   const tenant = { ownerUserId: owner, role: 'user' };
@@ -227,6 +244,8 @@ it('includes a reconstructed USD holding in dollar exposure using the original s
   await pg.query("update assets set market='us',currency='USD' where id=$1",[asset]);
   await pg.query("update asset_price_snapshots set market='us',currency='USD',source='kis_overseas_dailyprice:NAS',provider_exchange='NAS' where ticker=(select ticker from assets where id=$1)",[asset]);
   await pg.query('update daily_portfolio_snapshots set usdkrw=1300,fx_rate=1300 where id=$1',[f.portfolio]);
+  assert.deepEqual(await f.run(),{status:'blocked',reason:'missing_revision_price_evidence',assetIds:[asset]});
+  await pg.query("update asset_price_snapshots set fetched_at='2026-08-15T05:00:00Z' where ticker=(select ticker from assets where id=$1)",[asset]);
   assert.deepEqual(await f.run(),{status:'ready',repaired:1});
   const saved=await f.read(),position=saved.positions.find(row=>row.asset_id===asset);
   assert.equal(position.quantity,2);assert.equal(position.unit_price,50);assert.equal(position.fx_rate,1300);

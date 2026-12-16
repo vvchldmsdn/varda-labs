@@ -6,6 +6,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { Decimal } from '../src/lib/money.ts';
 import {buildNativeCutoffEvidence} from '../src/lib/snapshots/native-cutoff-evidence.ts';
+import {writeKisPairedHistory} from '../src/lib/market-data/kis-paired-history-write.ts';
 import { importWithPorts } from './helpers/import-with-ports.mjs';
 import { addNativeReliabilityFixtureTables } from './helpers/native-reliability-fixture.mjs';
 
@@ -589,9 +590,9 @@ it('fences a historical write strictly before cutoff but accepts an exact-bounda
 
 it('uses a pre-cutoff holding quantity even after a later full sale, with no current-price backfill',async()=>{
   const f=await fixture(); await f.open(account,{KRW:'0',USD:'1000'});
-  const now='2026-09-01T22:30:00.000Z';
+  const now='2026-09-02T04:30:00.000Z';
   await f.mutate({type:'buy',assetId:asset,quantity:'2',price:'100',currency:'USD',at:'2026-09-01T21:00:00Z'},account,{newAsset:{id:asset,name:'Test',ticker:'TEST',market:'us',currency:'USD',assetType:'stock'}});
-  await f.pg.query("insert into asset_price_snapshots values('TEST','us','USD',110,'kis_overseas_daily_price','2026-09-01','2026-09-01T21:01:00Z',false,'TEST','NAS')");
+  await f.pg.query("insert into asset_price_snapshots values('TEST','us','USD',110,'kis_overseas_dailyprice:NAS','2026-09-01','2026-09-02T04:01:00Z',false,'TEST','NAS')");
   await f.mutate({type:'sell',assetId:asset,quantity:'2',price:'111',currency:'USD',at:'2026-09-01T22:05:00Z'});
   const evidence=await f.cutoff.readNativeCutoffEvidence({ownerUserId:owner},account,'2026-09-02',now);
   assert.equal(evidence.current.positions.find(p=>p.id===asset).observation.quantity,'2');
@@ -640,18 +641,18 @@ it('keeps 10 × 105 × the shared fixing of 1400 at the cutoff after cache repla
   await f.mutate({type:'buy',assetId:asset,quantity:'10',price:'100',currency:'USD',at:'2026-09-01T21:00:00Z'},account,{newAsset:{id:asset,name:'Test',ticker:'TEST',market:'us',currency:'USD',assetType:'stock'}});
   await f.pg.query("insert into live_price_quotes values('TEST','us','USD','kis','kis_overseas_price:NAS','live','ok',105,'2026-09-01T21:59:00Z','2026-09-01T21:59:00Z')");
   await f.pg.query("insert into fx_rates(usdkrw,date,observed_at,fetched_at,source,rate_kind,status) values(1300,'2026-09-02',null,'2026-09-01T21:59:00Z','kis_overseas_price_detail:NAS',null,'ok')");
-  await f.pg.query("insert into asset_price_snapshots values('TEST','us','USD',100,'kis_overseas_daily_price','2026-09-01','2026-09-01T22:05:00Z',false,'TEST','NAS')");
+  await f.pg.query("insert into asset_price_snapshots values('TEST','us','USD',100,'kis_overseas_dailyprice:NAS','2026-09-01','2026-09-02T04:05:00Z',false,'TEST','NAS')");
   // A delayed worker reads actual preserved receipts after the live caches move.
   await f.pg.query("update live_price_quotes set price=110,price_as_of='2026-09-01T22:20:00Z',fetched_at='2026-09-01T22:20:00Z'");
   await f.pg.query("update fx_rates set usdkrw=1310,fetched_at='2026-09-01T22:20:00Z'");
-  const capturedAt='2026-09-01T22:20:01Z';
+  const capturedAt='2026-09-02T04:20:01Z';
   const evidence=await f.cutoff.readNativeCutoffEvidence({ownerUserId:owner},account,'2026-09-02',capturedAt);
   assert.equal(f.valuation.buildTrackedCurrencyPortfolio({...evidence,reporting:'KRW'}).current.total,'1470000');
   assert.equal(f.valuation.buildTrackedCurrencyPortfolio({...evidence,reporting:'USD'}).current.total,'1050');
   assert.equal((await f.snapshots.saveNativeCutoffSnapshots({ownerUserId:owner},evidence,'2026-09-02',capturedAt)).created,1);
   const original=(await f.pg.query('select native_evidence from daily_portfolio_snapshots')).rows[0].native_evidence;
-  const retry=await f.cutoff.readNativeCutoffEvidence({ownerUserId:owner},account,'2026-09-02','2026-09-01T23:00:00Z');
-  assert.equal((await f.snapshots.saveNativeCutoffSnapshots({ownerUserId:owner},retry,'2026-09-02','2026-09-01T23:00:00Z')).created,0);
+  const retry=await f.cutoff.readNativeCutoffEvidence({ownerUserId:owner},account,'2026-09-02','2026-09-02T05:00:00Z');
+  assert.equal((await f.snapshots.saveNativeCutoffSnapshots({ownerUserId:owner},retry,'2026-09-02','2026-09-02T05:00:00Z')).created,0);
   assert.deepEqual((await f.pg.query('select native_evidence from daily_portfolio_snapshots')).rows[0].native_evidence,original);
   assert.equal(original.frame.positions.find(row=>row.id===asset).observation.price,'105.000000000000');
   assert.equal(original.fx[0].fixing.serviceDate,'2026-09-02');
@@ -680,7 +681,7 @@ it('rebuilds a missing market cutoff from a late verified close without a new tr
   await run();
   assert.deepEqual(outcome,{status:'blocked',reason:'missing_cutoff_price_evidence'});
   assert.equal((await f.pg.query('select count(*)::int as count from daily_portfolio_snapshots')).rows[0].count,0);
-  await f.pg.query("insert into asset_price_snapshots values('TEST','us','USD',105,'kis_overseas_daily_price','2026-09-01','2026-09-02T08:00:00Z',false,'TEST','NAS')");
+  await f.pg.query("insert into asset_price_snapshots values('TEST','us','USD',105,'kis_overseas_dailyprice:NAS','2026-09-01','2026-09-02T08:00:00Z',false,'TEST','NAS')");
   await run();
   assert.equal(outcome.status,'completed');
   await run();
@@ -690,6 +691,66 @@ it('rebuilds a missing market cutoff from a late verified close without a new tr
   assert.equal(Number(observation.quantity),5);
   assert.equal(Number(observation.price),105);
   assert.equal(observation.priceReferenceDate,'2026-09-01');
+  assert.equal(observation.priceFetchedAt,'2026-09-02T08:00:00.000Z');
+  assert.equal(observation.priceObservedAt,undefined);
+  assert.equal(observation.at,'2026-09-01T22:00:00.000Z');
+});
+
+it('waits for a new, finalized raw US receipt even when an adjusted companion exists and the raw price is unchanged', async t => {
+  setNow(t,'2026-09-02T08:00:00Z');
+  const f=await fixture();
+  await f.open(account,{KRW:'0',USD:'1000'});
+  await f.mutate({type:'buy',assetId:asset,quantity:'10',price:'100',currency:'USD',at:'2026-09-01T21:00:00Z'},
+    account,{newAsset:{id:asset,name:'Synthetic',ticker:'TEST',market:'us',currency:'USD',assetType:'etf'}});
+  const query=async(sql,params)=>(await f.pg.query(sql,params)).rows;
+  const read=async (capturedAt='2026-09-02T08:00:00Z')=>
+    (await f.cutoff.readNativeCutoffEvidence({ownerUserId:owner},account,'2026-09-02',capturedAt))
+      .current.positions.find(p=>p.id===asset).observation;
+  await f.pg.exec(readFileSync(new URL('../drizzle/0043_powerful_living_tribunal.sql',import.meta.url),'utf8'));
+  await f.pg.exec(`
+    create table market_data_sync_runs(id uuid default gen_random_uuid(),job_type text,mode text,status text,started_at timestamptz,
+      finished_at timestamptz,source text,requested_count int,success_count int,failed_count int,metadata_json jsonb);
+    alter table asset_price_snapshots add unique(market,currency,ticker,date),add column id uuid default gen_random_uuid(),
+      add column close_price_krw numeric,add column fx_rate numeric,add column updated_at timestamptz,
+      add column adjusted_close_price numeric,add column adjusted_close_provider text,add column adjusted_close_source text,
+      add column adjusted_close_basis text,add column adjusted_close_fetched_at timestamptz;
+    insert into asset_price_snapshots(ticker,market,currency,close_price,source,date,fetched_at,provider_symbol,provider_exchange,
+      adjusted_close_price,adjusted_close_provider,adjusted_close_source,adjusted_close_basis,adjusted_close_fetched_at)
+    values('TEST','us','USD',105,'kis_overseas_dailyprice:AMS','2026-09-01','2026-09-02T01:10:00Z','TEST','AMS',
+      95,'kis','kis_overseas_dailyprice:AMS:adjusted_v1','provider_adjusted_close_v1','2026-09-02T04:01:00Z');
+    insert into live_price_quotes values('TEST','us','USD','kis','kis_overseas_price:AMS','live','ok',110,
+      '2026-09-01T22:02:00Z','2026-09-01T22:02:00Z');
+  `);
+  assert.equal(await read(),null);
+  const claim={key:'kis:history:paired_v1:us:USD:TEST:2026-09-01:2026-09-01',claimToken:randomUUID()};
+  await query(`insert into market_collection_jobs(key,kind,ticker,market,currency,start_date,end_date,status,leased_until,claim_token)
+    values($1,'history','TEST','us','USD','2026-09-01','2026-09-01','running',clock_timestamp()+interval '1 minute',$2)`,
+    [claim.key,claim.claimToken]);
+  const row={ticker:'TEST',market:'us',currency:'USD',priceDate:'2026-09-01',closePrice:'105',source:'kis_overseas_dailyprice:AMS:raw_v2',
+    providerSymbol:'TEST',providerExchange:'AMS',fetchedAt:new Date('2026-09-02T04:10:00Z'),status:'ok',isSample:false,
+    adjustedClosePrice:'95',adjustedCloseBasis:'provider_adjusted_close_v1',adjustedCloseProvider:'kis',
+    adjustedCloseSource:'kis_overseas_dailyprice:AMS:adjusted_v1',adjustedCloseFetchedAt:new Date('2026-09-02T04:10:02Z')};
+  assert.equal((await writeKisPairedHistory(query,claim,[{...row,closePrice:'106'}])).conflictCount,1);
+  assert.equal(await read(),null);
+  assert.equal((await writeKisPairedHistory(query,claim,[row])).updatedCount,1);
+  assert.equal(await read('2026-09-02T04:09:59Z'),null);
+  const observation=await read();
+  assert.equal(observation.price,'105');
+  assert.equal(observation.priceFetchedAt,row.fetchedAt.toISOString());
+  assert.equal(observation.source,row.source);
+  assert.equal(observation.priceObservedAt,undefined);
+  await writeKisPairedHistory(query,claim,[{...row,fetchedAt:new Date('2026-09-02T05:10:00Z'),adjustedCloseFetchedAt:new Date('2026-09-02T05:10:02Z')}]);
+  assert.deepEqual(await read(),observation);
+  const audits=await query("select metadata_json from market_data_sync_runs where job_type='kis_raw_close_finalized'");
+  assert.equal(audits.length,1);
+  const [receipt]=audits[0].metadata_json.receipts;
+  assert.equal(Date.parse(receipt.previousFetchedAt),Date.parse('2026-09-02T01:10:00Z'));
+  assert.equal(Date.parse(receipt.fetchedAt),row.fetchedAt.getTime());
+  assert.equal(receipt.previousSource,'kis_overseas_dailyprice:AMS');
+  for(const [source,symbol,exchange] of [[row.source,'OTHER','AMS'],[row.source,'TEST','NAS'],[row.adjustedCloseSource,'TEST','AMS']]) {
+    await query('update asset_price_snapshots set source=$1,provider_symbol=$2,provider_exchange=$3',[source,symbol,exchange]);
+    assert.equal(await read(),null);
+  }
 });
 
 it('does not choose between retained 105 and cache 110 for the same receipt; only a verified close can replace the conflict',async()=>{
@@ -697,14 +758,14 @@ it('does not choose between retained 105 and cache 110 for the same receipt; onl
   await f.mutate({type:'buy',assetId:asset,quantity:'10',price:'100',currency:'USD',at:'2026-09-01T21:00:00Z'},account,{newAsset:{id:asset,name:'Test',ticker:'TEST',market:'us',currency:'USD',assetType:'stock'}});
   await f.pg.query("insert into live_price_quotes values('TEST','us','USD','kis','kis_overseas_price:NAS','live','ok',105,'2026-09-01T21:59:00Z','2026-09-01T21:59:00Z')");
   await f.pg.query("update live_price_quotes set price=110 where ticker='TEST'");
-  const capturedAt='2026-09-01T22:20:00Z';
+  const capturedAt='2026-09-02T04:20:00Z';
   const read=()=>f.cutoff.readNativeCutoffEvidence({ownerUserId:owner},account,'2026-09-02',capturedAt);
   const conflict=await read();
   assert.equal(conflict.current.positions.find(row=>row.id===asset).observation,null);
   assert.equal(conflict.current.positions.find(row=>row.id===asset).evidenceReason,'price_observation_conflict');
   assert.equal(f.valuation.buildTrackedCurrencyPortfolio(conflict).current.total,null);
   assert.equal((await f.snapshots.saveNativeCutoffSnapshots({ownerUserId:owner},conflict,'2026-09-02',capturedAt)).status,'incomplete');
-  await f.pg.query("insert into asset_price_snapshots values('TEST','us','USD',100,'kis_overseas_daily_price','2026-09-01','2026-09-01T22:05:00Z',false,'TEST','NAS')");
+  await f.pg.query("insert into asset_price_snapshots values('TEST','us','USD',100,'kis_overseas_dailyprice:NAS','2026-09-01','2026-09-02T04:05:00Z',false,'TEST','NAS')");
   const fallback=await read();
   assert.equal(f.valuation.buildTrackedCurrencyPortfolio(fallback).current.total,'1000');
   assert.equal(fallback.current.positions.find(row=>row.id===asset).observation.timestampBasis,'daily_close');

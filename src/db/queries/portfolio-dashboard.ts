@@ -27,6 +27,7 @@ import { getPortfolioAnalysisScopeTargets } from "@/db/queries/portfolio-analysi
 import { loadActiveTenantAllocationGroups } from "@/db/queries/tenant-group-reads";
 import { loadLatestTenantPortfolioSettingsRows } from "@/db/queries/tenant-settings";
 import { loadUsablePortfolioFxRows } from "@/db/queries/portfolio-fx-rates";
+import { loadPortfolioOpeningFx } from "@/db/queries/portfolio-opening-fx";
 import {
   accounts,
   assetPriceSnapshots,
@@ -382,6 +383,8 @@ async function loadDashboardContextSources({
     assetRows,
     settingsRows,
     latestFxRows: recentFxRows.slice(0, 1),
+    openingFx: sourceMode === "valuation" || assetRows.some(row => row.currency === "USD")
+      ? await loadPortfolioOpeningFx(recentFxRows, now) : null,
     recentFxRows,
     latestPositionRows: baselineSelection.rows,
     baselineReferenceDate: baselineSelection.baselineReferenceDate,

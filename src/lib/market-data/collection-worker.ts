@@ -2,14 +2,14 @@ import "server-only";
 import { after } from "next/server";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { fxRates, livePriceQuotes } from "@/db/schema";
+import { livePriceQuotes } from "@/db/schema";
 import { claimMarketCollection, enqueueLatestCloseCollection, finishMarketCollection, getMarketCollectionSummary, hasReadyMarketCollection, maintainMarketCollection, type ClaimedCollectionJob } from "@/lib/market-data/collection-queue";
 import { MARKET_COLLECTION_POLICY, collectionRetrySeconds, isProviderCollectionDeferred } from "@/lib/market-data/collection-policy";
 import { KisRefreshLeaseBusyError, withKisCollectionLease } from "@/lib/market-data/kis-refresh-lease";
 import { runMarketPriceSync } from "@/lib/market-data/price-sync";
 import { runKisHistoryCacheSync } from "@/lib/market-data/kis-history-cache-sync";
-import { createKisMarketDataProvider, createKisProviderRequestSession, fetchKisUsdKrwFxCandidate, getKisProviderPolicy } from "@/lib/market-data/providers/kis";
-import { runUsdKrwFxCandidateJob } from "@/lib/market-data/fx-refresh-job";
+import { createKisMarketDataProvider, createKisProviderRequestSession, getKisProviderPolicy } from "@/lib/market-data/providers/kis";
+import { claimPendingFx, collectClaimedFx } from "@/lib/market-data/fx-collection";
 import { closeCalendarReferenceDateForAsset, resolveSnapshotCycle } from "@/lib/snapshots/market-calendar";
 import { withKisCollectionDeadline } from "@/lib/market-data/provider-budget";
 import { revalidateLatestClose } from "@/lib/market-data/latest-close-revalidation";
@@ -39,7 +39,13 @@ export async function drainMarketCollection(options: {partition?:CollectionParti
   let processed = 0, failed = 0, cacheHits = 0;
   await maintainMarketCollection(partition);
   if (!await hasReadyMarketCollection(partition)) return { processed, failed, cacheHits, status: "idle" as const };
-  if (!getKisProviderPolicy().configured) return { processed, failed, cacheHits, status: "provider_unavailable" as const };
+  if (!getKisProviderPolicy().configured) {
+    if (partition.provider === "kis" && !partition.historyOnly && !partition.rawCloses && !partition.finalUsClose && budgetMs > 0) {
+      const fx = await claimPendingFx();
+      if (fx) return { processed: 1, failed: Number(!fx.ok), cacheHits: Number(fx.cacheHit), status: "completed" as const };
+    }
+    return { processed, failed, cacheHits, status: "provider_unavailable" as const };
+  }
   try {
     await withKisCollectionLease(() => withKisCollectionDeadline(async () => {
       const deadline = Date.now() + budgetMs;
@@ -55,6 +61,11 @@ export async function drainMarketCollection(options: {partition?:CollectionParti
           : "all";
         const job = await claimMarketCollection(partition, preferredLane);
         if (!job) break;
+        if (job.kind === "fx") {
+          const fx = await collectClaimedFx(job);
+          processed++; if (!fx.ok) failed++; if (fx.cacheHit) cacheHits++;
+          continue;
+        }
         let terminal = false, failureCode = "provider_unavailable";
         let ok = false, cacheHit = false, deferred = false, retryAfterSeconds = collectionRetrySeconds(job.attempts);
         try {
@@ -87,18 +98,6 @@ export async function drainMarketCollection(options: {partition?:CollectionParti
             } else if(result.retryableRevisionCount>0 || result.pendingFinalizationCount>0) {
               ok=false;deferred=true;failureCode="history_finalization_pending";retryAfterSeconds=900;
             }
-          } else if (job.kind === "fx") {
-            const now = new Date();
-            cacheHit = await fxCacheIsFresh();
-            if (cacheHit) ok = true;
-            else {
-              const candidate = await fetchKisUsdKrwFxCandidate({ target: { ticker: job.ticker, exchange: null },
-                fetchedAt: now, rateDate: resolveSnapshotCycle(now).snapshotDate, session });
-              // A successful recheck refreshes cache freshness even if the rate
-              // is unchanged; the writer preserves provider-time semantics and CAS.
-              const result = await runUsdKrwFxCandidateJob({ candidate, dryRun: false, acceptExistingVardaRow: true, refreshUnchangedReceipt: true });
-              ok = result.ok;
-            }
           }
         } catch (error) {
           ok = false;
@@ -130,15 +129,6 @@ async function liveCacheIsFresh(job: ClaimedCollectionJob) {
     eq(livePriceQuotes.provider, "kis"), eq(livePriceQuotes.market, job.market), eq(livePriceQuotes.currency, job.currency),
     eq(livePriceQuotes.ticker, job.ticker), eq(livePriceQuotes.status, "ok"), sql`${livePriceQuotes.price} > 0`,
     gte(livePriceQuotes.fetchedAt, new Date(now - 300_000)), sql`${livePriceQuotes.fetchedAt} <= ${new Date(now + 60_000)}`,
-  )).limit(1);
-  return rows.length === 1;
-}
-
-async function fxCacheIsFresh() {
-  const now = Date.now();
-  const rows = await db.select({ id: fxRates.id }).from(fxRates).where(and(
-    eq(fxRates.isSample, false), eq(fxRates.status, "ok"), sql`${fxRates.usdKrw} > 0`,
-    gte(fxRates.fetchedAt, new Date(now - 300_000)), sql`${fxRates.fetchedAt} <= ${new Date(now + 60_000)}`,
   )).limit(1);
   return rows.length === 1;
 }

@@ -51,6 +51,12 @@ const companionWrite = `
 
 export const KIS_PAIRED_HISTORY_WRITE_SQL = pairedStatement(false);
 function pairedStatement(companions:boolean) {
+ // Preserve the first finalized raw receipt on equal-value retries. If only
+ // a provisional US bar existed, keep its provenance in the audit below and
+ // record the actual new raw request, independently of the adjusted receipt.
+ const replaceRaw = `existing.close_price<>excluded.close_price or existing.fetched_at is null or (
+   existing.market='us' and (existing.fetched_at at time zone 'America/New_York')::date<=existing.date
+   and (excluded.fetched_at at time zone 'America/New_York')::date>existing.date)`;
  return `
 with claim as materialized (
  select key,ticker,market,currency,start_date,end_date from market_collection_jobs
@@ -79,9 +85,9 @@ with claim as materialized (
  close_price=excluded.close_price,
  close_price_krw=case when existing.close_price=excluded.close_price then existing.close_price_krw
    when existing.currency='KRW' then excluded.close_price when existing.fx_rate>0 then excluded.close_price*existing.fx_rate else null end,
- source=case when existing.close_price<>excluded.close_price then excluded.source else existing.source end,
- fetched_at=case when existing.close_price<>excluded.close_price or existing.fetched_at is null then excluded.fetched_at else existing.fetched_at end,
- updated_at=case when existing.close_price<>excluded.close_price or existing.fetched_at is null then clock_timestamp() else existing.updated_at end,
+ source=case when ${replaceRaw} then excluded.source else existing.source end,
+ fetched_at=case when ${replaceRaw} then excluded.fetched_at else existing.fetched_at end,
+ updated_at=case when ${replaceRaw} then clock_timestamp() else existing.updated_at end,
  adjusted_close_price=excluded.adjusted_close_price,adjusted_close_basis=excluded.adjusted_close_basis,
  adjusted_close_provider=excluded.adjusted_close_provider,adjusted_close_source=excluded.adjusted_close_source,
  adjusted_close_fetched_at=excluded.adjusted_close_fetched_at
@@ -98,6 +104,16 @@ with claim as materialized (
  existing.adjusted_close_basis=excluded.adjusted_close_basis and existing.adjusted_close_provider=excluded.adjusted_close_provider
  and existing.adjusted_close_source=excluded.adjusted_close_source and existing.adjusted_close_fetched_at<=excluded.adjusted_close_fetched_at))
  returning *, (xmax=0) as inserted
+), finalization_evidence as (
+ insert into market_data_sync_runs(job_type,mode,status,started_at,finished_at,source,requested_count,success_count,metadata_json)
+ select 'kis_raw_close_finalized','history','completed',clock_timestamp(),clock_timestamp(),'kis',count(*),count(*),
+   jsonb_build_object('policy','kis_completed_local_day_v1','claimKey',$1::text,'receipts',jsonb_agg(jsonb_build_object(
+     'market',p.market,'currency',p.currency,'ticker',p.ticker,'date',p.date,'closePrice',p.close_price::text,
+     'providerSymbol',p.provider_symbol,'providerExchange',p.provider_exchange,
+     'previousSource',p.source,'previousFetchedAt',p.fetched_at,'source',w.source,'fetchedAt',w.fetched_at)))
+ from written w join previous p using(ticker,market,currency,date)
+ where p.close_price=w.close_price and p.fetched_at<w.fetched_at
+ having count(*)>0
 ), revisions as materialized (
  select jsonb_build_object('before',to_jsonb(p),'after',to_jsonb(w)-'inserted','firstObservation',c."firstObservation") as detail
  from written w join previous p using(ticker,market,currency,date)

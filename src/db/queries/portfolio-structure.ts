@@ -15,6 +15,7 @@ import { cache } from "react";
 import { db } from "@/db/client";
 import { getPortfolioAnalysisScopeTargets } from "@/db/queries/portfolio-analysis-scope-targets";
 import { loadUsablePortfolioFxRows } from "@/db/queries/portfolio-fx-rates";
+import { loadPortfolioOpeningFx } from "@/db/queries/portfolio-opening-fx";
 import { RECENT_FX_OBSERVATION_LIMIT, selectCurrentValuationFx } from "@/lib/market-data/current-valuation-fx";
 import { resolveCurrentUsdKrwRate } from "@/lib/market-data/fx-rate-admission";
 import {
@@ -214,9 +215,15 @@ async function buildStructureFromRows({
   const structureAssetRows = assetRows.filter((asset) =>
     INVESTMENT_ASSET_TYPES.has(asset.assetType ?? "etf"),
   );
-  const quoteRows = await loadLiveQuoteRows(structureAssetRows);
-  const valuationFx = selectCurrentValuationFx(latestFxRows, asOf);
-  const usdKrwRate = valuationFx ? Number(valuationFx.rate) : resolveCurrentUsdKrwRate(latestFxRows, settingsRows[0]?.usdKrwRate);
+  const [quoteRows, openingFx] = await Promise.all([
+    loadLiveQuoteRows(structureAssetRows),
+    structureAssetRows.some(asset => asset.currency === "USD") ? loadPortfolioOpeningFx(latestFxRows, asOf) : null,
+  ]);
+  const valuationFx = openingFx ?? selectCurrentValuationFx(latestFxRows, asOf);
+  // Conflicting or stale market evidence cannot silently pick a different
+  // portfolio value. Settings only apply when no shared evidence exists.
+  const usdKrwRate = valuationFx ? Number(valuationFx.rate)
+    : latestFxRows.length ? null : resolveCurrentUsdKrwRate([], settingsRows[0]?.usdKrwRate);
 
   return buildPortfolioStructure({
     assets: structureAssetRows,

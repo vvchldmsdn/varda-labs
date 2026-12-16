@@ -22,6 +22,7 @@ test('only a dedicated history wake plans research after recent work, and still 
       return sql.includes('from assets')?[{market:'korea',currency:'KRW',ticker:'123456'}]:[];
     }}},
     '@/lib/market-data/collection-queue':{
+      enqueueFinalUsCloses:async()=>assert.fail('no US listings'),
       enqueueRawCloseCollection:async()=>calls.push('raw'),
       enqueueMarketCollection:async()=>calls.push('paired'),
       enqueueResearchHistory:async()=>assert.fail('no research despite failed planning'),
@@ -40,6 +41,37 @@ test('only a dedicated history wake plans research after recent work, and still 
   installed=true;
   await collector.runRecentCloseCollection({now});
   assert.deepEqual(calls,['drain'],'a stored companion avoids duplicate recent history requests');
+});
+test('a provisional raw receipt still needs a paired refresh after the adjusted price was confirmed',async()=>{
+  const now=new Date('2026-12-16T05:15:00Z');
+  const target={market:'us',currency:'USD',ticker:'TEST'};
+  const price={...target,date:'2026-12-15',is_sample:false,provider_symbol:'TEST',provider_exchange:'AMS',
+    close_price:105,source:'kis_overseas_dailyprice:AMS',fetched_at:'2026-12-16T01:10:00Z',
+    adjusted_close_price:95,adjusted_close_basis:'provider_adjusted_close_v1',adjusted_close_provider:'kis',
+    adjusted_close_source:'kis_overseas_dailyprice:AMS:adjusted_v1',adjusted_close_fetched_at:'2026-12-16T05:02:00Z'};
+  const jobs=[];
+  const [collector]=await importWithPorts(['src/lib/market-data/close-gap-collection.ts'],{
+    '@/db/client':{sqlClient:{query:async sql=>{
+      if(sql.includes('to_regclass'))return [{installed:false}];
+      if(sql.includes('from assets'))return [target];
+      if(sql.includes('min(date)'))return [{...target,first_date:price.date}];
+      return [price];
+    }}},
+    '@/lib/market-data/collection-queue':{
+      enqueueRawCloseCollection:async()=>assert.fail('the raw row already exists'),
+      enqueueFinalUsCloses:async batch=>jobs.push(...batch),
+      enqueueMarketCollection:async()=>assert.fail('do not widen the provisional day'),
+      enqueueResearchHistory:async()=>assert.fail('unexpected research job'),
+    },
+    '@/lib/market-data/collection-worker':{scheduleMarketCollection:()=>assert.fail('unexpected schedule'),drainMarketCollection:async()=>({status:'idle'})},
+  });
+  await collector.runRecentCloseCollection({now});
+  assert.deepEqual(jobs.splice(0),[{ticker:target.ticker,priceDate:price.date}]);
+  await collector.runRecentCloseCollection({now:new Date('2026-12-16T04:59:59Z')});
+  assert.deepEqual(jobs,[]);
+  price.fetched_at='2026-12-16T05:01:00Z';
+  await collector.runRecentCloseCollection({now});
+  assert.deepEqual(jobs,[]);
 });
 test('bounded history recovery uses 505 local close dates and respects owned holdings, prior work and protected rows',async()=>{
   const pg=new PGlite();

@@ -3,6 +3,7 @@ import {
   type PriceInstrumentIdentityInput,
 } from "../market-data/price-instrument-identity.ts";
 import { closeCalendarReferenceDateForAsset } from "./market-calendar.ts";
+import { isFinalizedKisPriceEvidence } from "../shared-domain/market-data/kis-history-finalization.ts";
 import type { ValuationObservation } from "../currency-valuation.ts";
 import { Decimal } from "../money.ts";
 
@@ -172,6 +173,11 @@ export function isNativeCutoffObservation(input: {
     if (instrument.market !== "us" && instrument.market !== "korea") return false;
     if (row.timestampBasis !== "daily_close" || !row.priceReferenceDate) return false;
     const referenceDate = row.priceReferenceDate;
+    // KIS dailyprice's current New York day can still move after regular hours.
+    // A later retry cannot make a provisional receipt (including a saved copy) final.
+    if (instrument.market === "us" && row.source.startsWith("kis") &&
+        (!/^kis_overseas_dailyprice:(NAS|NYS|AMS)(:raw_v2)?$/.test(row.source) ||
+         !isFinalizedKisPriceEvidence({ market: "us", currency: row.currency, priceDate: referenceDate }, fetched))) return false;
     return isSnapshotCutoffOfficialClose({price: Number(row.price), referenceDate: referenceDate ?? null,
       expectedCloseDate: closeCalendarReferenceDateForAsset({ market: instrument.market, currency: instrument.currency ?? "" }, input.snapshotDate),
       fromCloseSnapshot: true}, cycleEndAt);

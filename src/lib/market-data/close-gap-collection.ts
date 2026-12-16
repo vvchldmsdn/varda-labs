@@ -1,6 +1,6 @@
 import 'server-only';
 import { sqlClient } from '@/db/client';
-import { enqueueRawCloseCollection, enqueueMarketCollection, enqueueResearchHistory } from './collection-queue';
+import { enqueueFinalUsCloses, enqueueRawCloseCollection, enqueueMarketCollection, enqueueResearchHistory } from './collection-queue';
 import { drainMarketCollection, scheduleMarketCollection } from './collection-worker';
 import { closeIdentity, planCloseGapJobs, type CloseInstrument } from './close-gap-policy';
 import { closeCalendarReferenceDateForAsset, resolveSnapshotCycle } from '../snapshots/market-calendar';
@@ -42,13 +42,28 @@ export async function runRecentCloseCollection({now=new Date(),deadline=Date.now
   const jobs=planCloseGapJobs(targets,present,now);
   for(let i=0;i<jobs.length;i+=40)await enqueueRawCloseCollection(jobs.slice(i,i+40));
   // Research needs the provider-adjusted companion as well as the raw close.
-  // A raw row alone must not mark this independent coverage task complete.
+  // Earlier paired writes could leave the provisional US raw receipt intact
+  // when the price matched. The adjusted receipt cannot stand in for the raw one.
   const pairedPresent=new Set(prices.filter(p=>p.is_sample===false && Number(p.close_price)>0 &&
     Number(p.adjusted_close_price)>0 && p.adjusted_close_basis==='provider_adjusted_close_v1' &&
     p.adjusted_close_provider==='kis' && String(p.adjusted_close_source).endsWith(':adjusted_v1') &&
     p.adjusted_close_fetched_at && p.provider_symbol && p.provider_exchange && p.fetched_at &&
+    (p.market!=='us' || isFinalizedKisPriceEvidence({market:p.market,currency:String(p.currency),priceDate:String(p.date)},p.fetched_at as Date)) &&
     isFinalizedKisPriceEvidence({market:String(p.market),currency:String(p.currency),priceDate:String(p.date)},p.adjusted_close_fetched_at as Date)
   ).map(p=>closeIdentity(p as CloseInstrument,String(p.date))));
+  const serviceDate = resolveSnapshotCycle(now).snapshotDate;
+  const finals: { ticker: string; priceDate: string }[] = [];
+  for (const target of targets) {
+    if (target.market !== 'us' || target.currency !== 'USD' || !/^[A-Z0-9][A-Z0-9.-]{0,19}$/.test(target.ticker)) continue;
+    const priceDate = closeCalendarReferenceDateForAsset(target, serviceDate);
+    const key = closeIdentity(target, priceDate);
+    if (priceDate < target.firstCloseDate || pairedPresent.has(key)) continue;
+    // Never enqueue the provisional day into an earlier 90-day bucket. The
+    // afternoon wake uses an isolated claim, including when the raw row is absent.
+    pairedPresent.add(key);
+    if (isFinalizedKisPriceEvidence({ ...target, priceDate }, now)) finals.push({ ticker: target.ticker, priceDate });
+  }
+  for (let i=0; i<finals.length; i+=40) await enqueueFinalUsCloses(finals.slice(i,i+40));
   const pairedJobs=planCloseGapJobs(targets,pairedPresent,now).map(job=>({
     kind:'history' as const,ticker:job.ticker,market:job.market,currency:job.currency,
     startDate:job.startDate!,endDate:job.endDate!,
@@ -66,5 +81,5 @@ export async function runRecentCloseCollection({now=new Date(),deadline=Date.now
   }
   const remaining=Math.min(120000,deadline-Date.now());
   const result=remaining>=5000 ? await drainMarketCollection({partition:{provider:'kis',historyOnly:true},budgetMs:remaining,maximumJobs:40}):{status:'deferred'};
-  return {queuedCount:jobs.length,pairedQueuedCount:pairedJobs.length,researchQueuedCount,researchPlanningFailed,...result};
+  return {queuedCount:jobs.length,pairedQueuedCount:pairedJobs.length+finals.length,researchQueuedCount,researchPlanningFailed,...result};
 }

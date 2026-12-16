@@ -19,6 +19,14 @@
   },
   "crons": [
     {
+      "path": "/api/cron/market-reference/run",
+      "schedule": "15 0 * * *"
+    },
+    {
+      "path": "/api/cron/snapshots/reconcile",
+      "schedule": "0 7 * * *"
+    },
+    {
       "path": "/api/cron/snapshots/retry",
       "schedule": "30 23 * * *"
     },

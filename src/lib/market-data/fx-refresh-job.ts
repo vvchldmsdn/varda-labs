@@ -1,10 +1,11 @@
 import "server-only";
+import { Decimal } from "@/lib/money";
 import { fxObservationWrite } from "./fx-observation-write";
 import { preserveUnchangedCutoffFx } from "@/db/queries/snapshot-cutoff-observations";
 
 import { and, eq, lte, isNull, or } from "drizzle-orm";
 
-import { db } from "@/db/client";
+import { db, sqlClient } from "@/db/client";
 import { fxRates } from "@/db/schema";
 import {
   fetchUsdKrwFxCandidate,
@@ -58,12 +59,19 @@ export async function runUsdKrwFxCandidateJob({
   const existing = existingRows.length === 1 ? existingRows[0] : undefined;
   // A collection receipt cannot replace a dated reference, including its value.
   // Keeping only the old timestamp while replacing the rate would invent evidence.
-  const preserveReference = basePlan.action !== 'blocked' && existing && !existing.legacyBase44Id && !existing.isSample && existing.status === 'ok'
+  const dated = existing && !existing.legacyBase44Id && !existing.isSample && existing.status === 'ok'
     && !!existing.source && Number.isFinite(Number(existing.usdKrw)) && Number(existing.usdKrw) > 0
     && existing.observedAt && existing.fetchedAt && ['spot', 'daily_reference'].includes(existing.rateKind ?? '')
-    && existing.observedAt.getTime() <= existing.fetchedAt.getTime() && existing.fetchedAt.getTime() <= Date.now()
-    && !observation.observedAt;
-  const plannedWrite = preserveReference
+    && existing.observedAt.getTime() <= existing.fetchedAt.getTime() && existing.fetchedAt.getTime() <= Date.now();
+  const preserveReference = basePlan.action !== 'blocked' && dated && existing?.observedAt &&
+    (!observation.observedAt || observation.observedAt < existing.observedAt ||
+      (observation.observedAt.getTime() === existing.observedAt.getTime() && existing.rateKind === "spot"));
+  const samePublication = basePlan.action !== "blocked" && dated && existing?.rateKind === "daily_reference"
+    && observation.observedAt && observation.observedAt.getTime() === existing.observedAt?.getTime();
+  const conflict = samePublication && Decimal.from(existing.usdKrw).compare(candidate.usdKrw) !== 0;
+  const plannedWrite = conflict
+    ? { ...basePlan, action: "blocked" as const, reason: "conflicting_publication", plannedWrites: { insert: 0, update: 0, skip: 0, blocked: 1 } }
+    : preserveReference
     ? { ...basePlan, action: 'planned_skip' as const, reason: 'dated_reference_preserved', plannedWrites: { insert: 0, update: 0, skip: 1, blocked: 0 } }
     : basePlan;
   const baseResult = {
@@ -94,7 +102,7 @@ export async function runUsdKrwFxCandidateJob({
     };
   }
 
-  if (preserveReference) return { ...baseResult, ok: true, dryRun: false as const, writesEnabled: true as const,
+  if (preserveReference || (samePublication && !conflict)) return { ...baseResult, ok: true, dryRun: false as const, writesEnabled: true as const,
     status: 'skipped' as const, contract: FX_REFRESH_ACTUAL_WRITE_CONTRACT, write: null };
 
   if (
@@ -157,7 +165,7 @@ function unchangedFxRow(row: FxEvidenceRow) {
     row.fetchedAt == null ? isNull(fxRates.fetchedAt) : eq(fxRates.fetchedAt, row.fetchedAt),
     row.rateKind == null ? isNull(fxRates.rateKind) : eq(fxRates.rateKind, row.rateKind),
     row.status == null ? isNull(fxRates.status) : eq(fxRates.status, row.status),
-    eq(fxRates.isSample, row.isSample), isNull(fxRates.legacyBase44Id));
+    eq(fxRates.isSample, false), isNull(fxRates.legacyBase44Id));
 }
 async function getExistingFxRows(rateDate: string): Promise<FxEvidenceRow[]> {
   return db
@@ -171,7 +179,7 @@ async function getExistingFxRows(rateDate: string): Promise<FxEvidenceRow[]> {
       observedAt: fxRates.observedAt, fetchedAt: fxRates.fetchedAt, rateKind: fxRates.rateKind, isSample: fxRates.isSample,
     })
     .from(fxRates)
-    .where(eq(fxRates.rateDate, rateDate));
+    .where(and(eq(fxRates.rateDate, rateDate), eq(fxRates.isSample, false)));
 }
 
 async function executeFxRateActualWrite(write: FxRateActualWrite, observation: ReturnType<typeof fxObservationWrite>, existing?: FxEvidenceRow) {
@@ -185,10 +193,20 @@ async function executeFxRateActualWrite(write: FxRateActualWrite, observation: R
   };
 
   if (write.action === "insert") {
-    const [inserted] = await db
-      .insert(fxRates)
-      .values({ ...write.values, ...observation })
-      .returning(returning);
+    // Imported dates can have multiple sources, so date isn't a unique key.
+    // Serialize first publication per date, then recheck in a fresh statement.
+    const v = write.values;
+    const [, rows] = await sqlClient.transaction(tx => [
+      tx.query("select pg_advisory_xact_lock(hashtextextended('cairn:fx:' || $1::text, 0))", [v.rateDate]),
+      tx.query(`insert into fx_rates (date,usdkrw,source,status,fetched_at,observed_at,rate_kind,is_sample,updated_at)
+        select $1::date,$2::numeric,$3,'ok',$4::timestamptz,$5::timestamptz,$6,false,$7::timestamptz
+        where not exists (select 1 from fx_rates where date=$1::date and not is_sample)
+        returning id,date::text as "rateDate",usdkrw::text as "usdKrw",source,status,fetched_at as "fetchedAt"`,
+      [v.rateDate,v.usdKrw,v.source,v.fetchedAt,observation.observedAt,observation.rateKind,v.updatedAt]),
+    ], { isolationLevel: "ReadCommitted" });
+    const inserted = rows[0];
+    if (!inserted) throw new FxRefreshRequestError("fx_write_target_not_found",
+      "FX date was published concurrently", { statusCode: 409 });
 
     return { action: "inserted" as const, table: write.table, row: inserted };
   }

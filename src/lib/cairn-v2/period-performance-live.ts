@@ -35,7 +35,7 @@ export function performanceLiveFrame(evidence: CurrentMarks, owner: string, guar
   const fx = selectValuationFxAt(asOf, asOf, evidence.fx, false).filter(rate => Date.parse(rate.fetchedAt) <= Date.parse(asOf));
   const current = buildTrackedCurrencyPortfolio({ ...evidence, fx, history: [], trades: null, realizedTrades: null }).current;
   if (!current?.complete) return null;
-  const fxRate = fxFactor("USD", "KRW", asOf, fx, evidence.maxFxAgeMs);
+  const fxRate = fxFactor("USD", "KRW", asOf, evidence.openingFx ? [...fx, evidence.openingFx] : fx, evidence.maxFxAgeMs);
   const portfolioUsdKrw = fxRate.ok ? fxRate.value.toNumber() : null;
   const marks = new Map(current.positions.map(row => [row.id, row.value]));
   const observations = new Map<string, PerformanceObservation>();

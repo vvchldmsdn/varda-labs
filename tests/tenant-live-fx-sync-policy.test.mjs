@@ -9,9 +9,9 @@ import {
 describe("tenant live FX sync policy", () => {
   const now = new Date("2026-08-24T11:32:00.000Z");
 
-  it("identifies KIS as the intraday USD/KRW provider", () => {
-    assert.equal(TENANT_LIVE_FX_SYNC_POLICY.version, "tenant_live_fx_sync_v2");
-    assert.equal(TENANT_LIVE_FX_SYNC_POLICY.provider, "kis");
+  it("uses the dated ER daily reference for USD/KRW", () => {
+    assert.equal(TENANT_LIVE_FX_SYNC_POLICY.version, "tenant_live_fx_sync_v3");
+    assert.equal(TENANT_LIVE_FX_SYNC_POLICY.provider, "er-api-open");
   });
 
   it("does not call an FX provider when the selected scope has no USD exposure", () => {
@@ -45,11 +45,12 @@ describe("tenant live FX sync policy", () => {
     }).shouldRefresh, true);
   });
 
-  it("reuses fresh evidence on page view but manual refresh always asks the provider", () => {
+  it("does not displace a recent spot quote with a daily reference", () => {
     const evidence = {
       usdKrw: "1493.62",
       status: "ok",
       fetchedAt: new Date(now.getTime() - 30_000),
+      observedAt: new Date(now.getTime() - 35_000), source: "fixture", rateKind: "spot",
     };
 
     assert.deepEqual(planTenantLiveFxSync({
@@ -63,6 +64,18 @@ describe("tenant live FX sync policy", () => {
       evidence,
       now,
       reason: "manual",
-    }), { hasUsdExposure: true, shouldRefresh: true, state: "refresh" });
+    }), { hasUsdExposure: true, shouldRefresh: false, state: "fresh" });
+  });
+
+  it("shares a dated check for one hour and does not extend a click during polling", () => {
+    const evidence = { usdKrw:"1400", status:"ok", source:"er-api_open_access", rateKind:"daily_reference",
+      observedAt:"2026-08-24T00:00:01Z", fetchedAt:"2026-08-24T10:32:00Z" };
+    const due = extra => planTenantLiveFxSync({currencies:["USD"],evidence,now,reason:"manual",...extra}).shouldRefresh;
+    assert.equal(due({}),true);
+    assert.equal(due({now:new Date(now.getTime()-1)}),false);
+    assert.equal(due({requestedAt:new Date(now.getTime()-1)}),false);
+    assert.equal(due({checkedAt:"2026-08-24T11:00:00Z"}),false);
+    assert.equal(due({currencies:["KRW"]}),false);
+    assert.equal(due({reason:"page_view"}),false);
   });
 });

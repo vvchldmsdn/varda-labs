@@ -7,7 +7,10 @@ import { latestCloseCollectionJob, normalizeCollectionJobs } from "../src/lib/ma
 const owner = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const target = { ticker: "QQQ", market: "us", currency: "USD" };
 const quote = () => ({ ...target, provider: "kis", source: "kis", status: "ok", price: "100", fetchedAt: new Date() });
-const fx = () => ({ usdKrw: "1400", status: "ok", fetchedAt: new Date() });
+const fx = () => {
+  const now = new Date();
+  return { usdKrw: "1400", status: "ok", fetchedAt: now, observedAt: now, source:"fixture", rateKind:"spot" };
+};
 
 async function fixture(options = {}) {
   const config = { targets: [target], quotes: [], fx: fx(), authorized: true, configured: true, closeFetchedAt: new Date(), ...options };
@@ -55,7 +58,7 @@ async function fixture(options = {}) {
         assert.ok(config.targets.some(owned => owned.ticker === targets[0].ticker && owned.market === targets[0].market && owned.currency === targets[0].currency));
         return { provider: "kis", rows: [{ ...targets[0], priceDate: context.priceDate, closePrice: "100", fetchedAt: context.requestedAt, status: config.closeFailure ? "error" : "ok" }] };
       } }),
-      fetchKisUsdKrwFxCandidate: async input => { events.push("provider_fx"); assert.equal(input.target.ticker, "QQQ"); return {}; },
+
     },
     "@/lib/market-data/collection-queue": {
       enqueueLatestCloseCollection: async (target,date) => {const job=latestCloseCollectionJob(target,date);pending.set(job.key,{...job,attempts:1,claimToken:'test'});},
@@ -84,7 +87,10 @@ async function fixture(options = {}) {
       config.closeFetchedAt = input.rows[0].fetchedAt;
       return { failedCount: 0, conflictCount: 0, updatedCount: 1 };
     } },
-    "@/lib/market-data/fx-refresh-job": { runUsdKrwFxCandidateJob: async () => {config.fx=fx();return {ok:true};} },
+    "@/lib/market-data/session-fx-refresh": {
+      getCurrentUsdKrwEvidence: async () => config.fx,
+      refreshSessionFx: async ({manual}) => { assert.equal(manual,true); events.push("provider_fx"); config.fx=fx();return {ok:true,cacheHit:false}; },
+    },
   });
   return { route, events, queued, callbacks, outcomes, config, pending, tenantContext, nativeReads,
     async drain() { for (const callback of callbacks.splice(0)) await callback(); } };
@@ -163,6 +169,41 @@ describe("tenant live-price enqueue and after boundary", () => {
     assert.equal(f.events.filter(event => event.startsWith("provider")).length, 0);
   });
 
+  it("rechecks the dated reference on demand, shares the completion and never requeues on poll",async t=>{
+    t.mock.timers.enable({apis:["Date"],now:new Date("2026-12-16T03:00:00Z")});
+    const daily={...fx(),source:"er-api_open_access",rateKind:"daily_reference",
+      fetchedAt:new Date("2026-12-16T02:00:00Z"),observedAt:new Date("2026-12-16T00:02:31Z")};
+    const f=await fixture({quotes:[quote()],fx:daily});
+    const first=await (await f.route.POST(request())).json();
+    assert.equal(first.state,"queued");
+    assert.deepEqual(f.queued.flat().map(job=>job.kind),["fx"]);
+    const poll=async()=> (await f.route.POST(request({body:{reason:"poll",operation:first.operation}}))).json();
+    assert.equal((await poll()).state,"queued");
+    assert.equal(f.queued.length,1);
+    const key=normalizeCollectionJobs([{...target,kind:"fx"}])[0].key;
+    const completedAt=new Date(Date.now()+1000).toISOString();
+    t.mock.timers.tick(2000);
+    f.config.queueStates=[{key,status:"done",completedAt,code:"fx_er_checked",attempts:1}];
+    const done=await poll();
+    assert.equal(done.state,"fresh");
+    assert.equal(done.progress.items.find(item=>item.label==="USD/KRW").checkedAt,completedAt);
+    assert.equal((await (await f.route.POST(request())).json()).state,"fresh");
+    assert.equal(f.queued.length,1);
+    f.config.queueStates=[{key,status:"pending",availableAt:new Date(Date.now()+3600000).toISOString(),attempts:1}];
+    assert.equal((await poll()).state,"partial");
+  });
+
+  it("can collect the shared USD rate independently when KIS is disabled",async()=>{
+    const f=await fixture({configured:false,fx:null});
+    const first=await (await f.route.POST(request())).json();
+    assert.deepEqual(f.queued.flat().map(job=>job.kind),["fx"]);
+    await f.drain();
+    assert.equal(f.events.filter(event=>event==="provider_fx").length,1);
+    const result=await (await f.route.POST(request({body:{reason:"poll",operation:first.operation}}))).json();
+    assert.equal(result.progress.items.find(row=>row.label==="USD/KRW").state,"ready");
+    assert.equal(result.state,"partial");
+  });
+
   it("rechecks the shared cache after enqueue and skips a provider call filled by another worker", async () => {
     const f = await fixture();
     assert.equal((await f.route.POST(request())).status, 202);
@@ -236,6 +277,15 @@ describe("tenant live-price enqueue and after boundary", () => {
     assert.equal(data.state,'queued');assert.equal(data.progress.items[0].state,'delayed');
     f.config.queueStates[0].status='failed';data=await (await f.route.POST(request({body:{reason:'poll'}}))).json();
     assert.equal(data.state,'partial');assert.equal(data.progress.failed,1);assert.equal(f.queued.length,0);
+  });
+  it("a published FX rate supersedes an earlier delayed or failed collection job",async()=>{
+    const key=normalizeCollectionJobs([{...target,kind:'fx'}])[0].key;
+    for (const status of ["pending","failed"]) {
+      const f=await fixture({quotes:[quote()],queueStates:[{key,status,availableAt:new Date(Date.now()+3600000).toISOString(),attempts:2}]});
+      const data=await (await f.route.POST(request({body:{reason:"poll"}}))).json();
+      assert.equal(data.state,"fresh");
+      assert.equal(data.progress.items.find(row=>row.label==="USD/KRW").state,"ready");
+    }
   });
   it("keeps the original comparison job visible across the 07:00 cutoff",async t=>{
     const startedAt="2026-09-10T21:59:00.000Z";

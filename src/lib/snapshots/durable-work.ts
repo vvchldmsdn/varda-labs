@@ -1,5 +1,6 @@
 import { holdingsPortfolioSql } from "@/lib/portfolio-presentation-policy";
 import "server-only";
+import { closeCalendarReferenceDateForAsset } from "./market-calendar";
 import { snapshotWorkRevisionAppliesSql } from "./holdings-revision-policy";
 import { readClosingPerformance } from "./closing-performance";
 import { CANONICAL_REVIEW_RULE } from "../cairn-v2/canonical-close";
@@ -48,7 +49,25 @@ export async function claimSnapshotWork(stage:"legacy"|"native", snapshotDate:st
      and (w.status<>'blocked' or (
        w.reason in ('missing_cutoff_price_evidence','missing_fx_rate','closing_valuation_unavailable')
        and w.snapshot_date >= $2::date-($3::int-1)
-       and w.finished_at < (($2::date+time '07:00') at time zone 'Asia/Seoul')
+       and (w.finished_at < (($2::date+time '07:00') at time zone 'Asia/Seoul')
+         or (w.reason in ('missing_fx_rate','closing_valuation_unavailable') and w.snapshot_date=$2::date
+          and exists (
+            select 1 from daily_valuation_fx fx where fx.service_date=w.snapshot_date
+              and fx.base_currency='USD' and fx.quote_currency='KRW' and fx.rate>0
+              and fx.evidence_kind='closing_reference' and fx.fetched_at>w.finished_at and fx.fetched_at<=clock_timestamp()
+          ))
+         or (w.reason='missing_cutoff_price_evidence' and w.snapshot_date=$2::date
+          and exists (
+            select 1 from assets h join asset_price_snapshots p
+              on p.market=h.market and p.currency=h.currency and p.ticker=upper(h.ticker)
+            where h.account_id=w.account_id and h.canonical_owner_user_id=w.canonical_owner_user_id
+              and h.market='us' and h.currency='USD' and h.asset_type in ('etf','stock','pension','commodity')
+              and p.date=$6::date and not p.is_sample and p.close_price>0
+              and p.provider_symbol=p.ticker and p.provider_exchange in ('AMS','NAS','NYS')
+              and p.source in ('kis_overseas_dailyprice:'||p.provider_exchange,'kis_overseas_dailyprice:'||p.provider_exchange||':raw_v2')
+              and p.fetched_at>w.finished_at and p.fetched_at<=clock_timestamp()
+              and (p.fetched_at at time zone 'America/New_York')::date>p.date
+          )))
      ))
      and (next_attempt_at is null or next_attempt_at<=clock_timestamp())
      and revision=coalesce((select max(marker_sequence) from native_ledger_revisions r where r.account_id=a.id and r.canonical_owner_user_id=w.canonical_owner_user_id and ${snapshotWorkRevisionAppliesSql("w")}),0)
@@ -56,14 +75,15 @@ export async function claimSnapshotWork(stage:"legacy"|"native", snapshotDate:st
    ), claimed as(update daily_snapshot_work set status='running',generation=generation+1,attempts=attempts+1,started_at=clock_timestamp(),lease_until=clock_timestamp()+interval '90 seconds',updated_at=clock_timestamp() where id in(select id from due) returning *)
    select c.id,c.canonical_owner_user_id as "ownerUserId",c.account_id as "accountId",a.code,u.role,c.snapshot_date::text as "snapshotDate",c.revision,c.generation,
      (c.reason='previous_close_updated') is true as "returnOnly"
-   from claimed c join accounts a on a.id=c.account_id join app_users u on u.id=c.canonical_owner_user_id`,[stage,snapshotDate,SNAPSHOT_RETRY_POLICY.lookbackDays,target?.ownerUserId??null,target?.accountId??null]);
+   from claimed c join accounts a on a.id=c.account_id join app_users u on u.id=c.canonical_owner_user_id`,[stage,snapshotDate,SNAPSHOT_RETRY_POLICY.lookbackDays,target?.ownerUserId??null,target?.accountId??null,
+     closeCalendarReferenceDateForAsset({market:"us",currency:"USD"},snapshotDate)]);
   return (rows[0] as SnapshotWork|undefined) ?? null;
 }
 export async function finishSnapshotWork(work:SnapshotWork,status:"completed"|"blocked"|"failed"|"deferred",reason:string|null) {
   // Claim reserves one failure slot so crashes are bounded. A successful run,
   // absent evidence, or lock contention refunds that reservation; only a real
   // failure/interrupted worker consumes it. Recent missing market data can be
-  // checked once at each subsequent daily cutoff; other blocks require review.
+  // checked at a subsequent cutoff or on a newly finalized US close receipt.
   const rows=await queueWrite(`update daily_snapshot_work set status=case when $3='deferred' then 'pending' else $3 end,
    reason=case when reason='previous_close_updated' and ($3='deferred' or ($3='failed' and attempts<4)) then reason else $4 end,
    finished_at=clock_timestamp(),lease_until=null,

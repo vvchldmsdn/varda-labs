@@ -46,7 +46,7 @@ async function fixture({ unknownCost = false, holdingsPresentation = false, unop
   // Keep this older compact fixture's prerequisite asset/account key in sync.
   await pg.exec("create unique index assets_id_account_unique on assets(id,account_id)");
   await addNativeReliabilityFixtureTables(pg);
-  for (const migration of ['0045_investment_plans','0052_native_legacy_lifecycle_guard','0056_native_tenant_mutation','0057_native_settlement_cutoff','0058_broker_recovery_evidence','0059_trade_daily_reliability']) await pg.exec(readFileSync(`drizzle/${migration}.sql`, 'utf8'));
+  for (const migration of ['0045_investment_plans','0052_native_legacy_lifecycle_guard','0056_native_tenant_mutation','0057_native_settlement_cutoff','0058_broker_recovery_evidence','0059_trade_daily_reliability','0067_daily_valuation_fx']) await pg.exec(readFileSync(`drizzle/${migration}.sql`, 'utf8'));
   for (const name of ["accounts", "assets", "event_ledger_entries", "daily_portfolio_snapshots", "asset_groups", "settings", "portfolio_groups", "portfolio_group_account_memberships", "portfolio_group_asset_memberships"]) {
     await pg.exec(`alter table ${quote(name)} enable row level security; alter table ${quote(name)} force row level security;
       create policy tenant_read on ${quote(name)} for select to varda_tenant_app using(canonical_owner_user_id=nullif(current_setting('app.current_user_id',true),'')::uuid); grant select on ${quote(name)} to varda_tenant_app;`);
@@ -290,6 +290,21 @@ it("rechecks late market evidence once per later cutoff inside the discovery win
       [id, ownerId, accountId, date, reason ? "blocked" : "pending", reason]);
     return id;
   }
+  const missing = await enqueue("2026-09-09", "missing_cutoff_price_evidence");
+  // A different ticker, a provisional receipt and a wrong exchange cannot
+  // wake this account. A new exact final close can do so exactly once.
+  await pg.exec(`insert into asset_price_snapshots(ticker,market,currency,date,close_price,source,provider_symbol,provider_exchange,fetched_at,is_sample)
+    values ('VOO','us','USD','2026-09-08',600,'kis_overseas_dailyprice:AMS','VOO','AMS','2026-09-09T01:10Z',false),
+           ('QQQ','us','USD','2026-09-08',800,'kis_overseas_dailyprice:NAS','QQQ','NAS','2026-09-09T05:10Z',false)`);
+  assert.equal(await durableWork.claimSnapshotWork("native","2026-09-09"),null);
+  await pg.exec("update asset_price_snapshots set fetched_at='2026-09-09T05:10Z',provider_exchange='NAS' where ticker='VOO'");
+  assert.equal(await durableWork.claimSnapshotWork("native","2026-09-09"),null);
+  await pg.exec("update asset_price_snapshots set provider_exchange='AMS' where ticker='VOO'");
+  const recovered=await durableWork.claimSnapshotWork("native","2026-09-09");
+  assert.equal(recovered.id,missing);
+  await durableWork.finishSnapshotWork(recovered,"blocked","missing_cutoff_price_evidence");
+  assert.equal(await durableWork.claimSnapshotWork("native","2026-09-09"),null);
+  await pg.query("delete from daily_snapshot_work where id=$1",[missing]);
   const late = await enqueue("2026-09-10", "missing_cutoff_price_evidence");
   const pending = await enqueue("2026-09-11", null);
   await enqueue("2026-09-07", "missing_cutoff_price_evidence");

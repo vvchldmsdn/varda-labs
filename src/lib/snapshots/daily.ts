@@ -1,6 +1,7 @@
 import { loadNativeInvestmentBasis } from "@/db/queries/native-investment-basis";
 import { holdingsPortfolioSql } from "@/lib/portfolio-presentation-policy";
 import "server-only";
+import { allowsSnapshotCloseReceipt } from "./official-close-receipt";
 import { getSnapshotFxExposureType } from "./fx-exposure";
 import { loadNativeLegacyTrades, loadNativeHoldingCosts } from "@/db/queries/native-legacy-trades";
 import { resolveStoredManualCutoffCarry } from "./manual-cutoff-carry";
@@ -1917,7 +1918,7 @@ async function buildCloseContext({
           .orderBy(desc(assetPriceSnapshots.priceDate))
           .limit(Math.max(400, instruments.length * 40))
       : [];
-  const rowsByInstrument = groupPriceRowsByInstrument(priceRows);
+  const rowsByInstrument = groupPriceRowsByInstrument(priceRows.filter(row => allowsSnapshotCloseReceipt(row, capturedAt)));
   const liveTickers = uniqueStrings(
     targetAssets
       .map((asset) => normalizeTicker(asset.ticker))

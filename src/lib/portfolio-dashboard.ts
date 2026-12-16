@@ -278,7 +278,7 @@ export async function getPortfolioDashboard(
     assetGroupRows,
     assetRows,
     settingsRows,
-    recentFxRows,
+    recentFxRows, openingFx,
     latestPositionRows,
     baselineReferenceDate,
     baselineIsCurrent,
@@ -309,9 +309,9 @@ export async function getPortfolioDashboard(
   const valuationAssetRows = markDashboardInvestmentAssets(investmentAssetRows, liveQuoteRows);
   const selectedInvestmentAssetRows = valuationAssetRows;
   const setting = settingsRows[0] ?? null;
-  const valuationFx = selectCurrentValuationFx(recentFxRows, now);
+  const valuationFx = openingFx ?? selectCurrentValuationFx(recentFxRows, now);
   const usdKrwRate = valuationFx ? Number(valuationFx.rate) : 0;
-  const rateDate = valuationFx ? currentKstDate(new Date(valuationFx.observedAt)) : null;
+  const rateDate = valuationFx ? valuationFx.referenceDate ?? currentKstDate(new Date(valuationFx.observedAt)) : null;
   const latestFxAgeDays = rateDate
     ? diffDays(currentKstDate(now), rateDate)
     : null;

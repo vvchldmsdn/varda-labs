@@ -35,6 +35,8 @@ export type TrackedPortfolioEvidence = {
   current: TrackedValuationFrame; history: readonly TrackedValuationFrame[];
   /** null means unknown ledger coverage, including when endpoint quantities happen to match. */
   trades: readonly TrackedTrade[] | null;
+  /** Effective opening mark for the current frame only. Never cost, trades or flows. */
+  openingFx?: FxEvidence | null;
   fx: readonly FxEvidence[]; maxFxAgeMs: number; maxPriceAgeMs: number;
   cashFlows?: readonly { id: string; ownerId: string; accountId: string; at: string; currency: Currency; delta: string; kind: "external" | "trade" | "income" | "fee" | "exchange" | "transfer"; externalToScope?: boolean; dateEvidence?: NativeDateEvidence }[];
   ledgerComplete?: boolean;
@@ -72,11 +74,12 @@ export function buildTrackedCurrencyPortfolio(evidence: TrackedPortfolioEvidence
   const historicFx = recordedHistoricalFx(evidence.fx,evidence.asOf);
   const frozenFx = (at: string) => selectValuationFxAt(at, evidence.asOf, evidence.fx, true);
   const currentFx = evidence.fx.filter(row => row.kind === "spot" || row.kind === "daily_reference" || row.kind === "historical_spot");
+  const markFx = evidence.openingFx ? [...currentFx, evidence.openingFx] : currentFx;
   const exactTotals = new Map<TrackedValuationFrame, Decimal>();
   const valueFrame = (frame: TrackedValuationFrame, historic: boolean): ValuedFrame => {
     // A recorded observation retains the rates captured with it. Later backfills
     // may fill a missing currency, but cannot rewrite an already valued frame.
-    const frameFx = selectValuationFxAt(frame.at, evidence.asOf, evidence.fx, historic);
+    const frameFx = selectValuationFxAt(frame.at, evidence.asOf, historic ? evidence.fx : markFx, historic);
     const issues: Issue[] = [];
     const at = Date.parse(frame.at);
     if (!Number.isFinite(at) || at > Date.parse(evidence.asOf) || !frame.source.trim()) issues.push({ code: "invalid_frame", at: frame.at });
@@ -143,7 +146,7 @@ export function buildTrackedCurrencyPortfolio(evidence: TrackedPortfolioEvidence
       const p0 = previous.get(row.id)!;
       // Historical baseline/trade FX must be admitted as daily evidence; latest FX may be spot.
       const fx = [...historicFx, ...currentFx.filter(rate => Date.parse(rate.observedAt) > Date.parse(before.at))];
-      const result = attributeCurrencyTrades({ beforeBoundary: before.boundary, before: { ...p0.observation!, at: before.at }, after: { ...row.observation!, at: evidence.current.at }, trades: evidence.trades!.filter(trade => trade.positionId === row.id).toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at) || (a.sequence ?? 0) - (b.sequence ?? 0)), splits: evidence.splits?.filter(split => split.positionId === row.id), reporting: evidence.reporting, fx, beforeFx: frozenFx(before.at), maxFxAgeMs: evidence.maxFxAgeMs });
+      const result = attributeCurrencyTrades({ beforeBoundary: before.boundary, before: { ...p0.observation!, at: before.at }, after: { ...row.observation!, at: evidence.current.at }, trades: evidence.trades!.filter(trade => trade.positionId === row.id).toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at) || (a.sequence ?? 0) - (b.sequence ?? 0)), splits: evidence.splits?.filter(split => split.positionId === row.id), reporting: evidence.reporting, fx, beforeFx: frozenFx(before.at), afterFx: markFx, maxFxAgeMs: evidence.maxFxAgeMs });
       if (!result.ok) { reason = result.reason; break; }
       price = price.add(result.value.price); exchange = exchange.add(result.value.exchange); flow = flow.add(result.value.flow); change = change.add(result.value.change);
       positionChanges.push({ id: row.id, name: row.name, price: result.value.price.toNumber().toString(), exchange: result.value.exchange.toNumber().toString(), change: result.value.change.toNumber().toString() });

@@ -171,7 +171,7 @@ describe("tenant writer Phase 1D-A readiness", () => {
   it("registers provider-free retry and confines operator recovery to isolated exact scope",()=>{
     const retry=TENANT_WRITER_REGISTRY.find(({id})=>id==="cron_snapshot_retry");
     assert.equal(retry.authorization,"machine_admin");assert.equal(retry.canonicalOwnerHttpInput,"forbidden");
-    assert.deepEqual(retry.entrypoints,["/api/cron/snapshots/retry"]);
+    assert.deepEqual(retry.entrypoints,["/api/cron/snapshots/retry", "/api/cron/snapshots/reconcile"]);
     assert.ok(retry.targets.every(target=>target.classification==="user_owned"));
     const operator=TENANT_WRITER_REGISTRY.find(({id})=>id==="isolated_snapshot_work_operator");
     assert.equal(operator.authorization,"migration_cli");assert.equal(operator.canonicalOwnerHttpInput,"forbidden");

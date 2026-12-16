@@ -42,7 +42,7 @@ async function workerFixture() {
     "@/db/schema":{livePriceQuotes:{},fxRates:{}},
     "@/lib/market-data/providers/kis":{
       getKisProviderPolicy:()=>({configured:true}),createKisProviderRequestSession:()=>({}),createKisMarketDataProvider:()=>({}),
-      fetchKisUsdKrwFxCandidate:async({target})=>{operation("fx",target.ticker);return {};},
+
     },
     "@/lib/market-data/kis-refresh-lease":{KisRefreshLeaseBusyError:class extends Error{},withKisCollectionLease:task=>task()},
     "@/lib/market-data/provider-budget":{withKisCollectionDeadline:runtime.budget.withKisCollectionDeadline},
@@ -50,7 +50,8 @@ async function workerFixture() {
     "@/lib/market-data/kis-history-cache-sync":{runKisHistoryCacheSync:async({targets})=>{
       operation("history",targets[0].ticker);return {failedCount:0,fetchedRowCount:1,conflictCount:0,retryableRevisionCount:0};
     }},
-    "@/lib/market-data/fx-refresh-job":{runUsdKrwFxCandidateJob:async()=>({ok:true})},
+    "@/db/queries/daily-valuation-fx":{ensureDailyValuationFx:async()=>assert.fail("not a scheduled refresh")},
+    "@/lib/market-data/session-fx-refresh":{getCurrentUsdKrwEvidence:async()=>null,refreshSessionFx:async()=>{operation("fx","USD/KRW");return {ok:true,cacheHit:false};}},
     "@/lib/market-data/latest-close-revalidation":{revalidateLatestClose:async({target,priceDate})=>{operation("close",target.ticker);assert.equal(priceDate,"2026-10-28");}},
     "@/lib/market-data/twelve-data-service":{resumeConfiguredTwelveDataService:()=>assert.fail("Another provider was not scheduled")},
     "@/lib/market-data/close-gap-sync":{syncMissingRawCloses:async job=>{operation("raw",job.ticker);return {complete:true};}},
@@ -86,6 +87,17 @@ describe("durable market collection and distributed provider budgets",()=>{
     assert.ok(jobs.every(job=>(Date.parse(job.endDate)-Date.parse(job.startDate))/86400000<90));
     assert.equal(collectionRetrySeconds(1,0),15);
     assert.ok(collectionRetrySeconds(6,0)>collectionRetrySeconds(1,0));
+  });
+  it("keeps a final US receipt independent of protected history and prioritizes it in the history wake",async()=>{
+    const {queue}=await fixture();
+    await queue.enqueueMarketCollection([historyTarget("VOO"),historyTarget("AAA")]);
+    await pg.exec("update market_collection_jobs set status='failed',last_code='paired_history_protected_v2' where ticker='VOO'");
+    const day={ticker:"VOO",priceDate:"2026-10-20"};
+    await queue.enqueueFinalUsCloses([day,day]);
+    assert.equal(await queue.claimMarketCollection({provider:"kis",historyOnly:true,finalUsClose:{...day,ticker:"AAA"}}),null);
+    const job=await queue.claimMarketCollection({provider:"kis",historyOnly:true});
+    assert.equal(job.ticker,"VOO");assert.equal(job.startDate,day.priceDate);assert.equal(job.endDate,day.priceDate);
+    assert.equal((await pg.query("select count(*)::int n from market_collection_jobs where last_code='paired_history_protected_v2'")).rows[0].n,1);
   });
   it("coalesces many users into one instrument job without moving its FIFO position",async()=>{
     const {queue,pg}=await fixture();
@@ -257,6 +269,24 @@ describe("durable market collection and distributed provider budgets",()=>{
       assert.equal(await queue.claimMarketCollection(),null);
       await pg.exec("update market_collection_jobs set available_at=now()-interval '1 second'");
     }
+  });
+  it("shares a single claim between cron and manual FX without draining an unrelated job",async()=>{
+    const {queue,sqlClient}=await fixture();
+    let calls=0;
+    const [fx]=await importWithPorts(["src/lib/market-data/fx-collection.ts"],{
+      "@/db/client":{sqlClient},
+      "@/db/queries/daily-valuation-fx":{ensureDailyValuationFx:async()=>({})},
+      "@/lib/market-data/session-fx-refresh":{getCurrentUsdKrwEvidence:async()=>null,
+        refreshSessionFx:async()=>{calls++;return {ok:true,cacheHit:false,recheckAfterSeconds:3600};}},
+    });
+    assert.equal(fx.fxRetrySeconds(new Date("2026-12-15T21:59:10Z")),50);
+    assert.equal(fx.fxRetrySeconds(new Date("2026-12-15T23:59:20Z")),40);
+    await queue.enqueueMarketCollection([target("VOO"),target("MSFT","fx")]);
+    const replies=await Promise.all([fx.collectScheduledReference(),fx.claimPendingFx()]);
+    assert.equal(calls,1);
+    assert.ok(replies.some(result=>result?.ok));
+    assert.equal((await queue.claimMarketCollection()).ticker,"VOO");
+    assert.equal(await fx.claimPendingFx(),null);
   });
   it("replaces a failed shared FX candidate without modifying an in-flight claim",async()=>{
     const {queue,pg}=await fixture();

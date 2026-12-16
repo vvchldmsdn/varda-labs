@@ -28,7 +28,7 @@ export async function getTrackedCurrencyEvidence(tenant: TenantContext, scope: P
   const historicalFxEvidence = options.collect === false ? readTwelveDataHistoricalFx : requestTwelveDataHistoricalFx;
   const splitRiskEvidence = options.collect === false ? readTwelveDataSplitRisk : requestTwelveDataSplitRisk;
   const serviceDate = resolveSnapshotCycle(now).snapshotDate;
-  const sources = await getReadOnlyTenantPortfolioDashboardSources({ tenantContext: tenant, scope, serviceDate, sourceMode: "valuation" });
+  const sources = await getReadOnlyTenantPortfolioDashboardSources({ tenantContext: tenant, scope, serviceDate, now, sourceMode: "valuation" });
   if (sources.assetRows.some(asset => asset.canonicalOwnerUserId !== tenant.ownerUserId)) throw new Error("currency_owner_scope_mismatch");
   const at = now.toISOString();
   const positions = await Promise.all(sources.assetRows.map(async (asset): Promise<TrackedNativePosition> => {
@@ -60,7 +60,8 @@ export async function getTrackedCurrencyEvidence(tenant: TenantContext, scope: P
     current: { at, source: "owned_native_asset_and_kis_quote", positions, scopeComplete: false },
     // Legacy snapshots lack separate native-price observation timestamps. They are not relabeled as USD history.
     history: [], trades: null,
-    fx: sources.recentFxRows.flatMap(row => row.observedAt && row.fetchedAt && row.source && (row.rateKind === "spot" || row.rateKind === "daily_reference")
+    openingFx: sources.openingFx,
+    fx: sources.recentFxRows.flatMap(row => row.observedAt && row.fetchedAt && row.fetchedAt <= now && row.source && (row.rateKind === "spot" || row.rateKind === "daily_reference")
       ? [{ base: "USD" as const, quote: "KRW" as const, rate: String(row.usdKrw), observedAt: row.observedAt.toISOString(), fetchedAt: row.fetchedAt.toISOString(), source: row.source, kind: row.rateKind }] : []),
     maxFxAgeMs: 3 * 86400000, maxPriceAgeMs: 10 * 86400000 };
   const ledger = await readNativeLedger(tenant, scope.kind === "account" ? scope.accountId : undefined, { includeSnapshots: !options.currentOnly });

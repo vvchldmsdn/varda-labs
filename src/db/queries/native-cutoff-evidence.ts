@@ -49,8 +49,15 @@ export async function readNativeCutoffEvidence(tenant: TenantContext, accountId:
   const closes = assets.length ? await sqlClient.query(`select q.ticker,q.market,q.currency,q.close_price::text as price,q.source,q.date::text as "referenceDate",q.fetched_at::text as "fetchedAt"
     from asset_price_snapshots q join jsonb_to_recordset($1::jsonb) as a(ticker text,market text,currency text,"expectedDate" date)
       on upper(q.ticker)=upper(a.ticker) and q.market=a.market and q.currency=a.currency and q.date=a."expectedDate"
-    where not q.is_sample and q.source like 'kis%' and q.close_price>0 and q.fetched_at<=$2::timestamptz
-      and q.provider_symbol is not null and q.provider_exchange is not null`, [JSON.stringify(assets.filter(row=>['us','korea'].includes(row.market)).map(row=>({...row,expectedDate:closeCalendarReferenceDateForAsset(row,snapshotDate)}))), capturedAt]) : [];
+    where not q.is_sample and q.close_price>0 and q.fetched_at<=$2::timestamptz
+      and q.provider_symbol=q.ticker and (
+        (q.market='us' and q.currency='USD' and q.provider_exchange in ('NAS','NYS','AMS')
+          and q.source in ('kis_overseas_dailyprice:'||q.provider_exchange,'kis_overseas_dailyprice:'||q.provider_exchange||':raw_v2'))
+        or (q.market='korea' and q.currency='KRW' and q.provider_exchange='KRX'
+          and q.source in ('kis_domestic_itemchartprice','kis_domestic_itemchartprice:raw_v2'))
+      )`, [JSON.stringify(assets.filter(row=>['us','korea'].includes(row.market)).map(({ ticker, market, currency })=>({
+        ticker, market, currency, expectedDate: closeCalendarReferenceDateForAsset({ market, currency }, snapshotDate),
+      }))), capturedAt]) : [];
   const quotes = [...cachedQuotes,...retained.quotes.map(row=>({...row,observedAt:row.priceAsOf}))];
   const positions: TrackedNativePosition[] = assets.map(asset => {
     const same = (row: {ticker?: unknown;market?:unknown;currency?:unknown}) => typeof row.ticker==='string' && row.ticker.toUpperCase()===asset.ticker?.toUpperCase() && row.market===asset.market && row.currency===asset.currency;

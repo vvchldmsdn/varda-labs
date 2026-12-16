@@ -23,9 +23,27 @@ describe("cutoff observation reuse respects current provider admission", () => {
     f.ledger.snapshots.push(f.saved([other]));
     assert.equal(f.run().current.positions.find(row=>row.id==="asset").observation,null);
     const close=position("kis_overseas_dailyprice:NAS");
-    Object.assign(close.observation,{price:"100",priceKind:"close",timestampBasis:"daily_close",priceReferenceDate:"2026-09-21"});
+    Object.assign(close.observation,{price:"100",priceKind:"close",timestampBasis:"daily_close",priceReferenceDate:"2026-09-21",priceFetchedAt:"2026-09-22T04:00:00Z"});
+    delete close.observation.priceObservedAt;
     f.ledger.snapshots.push(f.saved([close]));
-    assert.equal(f.run().current.positions.find(row=>row.id==="asset").observation.price,"100");
+    assert.equal(f.run().current.positions.find(row=>row.id==="asset").observation,null);
+    const retry=buildNativeCutoffEvidence(f.base,f.ledger,snapshotDate,"2026-09-22T04:01:00Z");
+    assert.equal(retry.current.positions.find(row=>row.id==="asset").observation.price,"100");
+  });
+  it("does not promote an archived US after-hours bar on a later retry, even across New York midnight", () => {
+    const f=fixture();
+    const close=position("kis_overseas_dailyprice:AMS");
+    Object.assign(close.observation,{priceKind:"close",timestampBasis:"daily_close",priceReferenceDate:"2026-12-15",priceFetchedAt:"2026-12-16T04:59:59.999Z"});
+    delete close.observation.priceObservedAt;
+    const saved=f.saved([close]);
+    saved.evidence.frame.at=close.observation.at="2026-12-15T22:00:00.000Z";
+    f.ledger.observations.push(saved);
+    const read=()=>buildNativeCutoffEvidence(f.base,f.ledger,"2026-12-16","2026-12-16T07:00:00Z").current.positions.find(row=>row.id==="asset").observation;
+    assert.equal(read(),null);
+    close.observation.priceFetchedAt="2026-12-16T05:00:00.000Z";
+    assert.equal(read().priceFetchedAt,"2026-12-16T05:00:00.000Z");
+    close.observation.source="kis_overseas_dailyprice:AMS:adjusted_v1";
+    assert.equal(read(),null);
   });
   it("does not resurrect a licensed quote from a previous intraday capture", () => {
     const f = fixture();
