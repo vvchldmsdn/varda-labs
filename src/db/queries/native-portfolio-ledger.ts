@@ -1,4 +1,5 @@
 import "server-only";
+import { needsWideQuantity, WIDE_ASSET_QUANTITY_SQL } from "@/lib/admin-asset-quantity";
 import { holdingsPortfolioSql } from "@/lib/portfolio-presentation-policy";
 import { randomUUID } from "node:crypto";
 import { cache } from "react";
@@ -238,6 +239,8 @@ export async function readNativeSnapshotObservations(tenant:TenantContext,accoun
 async function readNativeMutationContext(tenant: TenantContext, input: NativeMutation) {
   if (!UUID.test(tenant.ownerUserId)) throw new Error("native_invalid_scope");
   const ids = input.event?.type === "transfer" ? [input.accountId, input.event.peerAccountId] : [input.accountId];
+  const wide = (input.event && "quantity" in input.event && needsWideQuantity(input.event.quantity))
+    || input.opening?.positions.some(position => needsWideQuantity(position.quantity));
   const result = await getTenantSqlClient().transaction(tx => [
     tx.query("select set_config('app.current_user_id',$1,true)", [tenant.ownerUserId]),
     tx.query(NATIVE_ACCOUNTS_QUERY, [tenant.ownerUserId, ids]),
@@ -251,9 +254,11 @@ async function readNativeMutationContext(tenant: TenantContext, input: NativeMut
       and upper(ticker)=$3 and market=$4 and currency=$5 and asset_type is null
       and created_by_id ~ '^broker_account_review_close_v1:[0-9a-f]{64}$' limit 2`,
       [tenant.ownerUserId,input.accountId,input.newAsset.ticker,input.newAsset.market,input.newAsset.currency])] : []),
+    ...(wide ? [tx.query(WIDE_ASSET_QUANTITY_SQL, [])] : []),
   ], { isolationLevel: "RepeatableRead", readOnly: true });
   return { accounts: result[1] as NativeStoredAccount[], duplicate: result[2][0], captures: result[3] as { accountId: string; at: string; boundary?: string }[],cancelled:result[4].length>0,
-    reviewedIdentityId: result[5]?.length === 1 ? result[5][0].id : null };
+    precisionReady: !wide || result.at(-1)?.length === 1,
+    reviewedIdentityId: input.newAsset && result[5]?.length === 1 ? result[5][0].id : null };
 }
 
 type NativeUserEvent = NativeEvent extends infer E ? E extends NativeEvent ? Omit<E, "id" | "sequence" | "source"> : never : never;
@@ -328,6 +333,7 @@ export async function writeNativeMutation(tenant: TenantContext, input: NativeMu
   const account = ledger.accounts.find(row => row.id === input.accountId);
   if (account?.active === false) return { status: "inactive" as const };
   if (!account || (account.state?.sequence ?? null) !== input.expectedSequence) return { status: "conflict" as const };
+  if (!ledger.precisionReady) return { status: "invalid" as const, reason: "quantity_precision_unavailable" };
   const changes: NonNullable<ReturnType<typeof change>>[] = [];
   let newAsset = input.newAsset;
   let userEvent = input.event;

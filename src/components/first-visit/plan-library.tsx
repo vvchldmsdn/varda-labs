@@ -1,4 +1,5 @@
 "use client";
+import { setGuestHandoff, financialDraftStorage, takeGuestDraft } from "@/lib/financial-draft-storage";
 import Link from "next/link";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { intlLocale } from "@/lib/i18n/locale";
@@ -69,7 +70,7 @@ const planEnglish: Record<string, string> = {
   "입력을 옮기지 못했습니다. 브라우저 저장을 허용해 주세요.": "Inputs could not be transferred. Allow browser storage."
 };
 type SavedPlan = { id: string; input: PlanInput; createdAt: string };
-export function PlanLibrary({ localAuthDisabled = false, hideEmpty = false, showTour = true }: { localAuthDisabled?: boolean; hideEmpty?: boolean; showTour?: boolean }) {
+export function PlanLibrary({ draftOwner, adoptPlan, localAuthDisabled = false, hideEmpty = false, showTour = true }: { draftOwner?: string; adoptPlan?: boolean; localAuthDisabled?: boolean; hideEmpty?: boolean; showTour?: boolean }) {
   const router=useRouter();
   const { locale, t } = useI18n();
   const text = (ko: string) => t(ko, planEnglish[ko]);
@@ -94,9 +95,10 @@ export function PlanLibrary({ localAuthDisabled = false, hideEmpty = false, show
     conceal(); const token = generation.current;
     const abort = new AbortController(); controller.current = abort; setLoading(true);
     try {
-      const response = await fetch("/api/investment-plans", { cache: "no-store", signal: abort.signal });
+      const response = await fetch("/api/investment-plans", { cache: "no-store", headers: { "X-Cairn-Draft-Owner": draftOwner ?? "guest" }, signal: abort.signal });
       const data = await response.json();
       if (token !== generation.current || abort.signal.aborted) return;
+      if ((response.status === 401 && draftOwner) || data.error === "account_changed") { setDraft(null); window.location.reload(); return; }
       if (response.status === 401) { setAccess("guest"); return; }
       if (response.status === 409) { setAccess("unlinked"); return; }
       if (!response.ok || typeof data.sessionKey !== "string" || !Array.isArray(data.plans)) {
@@ -106,21 +108,21 @@ export function PlanLibrary({ localAuthDisabled = false, hideEmpty = false, show
       sessionKey.current = data.sessionKey; setPlans(data.plans); setAccess("ready"); setError("");
     } catch { if (token === generation.current && !abort.signal.aborted) { setAccess("unavailable"); setError(""); } }
     finally { if (token === generation.current) setLoading(false); }
-  }, [conceal, localAuthDisabled]);
+  }, [conceal, draftOwner, localAuthDisabled]);
   useEffect(() => {
     const focus = () => { void load(); }, visibility = () => { if (document.visibilityState === "visible") focus(); else conceal(); };
     window.addEventListener("focus", focus); document.addEventListener("visibilitychange", visibility);
     return () => { invalidateRequest(); window.removeEventListener("focus", focus); document.removeEventListener("visibilitychange", visibility); };
   }, [load, conceal, invalidateRequest]);
   useEffect(() => {
-    const frame=requestAnimationFrame(()=>{try { const value = parseDraft(localStorage.getItem(PLAN_STORAGE_KEY)); setDraft(value); if (!value) localStorage.removeItem(PLAN_STORAGE_KEY); } catch { setError("이 브라우저의 임시 입력을 복원하지 못했습니다. 계산 화면에서 다시 확인해 주세요."); } void load();});
+    const frame=requestAnimationFrame(()=>{try { if (adoptPlan && draftOwner) takeGuestDraft(draftOwner,"allocation"); const value = parseDraft(financialDraftStorage(draftOwner).getItem(PLAN_STORAGE_KEY)); setDraft(value); if (!value) financialDraftStorage(draftOwner).removeItem(PLAN_STORAGE_KEY); } catch { setError("이 브라우저의 임시 입력을 복원하지 못했습니다. 계산 화면에서 다시 확인해 주세요."); } void load();});
     return()=>cancelAnimationFrame(frame);
-  }, [load]);
+  }, [adoptPlan, draftOwner, load]);
   useEffect(() => {
     if (!draft) return;
-    const timer=setTimeout(()=>{try { const stored=parseDraft(localStorage.getItem(PLAN_STORAGE_KEY)); if (!stored || stored.id===draft.id) localStorage.removeItem(PLAN_STORAGE_KEY); } catch {} setDraft(null); setMessage("임시 입력의 24시간 보관 기간이 끝났습니다.");},Math.max(0,draft.expiresAt-Date.now()));
+    const timer=setTimeout(()=>{try { const stored=parseDraft(financialDraftStorage(draftOwner).getItem(PLAN_STORAGE_KEY)); if (!stored || stored.id===draft.id) financialDraftStorage(draftOwner).removeItem(PLAN_STORAGE_KEY); } catch {} setDraft(null); setMessage("임시 입력의 24시간 보관 기간이 끝났습니다.");},Math.max(0,draft.expiresAt-Date.now()));
     return()=>clearTimeout(timer);
-  },[draft]);
+  },[draftOwner, draft]);
   async function save() {
     if (lock.current || access !== "ready" || !sessionKey.current || !draft || !confirmed || draft.expiresAt <= Date.now()) return;
     lock.current=true; setPending(true); setError(""); const token = generation.current, actor = sessionKey.current;
@@ -137,7 +139,7 @@ export function PlanLibrary({ localAuthDisabled = false, hideEmpty = false, show
       if (token !== generation.current) return;
       // The id is stable across retries; success is emitted only after the server confirms it.
       trackFirstVisit("plan_saved",data.id);
-      try { const current=parseDraft(localStorage.getItem(PLAN_STORAGE_KEY)); if(current?.id===draft.id) localStorage.removeItem(PLAN_STORAGE_KEY); } catch {}
+      try { const current=parseDraft(financialDraftStorage(draftOwner).getItem(PLAN_STORAGE_KEY)); if(current?.id===draft.id) financialDraftStorage(draftOwner).removeItem(PLAN_STORAGE_KEY); } catch {}
       for (const cookie of clearPlanReturnCookies(location.protocol === "https:")) document.cookie = cookie;
       setDraft(null); await load(); if (sessionKey.current === actor) setMessage("계획을 저장했습니다. 실제 보유자산이나 거래로 등록하지 않았습니다.");
     } catch {if (token === generation.current) setError("연결이 끊겼습니다. 같은 입력으로 다시 저장하면 중복 생성하지 않습니다.");}
@@ -159,8 +161,8 @@ export function PlanLibrary({ localAuthDisabled = false, hideEmpty = false, show
       await load();if(sessionKey.current===actor)setMessage("저장한 계획을 삭제했습니다.");
     }catch{if(token===generation.current)setError("삭제하지 못했습니다. 다시 시도해 주세요.");}finally{lock.current=false;setPending(false);}
   }
-  function reuse(plan:SavedPlan,holdings=false){if(access!=="ready"||!sessionKey.current)return;try{localStorage.setItem(PLAN_STORAGE_KEY,JSON.stringify(createPlanDraft(plan.input)));router.push(holdings?"/portfolio/holdings/new?from=plan":"/try?mode=personal");}catch{setError("입력을 옮기지 못했습니다. 브라우저 저장을 허용해 주세요.");}}
-  function authIntent(){for (const cookie of planReturnIntentCookies("allocation", location.protocol === "https:")) document.cookie = cookie;}
+  function reuse(plan:SavedPlan,holdings=false){if(access!=="ready"||!sessionKey.current)return;try{financialDraftStorage(draftOwner).setItem(PLAN_STORAGE_KEY,JSON.stringify(createPlanDraft(plan.input)));router.push(holdings?"/portfolio/holdings/new?from=plan":"/try?mode=personal");}catch{setError("입력을 옮기지 못했습니다. 브라우저 저장을 허용해 주세요.");}}
+  function authIntent(){try { setGuestHandoff("allocation", draftOwner ? undefined : draft?.id); } catch { return; } for (const cookie of planReturnIntentCookies("allocation", location.protocol === "https:")) document.cookie = cookie;}
   function cancelAuthIntent(){for (const cookie of clearPlanReturnCookies(location.protocol === "https:")) document.cookie = cookie;}
   if (hideEmpty && !draft && !plans.length && !selected && !error && !message) return null;
   return <section className={styles.planLayout} data-plan-tour={showTour}><div className={styles.planMain}><p className={styles.eyebrow}>MY PLANS</p><CairnPageTitle>{draft?text("다음 투자도, 여기서 이어가세요."):text("내 투자계획")}</CairnPageTitle><p className={styles.privacy}>{text("계획을 저장하면 자산과 목표는 그대로, 다음 투자금만 바꿔 다시 계산할 수 있어요.")}</p>
@@ -171,7 +173,7 @@ export function PlanLibrary({ localAuthDisabled = false, hideEmpty = false, show
     {access==="unlinked"?<><p className={styles.notice}>{text("이메일·로그인 확인이 끝났습니다. 계획을 보관할 계정을 준비합니다. 계좌나 실제 자산은 만들지 않습니다.")}</p><CairnField className={styles.confirmation}><CairnInput type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{text("연결해야 할 기존 기록이 없으며 새 Cairn Labs 계정으로 시작합니다.")}</CairnField><CairnButton variant="primary" className={`cairn-primary ${styles.primary}`} disabled={!confirmed||pending} onClick={prepare}>{pending?text("계정 준비 중…"):text("계정 준비하고 계획 확인")}</CairnButton><p><Link href="/auth/session?view=account">{text("기존 기록 연결 확인")}</Link></p></>:null}
 
     {access==="ready"&&draft?<><CairnField className={styles.confirmation}><CairnInput type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{text("지금 로그인한 내 계정에 입력한 내용을 투자계획으로 저장합니다.")}</CairnField><div className={styles.actions}><CairnButton variant="primary" className={`cairn-primary ${styles.primary}`} disabled={!confirmed||pending} onClick={save}>{pending?text("저장 중…"):text("확인한 계획 저장")}</CairnButton><Link href="/try?mode=personal">{text("입력 수정")}</Link></div></>:null}
-    {draft?<PlanResults input={draft.input}/>:null}
+    {draft && (!draftOwner || access === "ready" || access === "unlinked") ? <PlanResults input={draft.input}/> : null}
     {draft?<p className={styles.privacy}>{text("이름·평가금액·목표 비중·투자금을 저장합니다. 실제 보유자산 등록은 별도이며, 저장한 계획은 여기서 삭제할 수 있어요.")}</p>:null}
     {access==="ready"&&selected?<section className={styles.saved}><CairnSectionTitle>{text("저장한 계획")}</CairnSectionTitle><PlanResults input={selected.input}/><div className={styles.actions}><CairnButton variant="primary" className={`cairn-primary ${styles.primary}`} onClick={()=>reuse(selected)}>{text("다음 투자 계획 계산하기")}</CairnButton><CairnButton variant="secondary" className={`cairn-secondary ${styles.secondary}`} onClick={()=>reuse(selected,true)}>{text("이 자산을 실제 보유종목으로 등록")}</CairnButton></div><p className={styles.privacy}>{text("이름과 계획 금액을 참고하고, 실제 종목과 수량을 확인하면 시세·변동 추적을 시작할 수 있습니다. 평가금액으로 수량이나 매입단가를 추정하지 않습니다. 계좌가 없다면 첫 계좌도 필요합니다.")}</p><Link href="/plans">{text("실제 자산 등록은 나중에")}</Link></section>:null}
     {access==="ready"?<><div className={styles.actions}><CairnButton variant="secondary" className={`cairn-secondary ${styles.secondary}`} disabled={pending} onClick={()=>void load()}>{text("저장 목록 다시 확인")}</CairnButton><Link href="/try?mode=personal">{text("다음 투자금 계산")}</Link></div>{!loading&&!plans.length&&!error?<p>{text("아직 저장한 계획이 없습니다.")}</p>:null}{plans.map(plan=><article key={plan.id}><CairnSectionTitle>{new Date(plan.createdAt).toLocaleString(intlLocale(locale))} · {plan.input.rows.length}{t("개 자산의 계획", " holdings plan")}</CairnSectionTitle><p className={styles.privacy}>{plan.input.rows.map(row=>row.name).join(" · ")}</p><div className={styles.actions}><CairnButton variant="secondary" onClick={()=>setSelected(plan)}>{text("계획 보기")}</CairnButton><CairnButton variant="secondary" onClick={()=>reuse(plan)}>{text("이 입력으로 다시 계산")}</CairnButton><details><summary>{text("삭제")}</summary><p>{text("계정에서 이 계획을 삭제합니다. 되돌릴 수 없습니다.")}</p><CairnButton variant="secondary" disabled={pending} onClick={()=>void remove(plan.id)}>{text("계획 삭제 확인")}</CairnButton></details></div></article>)}</>:null}

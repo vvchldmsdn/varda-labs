@@ -62,7 +62,7 @@ test('Preview preservation detects edited content even when every row count is u
   } finally { await db.close(); }
 });
 
-test('trade release verifies 0071–0076, preserves existing holdings and refuses schema or privilege drift', async () => {
+test('trade release verifies 0071–0077, preserves existing holdings and refuses schema or privilege drift', async () => {
   const {verifyTradeRelease} = await import('../scripts/lib/trade-release-evidence.mjs');
   const {verifyPublishedIdentityGuard} = await import('../scripts/migrate-reviewed-archived-identity.mjs');
   const db = new PGlite();
@@ -73,7 +73,7 @@ test('trade release verifies 0071–0076, preserves existing holdings and refuse
     let beforeClosure;
     for (const {tag,idx} of journal.entries) {
       await db.exec(readFileSync('drizzle/' + tag + '.sql','utf8'));
-      if (idx < 71 || idx > 76) continue;
+      if (idx < 71 || idx > 77) continue;
       await verifyPublishedIdentityGuard(db, tag);
       const catalog = await verifyTradeRelease(query, tag);
       assertPreviewReleaseCatalog(await readPreviewReleaseCatalog(query),catalog);
@@ -95,6 +95,11 @@ test('trade release verifies 0071–0076, preserves existing holdings and refuse
       }
       if (idx >= 75) assertPreviewProtectedContentPreserved(beforeClosure, await readPreviewProtectedContent(query));
     }
+    await db.exec('update assets set quantity=2.12345601');
+    const changedQuantity = await readPreviewProtectedContent(query);
+    assert.throws(() => assertPreviewProtectedContentPreserved(beforeClosure, changedQuantity), /changed protected row content/);
+    await db.exec('update assets set quantity=2.123456');
+    assertPreviewProtectedContentPreserved(beforeClosure, await readPreviewProtectedContent(query));
     await db.exec("update holding_onboarding_evidence set balance_date = date '2025-01-31'");
     const dated = await readPreviewProtectedContent(query);
     assert.throws(() => assertPreviewProtectedContentPreserved(beforeClosure, dated), /changed protected row content/);
@@ -102,11 +107,13 @@ test('trade release verifies 0071–0076, preserves existing holdings and refuse
     const repriced = await readPreviewProtectedContent(query);
     assert.throws(() => assertPreviewProtectedContentPreserved(beforeClosure, repriced), /changed protected row content/);
 
-    const latest = '0076_opening_balance';
+    const latest = '0077_native_quantity_precision';
     const catalog = await verifyTradeRelease(query, latest);
     await db.exec('alter function public.preserve_account_history_review() reset search_path');
     const changed = await readPreviewReleaseCatalog(query);
     assert.throws(() => assertPreviewReleaseCatalog(changed, catalog), /schema evidence differs: functions/);
+    await db.exec('alter table holding_state_corrections alter column previous_quantity type numeric(20,6)');
+    await assert.rejects(verifyTradeRelease(query, latest), /holding_quantity_schema_mismatch/);
     await db.exec('alter table holding_onboarding_evidence drop column balance_date');
     await assert.rejects(verifyTradeRelease(query, latest), /opening_balance_schema_mismatch/);
     await db.exec('grant execute on function enqueue_holdings_snapshot_revision() to public');

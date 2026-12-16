@@ -218,7 +218,8 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
     if (code === "event_precedes_recorded_snapshot") return (fields.historyMode ? t("뒤에 기록된 보유 수량이 있어 입력을 유지했어요. 아래에서 처음 확인한 보유 수량과 거래 순서를 확인해 주세요.", "There is a later holdings record. Your input is retained. Check the opening holdings and transaction order below.") : t("입력한 시각 이후의 보유 수량 기록이 있어요. 과거 거래 순서를 확인해 주세요.", "A later holdings record exists. Check the trade order."));
     if (code === "correction_reason_required") return t("수정 이유를 입력해 주세요.", "Enter a reason for the correction.");
     if (code === "invalid_time" && dateOnlyTrade) return t("체결일을 확인해 주세요. 서비스일은 한국시간 오전 7시에 시작해요.", "Check the execution date. A service day starts at 7 a.m. KST.");
-    if (code === "invalid_quantity") return t("수량은 0보다 커야 하고 소수점 아래 6자리까지 입력할 수 있어요.", "Enter a positive quantity with up to six decimal places.");
+    if (code === "invalid_quantity") return t("수량은 0보다 커야 하고 소수점 아래 8자리까지 입력할 수 있어요.", "Enter a positive quantity with up to eight decimal places.");
+    if (code === "quantity_precision_unavailable") return t("아직 7~8자리 수량을 저장할 수 없어요. 입력값은 유지됩니다. 서비스 업데이트 후 다시 시도해 주세요.", "Seven or eight decimal places are not supported yet. Your input is preserved. Retry after the update.");
     if (code === "invalid_fractional_order") return t("원화 주문금액과 적용환율을 확인해 주세요.", "Check the KRW order amount and the reported exchange rate.");
     if (code === "invalid_time") return t("거래 날짜와 시각을 확인해 주세요.", "Check the trade date and time.");
     if (code === "operation_cancelled") return t("종료한 요청이에요. 새 거래는 다시 입력해 주세요.","This request was closed. Enter a new record to continue.");

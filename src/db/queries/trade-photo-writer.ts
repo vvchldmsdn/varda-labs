@@ -1,3 +1,4 @@
+import { SHARE_SCALE } from "@/lib/share-quantity";
 import "server-only";
 import { createHash } from "node:crypto";
 import { getTenantSqlClient } from "@/db/tenant-client";
@@ -60,7 +61,7 @@ export function planPhotoTrades(scope: Scope, commands: PhotoCommand[], now = ne
         return invalid("historical_scope_too_large", index);
       writes.push({ operationId: command.operationId, request: JSON.stringify(mutation), replay });
       // Match apply_native_trade_revision's asset projection for the *next*
-      // fence in this transaction. Quantities use numeric(20,6), without
+      // fence in this transaction. Match the numeric column scale without
       // floating point conversion. Preserve every unrelated account.
       entries = [...entries.filter((e) => !changes.some((c) => c.accountId === e.accountId)), ...changes.flatMap((c) => c.effective)];
       accounts = accounts.map((account) => {
@@ -69,7 +70,11 @@ export function planPhotoTrades(scope: Scope, commands: PhotoCommand[], now = ne
         const assets = account.assets.map((asset) => {
           const quantity = change.next.positions.find((p) => p.assetId === asset.id)?.quantity ?? "0";
           const [whole, fraction = ""] = quantity.split(".");
-          return { ...asset, quantity: whole + "." + fraction.padEnd(6, "0"), archived: quantity === "0" };
+          // A pre-0077 database projects six digits. Preserve its existing batches,
+          // but never round an eight-place fill to pass the comparison.
+          const scale = asset.quantity.split(".")[1]?.length === 6 ? 6 : SHARE_SCALE;
+          if (fraction.length > scale) throw new Error("invalid_quantity");
+          return { ...asset, quantity: whole + "." + fraction.padEnd(scale, "0"), archived: quantity === "0" };
         });
         return { ...account, state: change.next, assets };
       });

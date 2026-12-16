@@ -208,7 +208,7 @@ test("actual revision SQL rolls back earlier photos on a later cancelled operati
       operationId: "44444444-4444-4444-8444-444444444444",
       key: "second",
       side: "sell",
-      quantity: "1.123456",
+      quantity: "1.12345678",
       afterEventId: "queue:new",
     };
     const commands = photoCommands([f.row, second], () => f.context);
@@ -226,8 +226,8 @@ test("actual revision SQL rolls back earlier photos on a later cancelled operati
     const plan = writer.planPhotoTrades({ accounts: [f.account], entries: f.entries }, commands);
     assert.equal(plan.status, "planned");
     const replay = JSON.parse(plan.writes[1].replay)[0];
-    assert.equal(replay.expectedAssets[0].quantity, "4.000000");
-    assert.equal(replay.next.positions[0].quantity, "2.876544");
+    assert.equal(replay.expectedAssets[0].quantity, "4.00000000");
+    assert.equal(replay.next.positions[0].quantity, "2.87654322");
     assert.deepEqual(replay.next.cash, f.account.state.cash);
     assert.equal(JSON.stringify(f), before);
     assert.equal(
@@ -248,7 +248,7 @@ test("actual revision SQL rolls back earlier photos on a later cancelled operati
      create role varda_tenant_app;
      create function investment_plan_tenant_active() returns boolean language sql as $$ select true $$;
      create table accounts(id uuid primary key,canonical_owner_user_id uuid,name text,code text,is_active boolean,updated_at timestamptz,native_state jsonb);
-     create table assets(id uuid primary key,canonical_owner_user_id uuid,account_id uuid,name text,ticker text,market text,asset_type text,currency text,quantity numeric(20,6),archived_at timestamptz,updated_at timestamptz);
+     create table assets(id uuid primary key,canonical_owner_user_id uuid,account_id uuid,name text,ticker text,market text,asset_type text,currency text,quantity numeric(22,8),archived_at timestamptz,updated_at timestamptz);
      create table event_ledger_entries(canonical_owner_user_id uuid,event_date date,event_type text,source text,recorded_at timestamptz,rule_version text,account text,account_id uuid,asset_name text,before_value text,after_value text,native_sequence int,native_operation_id uuid,native_data jsonb);
      create table native_ledger_revisions(canonical_owner_user_id uuid,account_id uuid,operation_id uuid,marker_sequence int,affected_at timestamptz,reason text,effective_entries jsonb,constraint native_ledger_revisions_effective_entries_check check(effective_entries is not null));
      create table native_operation_cancellations(canonical_owner_user_id uuid,operation_id uuid);
@@ -280,7 +280,7 @@ test("actual revision SQL rolls back earlier photos on a later cancelled operati
         )
       ).rows[0];
     assert.equal((await writer.writePhotoTrades(tenant, commands)).reason, "conflict");
-    assert.deepEqual(await totals(), { qty: "2.000000", revisions: 0, operations: 0 });
+    assert.deepEqual(await totals(), { qty: "2.00000000", revisions: 0, operations: 0 });
     await db.exec("delete from native_operation_cancellations");
     assert.equal((await writer.writePhotoTrades(tenant, commands)).status, "created");
     assert.equal(
@@ -309,7 +309,7 @@ test("actual revision SQL rolls back earlier photos on a later cancelled operati
     assert.equal((await writer.writePhotoTrades(tenant, commands)).status, "existing");
     assert.equal((await writer.writePhotoTrades(tenant, [commands[0]])).reason, "conflict");
     assert.equal((await writer.writePhotoTrades(tenant, [commands[0], { ...commands[1], price: "12" }])).reason, "conflict");
-    assert.deepEqual(await totals(), { qty: "2.876544", revisions: 2, operations: 2 });
+    assert.deepEqual(await totals(), { qty: "2.87654322", revisions: 2, operations: 2 });
   } finally {
     await db.close();
   }

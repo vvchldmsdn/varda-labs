@@ -124,7 +124,7 @@ export function BalancePhotoPanel({
     )
       return t("같은 종목이 있어요. 사진이 겹쳤다면 한 항목을 제외해 주세요.", "Duplicate holding. Remove any overlapping row.");
     if (!balanceQuantity(row.quantity))
-      return t("보유 수량을 입력해 주세요. 소수점 6자리까지 지원해요.", "Enter quantity with up to six decimal places.");
+      return t("보유 수량을 입력해 주세요. 소수점 8자리까지 지원해요.", "Enter quantity with up to eight decimal places.");
     if (row.averageCost && (!/^[\d,.]+$/.test(row.averageCost) || !tradePhotoNumber(row.averageCost, 4)))
       return t(
         "평균 매입단가는 소수점 4자리까지 입력하거나 비워 주세요.",

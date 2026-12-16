@@ -1,3 +1,4 @@
+import { SHARE_QUANTITY } from "@/lib/share-quantity";
 import { Decimal, isCurrency, moneyMinor, type Currency } from "@/lib/money";
 import { resolveNativeTrade, type NativeTradeInput } from "@/lib/native-portfolio-ledger";
 
@@ -32,6 +33,7 @@ export function tradeInputFromFields(kind: "buy" | "sell", fields: Record<string
   const fee = fields.fee ? amount(fields.fee, feeUnit, false) : null;
   const tax = fields.tax ? amount(fields.tax, taxUnit, false) : null;
   const gross = mode === "total" ? amount(fields.total, grossUnit) : null;
+  if (!SHARE_QUANTITY.test(fields.quantity ?? "")) throw new Error("invalid_quantity");
   const event: NativeTradeInput = {
     type: kind, assetId, currency: unit, quantity: amount(fields.quantity).toExactString(),
     ...(fractionalOrder ? { fractionalOrder } : {}),

@@ -1,3 +1,5 @@
+import { SHARE_SCALE, SHARE_INTEGER_DIGITS } from "./share-quantity.ts";
+
 export type ImportedHolding = { label: string; quantity: string; averageCost: string; currency?: "KRW" | "USD" };
 export type HoldingImportResult = { rows: ImportedHolding[]; error: "size" | "format" | "headers" | "cost_unit" | "currency" | "rows" | "number" | "duplicate" | null };
 const fail = (error: HoldingImportResult["error"]): HoldingImportResult => ({ rows: [], error });
@@ -42,7 +44,7 @@ export function parseHoldingImport(text: string, maximumRows = 12): HoldingImpor
     const currency = ["KRW", "원", "원화"].includes(rawCurrency) ? "KRW" : ["USD", "달러"].includes(rawCurrency) ? "USD" : undefined;
     if (rawCurrency && !currency) return fail("currency");
     if (!label || label.length > 80 || /[\u0000-\u001f\u007f]/.test(label)) return fail("format");
-    if (!decimal(quantity, 6) || (averageCost !== "" && !decimal(averageCost, 4))) return fail("number");
+    if (!decimal(quantity, SHARE_SCALE) || quantity.split(".")[0].replace(/^0+/, "").length > SHARE_INTEGER_DIGITS || (averageCost !== "" && !decimal(averageCost, 4))) return fail("number");
     const key = label.toLowerCase();
     if (seen.has(key)) return fail("duplicate");
     seen.add(key); result.push({ label, quantity, averageCost, ...(currency ? { currency } : {}) });

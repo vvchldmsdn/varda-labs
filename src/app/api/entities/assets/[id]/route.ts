@@ -1,8 +1,10 @@
+import { readAssetPayload, canStoreAssetQuantity } from "@/lib/admin-asset-quantity";
+import { SHARE_QUANTITY } from "@/lib/share-quantity";
 import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { db } from "@/db/client";
+import { db, sqlClient } from "@/db/client";
 import { assetEntityApiSelection } from "@/db/entity-api-selections";
 import { assets } from "@/db/schema";
 import { requireAdminJob } from "@/lib/api-guards";
@@ -80,7 +82,7 @@ const updateAssetSchema = z
     account: optionalRequiredText,
     accountId: optionalUuid,
     account_id: optionalUuid,
-    quantity: updateDecimalString,
+    quantity: updateDecimalString.refine(value => value === undefined || SHARE_QUANTITY.test(value)),
     currentPrice: updateDecimalString,
     current_price: updateDecimalString,
     averageCost: optionalDecimalString,
@@ -120,7 +122,7 @@ export async function PATCH(
   if (unauthorized) return unauthorized;
 
   const { id } = await params;
-  const json = await request.json();
+  const json = await readAssetPayload(request);
   const parsed = updateAssetSchema.safeParse(json);
 
   if (!parsed.success) {
@@ -134,6 +136,10 @@ export async function PATCH(
   }
 
   const body = parsed.data;
+  if (!(await canStoreAssetQuantity(body.quantity, async sql => {
+    const [row] = await sqlClient.query(sql);
+    return !!row;
+  }))) return NextResponse.json({ error: "Quantity precision unavailable" }, { status: 503 });
 
   const currentPrice =
     body.currentPrice !== undefined ? body.currentPrice : body.current_price;

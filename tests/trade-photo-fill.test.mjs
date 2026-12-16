@@ -20,6 +20,7 @@ test("photo review preserves execution evidence and does not infer missing date,
   assert.equal(row.price, ""); assert.equal(row.mode, "execution_total"); assert.equal(row.executionTotal, "7.51"); assert.equal(row.verified, false);
 });
 test("applying reported price preserves fractional quantity and precision and returns editable fields only", () => {
+  assert.equal(preparePhotoFill(ready({quantity:"0.01070901"}), holdings, [], "2026-11-05T00:00:00Z").value.fields.quantity, "0.01070901");
   const result = preparePhotoFill(ready(), holdings, [], "2026-11-05T00:00:00Z"); assert.equal(result.ok, true);
   assert.deepEqual(result.value, { assetId: "voo", side: "sell", fields: { quantity: "0.010709", price: "701.263896", executionTotal: "", currency: "USD", inputMode: "execution", executionInputMode: "execution", timePrecision: "date_only", tradeDate: "2026-10-26", at: "" } });
   assert.equal("fees" in result.value.fields, false); assert.equal("settlementCurrency" in result.value.fields, false);
@@ -30,7 +31,7 @@ test("exact fill total stays exact instead of rounding a recurring average", () 
   assert.equal(result.value.fields.executionTotal, "10"); assert.equal(result.value.fields.price, ""); assert.equal(result.value.fields.inputMode, "execution_total");
 });
 test("missing evidence, cross-account holding and conflicting currency cannot be applied", () => {
-  for (const [patch, field] of [[{ assetId: "foreign-account" }, "assetId"], [{ date: "" }, "date"], [{ date: "2026-02-30" }, "date"], [{ currency: "" }, "currency"], [{ currency: "KRW" }, "currency"], [{ quantity: "0.1234567" }, "quantity"], [{ price: "0" }, "price"], [{ verified: false }, "verified"]]) {
+  for (const [patch, field] of [[{ assetId: "foreign-account" }, "assetId"], [{ date: "" }, "date"], [{ date: "2026-02-30" }, "date"], [{ currency: "" }, "currency"], [{ currency: "KRW" }, "currency"], [{ quantity: "0.123456789" }, "quantity"], [{ price: "0" }, "price"], [{ verified: false }, "verified"]]) {
     const result = preparePhotoFill(ready(patch), holdings); assert.equal(result.ok, false); assert.equal(result.issue.field, field);
   }
 });

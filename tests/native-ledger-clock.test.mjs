@@ -64,7 +64,7 @@ function hooks() {
 }
 // Real view event handlers with only browser/network ports substituted. Remote
 // authenticated browser QA separately covers the actual provider/session/writer.
-async function harness(t,offset,{entry='src/components/native-ledger-view.tsx',compact=true,embedded=false,entrySheet,recordLookup=null,trades=[],opening=false,loseResponse=false,pendingOther=false,pendingResult,otherAccount=false,snapshotAt,postFailure={error:'conflict',status:409}}={}) {
+async function harness(t,offset,{entry='src/components/native-ledger-view.tsx',compact=true,embedded=false,action='buy',reportingCurrency,entrySheet,recordLookup=null,trades=[],opening=false,loseResponse=false,pendingOther=false,pendingResult,otherAccount=false,snapshotAt,postFailure={error:'conflict',status:409}}={}) {
   deviceClock(t,offset);let monotonic=1000,serverNow=SERVER;const sent=[];
   const loadedAccount=opening?{...account,state:null}:snapshotAt?{...account,state:{...account.state,at:snapshotAt}}:account;
   t.mock.method(performance,'now',()=>monotonic);
@@ -99,13 +99,26 @@ async function harness(t,offset,{entry='src/components/native-ledger-view.tsx',c
     return Response.json({serverNow,sessionKey:'a'.repeat(64),accounts:pendingOther||otherAccount?[loadedAccount,{...account,id:"33333333-3333-4333-8333-333333333333",assets:[],state:{...account.state,positions:[]}}]:[loadedAccount],canWrite:true,ordering:[],trades});
   });
   const h=hooks();const [view]=await importUiWithPorts([entry],{...ports,react:h.react});
-  const render=()=>{h.begin();return elements(view.NativeLedgerView({compact,embedded,entrySheet,initialSelection:{accountId,assetId,action:'buy'}}));};
+  const render=()=>{h.begin();return elements(view.NativeLedgerView({compact,embedded,entrySheet,reportingCurrency,initialSelection:{accountId,assetId,action}}));};
   render();h.effect();await new Promise(resolve=>setImmediate(resolve));
   const findTime=()=>render().find(e=>e.props?.name==='at');
   const trade=render().find(e=>typeof e.props?.edit==='function');if(!pendingOther && !opening){trade.props.edit('quantity','1');trade.props.edit('price','100');}
   return {render,findTime,sent,advance(){monotonic+=5000;serverNow='2026-09-27T07:16:53.000Z';},
     submit:async(controls=[])=>{render().find(e=>e.type==='form').props.onSubmit({preventDefault(){},currentTarget:{elements:controls}});await new Promise(resolve=>setImmediate(resolve));}};
 }
+
+it('keeps the home sale context but no private execution amounts in the sign-in link after a 401', async t => {
+  const h = await harness(t, 0, {
+    embedded:true, compact:false, action:'sell', reportingCurrency:'USD', postFailure:{error:'sign_in_required', status:401},
+  });
+  h.render().find(e=>typeof e.props?.edit==='function').props.edit('quantity','0.12345678');
+  await h.submit();
+  assert.equal(h.sent[0].mutation.event.quantity, '0.12345678');
+  const link = h.render().find(e => e.props?.href?.startsWith('/auth/sign-in?'));
+  assert.ok(link, 'a rejected save needs a sign-in link');
+  const url = new URL(link.props.href, 'https://example.org');
+  assert.deepEqual([...url.searchParams], [['returnTo', '/portfolio/ledger?accountId='+accountId+'&assetId='+assetId+'&action=sell&currency=USD']]);
+});
 
 for(const entry of ['src/components/native-ledger-view.tsx','src/components/cairn-v2/reused/native-ledger-view.tsx']) it(entry+' exposes the starting holdings and timestamp without requiring cash evidence',async t=>{
   const h=await harness(t,0,{entry,opening:true});

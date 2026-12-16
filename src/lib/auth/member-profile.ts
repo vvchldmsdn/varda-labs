@@ -61,6 +61,7 @@ export async function readMemberSummary(member: Member) {
     storage: {
       ledger: digest(`native-ledger\0${member.provider}\0${member.subject}`),
       holding: digest(`holding-draft:${member.owner}`),
+      allocation: digest(["contribution-effect", member.provider, member.subject, member.owner].join("\0")),
     },
   };
 }

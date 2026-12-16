@@ -28,7 +28,7 @@ function issueMessage(reason: TradePhotoFillIssue["reason"], t: Translate) {
     case "date": return t("실제로 체결된 날짜를 입력해 주세요.", "Enter the actual execution date.");
     case "time": return t("오늘 거래는 실제 체결 시각을 한국시간으로 입력해 주세요.", "Enter today's actual execution time in Korean time.");
     case "future": return t("아직 지나지 않은 시각이에요. 실제 체결 날짜와 시각을 확인해 주세요.", "This time is in the future. Check the execution date and time.");
-    case "quantity": return t("체결 수량을 입력해 주세요. 소수 여섯째 자리까지 입력할 수 있어요.", "Enter a filled quantity, up to six decimal places.");
+    case "quantity": return t("체결 수량을 입력해 주세요. 소수 여덟째 자리까지 입력할 수 있어요.", "Enter a filled quantity, up to eight decimal places.");
     case "amount": return t("0보다 큰 체결 가격 또는 총액을 입력해 주세요.", "Enter a positive execution price or total.");
     case "currency": return t("체결 가격의 통화를 선택해 주세요.", "Choose the currency of the execution amount.");
     case "currency_mismatch": return t("선택한 종목과 가격의 통화가 달라요. 종목과 체결 가격을 확인해 주세요.", "This currency differs from the holding. Check the holding and execution price.");

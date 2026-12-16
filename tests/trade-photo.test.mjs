@@ -11,6 +11,11 @@ test('detail reads actual fill quantity/price, not order quantity or settlement 
  const {rows}=parseTradePhoto([...detail(),line('10월 28일 체결금액의 결제가 완료됩니다.',100,400,700)],1000,2000);assert.equal(rows.length,1);
  assert.deepEqual(rows[0],{label:'마이크로소프트',side:'buy',fractional:true,orderKrw:'',date:'',quantity:'0.633088',price:'527.92',currency:'USD',gross:'334.22',priceSource:'reported'});
 });
+test('photo extraction retains eight digits without truncating longer fill quantities',()=>{
+ const extract=value=>parseTradePhoto(detail().map(cell=>cell.text==='0.633088주'?{...cell,text:value+'주'}:cell),1000,2000).rows[0];
+ assert.equal(extract('0.12345678').quantity,'0.12345678');
+ assert.equal(extract('0.123456789')?.quantity || '', '');
+});
 test('local screenshot preparation keeps gray text visible on dark and light app backgrounds',()=>{
  for (const [background,ink] of [[30,180],[248,180]]) {
   const image=new Uint8ClampedArray([background,background,background,255,background,background,background,255,ink,ink,ink,255]);

@@ -5,7 +5,6 @@ import { closeTransientEntry } from "./use-transient-back";
 import { useRouter } from "next/navigation";
 import { useBetaChrome, useReducedEffects } from "./use-home-theme";
 import { createBetaReadFreshness } from "@/lib/cairn-v2/read-freshness";
-import { watchMemberClosure } from "@/lib/cairn-v2/clear-private-data";
 
 import { useV38Mobile } from "./use-v38-mobile";
 import type { HistoryPeriod } from "@/lib/cairn-v2/read-presentation";
@@ -42,7 +41,6 @@ function maskDomainRoots(masked: boolean) {
 export function useBetaReadFreshness() { return useContext(BetaReadFreshness); }
 function BetaThemeSync() { useBetaChrome(); return null; }
 export function BetaProvider({ children, existingCrudAvailable = false }: { children: ReactNode; existingCrudAvailable?: boolean }) {
-  useEffect(watchMemberClosure, []);
   const router = useRouter();
   const [positions] = useState(()=>new ResearchPosition());
   const [researchTabs, setResearchTabs] = useState<ResearchTabs>({});

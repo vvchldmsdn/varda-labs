@@ -1,3 +1,34 @@
+import { Decimal } from "./money.ts";
+
+// Used by the number-only dashboard estimates. Saved quantities reconcile in exact units.
+export const SHARE_RECONCILIATION_TOLERANCE = 5e-9;
+
+type Shares = string | number;
+type SnapshotTrade = { quantityDelta: Shares; price: number; fxRate: number };
+
+/** At 2^26 shares the spacing between doubles exceeds one stored 1e-8 unit.
+ * Only the original decimal text can establish the balance at that scale. */
+export function shareUnits(value: Shares | null): bigint | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  if (typeof value === "number" && Math.abs(value) >= 2 ** 26) return null;
+  try {
+    const units = Decimal.from(value).mul(100_000_000);
+    return units.d === BigInt(1) ? units.n : null;
+  } catch { return null; }
+}
+
+export function reconciledOpeningUnits(quantity: Shares, previous: Shares | null | undefined, trades: readonly SnapshotTrade[]) {
+  let opening = shareUnits(quantity);
+  if (opening === null || opening < 0) return null;
+  for (const trade of trades) {
+    const delta = shareUnits(trade.quantityDelta);
+    if (delta === null) return null;
+    opening -= delta;
+  }
+  if (opening < 0 || previous != null && shareUnits(previous) !== opening) return null;
+  return opening;
+}
+
 export function normalizeTicker(value: string | null | undefined) {
   const normalized = value?.trim().toUpperCase();
   return normalized || null;
@@ -33,9 +64,9 @@ export type FxAwarePositionMovementInput = {
 };
 
 export type FxAwareSnapshotMovementInput = {
-  quantity: number;
-  previousQuantity?: number | null;
-  trades?: readonly { quantityDelta: number; price: number; fxRate: number }[] | null;
+  quantity: Shares;
+  previousQuantity?: Shares | null;
+  trades?: readonly SnapshotTrade[] | null;
   currentPrice: number;
   currentValueKrw: number;
   previousPrice: number;
@@ -128,23 +159,21 @@ export function calculateFxAwareSnapshotMovementKrw({
   const changeKrw = currentValueKrw - previousValueKrw - tradeFlowKrw;
   const hasTradeEvidence = trades !== null && (tradeFlowKrw === 0 || trades !== undefined);
   const legs = trades ?? [];
-  const baselineQuantity = previousQuantity ??
-    quantity - sumBy([...legs], (trade) => trade.quantityDelta);
+  const opening = reconciledOpeningUnits(quantity, previousQuantity, legs);
+  const baselineQuantity = opening === null ? NaN : Number(previousQuantity ?? `${opening}e-8`);
   let priceChangeKrw = baselineQuantity * (currentPrice - previousPrice) * previousFxRate;
   let fxChangeKrw = baselineQuantity * currentPrice * (currentFxRate - previousFxRate);
   for (const trade of legs) {
-    priceChangeKrw += trade.quantityDelta * (currentPrice - trade.price) * trade.fxRate;
-    fxChangeKrw += trade.quantityDelta * currentPrice * (currentFxRate - trade.fxRate);
+    const delta = Number(trade.quantityDelta);
+    priceChangeKrw += delta * (currentPrice - trade.price) * trade.fxRate;
+    fxChangeKrw += delta * currentPrice * (currentFxRate - trade.fxRate);
   }
   // Stored valuations may include fixed KRW balances. Only publish a complete
   // attribution when the observed values and transaction legs reconcile.
   const toleranceKrw = Math.max(0.01, Math.abs(changeKrw) * 1e-10);
-  const quantityTolerance = Math.max(1e-8, Math.abs(quantity) * 1e-10);
-  const quantitiesReconcile = Math.abs(baselineQuantity +
-    sumBy([...legs], (trade) => trade.quantityDelta) - quantity) <= quantityTolerance;
   const validPrices = previousPrice > 0 && currentPrice > 0 && previousFxRate > 0 && currentFxRate > 0 &&
-    legs.every((trade) => Number.isFinite(trade.quantityDelta) && trade.price > 0 && trade.fxRate > 0);
-  const reconciled = hasTradeEvidence && quantitiesReconcile && validPrices && baselineQuantity >= 0 &&
+    legs.every((trade) => trade.price > 0 && trade.fxRate > 0);
+  const reconciled = hasTradeEvidence && opening !== null && validPrices &&
     Number.isFinite(priceChangeKrw) && Number.isFinite(fxChangeKrw) &&
     Math.abs(priceChangeKrw + fxChangeKrw - changeKrw) <= toleranceKrw;
 
@@ -162,19 +191,19 @@ export function calculateFxAwareSnapshotMovementKrw({
  * proceeds at opening FX. For a same-day round trip use the acquisition FX
  * weighted by local purchase consideration, independent of fill ordering. */
 export function calculateClosedPositionMovementKrw(
-  legs: readonly { quantityDelta: number; price: number; fxRate: number }[],
+  legs: readonly SnapshotTrade[],
   flow: number, openingLocal: number, previousValue: number, openingFx?: number,
 ): { priceKrw: number; fxKrw: number } | "trade" | "valuation" {
   let localProceeds = 0, localPurchases = 0, krwPurchases = 0;
   for (const leg of legs) {
-    const consideration = leg.quantityDelta * leg.price;
+    const consideration = Number(leg.quantityDelta) * leg.price;
     if (consideration < 0) localProceeds -= consideration;
     else { localPurchases += consideration; krwPurchases += consideration * leg.fxRate; }
   }
   const baseFx = openingFx ?? (localPurchases > 0 ? krwPurchases / localPurchases : null);
   if (baseFx === null || !Number.isFinite(baseFx) || baseFx <= 0 || !localProceeds) return "trade";
   const priceKrw = (localProceeds - localPurchases - openingLocal) * baseFx;
-  const fxKrw = legs.reduce((sum, leg) => sum - leg.quantityDelta * leg.price * (leg.fxRate - baseFx), 0);
+  const fxKrw = legs.reduce((sum, leg) => sum - Number(leg.quantityDelta) * leg.price * (leg.fxRate - baseFx), 0);
   const change = -flow - previousValue;
   return Math.abs(priceKrw + fxKrw - change) <= Math.max(.01, Math.abs(change) * 1e-10)
     ? { priceKrw, fxKrw } : "valuation";

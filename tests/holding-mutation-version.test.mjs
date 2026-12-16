@@ -104,6 +104,21 @@ describe("holding mutation version SQL round trips", () => {
     assert.equal(result.holdings.length,2);
     assert.equal(result.holdings.find(row=>row.ticker==="MSFT").currentPrice,null);
   });
+  it("refuses implicit rounding before 0077 and preserves all eight digits after migration", async () => {
+    const f = await fixture();
+    const before = await f.holding();
+    const precise = form(before.updatedAt, "");
+    precise.set("quantity", "0.12345678");
+    assert.equal((await f.correction.writeSessionHoldingStateCorrection(precise)).status, "conflict");
+    assert.equal((await f.holding()).quantity, before.quantity);
+    await f.pg.exec("create table holding_onboarding_evidence(quantity numeric(20,6))");
+    await f.pg.exec(readFileSync(new URL("../drizzle/0077_native_quantity_precision.sql", import.meta.url), "utf8"));
+    assert.equal((await f.correction.writeSessionHoldingStateCorrection(precise)).status, "success");
+    assert.equal((await f.holding()).quantity, "0.12345678");
+    const audit = (await f.pg.query("select previous_quantity::text, corrected_quantity::text from holding_state_corrections")).rows;
+    assert.deepEqual(audit, [{previous_quantity: "2.00000000", corrected_quantity: "0.12345678"}]);
+  });
+
   it("corrects quantity before cost is known, retains null audit evidence, then allows later cost entry", async () => {
     const f = await fixture();
     const before = await f.holding();

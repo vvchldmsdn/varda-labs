@@ -122,6 +122,7 @@ export async function createReviewedAuthRequest(
   const parsed = schemas[route as keyof typeof schemas].safeParse(input);
   if (!parsed.success) return null;
   const headers = new Headers(request.headers);
+  headers.delete("X-Cairn-Draft-Owner");
   headers.set("content-type", "application/json");
   headers.delete("content-length");
   // Email links must return to this application, not the managed Auth host.

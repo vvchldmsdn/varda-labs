@@ -202,7 +202,7 @@ it('rejects invalid sequence, dates, currency, settlement precision, cash and qu
   reject(state, { ...deposit, currency: 'EUR' });
   reject(state, { type: 'withdraw', amount: '1000.01', currency: 'USD' }, 'insufficient_cash');
   const trade = { type: 'buy', assetId: 'a', currency: 'USD', quantity: '1', price: '100' };
-  reject(state, { ...trade, quantity: '0.0000001' }, 'invalid_quantity');
+  reject(state, { ...trade, quantity: '0.000000001' }, 'invalid_quantity');
   reject(state, { ...trade, quantity: '0.000001', price: '100' }, 'invalid_minor_unit');
   reject(state, { ...trade, currency: 'KRW' }, 'instrument_currency_mismatch');
   reject(state, { ...trade, type: 'sell', quantity: '2' }, 'insufficient_quantity');
@@ -249,7 +249,7 @@ for (const [quantity, amount, order, expected, currency] of [['42','1422.12','33
 it('rejects contradictory totals, fractional cents and excessive quantity precision', () => {
   const state=opening({cash:{KRW:'1000000',USD:'1000'}});
   reject(state,{type:'buy',assetId:'x',currency:'USD',quantity:'1',price:'100',settlement:{amount:'99',currency:'USD'}},'execution_evidence_conflict');
-  reject(state,{type:'buy',assetId:'x',currency:'USD',quantity:'0.1234567',settlement:{amount:'10',currency:'USD'}},'invalid_quantity');
+  reject(state,{type:'buy',assetId:'x',currency:'USD',quantity:'0.123456789',settlement:{amount:'10',currency:'USD'}},'invalid_quantity');
   assert.throws(()=>resolveNativeTrade({type:'buy',assetId:'x',currency:'USD',quantity:'1',settlement:{amount:'1.001',currency:'USD'}}));
 });
 it('preserves a date-only trade and its explicit service-day midpoint policy in the original cost', () => {
@@ -258,4 +258,17 @@ it('preserves a date-only trade and its explicit service-day midpoint policy in 
   const result=run(state,{type:'buy',assetId:'x',currency:'USD',quantity:'1',settlement:{amount:'10',currency:'USD'},at:nativeDateOnlyAt(dateEvidence.reportedDate),dateEvidence});
   assert.deepEqual(result.next.positions[0].costLots[0].dateEvidence,dateEvidence);
   reject(state,{type:'buy',assetId:'x',currency:'USD',quantity:'1',price:'10',at:later,dateEvidence},'invalid_trade_date');
+});
+
+it('preserves an eight-decimal lot, its last fractional share, and an exact full sale', () => {
+  const trade = { type: 'buy', assetId: 'a', currency: 'USD', quantity: '0.12345678', price: '100', settlementStatus:'unconfirmed' };
+  const bought = run(opening(), trade);
+  assert.equal(bought.execution.calculatedConsideration.amount,'12.345678');
+  assert.equal(bought.next.positions[0].quantity,'0.12345678');
+  const partial = run(bought.next, { ...trade, type:'sell', quantity:'0.12345677' });
+  assert.equal(partial.next.positions[0].quantity,'0.00000001');
+  reject(partial.next, { ...trade, type:'sell', quantity:'0.00000002' }, 'insufficient_quantity');
+  const sold = run(partial.next, { ...trade, type:'sell', quantity:'0.00000001' });
+  assert.equal(sold.next.positions[0].quantity,'0');
+  assert.deepEqual(sold.next.cash, { KRW:'0', USD:'0' });
 });

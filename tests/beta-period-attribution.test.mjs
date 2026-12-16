@@ -168,6 +168,38 @@ test("known holdings survive a partial account; consecutive missing FX is groupe
   assert.ok(result.days.every(d => !d.complete && d.priceKrw === 1100));
 });
 
+test("a one-unit fractional sale requires matching trade evidence", () => {
+  const before = position(0.00000002, 10, 1200), after = position(0.00000001, 10, 1200);
+  const missing = calc([before], [after]);
+  assert.equal(missing.gaps[0].reason, "trade");
+  assert.equal(missing.priceKrw, null);
+  assert.deepEqual(calc([before], [after], [trade(-0.00000001, 10, 1200)]).gaps, []);
+});
+
+test("large balances require the exact eight-decimal fills for attribution and performance", () => {
+  const start = "2026-10-31";
+  const check = (opening, closing, deltas, matched) => {
+    const before = [position(opening, 1, 1)], after = [position(closing, 1, 1)];
+    const trades = deltas.map(delta => trade(delta, 1, 1));
+    const attribution = calc(before, after, trades);
+    const performance = buildPeriodPerformance({start, end: end.end}, {
+      accounts: [{id: "isa", holdings: true}], cashFlows: [], trades,
+      observations: [snapshot(start, before, {source: "daily"}), snapshot(end.end, after, {source: "daily"})],
+    });
+    const reasons = matched ? [] : ["trade"];
+    assert.deepEqual(attribution.gaps.map(g => g.reason), reasons);
+    assert.deepEqual(performance.gaps.map(g => g.reason), reasons);
+    assert.equal(attribution.totalKrw, matched ? 0 : null);
+    assert.equal(performance.points.at(-1).returnPct !== null, matched);
+  };
+  check("40000000.00000001", "40000000.00000002", [0.00000001], true);
+  check("70000000.00000001", "70000000.00000002", [], false);
+  check("70000000.00000002", "70000000.00000001", ["-0.00000001"], true);
+  check("99999999999999.99999999", "99999999999999.99999998", ["-70000000.00000002", "70000000.00000001"], true);
+  check(Number("70000000.00000001"), Number("70000000.00000002"), [], false);
+  check("1.000000001", "1.000000001", [], false);
+});
+
 test("an unexplained quantity change, missing price or conflicting evidence is not converted to zero", () => {
   const old = position(1, 10, 1200), next = position(2, 10, 1200);
   for (const [result, reason] of [[calc([old], [next]), "trade"], [calc([old], [{ ...old, price: null }]), "price"],

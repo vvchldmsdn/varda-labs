@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { importUiWithPorts } from "./helpers/import-ui-with-ports.mjs";
 import { PLAN_STORAGE_KEY } from "../src/lib/investment-plan.ts";
+import { financialDraftKey } from "../src/lib/financial-draft-storage.ts";
 
 describe("plan to holding handoff", () => {
   it("reads only a valid expiring draft and passes only its name on an explicit click", async () => {
     let raw = JSON.stringify({ version: 1, id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", expiresAt: Date.now() + 60000,
       input: { currency: "KRW", amount: 1000, rows: [{ name: "My ETF", value: 5000, targetBps: 10000 }] } });
     const storage = globalThis.localStorage;
-    globalThis.localStorage = { getItem: key => { assert.equal(key, PLAN_STORAGE_KEY); return raw; } };
+    globalThis.localStorage = { getItem: key => { assert.equal(key, financialDraftKey(PLAN_STORAGE_KEY)); return raw; } };
     try {
       const [reference] = await importUiWithPorts(["src/components/onboarding/plan-holding-reference.tsx"], {
       "@/components/native-ledger-notice": { NativeLedgerNotice: () => null },

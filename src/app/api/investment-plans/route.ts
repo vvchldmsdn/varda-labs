@@ -10,7 +10,7 @@ function response(body: object, status = 200) {
   return Response.json(body, { status, headers: { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" } });
 }
 async function session(request: Request, mutation = false) {
-  const result = await savedPlanSession();
+  const result = await savedPlanSession(request.headers.get("X-Cairn-Draft-Owner"));
   if (!result.ok) return response({ error: result.error }, result.status);
   if (mutation && request.headers.get("X-Cairn-Plan-Session") !== result.key) return response({ error: "account_changed" }, 409);
   return result;

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   defaultContributionOrderSettings,
   projectContributionOrderPlan,
@@ -45,12 +45,23 @@ function useOrderProjection(basis?: ContributionOrderBasis, storageKey?: string,
   return {settings, setSettings, projection, orderResult};
 }
 
-export function ContributionOrderProvider({basis, result, options, binding, scope, currency, children}: {
+export function ContributionOrderProvider({basis, result, options, binding, owner, scope, currency, children}: {
   basis?: ContributionOrderBasis; result?: ReadyContribution | null; options?: readonly ContributionOrderOption[]; binding?: string;
-  scope?: string; currency?: Currency; children: ReactNode;
+  owner?: string; scope?: string; currency?: Currency; children: ReactNode;
 }) {
-  const storageKey = binding && scope && currency
-    ? "cairn:order-capabilities:v1:" + JSON.stringify([binding, scope, currency]) : undefined;
+  const suffix = binding && scope && currency ? JSON.stringify([binding, scope, currency]) : undefined;
+  const storageKey = suffix && owner ? "cairn:order-capabilities:v2:" + owner + ":" + suffix : undefined;
+  useEffect(() => {
+    if (!storageKey || !suffix) return;
+    // Only a matching catalog binding can identify an older preference.
+    const previous = "cairn:order-capabilities:v1:" + suffix;
+    try {
+      const old = localStorage.getItem(previous);
+      if (old === null) return;
+      if (localStorage.getItem(storageKey) === null) localStorage.setItem(storageKey, old);
+      localStorage.removeItem(previous);
+    } catch { /* Respect storage restrictions. */ }
+  }, [storageKey, suffix]);
   return <OrderContext.Provider value={useOrderProjection(basis, storageKey, options, result)}>{children}</OrderContext.Provider>;
 }
 

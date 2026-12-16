@@ -102,6 +102,15 @@ describe("execution-adjusted movement of currently held positions", () => {
     holdings, positionRows, eventRows, priceRows: [], baselineDate: "2026-07-07",
     usdKrwRate: 1300, movementCycle, ...overrides,
   });
+  it("excludes a missing last fractional unit, but admits its actual sale", () => {
+    const baseline = position({ quantity: 0.00000002, marketValueKrw: 0.000002 });
+    const holdings = [mark(0.00000001)];
+    const missing = run(holdings, [baseline], []);
+    assert.equal(missing.changeKrw, null);
+    assert.equal(missing.exclusions[0].reason, "incomplete_trade_attribution");
+    const complete = run(holdings, [baseline], [fill("sell", 0.00000001, 108)]);
+    assert.equal(complete.rows[0].execution.soldQuantity, 0.00000001);
+  });
   it("separates the opening holding and the actual buying price on a top-up", () => {
     const result = run([mark(20)], [position({ quantity: 10 })], [fill("buy", 10, 108)]);
     assert.equal(result.changeKrw, 120);

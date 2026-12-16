@@ -67,7 +67,7 @@ export function performanceLiveFrame(evidence: CurrentMarks, owner: string, guar
     seen.add(row.id);
     const manual = obs.timestampBasis === "stored_valuation";
     observation.positions.push({ assetId: row.id, name: row.name, ticker: row.ticker ?? null, market: row.market ?? null,
-      currency: obs.currency, quantity, price: toNumber(obs.price), fxRate: obs.currency === "KRW" ? 1 : portfolioUsdKrw,
+      currency: obs.currency, quantity: obs.quantity, price: toNumber(obs.price), fxRate: obs.currency === "KRW" ? 1 : portfolioUsdKrw,
       fixedKrw, marketValueKrw: amount + fixedKrw,
       carriedMark: manual && (obs.source === "stored_manual_snapshot" || Date.parse(obs.manualRecordedAt ?? "") < cycleStart) });
   }

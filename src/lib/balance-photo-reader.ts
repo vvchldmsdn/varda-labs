@@ -1,3 +1,4 @@
+import { SHARE_QUANTITY } from "./share-quantity.ts";
 import type { Worker } from "tesseract.js";
 import { parseBalancePhoto } from "./balance-photo";
 import { normalizeBrokerageContrast } from "./brokerage-photo-contrast";
@@ -65,7 +66,7 @@ export async function readBrokeragePhotoText(file: File, signal: AbortSignal, pr
         if (signal.aborted) throw new DOMException("Cancelled", "AbortError");
         const numbers = await abortable(activeWorker.recognize(canvas, { rectangle }, { text: true, blocks: true }), signal);
         const numericLines = flatten(numbers.data);
-        if (numericLines.length !== 1 || !/^\d+(?:\.\d{1,6})?$/.test(numericLines[0].text)) continue;
+        if (numericLines.length !== 1 || !SHARE_QUANTITY.test(numericLines[0].text)) continue;
         if(lines.some(line=>line.bbox.x1>rectangle.left&&line.bbox.x0<rectangle.left+rectangle.width&&line.bbox.y1>rectangle.top&&line.bbox.y0<rectangle.top+rectangle.height))continue;
         lines=lines.concat(numericLines);
       }

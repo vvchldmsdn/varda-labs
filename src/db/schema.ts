@@ -523,7 +523,7 @@ export const assets = pgTable(
     account: varchar("account", { length: 50 }).notNull(),
     accountId: uuid("account_id").notNull(),
 
-    quantity: decimal("quantity", { precision: 20, scale: 6 }).notNull(),
+    quantity: decimal("quantity", { precision: 22, scale: 8 }).notNull(),
     currentPrice: decimal("current_price", { precision: 20, scale: 4 }),
     priceSource: varchar("price_source", { length: 100 }),
     priceFetchedAt: timestamp("price_fetched_at", { withTimezone: true }),
@@ -664,7 +664,7 @@ export const holdingOnboardingEvidence = pgTable(
     canonicalOwnerUserId: uuid("canonical_owner_user_id").notNull(),
     assetId: uuid("asset_id").notNull(),
     accountId: uuid("account_id").notNull(),
-    quantity: decimal("quantity", { precision: 20, scale: 6 }).notNull(),
+    quantity: decimal("quantity", { precision: 22, scale: 8 }).notNull(),
     averageCost: decimal("average_cost", { precision: 20, scale: 4 }),
     currentPrice: decimal("current_price", {
       precision: 20,
@@ -769,12 +769,12 @@ export const holdingStateCorrections = pgTable(
     assetId: uuid("asset_id").notNull(),
     accountId: uuid("account_id").notNull(),
     previousQuantity: decimal("previous_quantity", {
-      precision: 20,
-      scale: 6,
+      precision: 22,
+      scale: 8,
     }).notNull(),
     correctedQuantity: decimal("corrected_quantity", {
-      precision: 20,
-      scale: 6,
+      precision: 22,
+      scale: 8,
     }).notNull(),
     previousAverageCost: decimal("previous_average_cost", {
       precision: 20,

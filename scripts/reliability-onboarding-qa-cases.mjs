@@ -202,7 +202,8 @@ export async function runOnboardingQaCases({page,check,admin,setIdentity,token,o
       await expect(page.getByRole('status').filter({hasText:'이 범위의 목표비중을 저장했습니다.'})).toBeVisible();
       const targetsUrl=page.url();
       if(beta)await expect(page.locator('main[data-mobile-detail] [data-workspace-bar] h1')).toBeFocused();
-      await page.getByRole('link',{name:beta?'추가 투자 계산 ↗':'추가 투입으로',exact:true}).first().click();
+      if(beta)await page.locator('[data-target-editor-state="ready"]:visible').getByRole('link',{name:'추가 투자 계산',exact:true}).click();
+      else await page.getByRole('link',{name:'추가 투입으로',exact:true}).first().click();
       if(beta)await expect.poll(()=>new URL(page.url()).pathname).toBe('/beta');
       await expect.poll(()=>new URL(page.url()).searchParams.get('scope')).toBe(query.scope);
       await expect.poll(()=>new URL(page.url()).searchParams.get(beta?'cashAmountKrw':'amount')).toBe('1234567');

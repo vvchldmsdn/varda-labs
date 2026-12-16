@@ -46,7 +46,7 @@ export const managementActionEnglish: Readonly<Record<string, string>> = {
   "종목 유형을 선택해 주세요.": "Select the instrument type.",
   "티커는 영문, 숫자, 점, 밑줄 또는 하이픈으로 입력해 주세요.": "Enter a ticker using Latin letters, numbers, periods, underscores or hyphens.",
   "종목명은 255자 이하여야 합니다.": "The holding name must be no more than 255 characters.",
-  "보유 수량은 0보다 큰 숫자로 소수점 6자리까지 입력해 주세요.": "Enter a quantity greater than zero, with up to six decimal places.",
+  "보유 수량은 0보다 큰 숫자로 소수점 8자리까지 입력해 주세요.": "Enter a quantity greater than zero, with up to eight decimal places.",
   "1좌당 매입 원가는 0보다 큰 숫자로 소수점 4자리까지 입력해 주세요.": "Enter a cost per unit greater than zero, with up to four decimal places.",
   "현재가는 0보다 큰 숫자로 소수점 4자리까지 입력해 주세요.": "Enter a current price greater than zero, with up to four decimal places.",
   "현재 수익률은 -100%보다 큰 숫자로 소수점 6자리까지 입력해 주세요.": "Enter a current return greater than -100%, with up to six decimal places.",

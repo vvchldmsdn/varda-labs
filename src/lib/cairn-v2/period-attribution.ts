@@ -1,18 +1,18 @@
-import { calculateClosedPositionMovementKrw, calculateFxAwareSnapshotMovementKrw, resolveKrwFxRate } from "../portfolio-math.ts";
+import { calculateClosedPositionMovementKrw, calculateFxAwareSnapshotMovementKrw, reconciledOpeningUnits, resolveKrwFxRate, toNumber } from "../portfolio-math.ts";
 import { instrumentLabel } from "../instrument-display.ts";
 
 export type PeriodAttributionRange = { start: string; end: string };
 export type PeriodGapReason = "account_history" | "holding_history" | "price" | "fx" | "trade" | "valuation";
 export type AttributionPosition = {
   assetId: string | null; name: string; ticker: string | null; market: string | null; currency: string | null;
-  quantity: number | null; price: number | null; fxRate: number | null; fixedKrw: number | null; marketValueKrw: number | null;
+  quantity: string | number | null; price: number | null; fxRate: number | null; fixedKrw: number | null; marketValueKrw: number | null;
 };
 export type AttributionAccountObservation = {
   date: string; accountId: string; expectedPositions: number | null; positions: AttributionPosition[];
   reviewed?: { valueKrw: number | null; estimated: boolean; tradesKnown: boolean; materialized?: true };
 };
 export type AttributionTrade = {
-  date: string; accountId: string; assetId: string | null; quantityDelta: number | null;
+  date: string; accountId: string; assetId: string | null; quantityDelta: string | number | null;
   price: number | null; fxRate: number | null; flowKrw?: number | null; currency?: string | null;
   name?: string | null; ticker?: string | null; market?: string | null;
 };
@@ -71,17 +71,18 @@ function roster(observation: AttributionAccountObservation) {
   return { positions, known, reviewed: observation.reviewed };
 }
 
-type Leg = { quantityDelta: number; price: number; fxRate: number };
+type Leg = { quantityDelta: string | number; price: number; fxRate: number };
 function admittedLegs(trades: AttributionTrade[], currency: string | null) {
   const legs: Leg[] = [];
   let flow = 0;
   for (const trade of trades) {
     if (trade.currency && currency && trade.currency.toUpperCase() !== currency.toUpperCase()) return null;
     const fx = resolveKrwFxRate(trade.currency ?? currency, trade.fxRate);
-    if (!fx.ok || !positive(trade.price) || !trade.quantityDelta || !Number.isFinite(trade.quantityDelta)) return null;
-    const executed = trade.quantityDelta * trade.price * fx.rate;
+    const q = toNumber(trade.quantityDelta);
+    if (!fx.ok || !positive(trade.price) || trade.quantityDelta === null || !q) return null;
+    const executed = q * trade.price * fx.rate;
     const grossFlow = trade.flowKrw ?? executed;
-    if (!Number.isFinite(grossFlow) || Math.sign(grossFlow) !== Math.sign(trade.quantityDelta)) return null;
+    if (!Number.isFinite(grossFlow) || Math.sign(grossFlow) !== Math.sign(q)) return null;
     flow += grossFlow;
     legs.push({ quantityDelta: trade.quantityDelta, price: trade.price, fxRate: fx.rate });
   }
@@ -90,16 +91,16 @@ function admittedLegs(trades: AttributionTrade[], currency: string | null) {
 
 export function holdingImpact(before: AttributionPosition | undefined, after: AttributionPosition | undefined,
   trades: AttributionTrade[]): Amounts | PeriodGapReason {
-  const startQty = before ? before.quantity : 0;
-  const endQty = after ? after.quantity : 0;
-  if (!nonnegative(startQty) || !nonnegative(endQty)) return "holding_history";
+  const opening = before ? before.quantity : 0;
+  const closing = after ? after.quantity : 0;
+  const startQty = toNumber(opening), endQty = toNumber(closing);
+  if (opening == null || closing == null || !nonnegative(startQty) || !nonnegative(endQty)) return "holding_history";
   if (before && after && before.currency !== after.currency) return "valuation";
   const currency = after?.currency ?? before?.currency ?? trades[0]?.currency ?? null;
   const execution = admittedLegs(trades, currency);
   if (!execution) return "trade";
   const { legs, flow } = execution;
-  const resultingQty = legs.reduce((q, leg) => q + leg.quantityDelta, startQty);
-  if (Math.abs(resultingQty - endQty) > Math.max(1e-8, endQty * 1e-10)) return "trade";
+  if (reconciledOpeningUnits(closing, opening, legs) === null) return "trade";
   if (startQty > 0 && !positive(before?.price) || endQty > 0 && !positive(after?.price)) return "price";
   const previousFx = resolveKrwFxRate(currency, before?.fxRate);
   const currentFx = resolveKrwFxRate(currency, after?.fxRate);
@@ -121,7 +122,7 @@ export function holdingImpact(before: AttributionPosition | undefined, after: At
   if (!positive(openingPrice) || !openingFx) return "price";
   if (!positive(after?.price)) return "price";
   if (!currentFx.ok) return "fx";
-  const movement = calculateFxAwareSnapshotMovementKrw({ previousQuantity: startQty, quantity: endQty,
+  const movement = calculateFxAwareSnapshotMovementKrw({ previousQuantity: opening, quantity: closing,
     previousPrice: openingPrice, currentPrice: after.price, previousFxRate: openingFx, currentFxRate: currentFx.rate,
     previousValueKrw: previousValue, currentValueKrw: currentValue, trades: legs, tradeFlowKrw: flow });
   return movement.priceChangeKrw === null || movement.fxChangeKrw === null ? "valuation" :

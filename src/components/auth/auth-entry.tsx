@@ -10,6 +10,8 @@ import { getAuthMethodAvailability } from "@/lib/auth/auth-method-availability";
 import { readCurrentSessionSubject } from "@/lib/auth/current-session-subject";
 import { PLAN_RETURN_COOKIE, PLAN_RETURN_SOURCE_COOKIE, planReturnDestination } from "@/lib/auth/plan-return";
 import { PlanReturnNotice } from "./plan-return-notice";
+import { sealWorkspaceReturn } from "@/lib/auth/workspace-return-server";
+import { WorkspaceReturn } from "./workspace-return";
 import styles from "./auth-experience.module.css";
 import { Status as CairnStatus } from "@/components/cairn-ui";
 
@@ -19,11 +21,13 @@ export async function AuthEntry({
   preview = false,
   verified = false,
   callbackError = false,
+  returnTo,
 }: {
   mode: "sign-in" | "sign-up";
   preview?: boolean;
   verified?: boolean;
   callbackError?: boolean;
+  returnTo?: string | string[];
 }) {
   const designPreview = process.env.NODE_ENV === "development" && preview;
   const runtime = getAuthTransportRuntime();
@@ -39,7 +43,14 @@ export async function AuthEntry({
   const cookieStore = await cookies();
   const planIntent = cookieStore.get(PLAN_RETURN_COOKIE)?.value === "1";
   const planSource = planIntent ? cookieStore.get(PLAN_RETURN_SOURCE_COOKIE)?.value : undefined;
-  if (sessionState === "authenticated") redirect(planReturnDestination(sessionState, planIntent ? "1" : null, planSource) ?? "/portfolio/onboarding");
+  const workspace = mode === "sign-in" && !planIntent && !designPreview ? returnTo : undefined;
+  const returnToken = sealWorkspaceReturn(workspace) ??
+    (callbackError && !planIntent && mode === "sign-in" && !returnTo ? undefined : null);
+  if (sessionState === "authenticated") {
+    const plan = planReturnDestination(sessionState, planIntent ? "1" : null, planSource);
+    if (!plan && returnToken) return <WorkspaceReturn key={returnToken} returnToken={returnToken} />;
+    redirect(plan ?? "/portfolio/onboarding");
+  }
   const availability = getAuthMethodAvailability();
   const signingUp = mode === "sign-up";
   const alternateHref = `${signingUp ? "/auth/sign-in" : "/auth/sign-up"}${designPreview ? "?preview=design" : ""}`;
@@ -88,6 +99,7 @@ export async function AuthEntry({
             <SocialSignInButtons
               mode={mode}
               availability={availability}
+              returnToken={returnToken}
               preview={designPreview}
             />
             <div className={styles.methodDivider}>
@@ -96,6 +108,7 @@ export async function AuthEntry({
             <EmailAuthForm
               mode={mode}
               enabled={availability.emailPassword}
+              returnToken={returnToken}
               preview={designPreview}
             />
           </>

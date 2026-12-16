@@ -1,5 +1,5 @@
 import { calculateUnitModifiedDietz } from "../investment-lab-modified-dietz.ts";
-import { resolveKrwFxRate } from "../portfolio-math.ts";
+import { resolveKrwFxRate, shareUnits, toNumber } from "../portfolio-math.ts";
 import type { RecoveredReturnCurve } from "../period-return-recovery.ts";
 import type { AttributionAccountObservation, AttributionPosition, AttributionTrade, PeriodAttributionRange } from "./period-attribution.ts";
 import type { CanonicalClose } from "./canonical-close.ts";
@@ -113,10 +113,10 @@ function flow(date: string, sequence: number, amount: number, at?: string): Flow
 }
 
 function holdingFlows(before: Frame, after: Frame, trades: AttributionTrade[], flows: Flow[]): PerformanceGapReason | null {
-  const traded = new Map<string, number>();
+  const traded = new Map<string, bigint>();
   for (const trade of trades) {
-    const id = trade.assetId, q = trade.quantityDelta;
-    if (!id || !q || !Number.isFinite(q)) return "trade";
+    const id = trade.assetId, q = toNumber(trade.quantityDelta), units = shareUnits(trade.quantityDelta);
+    if (!id || !q || !units) return "trade";
     const currency = before.positions.get(id)?.currency ?? after.positions.get(id)?.currency;
     if (trade.currency && currency && trade.currency.toUpperCase() !== currency.toUpperCase()) return "trade";
     let amount = trade.flowKrw;
@@ -127,17 +127,16 @@ function holdingFlows(before: Frame, after: Frame, trades: AttributionTrade[], f
     }
     if (!Number.isFinite(amount) || Math.sign(amount) !== Math.sign(q)) return "trade";
     flows.push(flow(trade.date, flows.length, amount));
-    traded.set(id, (traded.get(id) ?? 0) + q);
+    traded.set(id, (traded.get(id) ?? BigInt(0)) + units);
   }
   for (const id of new Set([...before.positions.keys(), ...after.positions.keys(), ...traded.keys()])) {
     const a = before.positions.get(id), b = after.positions.get(id);
     if (a && b && a.currency !== b.currency) return "valuation";
-    const q0 = a ? a.quantity : 0, q1 = b ? b.quantity : 0;
-    if (!nonnegative(q0) || !nonnegative(q1)) return "trade";
-    if (Math.abs(q0 + (traded.get(id) ?? 0) - q1) > Math.max(1e-8, q1 * 1e-10)) return "trade";
+    const q0 = a ? shareUnits(a.quantity) : BigInt(0), q1 = b ? shareUnits(b.quantity) : BigInt(0);
+    if (q0 === null || q1 === null || q0 < 0 || q1 < 0 || q0 + (traded.get(id) ?? BigInt(0)) !== q1) return "trade";
     // A separately entered fractional holding value has no proven acquisition/disposal principal.
     if ((a?.fixedKrw ?? 0) !== (b?.fixedKrw ?? 0)) return "capital";
-    if ((q0 === 0 && q1 === 0 || b?.carriedMark) &&
+    if ((!q0 && !q1 || b?.carriedMark) &&
         ((a?.marketValueKrw ?? 0) !== (b?.marketValueKrw ?? 0) || q0 !== q1)) return "valuation";
   }
   return null;

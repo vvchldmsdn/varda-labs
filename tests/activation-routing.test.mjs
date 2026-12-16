@@ -15,6 +15,8 @@ describe("state-based activation routing", () => {
   it("keeps activation and quick entry, and routes new signups through owned setup", async () => {
     let intent, source, resolution = { ok: false, failure: { code: "identity_unlinked" } }, drafts = [], hasAssetHistory = false;
     const [page] = await importUiWithPorts(["src/app/portfolio/onboarding/page.tsx"], {
+      "@/lib/server/draft-owner": { currentDraftOwner: async () => "a".repeat(64) },
+      "@/components/first-visit/draft-session-boundary": { DraftSessionBoundary: named("DraftSessionBoundary") },
       "@/components/cairn-v2/welcome": {Welcome:named("Welcome")},
       "@/components/auth/onboarding-account-form": {OnboardingAccountForm:named("OnboardingAccountForm")},
       "@/components/auth/self-service-tenant-onboarding-form": {SelfServiceTenantOnboardingForm:named("SelfServiceTenantOnboardingForm")},
@@ -36,7 +38,13 @@ describe("state-based activation routing", () => {
     assert.equal(first.type.name, "Welcome");
     assert.equal(first.props.step,"portfolio");
     const quick = await page.default({searchParams:Promise.resolve({step:"quick"})});
-    assert.equal(quick.type(quick.props).props.children.find(child => child?.type?.name === "QuickPortfolio").props.signedIn, true);
+    const entry = await quick.type(quick.props);
+    const boundary = entry.props.children.find(child => child?.type?.name === "DraftSessionBoundary");
+    assert.equal(boundary.props.owner, "a".repeat(64));
+    const form = boundary.props.children;
+    assert.equal(form.type.name, "QuickPortfolio");
+    assert.equal(form.props.signedIn, true);
+    assert.equal(form.props.draftOwner, boundary.props.owner);
     intent = "1"; source = "quick";
     await assert.rejects(run(), /redirect:\/portfolio\/activate$/);
     source = "allocation";
@@ -57,6 +65,7 @@ describe("state-based activation routing", () => {
     let resolution = { ok: true, tenantContext: tenant }, drafts = [saved], withAccounts = false, hasAssetHistory = false, historyUnavailable = false;
     const dashboard = { holdings: [], nonInvestmentAssets: [{ name: "Existing deposit", value: 4000000 }] };
     const [page] = await importUiWithPorts(["src/app/page.tsx"], {
+      "@/lib/server/draft-owner": { currentDraftOwner: async () => "a".repeat(64) },
       "@/components/quick-trade-actions": { QuickTradeWorkspace: named("QuickTradeWorkspace") },
       "@/db/queries/native-portfolio-ledger": { requiresNativePortfolioSurface: async () => false },
       "@/db/queries/currency-tracked-portfolio": { getTrackedCurrencyEvidence: async () => { throw new Error("unexpected native read"); } },
@@ -86,6 +95,7 @@ describe("state-based activation routing", () => {
     const shell = (await run()).props.children;
     const home = await shell.type(shell.props);
     assert.equal(home.type.name, "QuickHome");
+    assert.equal(home.props.draftOwner, "a".repeat(64));
     assert.deepEqual(home.props.input, input);
     withAccounts = true;
     const existing = await run();

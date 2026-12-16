@@ -4,6 +4,7 @@ import { createAuthTransportUpstreamRequest } from "@/lib/auth/auth-transport-re
 import { getAuthTransportRuntime } from "@/lib/auth/auth-transport-runtime";
 import { isAuthTransportApiRequestAllowed } from "@/lib/auth/auth-transport-policy";
 import { expireNaverSessionCookies } from "@/lib/auth/naver-auth-request";
+import { currentDraftOwner } from "@/lib/server/draft-owner";
 
 export const dynamic = "force-dynamic";
 
@@ -66,6 +67,17 @@ async function dispatchAuthRequest(
     });
   }
 
+  // Match the cookies on the actual logout request. Another tab may have
+  // switched accounts since the page looked up its cleanup keys.
+  const expected = request.headers.get("X-Cairn-Draft-Owner");
+  if (reviewed?.kind === "sign-out" && expected !== null) {
+    const actual = await currentDraftOwner();
+    if ((actual ?? "") !== expected) {
+      return Response.json({ code: "ACCOUNT_CHANGED" }, {
+        status: 409, headers: { "Cache-Control": "no-store" },
+      });
+    }
+  }
   const upstreamRequest =
     createAuthTransportUpstreamRequest(forwardedRequest);
 

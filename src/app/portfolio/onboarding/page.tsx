@@ -1,3 +1,5 @@
+import { currentDraftOwner } from "@/lib/server/draft-owner";
+import { DraftSessionBoundary } from "@/components/first-visit/draft-session-boundary";
 import { Welcome } from "@/components/cairn-v2/welcome";
 import { OnboardingAccountForm } from "@/components/auth/onboarding-account-form";
 import { SelfServiceTenantOnboardingForm } from "@/components/auth/self-service-tenant-onboarding-form";
@@ -84,8 +86,11 @@ export default async function PortfolioOnboardingPage({
   </Welcome>;
 }
 
-function QuickEntry({ preview = false }: { preview?: boolean }) {
-  return <main className={entryStyles.page}><PublicNav signedIn />{preview ? <p>화면 미리보기 · 저장 없음</p> : null}<QuickPortfolio signedIn preview={preview} /></main>;
+async function QuickEntry({ preview = false }: { preview?: boolean }) {
+  const owner = preview ? undefined : await currentDraftOwner();
+  return <main className={entryStyles.page}><PublicNav signedIn />{preview ? <p>화면 미리보기 · 저장 없음</p> : null}
+    <DraftSessionBoundary key={owner} owner={owner}><QuickPortfolio draftOwner={owner} signedIn preview={preview} /></DraftSessionBoundary>
+  </main>;
 }
 
 function OnboardingUnavailable({ preview = false }: { preview?: boolean }) {

@@ -1,4 +1,6 @@
 "use client";
+import { clearMemberData, signOutScope, type DraftKeys } from "@/lib/cairn-v2/clear-private-data";
+import { workspaceRequest } from "@/lib/auth/workspace-request";
 
 import { AuthElement, AuthText } from "./auth-localized";
 import { useState } from "react";
@@ -11,6 +13,7 @@ import {
   type SocialAuthProvider,
 } from "@/lib/auth/auth-methods";
 import { AUTH_TRANSPORT_CALLBACK_PATH } from "@/lib/auth/auth-transport-routes";
+import { rememberWorkspaceReturn } from "@/lib/auth/workspace-return-tab";
 import {
   isNaverAuthorizationUrl,
   NAVER_AUTH_BASE_PATH,
@@ -22,10 +25,12 @@ import { Button as CairnButton, Status as CairnStatus } from "@/components/cairn
 export function SocialSignInButtons({
   mode,
   availability,
+  returnToken,
   preview = false,
 }: {
   mode: "sign-in" | "sign-up";
   availability: AuthMethodAvailability;
+  returnToken?: string | null;
   preview?: boolean;
 }) {
   const [pending, setPending] = useState<SocialAuthProvider | null>(null);
@@ -39,6 +44,7 @@ export function SocialSignInButtons({
       return;
     }
     if (!availability[provider]) return;
+    rememberWorkspaceReturn(returnToken);
     setPending(provider);
     setError("");
     try {
@@ -149,19 +155,36 @@ export function SocialSignInButtons({
   );
 }
 
-export function SignOutButton() {
-  const [status, setStatus] = useState<"idle" | "pending" | "failed">("idle");
+export function SignOutButton({ storage }: { storage?: DraftKeys } = {}) {
+  const [status, setStatus] = useState<"idle" | "pending" | "failed" | "unconfirmed">("idle");
 
   async function signOut() {
     if (status === "pending") return;
     setStatus("pending");
     try {
-      const result = await authClient.signOut();
+      const current = await workspaceRequest({ cleanup: true }).catch(() => undefined);
+      if (storage && current === undefined) {
+        setStatus("unconfirmed");
+        return;
+      }
+      const scope = signOutScope(storage, current);
+      if (scope.changed) {
+        // The cookie now belongs to another account. Do not end that session.
+        await clearMemberData(scope.keys, false, false);
+        window.location.replace("/auth/session?view=account");
+        return;
+      }
+      const result = await authClient.signOut({
+        fetchOptions: { headers: { "X-Cairn-Draft-Owner": scope.keys.ledger } },
+      });
       if (result.error) {
         setStatus("failed");
         return;
       }
-      window.location.replace("/auth/sign-in");
+      rememberWorkspaceReturn(null);
+      const cleaned = await clearMemberData(scope.keys, true, false);
+      if (cleaned && scope.complete) window.location.replace("/auth/sign-in");
+      else window.location.replace("/auth/sign-in?cleanup=pending");
     } catch {
       setStatus("failed");
     }
@@ -179,6 +202,9 @@ export function SignOutButton() {
         <LogOut size={16} aria-hidden="true" />
         <AuthText>{status === "pending" ? "로그아웃 중" : "로그아웃"}</AuthText>
       </CairnButton>
+      {status === "unconfirmed" && (
+        <CairnStatus as="p" tone="danger" role="alert" className={styles.error}><AuthText>{"계정을 확인하지 못해 로그아웃하지 않았어요. 입력은 유지됩니다. 다시 시도해 주세요."}</AuthText></CairnStatus>
+      )}
       {status === "failed" ? (
         <CairnStatus as="p" tone="danger" role="alert" className={styles.error}><AuthText>{"로그아웃하지 못했습니다. 로그인 상태가 유지되고 있으니 다시 시도해 주세요."}</AuthText></CairnStatus>
       ) : null}

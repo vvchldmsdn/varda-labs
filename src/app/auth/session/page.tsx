@@ -1,3 +1,5 @@
+import { signOutDraftKeys } from "@/lib/server/draft-owner";
+import { T } from "@/components/i18n/localized-text";
 import { localizedMetadata } from "@/lib/i18n/server";
 import { ManagementText } from "@/components/i18n/management-text";
 import Link from "next/link";
@@ -7,6 +9,8 @@ import { PLAN_RETURN_COOKIE, PLAN_RETURN_SOURCE_COOKIE, planReturnDestination } 
 import { ArrowRight, Check, RotateCcw } from "lucide-react";
 import { AuthHeading, AuthShell } from "@/components/auth/auth-shell";
 import { SignOutButton } from "@/components/auth/auth-transport-controls";
+import { WorkspaceReturn } from "@/components/auth/workspace-return";
+import { WORKSPACE_RETURN_MARKER } from "@/lib/auth/workspace-return";
 import { IdentityBootstrapClaimForm } from "@/components/auth/identity-bootstrap-claim-form";
 import { getAuthTransportRuntime } from "@/lib/auth/auth-transport-runtime";
 import { readCurrentSessionSubject } from "@/lib/auth/current-session-subject";
@@ -44,8 +48,10 @@ export default async function SessionPage({
   if (evidence === "authenticated" && params.view !== "account" && !preview) {
     const store = await cookies();
     const destination = planReturnDestination(evidence, store.get(PLAN_RETURN_COOKIE)?.value, store.get(PLAN_RETURN_SOURCE_COOKIE)?.value);
+    if (!destination && store.get(WORKSPACE_RETURN_MARKER)?.value === "1") return <WorkspaceReturn />;
     redirect(destination ?? "/portfolio/onboarding");
   }
+  const storage = evidence === "authenticated" && !preview ? await signOutDraftKeys() : undefined;
   const presentationRuntime = assessIdentityPairingClaimPresentationEnvironment(
     {
       VERCEL_ENV: process.env.VERCEL_ENV,
@@ -81,7 +87,12 @@ export default async function SessionPage({
               ><ManagementText>{"포트폴리오로 계속"}</ManagementText><ArrowRight size={16} aria-hidden="true" />
               </Link>
               {!preview ? (
-                <SignOutButton />
+                <>
+                  {storage?.ledger && <Link className={styles.secondaryButton} href="/beta/profile" prefetch={false}>
+                    <T ko="내 기록 내보내기 · 회원 탈퇴" en="Export records or delete account" />
+                  </Link>}
+                  <SignOutButton storage={storage} />
+                </>
               ) : (
                 <Link
                   className={styles.secondaryButton}

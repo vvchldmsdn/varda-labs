@@ -1,3 +1,4 @@
+import { draftOwner } from "@/lib/server/draft-owner";
 import { createHash } from "node:crypto";
 import { readCurrentSessionSubject } from "@/lib/auth/current-session-subject";
 import { resolveCurrentTenantContext } from "@/lib/auth/current-tenant-context";
@@ -12,16 +13,17 @@ export const dynamic = "force-dynamic";
 function response(body: object, status = 200) {
   return Response.json(body, { status, headers: { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" } });
 }
-async function identity() {
+async function identity(expected?: string | null) {
   const session = await readCurrentSessionSubject();
   if (session.state !== "authenticated") return response({ error: session.state },
     session.state === "unauthenticated" || session.state === "unverified" ? 401 : 503);
+  if (expected && expected !== draftOwner(session)) return response({ error: "account_changed" }, 409);
   return createHash("sha256").update(`portfolio-activation\0${session.provider}\0${session.providerSubject}`).digest("hex");
 }
 export async function GET(request: Request) {
   try {
     if (new URL(request.url).search) return response({ error: "invalid_request" }, 400);
-    const sessionKey = await identity();
+    const sessionKey = await identity(request.headers.get("X-Cairn-Draft-Owner"));
     return sessionKey instanceof Response ? sessionKey : response({ sessionKey });
   } catch { return response({ error: "unavailable" }, 503); }
 }

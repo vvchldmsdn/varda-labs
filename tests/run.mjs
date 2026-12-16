@@ -490,3 +490,5 @@ import './user-allocation-comparison.test.mjs';
 import './neon-branch-lifecycle.test.mjs';
 import './mobile-research-allocation.test.mjs';
 import './member-profile.test.mjs';
+import './auth-workspace-return.test.mjs';
+import './financial-draft-storage.test.mjs';

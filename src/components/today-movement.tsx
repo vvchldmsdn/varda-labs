@@ -416,7 +416,7 @@ function HoldingDetailPanel({
             label="현재 비교 평가액"
             value={formatNullableKrw(currentEvidenceKrw)}
           />
-          <DetailRow label="수량" value={formatNumber(holding.quantity)} />
+          <DetailRow label="수량" value={formatNumber(holding.quantity, 8)} />
           <DetailRow
             label="현재가"
             value={formatNumber(holding.currentPrice)}
@@ -618,9 +618,9 @@ function formatCoverage(value: number | null) {
   return value === null ? "-" : `${value.toFixed(1)}%`;
 }
 
-function formatNumber(value: number | null) {
+function formatNumber(value: number | null, maximumFractionDigits = 4) {
   if (value === null || !Number.isFinite(value)) return "-";
-  return new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 4 }).format(
+  return new Intl.NumberFormat("ko-KR", { maximumFractionDigits }).format(
     value,
   );
 }

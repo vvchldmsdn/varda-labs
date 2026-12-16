@@ -110,7 +110,7 @@ describe('broker securities recovery against the complete isolated SQL schema', 
     const plan = {...f.plan,expectedStateHash:recoveryHash(await readBrokerRecoveryState(client,f.owner,f.account))};
     assert.equal((await apply(f,plan)).status,'applied');
     const [endpoint] = await importWithPorts(['src/app/api/entities/assets/[id]/route.ts'],{
-      '@/db/client':{db:drizzle(db)}, '@/lib/api-guards':{requireAdminJob:()=>null},
+      '@/db/client':{db:drizzle(db),sqlClient:{query:async sql=>(await db.query(sql)).rows}}, '@/lib/api-guards':{requireAdminJob:()=>null},
       'next/server':{NextResponse:Response},
     });
     const request = new Request('http://localhost/api/entities/assets/'+f.asset,{

@@ -1,3 +1,5 @@
+import { SHARE_SCALE, SHARE_INTEGER_DIGITS } from "./share-quantity.ts";
+
 export const HOLDING_ONBOARDING_POLICY = Object.freeze({
   version: "holding_onboarding_v1",
   averageCostAuthority: "user_entered_per_unit_in_instrument_currency",
@@ -150,11 +152,11 @@ export function parseHoldingOnboardingInput(
     return invalid("name", "종목명은 255자 이하여야 합니다.");
   }
 
-  const quantity = positiveDecimal(formData.get("quantity"), 6);
-  if (quantity === null) {
+  const quantity = positiveDecimal(formData.get("quantity"), SHARE_SCALE);
+  if (quantity === null || quantity.split(".")[0].replace(/^0+/, "").length > SHARE_INTEGER_DIGITS) {
     return invalid(
       "quantity",
-      "보유 수량은 0보다 큰 숫자로 소수점 6자리까지 입력해 주세요.",
+      "보유 수량은 0보다 큰 숫자로 소수점 8자리까지 입력해 주세요.",
     );
   }
 

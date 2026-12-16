@@ -1,3 +1,4 @@
+import { currentDraftOwner } from "@/lib/server/draft-owner";
 import { QuickTradeWorkspace } from "@/components/quick-trade-actions";
 import { presentationOwnerKey } from "@/lib/server/presentation-owner-key";
 import { localizedMetadata } from "@/lib/i18n/server";
@@ -148,7 +149,7 @@ async function DashboardContent({
     // confirmed absence of all owned asset history starts the first-use flow.
     if (history.state === "ready" && !history.hasAssetHistory) {
       const drafts = await listPortfolioDrafts(tenant);
-      if (drafts[0]) return <QuickHome id={drafts[0].id} input={drafts[0].input} createdAt={drafts[0].createdAt} welcome={welcome} />;
+      if (drafts[0]) return <QuickHome draftOwner={await currentDraftOwner()} id={drafts[0].id} input={drafts[0].input} createdAt={drafts[0].createdAt} welcome={welcome} />;
       redirect("/portfolio/onboarding");
     }
   }

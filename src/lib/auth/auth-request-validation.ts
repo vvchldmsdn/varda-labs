@@ -8,11 +8,15 @@ export function isSameOriginAuthRequest(request: Request) {
 }
 
 export async function readBoundedAuthBody(request: Request) {
+  return readBoundedRequestBody(request, AUTH_MAX_REQUEST_BODY_BYTES);
+}
+
+export async function readBoundedRequestBody(request: Request, maxBytes: number) {
   const declaredLength = request.headers.get("content-length");
   if (
     declaredLength &&
     (!/^\d+$/.test(declaredLength) ||
-      Number(declaredLength) > AUTH_MAX_REQUEST_BODY_BYTES)
+      Number(declaredLength) > maxBytes)
   ) {
     return null;
   }
@@ -25,7 +29,7 @@ export async function readBoundedAuthBody(request: Request) {
       const result = await reader.read();
       if (result.done) break;
       length += result.value.byteLength;
-      if (length > AUTH_MAX_REQUEST_BODY_BYTES) {
+      if (length > maxBytes) {
         await reader.cancel();
         return null;
       }

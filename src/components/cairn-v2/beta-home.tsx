@@ -198,6 +198,7 @@ export function BetaHome({
   return (
     <BetaShell context={context} setContext={setContext} readView={view} homeSummary={homeSummary} onHomeDetail={open} onHomeHoldings={openHoldings}>
       <ContributionOrderProvider key={binding}
+        owner={read?.orderOwner}
         binding={context.mode === "domain" && read?.context.scope === context.scope && read.context.currency === context.currency
           ? read.displayBinding : undefined} scope={context.scope} currency={context.currency}
         result={view.domain?.planning?.contribution?.result}

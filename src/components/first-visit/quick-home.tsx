@@ -1,4 +1,5 @@
 "use client";
+import { financialDraftStorage } from "@/lib/financial-draft-storage";
 import Link from "next/link";
 import { createQuickDraft, QUICK_STORAGE_KEY, type QuickInput } from "@/lib/quick-portfolio";
 import { SecondaryPageHeader } from "@/components/secondary-page-header";
@@ -9,12 +10,12 @@ import styles from "./quick-portfolio.module.css";
 import { PageTitle as CairnPageTitle, SectionTitle as CairnSectionTitle, Status as CairnStatus } from "@/components/cairn-ui";
 
 
-export function QuickHome({ input, createdAt, id, preview = false, welcome = false }: { input: QuickInput; createdAt: string; id?: string; preview?: boolean; welcome?: boolean }) {
+export function QuickHome({ draftOwner, input, createdAt, id, preview = false, welcome = false }: { draftOwner?: string; input: QuickInput; createdAt: string; id?: string; preview?: boolean; welcome?: boolean }) {
   const { locale, t } = useI18n();
   const researchHref = preview ? "/portfolio/research?preview=currency" : id ? `/portfolio/research?draft=${encodeURIComponent(id)}` : "/portfolio/research";
   function reuse() {
     if (preview) return;
-    try { localStorage.setItem(QUICK_STORAGE_KEY, JSON.stringify({ ...createQuickDraft(input), ...(id ? { id } : {}) })); }
+    try { financialDraftStorage(draftOwner).setItem(QUICK_STORAGE_KEY, JSON.stringify({ ...createQuickDraft(input), ...(id ? { id } : {}) })); }
     catch { /* The account copy remains in My records if browser storage is unavailable. */ }
   }
   return <main className="varda-secondary-page min-h-screen bg-[var(--paper)] text-[var(--ink)]">

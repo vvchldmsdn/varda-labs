@@ -9,8 +9,7 @@ export default async function NativeLedgerPage({ searchParams }: { searchParams:
   const params = await searchParams;
   const initialSelection = normalizeTradeRecordHint(params);
   const reportingCurrency = params.currency === "USD" ? "USD" : "KRW";
-  const href = tradeRecordHref(initialSelection);
-  const returnTo = href + (href.includes("?") ? "&" : "?") + "currency=" + reportingCurrency;
+  const returnTo = tradeRecordHref(initialSelection, reportingCurrency);
   const resolution = await resolveCurrentTenantContext();
   if (!resolution.ok) redirect("/auth/sign-in?returnTo=" + encodeURIComponent(returnTo));
   return <NativeLedgerView key={returnTo} initialSelection={initialSelection} reportingCurrency={reportingCurrency} />;

@@ -1,3 +1,5 @@
+import { draftOwner } from "@/lib/server/draft-owner";
+import { DraftSessionBoundary } from "@/components/first-visit/draft-session-boundary";
 import { listPortfolioDrafts } from "@/db/queries/portfolio-drafts";
 import { resolveCurrentTenantContext } from "@/lib/auth/current-tenant-context";
 import { readCurrentSessionSubject } from "@/lib/auth/current-session-subject";
@@ -9,7 +11,8 @@ export const metadata: Metadata = { title: "내 포트폴리오 분석 | CAIRN L
 export const dynamic = "force-dynamic";
 export default async function QuickPortfolioPage() {
   let signedIn = false;
-  try { signedIn = (await readCurrentSessionSubject()).state === "authenticated"; }
+  let owner: string | undefined;
+  try { const session = await readCurrentSessionSubject(); owner = draftOwner(session); signedIn = session.state === "authenticated"; }
   catch { /* Public input remains available during an authentication outage. */ }
   let initialSaved;
   if (signedIn) {
@@ -19,5 +22,7 @@ export default async function QuickPortfolioPage() {
       catch { /* The personal browser draft and new input remain usable. */ }
     }
   }
-  return <main className={styles.page}><PublicNav signedIn={signedIn} /><QuickPortfolio signedIn={signedIn} initialSaved={initialSaved} /></main>;
+  return <main className={styles.page}><PublicNav signedIn={signedIn} />
+    <DraftSessionBoundary key={owner} owner={owner}><QuickPortfolio draftOwner={owner} signedIn={signedIn} initialSaved={initialSaved} /></DraftSessionBoundary>
+  </main>;
 }

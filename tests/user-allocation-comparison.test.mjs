@@ -112,7 +112,7 @@ test('guest cleanup is bounded and never claims success after thrown or silently
 });
 
 for (const failure of ['none', 'local', 'session', 'silent-session']) test(`temporary-input deletion uses the actual clear button and handles ${failure} storage failure honestly`, async t => {
-  const saved = createPlanDraft(publicPlan('KRW')), local = new Map([[PLAN_STORAGE_KEY, JSON.stringify(saved)]]);
+  const saved = createPlanDraft(publicPlan('KRW')), local = new Map([["cairn:draft:guest:" + PLAN_STORAGE_KEY, JSON.stringify(saved)]]);
   const session = new Map([[`${PUBLIC_ALLOCATION_WORKSPACE_PREFIX}personal`, 'draft'], ['cairn:user-allocation:private', 'keep']]);
   const previous = new Map(['localStorage', 'sessionStorage', 'location', 'document', 'requestAnimationFrame', 'cancelAnimationFrame'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   const globals = { localStorage: storagePort(local, failure === 'local' ? 'throw' : undefined), sessionStorage: storagePort(session, failure === 'session' ? 'throw' : failure === 'silent-session' ? 'ignore' : undefined),
@@ -138,7 +138,7 @@ for (const failure of ['none', 'local', 'session', 'silent-session']) test(`temp
   clear.props.onClick(); tree = render();
   assert.equal(session.get('cairn:user-allocation:private'), 'keep');
   if (failure === 'none') {
-    assert.equal(local.has(PLAN_STORAGE_KEY), false); assert.equal(session.size, 1);
+    assert.equal(local.has("cairn:draft:guest:" + PLAN_STORAGE_KEY), false); assert.equal(session.size, 1);
     assert.match(text(tree), /temporary inputs were removed/i);
     assert.equal(nodes(tree).find(node => node.props?.['aria-label'] === 'Asset 1 name')?.props.value, '');
   } else {

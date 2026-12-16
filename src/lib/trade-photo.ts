@@ -1,3 +1,4 @@
+import { SHARE_SCALE } from "./share-quantity.ts";
 import { Decimal } from "./money.ts";
 import type { BalanceTextLine } from "./balance-photo";
 
@@ -107,7 +108,7 @@ export function parseTradePhoto(lines: BalanceTextLine[], width: number, height:
     }
     const rawQuantity = field(quantityPattern);
     if (/^0(?:\.0+)?(?:주)?$/.test(compact(rawQuantity))) { excluded++; continue; }
-    const quantity = /^[\d,.]+\s*주?$/.test(rawQuantity.trim()) ? tradePhotoNumber(rawQuantity, 6) ?? "" : "";
+    const quantity = /^[\d,.]+\s*주?$/.test(rawQuantity.trim()) ? tradePhotoNumber(rawQuantity, SHARE_SCALE) ?? "" : "";
     const rawPrice = detail ? field(/체결가격|체결단가|평균체결단가|평균체결가/) : "";
     const unit = fillMoney(rawPrice), total = fillMoney(field(/체결금액/));
     // A total in another currency cannot be used as the execution price's total.

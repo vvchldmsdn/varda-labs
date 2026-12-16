@@ -1,4 +1,5 @@
 "use client";
+import { financialDraftKey } from "@/lib/financial-draft-storage";
 
 import Link from "next/link";
 import { useSyncExternalStore } from "react";
@@ -7,33 +8,34 @@ import { parseDraft, PLAN_STORAGE_KEY } from "@/lib/investment-plan";
 import { Button as CairnButton } from "@/components/cairn-ui";
 
 
-function readPlanReference() {
+function readPlanReference(key: string) {
   try {
-    const raw = localStorage.getItem(PLAN_STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     return parseDraft(raw) ? raw : null;
   } catch { return null; }
 }
-function subscribeToPlanReference(onChange: () => void) {
+function subscribeToPlanReference(key: string, onChange: () => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const refresh = () => {
     clearTimeout(timer);
     try {
-      const restored = parseDraft(localStorage.getItem(PLAN_STORAGE_KEY));
+      const restored = parseDraft(localStorage.getItem(key));
       if (restored) timer = setTimeout(refresh, Math.max(0, restored.expiresAt - Date.now()));
-      else localStorage.removeItem(PLAN_STORAGE_KEY);
+      else localStorage.removeItem(key);
     } catch { /* Holding entry remains available without browser storage. */ }
     onChange();
   };
   refresh();
-  const onStorage = (event: StorageEvent) => { if (event.key === PLAN_STORAGE_KEY || event.key === null) refresh(); };
+  const onStorage = (event: StorageEvent) => { if (event.key === key || event.key === null) refresh(); };
   window.addEventListener("storage", onStorage);
   return () => { clearTimeout(timer); window.removeEventListener("storage", onStorage); };
 }
 const noServerDraft = () => null;
 
-export function PlanHoldingReference({ disabled, onSearch }: { disabled: boolean; onSearch: (name: string) => void }) {
+export function PlanHoldingReference({ draftOwner, disabled, onSearch }: { draftOwner?: string; disabled: boolean; onSearch: (name: string) => void }) {
   const { t } = useI18n();
-  const raw = useSyncExternalStore(subscribeToPlanReference, readPlanReference, noServerDraft);
+  const key = financialDraftKey(PLAN_STORAGE_KEY, draftOwner);
+  const raw = useSyncExternalStore(callback => subscribeToPlanReference(key, callback), () => readPlanReference(key), noServerDraft);
   const draft = parseDraft(raw);
   if (!draft) return <p className="varda-onboarding-hint">{t("계획의 임시 입력을 찾지 못했습니다. 저장한 계획에서 다시 이어올 수 있어요.", "The temporary plan input is unavailable. Continue again from your saved plans.")} <Link className="varda-onboarding-text-button" href="/plans">{t("내 계획", "My plans")}</Link></p>;
   return <section className="varda-onboarding-disclosure" aria-label={t("계획에서 이어서 등록", "Continue from your plan")}>

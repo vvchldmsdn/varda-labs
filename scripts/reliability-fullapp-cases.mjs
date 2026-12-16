@@ -128,6 +128,11 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
   await browserContext.route('**/*', route => ['127.0.0.1', 'localhost'].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort());
   const readState = async () => (await ledger.readNativeLedger(context, account)).accounts[0].state;
   const setIdentity = async token => { await browserContext.clearCookies(); if (token) await browserContext.addCookies([{ name: 'cairn_fullapp_identity', value: token, url, httpOnly: true, sameSite: 'Lax' }]); };
+  async function visitAccountEvents(accountName) {
+    await page.goto(url + '/portfolio/events?account=all');
+    await expect(page.getByRole('heading', { name: '내 계좌에 연결된 거래와 자산 변경 기록', exact: true })).toBeVisible();
+    await expect(page.locator('body')).toContainText(accountName);
+  }
   async function visitValuation(route) {
     await page.goto(url + route);
     // Streamed Next markup can contain values before it becomes visible.
@@ -186,8 +191,7 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       await page.clock.setSystemTime(new Date());
     });
     await check('fullapp-transactions-today-history-native-missing-evidence', async () => {
-      await page.goto(url + '/portfolio/events?account=all'); await expect(page.getByRole('heading', { name: '이전 거래·자산 기록' })).toBeVisible();
-      await expect(page.locator('body')).toContainText('Synthetic USD');
+      await visitAccountEvents('Synthetic USD');
       await visitValuation('/today?currency=USD'); await expect(page.getByRole('region', { name: '현재 평가' })).toContainText('1,100.00');
       await visitValuation('/history?currency=USD');
       await expect(page.locator('body')).toContainText('과거 수량과 가격 시각이 확인돼야');
@@ -305,7 +309,7 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       await expect(page.getByRole('region', { name: '현재 평가' })).toContainText('100,000');
       await page.setViewportSize({ width: 320, height: 844 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       await page.screenshot({ path: path.join(output, 'mobile-320-home.png'), fullPage: true });
-      await page.goto(url + '/portfolio/events?account=all'); await expect(page.getByRole('heading', { name: '이전 거래·자산 기록' })).toBeVisible(); await expect(page.locator('body')).toContainText('Synthetic KRW');
+      await visitAccountEvents('Synthetic KRW');
       await visitValuation('/today?currency=KRW'); await expect(page.getByRole('region', { name: '현재 평가' })).toContainText('100,000');
       await visitValuation('/history?currency=KRW');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -567,7 +571,7 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
         await page.screenshot({path:path.join(output,`beta-target-approved-${width}.png`),fullPage:true});
       }
-      await editor.getByRole('link',{name:'기존 목표 화면 ↗',exact:true}).click();
+      await editor.getByRole('link',{name:'기존 목표 화면',exact:true}).click();
       await expect(page).toHaveURL(current=>current.pathname==='/portfolio/targets'&&current.searchParams.get('scope')===scope);
       const original=page.locator('form:visible').filter({has:page.locator('input[name="approvalRevision"]')});
       await expect(original).toHaveCount(1);
@@ -609,10 +613,10 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       await browserContext.addCookies([{ name: 'varda-locale', value: 'ko', url }]);
       const ctx = { ownerUserId: other, role: 'user' };
       const before = (await ledger.readNativeLedger(ctx, otherAccount)).accounts[0].state;
-      const expectedBuy = (await admin.query('select ($1::numeric + 0.010709)::text as quantity',[before.positions[0].quantity])).rows[0].quantity;
+      const expectedBuy = (await admin.query('select ($1::numeric + 0.01070901)::text as quantity',[before.positions[0].quantity])).rows[0].quantity;
       for (const action of ['buy', 'sell']) {
         await page.goto(url + `/portfolio/ledger?accountId=${otherAccount}&assetId=${otherAsset}&action=${action}`);
-        await page.getByLabel('체결 수량', { exact: true }).fill('0.010709');
+        await page.getByLabel('체결 수량', { exact: true }).fill('0.01070901');
         await page.getByLabel('체결 단가 · KRW', { exact: true }).fill('10000.123456');
         const submit = page.getByRole('button', { name: action === 'buy' ? '매수 기록 저장' : '매도 기록 저장', exact: true });
         await confirmOrder(page, page, submit, krwQuantity);
@@ -626,6 +630,32 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
     await runSavedPlanFeedbackCases({page,check,url});
     await runAutoRefreshUiCases({admin,browser,owner:autoRefreshOwner,identityToken:sessionTokens[3],url,output,report});
     await runOnboardingQaCases({page,check,admin,setIdentity,token:sessionTokens[2],owner:legacyOwner,url,output});
+    await check('fullapp-private-draft-retry-and-session-change', async () => {
+      await setIdentity(sessionTokens[0]);
+      await page.setViewportSize({width:390,height:844});
+      await page.goto(url + '/try/analyze');
+      const name = page.getByLabel('자산 1 이름', {exact:true});
+      await name.fill('Synthetic draft A');
+      await expect.poll(() => page.evaluate(() => Object.keys(localStorage).some(key =>
+        /^cairn:draft:[a-f0-9]{64}:cairn\.quick-portfolio-workspace/.test(key) &&
+          localStorage.getItem(key).includes('Synthetic draft A')))).toBe(true);
+      const endpoint = '**/api/portfolio/workspace';
+      await page.route(endpoint, route => route.fulfill({status:503,json:{error:'unavailable'}}), {times:1});
+      // Exercise the same persisted-pageshow listener as a tab restored by the OS.
+      const resume = () => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+      await resume();
+      await expect(name).toBeHidden();
+      await page.getByRole('button',{name:'다시 확인',exact:true}).click();
+      await expect(name).toBeVisible();
+      await expect(name).toHaveValue('Synthetic draft A');
+      await setIdentity(sessionTokens[1]);
+      await resume();
+      await expect(page).toHaveURL(/\/auth\/(?:session|sign-in)/);
+      await page.goto(url + '/try/analyze');
+      await expect(name).toHaveValue('');
+      assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(key =>
+        key.startsWith('cairn:draft:') && localStorage.getItem(key).includes('Synthetic draft A')).length),1);
+    });
     report.fullApp = { url, mode: 'Next production build and real App Router; no design preview', data: 'synthetic local PostgreSQL; unchanged app query/writer/RLS',
       authBoundary: 'external verified identity substituted in disposable build only; real email/OAuth and auth provider cookies NOT RUN',
       notCovered: ['Native History has no heatmap UI; tested its available saved-valuation surface separately', 'Provider collection is disabled', 'Real provider logout/login is not represented by test identity removal/return'] };

@@ -4,6 +4,7 @@ const commands = '0072_native_trade_commands';
 const cutoff = '0073_holdings_cutoff_boundary';
 const closure = '0075_member_closure';
 const opening = '0076_opening_balance';
+const precision = '0077_native_quantity_precision';
 
 // A missing column and a historical NULL have the same preservation digest.
 // Check the 0076 schema separately, even when the evidence table is empty.
@@ -18,7 +19,8 @@ const openingGuard = `exists(select 1 from pg_attribute
 // Derive the expected schema from the verified applied frontier, never the
 // database's own constraint text. Preflight can still be on an older release.
 export async function verifyTradeRelease(query, tag) {
-  const hasClosure = tag === closure || tag === opening;
+  const hasOpening = tag === opening || tag === precision;
+  const hasClosure = tag === closure || hasOpening;
   const hasCutoff = tag === cutoff || tag === '0074_forecast_research' || hasClosure;
   const catalog = JSON.parse(readFileSync(new URL('../fixtures/preview-release-catalog.json', import.meta.url), 'utf8'));
   if (tag !== commands && !hasCutoff) return catalog;
@@ -50,8 +52,17 @@ export async function verifyTradeRelease(query, tag) {
     exists(select 1 from pg_trigger where tgrelid='public.native_ledger_revisions'::regclass
       and tgname='native_revision_holdings_work' and tgenabled='O' and tgtype=5
       and tgfoid='public.enqueue_holdings_snapshot_revision()'::regprocedure) as enabled,
-    ${tag === opening ? openingGuard : 'true'} as opening_valid`);
+    ${hasOpening ? openingGuard : 'true'} as opening_valid`);
   if (!guard?.valid || !guard.enabled) throw new Error('trade_revision_guard_mismatch');
   if (!guard.opening_valid) throw new Error('opening_balance_schema_mismatch');
+  if (tag === precision) {
+    const [width] = await query(`select count(*) = 4 as valid from pg_attribute
+      where (attrelid, attname) in (('public.assets'::regclass, 'quantity'),
+        ('public.holding_onboarding_evidence'::regclass, 'quantity'),
+        ('public.holding_state_corrections'::regclass, 'previous_quantity'),
+        ('public.holding_state_corrections'::regclass, 'corrected_quantity'))
+      and not attisdropped and attnotnull and format_type(atttypid, atttypmod) = 'numeric(22,8)'`);
+    if (!width?.valid) throw new Error('holding_quantity_schema_mismatch');
+  }
   return catalog;
 }

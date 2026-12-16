@@ -26,6 +26,7 @@ describe("holding onboarding contract", () => {
     const accounts = [{ id: ACCOUNT_ID }, { id: newAccountId }];
     const HoldingOnboardingForm = () => null;
     const [page] = await importUiWithPorts(["src/app/portfolio/holdings/new/page.tsx"], {
+      "@/lib/server/draft-owner": { currentDraftOwner: async () => "synthetic-owner" },
       "@/components/native-ledger-notice": { NativeLedgerNotice: () => null },
       "@/db/queries/native-account-management": { readNativeManagementAccounts: async () => [] },
       "next/link": { default: () => null },
@@ -172,6 +173,11 @@ describe("holding onboarding contract", () => {
   });
 
   it("limits decimals and treats reported return as optional reference", () => {
+    const exact = parseHoldingOnboardingInput(form({
+      accountId: ACCOUNT_ID, portfolioGroupId: GROUP_ID, market: "us", assetType: "stock",
+      ticker: "AAPL", quantity: "1.12345678", averageCost: "100",
+    }));
+    assert.equal(exact.input.quantity, "1.12345678");
     const excessiveQuantityScale = parseHoldingOnboardingInput(
       form({
         accountId: ACCOUNT_ID,
@@ -179,7 +185,7 @@ describe("holding onboarding contract", () => {
         market: "us",
         assetType: "stock",
         ticker: "AAPL",
-        quantity: "1.1234567",
+        quantity: "1.123456789",
         averageCost: "100",
       }),
     );

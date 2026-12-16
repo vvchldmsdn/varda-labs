@@ -62,6 +62,7 @@ export const authEnglish: Readonly<Record<string,string>> = {
   "화면 미리보기입니다. 실제 로그인은 운영 서비스에서 진행할 수 있습니다.": "This is a preview. Sign in on the live service.",
   "로그아웃 중": "Signing out",
   "로그아웃하지 못했습니다. 로그인 상태가 유지되고 있으니 다시 시도해 주세요.": "Sign-out failed. You are still signed in. Please try again.",
+  "계정을 확인하지 못해 로그아웃하지 않았어요. 입력은 유지됩니다. 다시 시도해 주세요.": "Could not confirm your account. You are still signed in and your inputs are preserved. Please try again.",
   "비밀번호가 서로 다릅니다. 다시 확인해 주세요.": "The passwords do not match. Please check them.",
   "화면 미리보기입니다. 입력한 정보는 전송하거나 저장하지 않습니다.": "This is a preview. Your input is not sent or stored.",
   "이메일 회원가입": "Sign up with email", "이메일 로그인": "Email sign-in", "이름": "Name", "사용할 이름": "Your preferred name",

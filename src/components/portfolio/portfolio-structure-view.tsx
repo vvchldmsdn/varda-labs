@@ -103,7 +103,7 @@ function HoldingEvidenceTable({
               </TableCell>
               <TableCell><PortfolioText ko={accountLabel(row.account, accountLabels)} /></TableCell>
               <TableCell>{row.groupName === "Ungrouped" ? <PortfolioText ko="미분류" /> : row.groupName}</TableCell>
-              <TableCell align="right">{formatNumber(row.quantity, 4)}</TableCell>
+              <TableCell align="right">{formatNumber(row.quantity, 8)}</TableCell>
               <TableCell align="right">{formatNumber(row.currentPrice, 2)}</TableCell>
               <TableCell align="right">{formatKrw(row.currentValueKrw)}</TableCell>
               <TableCell align="right">{formatPercent(row.currentWeightPct)}</TableCell>
@@ -147,7 +147,7 @@ function ExclusionTable({ rows, accountLabels }: { rows: readonly PortfolioStruc
               <TableCell><PortfolioText ko={accountLabel(row.account, accountLabels)} /></TableCell>
               <TableCell>{row.groupName === "Ungrouped" ? <PortfolioText ko="미분류" /> : row.groupName}</TableCell>
               <TableCell><PortfolioText ko={exclusionReasonLabel(row.reason)} /></TableCell>
-              <TableCell align="right">{formatNumber(row.quantity, 4)}</TableCell>
+              <TableCell align="right">{formatNumber(row.quantity, 8)}</TableCell>
               <TableCell align="right">{formatNumber(row.currentPrice, 2)}</TableCell>
             </tr>
           ))}

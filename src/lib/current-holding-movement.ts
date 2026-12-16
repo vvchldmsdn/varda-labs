@@ -15,7 +15,7 @@ import {
   type PortfolioMovementExclusion,
   type PortfolioMovementExclusionReason,
 } from './portfolio-movement.ts';
-import { normalizeTicker, toNumber } from './portfolio-math.ts';
+import { normalizeTicker, toNumber, SHARE_RECONCILIATION_TOLERANCE } from './portfolio-math.ts';
 
 export type CurrentHoldingMovement = {
   basis: 'current_quantity_price_fx' | 'execution_adjusted_price_fx';
@@ -112,7 +112,7 @@ export function buildCurrentHoldingMovement(request: {
       // observed change of quantity for which no comparable fill was found.
       const quantity = toNumber(snapshot?.quantity);
       const value = toNumber(snapshot?.marketValueKrw);
-      if (quantity !== null && Math.abs(quantity - holding.quantity) > Math.max(1e-8, holding.quantity * 1e-10) ||
+      if (quantity !== null && Math.abs(quantity - holding.quantity) > SHARE_RECONCILIATION_TOLERANCE ||
           value !== null && Math.abs(value - unchanged.previousValueKrw) > Math.max(.01, value * 1e-10)) {
         issues.set(holding.id, 'incomplete_trade_attribution');
         continue;

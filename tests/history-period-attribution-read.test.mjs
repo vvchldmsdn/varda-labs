@@ -57,6 +57,35 @@ function reader(pg, metric="attribution", readPerformanceMarks = async () => { t
     scope:selected ? {kind:"account",accountId:selected} : {kind:"all"},range:r,...options}));
 }
 
+test("stored closing quantities and native and legacy fills retain every decimal through the period reads", async () => {
+  const pg = new PGlite();
+  try {
+    await setup(pg);
+    const prior = "2025-06-01";
+    for (const [date, quantity] of [[prior, "70000000.00000001"], [day, "70000000.00000002"]]) {
+      await pg.query(`insert into daily_portfolio_snapshots(canonical_owner_user_id,account_id,account,snapshot_date,source,num_assets)
+        values ($1,$2,'acct',$3,'varda_daily_snapshot_v1',1)`, [owner,account,date]);
+      await pg.query(`insert into daily_position_snapshots(canonical_owner_user_id,account_id,account,asset_id,snapshot_date,source,
+        asset_name,currency,quantity,unit_price,fx_rate,market_value_krw)
+        values ($1,$2,'acct',$3,$4,'varda_daily_snapshot_v1','Held ETF','USD',$5,1,1,$5)`, [owner,account,held,date,quantity]);
+    }
+    const attribution = await reader(pg), performance = await reader(pg, "return");
+    const check = async expected => {
+      const impact = await attribution(owner, account);
+      const returns = await performance(owner, account, {start: prior, end: day}, {includeLive: false});
+      assert.deepEqual(impact.gaps.map(g => g.reason), expected);
+      assert.deepEqual(returns.gaps.map(g => g.reason), expected);
+    };
+    await check(["trade"]);
+    await pg.query(`insert into event_ledger_entries(canonical_owner_user_id,account_id,asset_id,event_date,event_type,quantity_delta,price,fx_rate)
+      values ($1,$2,$3,$4,'buy',70000000.00000002,1,1)`, [owner,account,held,day]);
+    await pg.query(`insert into event_ledger_entries(canonical_owner_user_id,account_id,event_date,native_data)
+      values ($1,$2,$3,$4)`, [owner,account,day,JSON.stringify({event:{type:"sell", assetId:held, at:"2025-06-02T09:00:00Z",
+        quantity:"70000000.00000001", currency:"USD", price:"1", settlement:{amount:"70000000", currency:"KRW"}}})]);
+    await check([]);
+  } finally { await pg.close(); }
+});
+
 test("stored corrected closes supply inception returns, post-close trades and a consistent shorter window", async () => {
   const pg = new PGlite();
   try {

@@ -122,7 +122,7 @@ select c.account_id::text as account_id,c.valued_on::text as date,c.source,
     from jsonb_array_elements(c.native_evidence->'frame'->'positions') p ${performance ? "" : "where p->>'kind' is distinct from 'cash'"}
   ) else (
     select jsonb_agg(jsonb_build_object('assetId',coalesce(snapshot.asset_id,legacy.id),'currency',snapshot.currency,'quantity',
-          coalesce(snapshot.quantity,case when coalesce(snapshot.estimated_fractional_quantity,0)=0 then snapshot.total_quantity end),
+          coalesce(snapshot.quantity,case when coalesce(snapshot.estimated_fractional_quantity,0)=0 then snapshot.total_quantity end)::text,
         'name',snapshot.asset_name,'ticker',snapshot.ticker,'market',snapshot.market,
         ${performance ? `'fxRate',snapshot.fx_rate,'carriedMark', coalesce(snapshot.description like '%manual_carry_snapshot=%' or
            snapshot.price_basis='preserved_stored_manual_carry'

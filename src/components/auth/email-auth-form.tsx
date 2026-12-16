@@ -8,6 +8,7 @@ import { authClient } from "@/lib/auth/auth-client";
 import { authErrorMessage } from "@/lib/auth/auth-error-message";
 import { AUTH_EMAIL_VERIFIED_PATH } from "@/lib/auth/auth-methods";
 import { AUTH_TRANSPORT_SESSION_PATH } from "@/lib/auth/auth-transport-routes";
+import { rememberWorkspaceReturn } from "@/lib/auth/workspace-return-tab";
 import { AuthPasswordField } from "./auth-password-field";
 import { EmailVerificationForm } from "./email-verification-form";
 import styles from "./auth-experience.module.css";
@@ -17,10 +18,12 @@ import { Button as CairnButton, Field as CairnField, Fieldset as CairnFieldset, 
 export function EmailAuthForm({
   mode,
   enabled,
+  returnToken,
   preview = false,
 }: {
   mode: "sign-in" | "sign-up";
   enabled: boolean;
+  returnToken?: string | null;
   preview?: boolean;
 }) {
   const [pending, setPending] = useState(false);
@@ -50,6 +53,7 @@ export function EmailAuthForm({
       );
       return;
     }
+    rememberWorkspaceReturn(returnToken);
     setPending(true);
     try {
       if (signingUp) {

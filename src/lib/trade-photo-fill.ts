@@ -1,3 +1,4 @@
+import { SHARE_SCALE } from "./share-quantity.ts";
 import { exactPhotoInstrument } from './photo-instruments.ts';
 import { Decimal, isCurrency, type Currency } from './money.ts';
 import { nativeTradeServiceDate } from './native-portfolio-ledger.ts';
@@ -43,7 +44,7 @@ function fillTotal(row: { quantity: string; price?: string; executionTotal?: str
   try {
     const total = row.executionTotal && tradePhotoNumber(row.executionTotal);
     if (total) return Decimal.from(total);
-    const price = row.price && tradePhotoNumber(row.price), quantity = tradePhotoNumber(row.quantity, 6);
+    const price = row.price && tradePhotoNumber(row.price), quantity = tradePhotoNumber(row.quantity, SHARE_SCALE);
     if (price && quantity) return Decimal.from(quantity).mul(price);
   } catch { /* Incomplete records cannot establish an exact duplicate. */ }
   return null;
@@ -51,10 +52,10 @@ function fillTotal(row: { quantity: string; price?: string; executionTotal?: str
 
 export function photoFillDuplicate(review: TradePhotoFillReview, existing: readonly ExistingPhotoFillTrade[]): boolean {
   const total = fillTotal({ quantity: review.quantity, ...(review.mode === 'execution' ? { price: review.price } : { executionTotal: review.executionTotal }) });
-  const quantity = tradePhotoNumber(review.quantity, 6);
+  const quantity = tradePhotoNumber(review.quantity, SHARE_SCALE);
   if (!total || !review.assetId || !quantity) return false;
   return existing.some(row => {
-    const previousQuantity = tradePhotoNumber(row.quantity, 6);
+    const previousQuantity = tradePhotoNumber(row.quantity, SHARE_SCALE);
     if (row.assetId !== review.assetId || row.side !== review.side || row.date !== review.date || !previousQuantity) return false;
     const previous = fillTotal(row);
     return !!previous && Decimal.from(previousQuantity).compare(quantity) === 0 && previous.compare(total) === 0;
@@ -79,7 +80,7 @@ export function preparePhotoFill(review: TradePhotoFillReview, holdings: readonl
     if (serverNow && Number.isFinite(Date.parse(serverNow)) && when > Date.parse(serverNow)) return invalid('time', 'future');
     at = nativeLedgerLocalTime(when);
   }
-  const quantity = tradePhotoNumber(review.quantity, 6);
+  const quantity = tradePhotoNumber(review.quantity, SHARE_SCALE);
   if (!quantity) return invalid('quantity', 'quantity');
   const field = review.mode === 'execution_total' ? 'executionTotal' : 'price';
   const amount = tradePhotoNumber(review[field]);

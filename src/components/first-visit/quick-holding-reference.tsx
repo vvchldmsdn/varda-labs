@@ -1,4 +1,5 @@
 "use client";
+import { financialDraftKey } from "@/lib/financial-draft-storage";
 
 import Link from "next/link";
 import { useSyncExternalStore } from "react";
@@ -9,33 +10,34 @@ import { intlLocale } from "@/lib/i18n/locale";
 import { Button as CairnButton } from "@/components/cairn-ui";
 
 
-function readQuickReference() {
+function readQuickReference(key: string) {
   try {
-    const raw = localStorage.getItem(QUICK_STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     return parseQuickDraft(raw) ? raw : null;
   } catch { return null; }
 }
-function subscribeToQuickReference(onChange: () => void) {
+function subscribeToQuickReference(key: string, onChange: () => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const refresh = () => {
     clearTimeout(timer);
     try {
-      const restored = parseQuickDraft(localStorage.getItem(QUICK_STORAGE_KEY));
+      const restored = parseQuickDraft(localStorage.getItem(key));
       if (restored) timer = setTimeout(refresh, Math.max(0, restored.expiresAt - Date.now()));
-      else localStorage.removeItem(QUICK_STORAGE_KEY);
+      else localStorage.removeItem(key);
     } catch { /* Holding entry remains available without browser storage. */ }
     onChange();
   };
   refresh();
-  const onStorage = (event: StorageEvent) => { if (event.key === QUICK_STORAGE_KEY || event.key === null) refresh(); };
+  const onStorage = (event: StorageEvent) => { if (event.key === key || event.key === null) refresh(); };
   window.addEventListener("storage", onStorage);
   return () => { clearTimeout(timer); window.removeEventListener("storage", onStorage); };
 }
 const noServerDraft = () => null;
 
-export function QuickHoldingReference({ disabled, onSearch }: { disabled: boolean; onSearch: (name: string) => void }) {
+export function QuickHoldingReference({ draftOwner, disabled, onSearch }: { draftOwner?: string; disabled: boolean; onSearch: (name: string) => void }) {
   const { t, locale } = useI18n();
-  const raw = useSyncExternalStore(subscribeToQuickReference, readQuickReference, noServerDraft);
+  const key = financialDraftKey(QUICK_STORAGE_KEY, draftOwner);
+  const raw = useSyncExternalStore(callback => subscribeToQuickReference(key, callback), () => readQuickReference(key), noServerDraft);
   const draft = parseQuickDraft(raw);
   if (!draft) return <p className="varda-onboarding-hint">{t("간편 포트폴리오의 임시 입력을 찾지 못했습니다. 저장한 간편 포트폴리오에서 다시 이어올 수 있어요.", "The temporary portfolio draft input is unavailable. Continue again from your saved portfolio drafts.")} <Link className="varda-onboarding-text-button" href="/plans">{t("내 간편 포트폴리오", "My portfolio drafts")}</Link></p>;
   return <section className="varda-onboarding-disclosure" aria-label={t("간편 포트폴리오에서 이어서 등록", "Continue from your portfolio draft")}>

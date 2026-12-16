@@ -100,6 +100,21 @@ async function regularBaseline(f,t,legacySpot=false) {
   }
 }
 
+it('rejects eight-place writes before 0077 and preserves the same operation through migration',async()=>{
+  const f=await fixture(); await f.open(account,{KRW:'0',USD:'1000'});
+  const input={operationId:randomUUID(),accountId:account,expectedSequence:0,
+    event:{at:later,type:'buy',assetId:asset,quantity:'0.00000001',price:'1000000',currency:'USD'},
+    newAsset:{id:asset,name:'Precision',ticker:'TEST',market:'us',currency:'USD',assetType:'stock'}};
+  const submit=()=>f.queries.writeNativeMutation({ownerUserId:owner},input);
+  assert.deepEqual(await submit(),{status:'invalid',reason:'quantity_precision_unavailable'});
+  assert.equal((await f.pg.query('select count(*)::int as n from assets where id=$1',[asset])).rows[0].n,0);
+  await f.pg.exec('alter table assets alter column quantity type numeric(22,8)');
+  const saved=await submit();
+  assert.equal(saved.status,'created',saved.reason);
+  assert.equal((await submit()).status,'existing');
+  assert.equal((await f.pg.query('select quantity::text as q from assets where id=$1',[asset])).rows[0].q,'0.00000001');
+});
+
 it('executes the actual SQL writer, tenant reads, engine and projection against fixed ledger amounts',async()=>{
   const f=await fixture(); await f.open();
   assert.equal((await f.mutate({type:'deposit',amount:'2000',currency:'USD'})).result.status,'created');

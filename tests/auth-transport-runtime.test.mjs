@@ -315,7 +315,7 @@ describe("auth session transport smoke", () => {
       "utf8",
     );
 
-    assert.match(controls, /const result = await authClient\.signOut\(\)/);
+    assert.match(controls, /const result = await authClient\.signOut\(\{\s*fetchOptions: \{ headers: \{ "X-Cairn-Draft-Owner": scope.keys.ledger/);
     assert.match(controls, /if \(result\.error\)/);
     assert.match(controls, /setStatus\("failed"\)/);
     assert.match(controls, /window\.location\.replace\("\/auth\/sign-in"\)/);

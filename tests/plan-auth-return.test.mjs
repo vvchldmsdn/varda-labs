@@ -32,6 +32,8 @@ describe("plan authentication return", () => {
       "next/headers": { cookies: async () => ({ get: () => ({ value: intent }) }) },
       "next/navigation": { redirect: url => { throw new Error(`redirect:${url}`); }, notFound: () => { throw new Error("not-found"); } },
       "@/lib/auth/current-session-subject": { readCurrentSessionSubject: async () => ({ state: session }) },
+      "@/lib/auth/current-tenant-context": { resolveCurrentTenantContext: async () => assert.fail("No workspace supplied") },
+      "@/db/queries/portfolio-analysis-scopes": { getReadOnlyTenantPortfolioAnalysisScopeContext: async () => assert.fail("No workspace supplied") },
       "@/lib/auth/auth-transport-runtime": { getAuthTransportRuntime: () => ({ state: "ready" }) },
       "@/lib/auth/auth-method-availability": { getAuthMethodAvailability: () => ({ emailPassword: true }) },
       "./auth-transport-controls": { SocialSignInButtons: () => null, SignOutButton: () => null },

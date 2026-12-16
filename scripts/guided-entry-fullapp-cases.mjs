@@ -29,6 +29,12 @@ async function expectOpeningComplete(page,form,beta,account){
   }
 }
 
+// In this rehearsal Beta sets collectionEnabled to false and the original form omits it.
+function currentPriceField(row,beta){
+  const label=beta?'현재 1주 가격 (선택)':'현재 1주 가격 · 자동 조회가 안 될 때';
+  return row.getByLabel(label,{exact:true});
+}
+
 export async function runGuidedHoldingsQa({page,check,admin,owner,account,url,output}) {
   // Manual holdings are private observations, not a public security catalog.
   // Seed the synthetic catalog separately so exact matching uses the real search query.
@@ -146,7 +152,7 @@ export async function runGuidedHoldingsQa({page,check,admin,owner,account,url,ou
         const row=form.locator('ol > li').filter({hasText:'QA 보유 6'});
         await expect(row.getByLabel('QA 보유 6 보유 수량',{exact:true})).toHaveValue('0.896567');
         await row.locator('summary').click();
-        await row.getByLabel('현재 1주 가격 · 자동 조회가 안 될 때',{exact:true}).fill('701.2638');
+        await currentPriceField(row,beta).fill('701.2638');
         await form.getByRole('button',{name:'종목 더 추가하기',exact:true}).click();
         await form.getByRole('radio',{name:/직접 입력하기/}).check();await form.getByRole('button',{name:'자료 입력하기',exact:true}).click();
         const manual=form.locator('details').filter({has:page.locator('summary').filter({hasText:'검색되지 않는 종목 직접 입력'})});
@@ -168,7 +174,7 @@ export async function runGuidedHoldingsQa({page,check,admin,owner,account,url,ou
         assert.deepEqual(pending.rows,[{current_price:null,price_status:'pending',price_source:'pending_onboarding',
           evidence_price:null,evidence_source:'pending_onboarding',dated:true}]);
         const readSaved=async()=>(await admin.query("select quantity::text,average_cost::text,currency from assets where canonical_owner_user_id=$1 and account_id=$2 and ticker='QAFUND'",[owner,selectedAccount])).rows;
-        await expect.poll(readSaved).toEqual([{quantity:'0.896567',average_cost:null,currency:'USD'}]);
+        await expect.poll(readSaved).toEqual([{quantity:'0.89656700',average_cost:null,currency:'USD'}]);
         assert.deepEqual((await admin.query("select id,quantity::text from assets where canonical_owner_user_id=$1 and account_id=$2 and ticker not in ('QAFUND','QRTRYA','QRTRYB') order by id",[owner,selectedAccount])).rows,before,'registration must preserve existing holdings');
         await capture(page,output,'guided-photo-saved-'+beta,width,height);
       } finally {page.off('request',record);}
@@ -329,7 +335,7 @@ export async function runGuidedRecoveryQa({page,check,admin,owner,url,output}) {
     await page.goto(href(b.account));await expect(form.locator('ol > li')).toHaveCount(0);
     await page.goto(href(a.account));await expect(form.locator('ol > li')).toHaveCount(3);
     const archived=form.locator('ol > li').filter({hasText:'QA 종료 종목'});
-    await archived.locator('summary').click();await archived.getByLabel('현재 1주 가격 · 자동 조회가 안 될 때',{exact:true}).fill('100');
+    await archived.locator('summary').click();await currentPriceField(archived,beta).fill('100');
     await form.getByRole('button',{name:'3종목 저장',exact:true}).click();
     await expect(archived).toContainText('종료된 기록이 있어요.');
     await expect(archived.getByRole('link',{name:'기존 보유 기록 확인',exact:true})).toHaveAttribute('href',new RegExp(a.account));
@@ -339,12 +345,12 @@ export async function runGuidedRecoveryQa({page,check,admin,owner,url,output}) {
     await expect(archived).toContainText('종료된 기록이 있어요.');
     await archived.getByRole('button',{name:'QA 종료 종목 목록에서 제거',exact:true}).click();
     const first=form.locator('ol > li').filter({hasText:'QA 나머지 1'}),second=form.locator('ol > li').filter({hasText:'QA 나머지 2'});
-    await first.locator('summary').click();await first.getByLabel('현재 1주 가격 · 자동 조회가 안 될 때',{exact:true}).fill('100');
+    await first.locator('summary').click();await currentPriceField(first,beta).fill('100');
     await page.reload();
-    await expect(first.getByLabel('현재 1주 가격 · 자동 조회가 안 될 때',{exact:true})).toHaveValue('100');
+    await expect(currentPriceField(first,beta)).toHaveValue('100');
     await expect(second.getByLabel('QA 나머지 2 보유 수량',{exact:true})).toHaveValue('0.896567');
     assert.equal(Number((await admin.query('select count(*)::int n from assets where account_id=$1',[a.account])).rows[0].n),1);
-    await second.locator('summary').click();await second.getByLabel('현재 1주 가격 · 자동 조회가 안 될 때',{exact:true}).fill('100');
+    await second.locator('summary').click();await currentPriceField(second,beta).fill('100');
     await form.getByRole('button',{name:'2종목 저장',exact:true}).click();
     await expectOpeningComplete(page,form,beta,a.account);
     await page.goto(href(b.account));await expect(form.locator('ol > li')).toHaveCount(0);

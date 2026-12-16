@@ -8,7 +8,7 @@ describe("plan to holding handoff", () => {
     let raw = JSON.stringify({ version: 1, id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", expiresAt: Date.now() + 60000,
       input: { currency: "KRW", rows: [{ name: "My ETF", value: 5000, instrumentId: null }] } });
     const storage = globalThis.localStorage;
-    globalThis.localStorage = { getItem: key => { assert.equal(key, QUICK_STORAGE_KEY); return raw; } };
+    globalThis.localStorage = { getItem: key => { assert.equal(key, "cairn:draft:guest:" + QUICK_STORAGE_KEY); return raw; } };
     try {
       const [reference] = await importUiWithPorts(["src/components/first-visit/quick-holding-reference.tsx"], {
         react: { useSyncExternalStore: (_subscribe, snapshot) => snapshot() },

@@ -1,3 +1,4 @@
+import { SHARE_SCALE, SHARE_INTEGER_DIGITS } from "./share-quantity.ts";
 import { isHoldingMutationVersion } from "./holding-mutation-version.ts";
 
 export const HOLDING_STATE_CORRECTION_POLICY = Object.freeze({
@@ -49,9 +50,9 @@ export function parseHoldingStateCorrectionInput(
     return invalid("화면을 새로고침한 뒤 다시 정정해 주세요.");
   }
 
-  const quantity = positiveDecimal(formData.get("quantity"), 20, 6);
+  const quantity = positiveDecimal(formData.get("quantity"), SHARE_INTEGER_DIGITS + SHARE_SCALE, SHARE_SCALE);
   if (quantity === null) {
-    return invalid("보유 수량은 0보다 큰 숫자로 소수점 6자리까지 입력해 주세요.");
+    return invalid("보유 수량은 0보다 큰 숫자로 소수점 8자리까지 입력해 주세요.");
   }
 
   const averageCostInput = formData.get("averageCost");

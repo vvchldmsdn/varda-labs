@@ -1,4 +1,5 @@
 "use client";
+import { SHARE_SCALE } from "@/lib/share-quantity";
 import { ReturnTimelineChart } from '@/components/return-timeline-chart';
 import type { RecoveredReturnCurve } from '@/lib/period-return-recovery';
 import { T } from "@/components/i18n/localized-text";
@@ -534,7 +535,7 @@ function eventAmountLabel(event: HistoryEvent) {
   if (event.amountKrw !== null) return formatKrw(event.amountKrw);
   if (event.quantityDelta !== null) {
     const prefix = event.quantityDelta > 0 ? "+" : "";
-    return `${prefix}${new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 4 }).format(event.quantityDelta)}좌`;
+    return `${prefix}${new Intl.NumberFormat("ko-KR", { maximumFractionDigits: SHARE_SCALE }).format(event.quantityDelta)}좌`;
   }
   return "상세 금액 없음";
 }

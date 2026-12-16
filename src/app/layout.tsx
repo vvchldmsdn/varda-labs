@@ -1,3 +1,4 @@
+import { PrivateDataListener } from "@/components/private-data-listener";
 import { MemberActivityTracker } from "@/components/member-activity-tracker";
 import type { Metadata } from "next";
 import { Suspense } from "react";
@@ -54,6 +55,7 @@ export default async function RootLayout({
     >
       <body>
         <LocaleProvider initialLocale={locale}>
+        <PrivateDataListener />
         <Suspense fallback={null}><RecoveryReturn /></Suspense>
         {children}
         <Suspense fallback={null}><LocaleDocumentTitle /></Suspense>

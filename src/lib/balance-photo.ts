@@ -1,3 +1,4 @@
+import { SHARE_QUANTITY } from "./share-quantity.ts";
 import { photoInstrumentHint } from "./photo-instruments.ts";
 
 /** Untrusted OCR is a draft, never an instrument identity or a ledger event. */
@@ -7,9 +8,9 @@ export type BalancePhotoResult = { state: "review" | "not_balance" | "layout_unk
 const compact = (text: string) => text.replace(/\s/g, "");
 export function balanceQuantity(value: string): string | null {
   const text = value.trim().replace(/주$/, "");
-  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,6})?$/.test(text)) return null;
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(text)) return null;
   const normalized = text.replace(/,/g, "");
-  return Number(normalized) > 0 && Number.isFinite(Number(normalized)) && Number(normalized) <= 1e12 ? normalized : null;
+  return SHARE_QUANTITY.test(normalized) && Number(normalized) > 0 && Number.isFinite(Number(normalized)) && Number(normalized) <= 1e12 ? normalized : null;
 }
 
 /** Card-style balance lists show market value beside the name and quantity
@@ -55,8 +56,10 @@ export function parseBalancePhoto(lines: readonly BalanceTextLine[], width: numb
   const tolerance = Math.max(header.bbox.x1 - header.bbox.x0, width * .13) * .72;
   // Recommendations / recently viewed rows below a balance table are not holdings.
   const sectionEnd = Math.min(height, ...safe.filter(line => line.bbox.y0 > header.bbox.y1 && /최근조회|최근본종목|관심종목|추천종목|인기종목/.test(compact(line.text))).map(line => line.bbox.y0));
-  const numbers = safe.filter(line => line.bbox.y0 < sectionEnd).map(line => ({ ...line, quantity: balanceQuantity(compact(line.text)) }))
-    .filter(line => line.quantity && line.bbox.y0 > header.bbox.y1 && Math.abs((line.bbox.x0 + line.bbox.x1) / 2 - center) < tolerance);
+  // Keep unreadable cells in the layout. Discarding them here would promote
+  // the saleable balance above them to a confirmed holding.
+  const numbers = safe.filter(line => line.bbox.y0 < sectionEnd && line.bbox.y0 > header.bbox.y1
+    && Math.abs((line.bbox.x0 + line.bbox.x1) / 2 - center) < tolerance);
   const lastQuantityY = Math.max(header.bbox.y1, ...numbers.map(line => line.bbox.y1));
   const names = safe.filter(line => line.bbox.y0 > header.bbox.y1 && line.bbox.y0 < Math.min(lastQuantityY, sectionEnd) && line.bbox.x1 < center - tolerance
     && line.bbox.x0 < width * .3 && /[가-힣A-Za-z]/.test(line.text)
@@ -76,7 +79,8 @@ export function parseBalancePhoto(lines: readonly BalanceTextLine[], width: numb
       && number.bbox.y1 < Math.min(next ? next.bbox.y0 - height * .035 : Infinity, line.bbox.y1 + height * .035));
     // Brokers often stack saleable quantity over holdings. The lower cell is the holdings cell.
     const chosen = candidates.sort((a, b) => a.bbox.y0 - b.bbox.y0).at(-1);
-    return { label: line.text.trim(), quantity: chosen?.quantity ?? "", confidence: Math.min(line.confidence, chosen?.confidence ?? 0) };
+    const quantity = chosen && balanceQuantity(compact(chosen.text));
+    return { label: line.text.trim(), quantity: quantity ?? "", confidence: chosen && quantity ? Math.min(line.confidence, chosen.confidence) : 0 };
   });
   if (!rows.length) rows.push(...balanceCards(safe));
   return { state: rows.length ? "review" : "layout_unknown", rows };

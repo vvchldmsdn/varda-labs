@@ -1,3 +1,4 @@
+import { readAssetPayload, canStoreAssetQuantity } from "../src/lib/admin-asset-quantity.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseHoldingImport } from "../src/lib/holding-import.ts";
@@ -26,7 +27,8 @@ describe("holdings text import", () => {
     assert.equal(parseHoldingImport("ticker,quantity,averageCost\nABC,10,100").rows[0].averageCost, "100");
   });
   it("rejects ambiguous numbers, formula cells and unsupported precision", () => {
-    for (const quantity of ["0", "-2", "NaN", "Infinity", "1e3", "=2+2", "0.0000001", '"1,000"']) assert.equal(parseHoldingImport(`ticker,quantity\nABC,${quantity}`).error, "number");
+    assert.equal(parseHoldingImport("ticker,quantity\nVOO,0.00000001").rows[0].quantity,"0.00000001");
+    for (const quantity of ["0", "-2", "NaN", "Infinity", "1e3", "=2+2", "0.000000001", '"1,000"']) assert.equal(parseHoldingImport(`ticker,quantity\nABC,${quantity}`).error, "number");
     assert.equal(parseHoldingImport("ticker,quantity,averageCost\nABC,1,0").error, "number");
   });
   it("fails closed on malformed rows, duplicate instruments, oversized or ambiguous inputs", () => {
@@ -38,4 +40,15 @@ describe("holdings text import", () => {
     assert.equal(parseHoldingImport("x".repeat(64001)).error, "size");
     assert.equal(parseHoldingImport("name,value\nABC,1000").error, "headers");
   });
+});
+
+it("preserves admin JSON quantity tokens before validation and prevents implicit rounding on older schemas", async () => {
+  const read = async quantity => (await readAssetPayload(new Request("https://fixture.invalid", { method: "POST", body: `{"quantity":${quantity}}` }))).quantity;
+  assert.equal(await read("99999999999999.12345678"), "99999999999999.12345678");
+  assert.equal(await read("1e-8"), "0.00000001");
+  assert.equal(await read("1.00000000000000001"), "1.00000000000000001");
+  assert.equal(await read("2.25"), "2.25");
+  assert.equal(await canStoreAssetQuantity("2.123456", () => assert.fail("unexpected catalog read")), true);
+  assert.equal(await canStoreAssetQuantity("2.12345678", async () => false), false);
+  assert.equal(await canStoreAssetQuantity("2.12345678", async () => true), true);
 });

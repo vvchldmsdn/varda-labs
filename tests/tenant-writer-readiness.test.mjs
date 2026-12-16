@@ -253,7 +253,7 @@ describe("tenant writer Phase 1D-A readiness", () => {
     const source = readFileSync(join(ROOT, writer.implementationPaths[0]), "utf8");
     const route = readFileSync(join(ROOT, writer.entrypoints[0]), "utf8");
     const session = readFileSync(join(ROOT, "src/lib/shared-backend/saved-plan-session.ts"), "utf8");
-    assert.match(route, /savedPlanSession\(\)/);
+    assert.match(route, /savedPlanSession\(request.headers.get\("X-Cairn-Draft-Owner"\)\)/);
     assert.match(session, /resolveCurrentTenantContext\(\)/);
     assert.match(session, /readCurrentSessionSubject\(\)/);
     assert.match(route, /request.headers.get\("X-Cairn-Plan-Session"\) !== result.key/);

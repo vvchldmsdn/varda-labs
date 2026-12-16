@@ -1,10 +1,11 @@
 "use client";
 
+import { SHARE_STEP } from "@/lib/share-quantity";
 import { useActionFormReset } from "@/components/cairn-ui/client";
 
 import { ManagementText, ManagementElement } from "@/components/i18n/management-text";
 import { T } from "@/components/i18n/localized-text";
-import { useActionState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { NativeLedgerNotice } from "@/components/native-ledger-notice";
 import { NATIVE_LEDGER_REQUIRED_MESSAGE } from "@/lib/native-ledger-compatibility";
 
@@ -37,12 +38,26 @@ export function HoldingStateCorrectionForm({
   currency: string;
   action?: typeof correctHoldingState;
 }) {
+  const [edits, setEdits] = useState<{
+    quantity: string; averageCost: string; reason: string; confirmed: boolean; version: string;
+  } | null>(null);
+  const fields = edits ?? { quantity, averageCost: averageCost ?? "", reason: "", confirmed: false, version: updatedAt };
   const [state, action, pending] = useActionState(
-    submitAction,
+    async (previous: HoldingStateCorrectionActionState, data: FormData) => {
+      const result = await submitAction(previous, data);
+      // Keep the submitted version and values, but require fresh consent on retry.
+      setEdits(previousEdits => result.status === "success" || !previousEdits
+        ? null : { ...previousEdits, confirmed: false });
+      return result;
+    },
     INITIAL_STATE,
   );
   const {formRef: actionFormRef, onReset: actionFormOnReset} = useActionFormReset(state);
   const messageId = `holding-correction-${holdingId}`;
+
+  useEffect(() => {
+    if (state.message && state.status !== "success") document.getElementById(messageId)?.focus();
+  }, [state, messageId]);
 
   return (
     <details className={styles.disclosure}>
@@ -50,17 +65,19 @@ export function HoldingStateCorrectionForm({
       <CairnForm action={action} className={styles.form} onReset={actionFormOnReset} ref={actionFormRef}>
         {state.message === NATIVE_LEDGER_REQUIRED_MESSAGE ? <NativeLedgerNotice assetId={holdingId} action="cost_basis" /> : null}
         <input name="assetId" type="hidden" value={holdingId} />
-        <input name="expectedUpdatedAt" type="hidden" value={updatedAt} />
+        <input name="expectedUpdatedAt" type="hidden" value={fields.version} />
 
         <CairnField><ManagementText>{"현재 보유 수량"}</ManagementText><CairnInput
             aria-describedby={messageId}
             className={fieldClassName}
-            defaultValue={quantity}
+            value={fields.quantity}
+            readOnly={pending}
+            onChange={event => setEdits({ ...fields, quantity: event.currentTarget.value })}
             inputMode="decimal"
-            min="0.000001"
+            min={SHARE_STEP}
             name="quantity"
             required
-            step="0.000001"
+            step={SHARE_STEP}
             type="number"
           />
         </CairnField>
@@ -68,7 +85,9 @@ export function HoldingStateCorrectionForm({
           <ManagementElement as="input"
             aria-describedby={messageId}
             className={fieldClassName}
-            defaultValue={averageCost ?? ""}
+            value={fields.averageCost}
+            readOnly={pending}
+            onChange={event => setEdits({ ...fields, averageCost: event.currentTarget.value })}
             inputMode="decimal"
             min="0.0001"
             name="averageCost"
@@ -84,6 +103,9 @@ export function HoldingStateCorrectionForm({
             className={fieldClassName}
             maxLength={HOLDING_STATE_CORRECTION_POLICY.reasonMaximumLength}
             name="reason"
+            value={fields.reason}
+            readOnly={pending}
+            onChange={event => setEdits({ ...fields, reason: event.currentTarget.value })}
             placeholder="예: 최초 입력 수량 오기"
             type="text"
           />
@@ -92,7 +114,7 @@ export function HoldingStateCorrectionForm({
 
         <p className="text-xs leading-5 text-[var(--muted)]"><T ko="기존 매매와 과거 평가는 유지됩니다. 매매로 수량이 바뀌었다면 거래 기록에 입력해 주세요." en="Trades and past valuations stay unchanged. Use trade entry for buys and sells." /></p>
         <CairnField className="flex min-h-11 items-center gap-2 text-sm">
-          <Checkbox required disabled={pending} />
+          <Checkbox required disabled={pending} checked={fields.confirmed} onChange={event => setEdits({ ...fields, confirmed: event.currentTarget.checked })} />
           <span><T ko={`기존 수량 ${quantity}을 확인했고, 입력한 값으로 현재 보유 정보를 정정합니다.`} en={`I reviewed the current quantity (${quantity}) and confirm this correction.`} /></span>
         </CairnField>
         <CairnButton variant="primary"
@@ -108,6 +130,7 @@ export function HoldingStateCorrectionForm({
             "min-h-4 text-xs leading-5",
             state.status === "success" ? "text-[var(--brand)]" : "text-[var(--warning)]",
           ].join(" ")}
+          tabIndex={-1}
           id={messageId}
         >
           <ManagementText>{state.message}</ManagementText>

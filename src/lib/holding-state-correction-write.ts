@@ -190,6 +190,13 @@ with lock_acquired as materialized (
     and facts.exact_asset_count = 1
     and facts.unchanged_count = 0
     and facts.native_account_count = 0
+    -- An unmigrated numeric(20,6) must not silently round the correction.
+    and (greatest(scale($5::numeric),scale(existing.quantity)) <= 6 or (
+      scale(existing.quantity) >= scale($5::numeric)
+      and (select count(*) = 2 from pg_catalog.pg_attribute
+        where attrelid = 'public.holding_state_corrections'::regclass
+          and attname in ('previous_quantity','corrected_quantity') and not attisdropped
+          and format_type(atttypid,atttypmod) = 'numeric(22,8)')))
   returning
     asset.id,
     asset.account_id,

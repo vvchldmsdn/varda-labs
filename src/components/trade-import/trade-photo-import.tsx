@@ -11,7 +11,6 @@ import { Button, PageTitle, Status } from "@/components/cairn-ui";
 import { photoRecovery, readPhotoDraft, resolveExpiredPhotoBatch, savePhotoDraft, type ExpiredPhotoBatch } from "@/lib/trade-photo-draft";
 import { tradeEntryStorage } from "@/lib/trade-entry-draft";
 import { pendingTrade } from "@/lib/trade-operation-recovery";
-import { watchMemberClosure } from "@/lib/cairn-v2/clear-private-data";
 import {
   importIssue,
   photoCommands,
@@ -22,7 +21,7 @@ import {
   type ReviewedPhotoTrade,
   type TradeImportContext,
 } from "@/lib/trade-photo-import";
-import { resolveTradeRecordSelection, tradeRecordHref, type TradeRecordHint } from "@/lib/trade-record-intent";
+import { resolveTradeRecordSelection, tradePhotoImportHref, tradeRecordHref, type TradeRecordHint } from "@/lib/trade-record-intent";
 import styles from "./trade-photo-import.module.css";
 
 type PhotoRow = ReviewedPhotoTrade & { sourceId?: string };
@@ -52,7 +51,6 @@ export function TradePhotoImport({
   reportingCurrency?: "KRW" | "USD";
 }) {
   const { t } = useI18n();
-  useEffect(watchMemberClosure, []);
   const [rows, setRows] = useState<PhotoRow[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [active, setActive] = useState("");
@@ -496,6 +494,8 @@ export function TradePhotoImport({
       {error && (
         <Status as="p" tone="danger" role="alert">
           {error}
+          {revoked && <> <Link prefetch={false} href={"/auth/sign-in?returnTo=" +
+            encodeURIComponent(tradePhotoImportHref(initialSelection, reportingCurrency, returnToBeta))}>{t("다시 로그인", "Sign in again")}</Link></>}
         </Status>
       )}
       {storageFailed && (

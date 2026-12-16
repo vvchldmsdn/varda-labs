@@ -54,8 +54,16 @@ export const PREVIEW_PROTECTED_TABLES = Object.freeze([
 // balance date, any other evidence field and nested nulls stay in the hash.
 function protectedRow(name) {
   if (name === 'accounts') return "case when to_jsonb(t)->'contribution_buy_holds'='{}'::jsonb then to_jsonb(t)-'contribution_buy_holds' else to_jsonb(t) end";
-  if (name === 'holding_onboarding_evidence') return "case when to_jsonb(t)->'balance_date'='null'::jsonb then to_jsonb(t)-'balance_date' else to_jsonb(t) end";
-  return 'to_jsonb(t)';
+  // 0077 adds two insignificant trailing zeroes to the four quantity columns.
+  // Canonicalize those scalars only, keeping every significant digit in the digest.
+  let row = 'to_jsonb(t)';
+  if (name === 'holding_onboarding_evidence') row = "case when to_jsonb(t)->'balance_date'='null'::jsonb then to_jsonb(t)-'balance_date' else to_jsonb(t) end";
+  const fields = name === 'holding_state_corrections' ? ['previous_quantity','corrected_quantity']
+    : name === 'holding_onboarding_evidence' || name === 'assets' ? ['quantity'] : [];
+  for (const field of fields) {
+    row = "jsonb_set(" + row + ", '{" + field + "}', coalesce(to_jsonb(trim_scale((to_jsonb(t)->>'" + field + "')::numeric)), 'null'::jsonb), false)";
+  }
+  return row;
 }
 
 export async function readPreviewProtectedContent(query, realizedReviewsInstalled = true) {

@@ -36,6 +36,7 @@ it("plans use application navigation for verified sessions and the public shell 
   let state = "authenticated";
   const App = () => null, Public = () => null, Library = () => null;
   const [route] = await importUiWithPorts(["src/app/plans/page.tsx"], {
+    "next/headers": { cookies: async () => ({ get: () => undefined }) },
     "@/lib/i18n/server": { localizedMetadata: () => ({}) },
     "@/lib/auth/current-session-subject": { readCurrentSessionSubject: async () => ({ state }) },
     "@/lib/auth/auth-transport-runtime": { getAuthTransportRuntimeState: () => ({state:"ready"}) },

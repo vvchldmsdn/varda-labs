@@ -10,7 +10,7 @@ import { useBetaReadFreshness } from "@/components/cairn-v2/beta-provider";
 import { useHomeTheme } from "@/components/cairn-v2/use-home-theme";
 import { useTransientBack } from "@/components/cairn-v2/use-transient-back";
 import { useI18n } from "@/components/i18n/locale-provider";
-import { clearMemberData } from "@/lib/cairn-v2/clear-private-data";
+import { clearMemberData, type DraftKeys } from "@/lib/cairn-v2/clear-private-data";
 import { betaHref, betaReadHref, type BetaContext } from "@/lib/cairn-v2/navigation";
 import { managementHref } from "@/lib/cairn-v2/account-management-contract";
 import { ownedManagementHref } from "@/lib/cairn-v2/owned-management-contract";
@@ -25,9 +25,11 @@ async function send(body: object) {
     headers:{"Content-Type":"application/json"}, body:JSON.stringify(body), signal:AbortSignal.timeout(25_000) });
 }
 
-type Props = { context: BetaContext; summary: MemberSummary | null; receipt: string; epoch?: string; displayBinding?: string };
+type Props = { fallbackStorage?: DraftKeys; context: BetaContext; summary: MemberSummary | null; receipt: string; epoch?: string; displayBinding?: string };
 
-export function MemberProfile({context, summary, receipt, epoch, displayBinding}: Props) {
+export function MemberProfile({context, fallbackStorage, summary, receipt, epoch, displayBinding}: Props) {
+  const keys = summary?.storage ?? fallbackStorage;
+  const storage = keys ? { ...keys, display: displayBinding } : undefined;
   const {t, locale} = useI18n();
   const {dark,toggle} = useHomeTheme();
   const freshness = useBetaReadFreshness();
@@ -82,9 +84,9 @@ export function MemberProfile({context, summary, receipt, epoch, displayBinding}
     finally { lock.current=false; setBusy(null); }
   }
 
-  function completed() {
+  async function completed() {
     if (!summary) return;
-    const cleaned = clearMemberData(summary.storage);
+    const cleaned = await clearMemberData({ ...summary.storage, display: displayBinding });
     dialog.current?.close();
     setDone(cleaned ? "deleted" : "local_pending");
     setOpen(false);
@@ -162,7 +164,7 @@ export function MemberProfile({context, summary, receipt, epoch, displayBinding}
           <Button variant="bare" type="button" className={styles.row+" "+styles.danger} ref={trigger} disabled={!summary||!!busy} onClick={()=>{setDownload("");setOpen(true);}} aria-haspopup="dialog">
             {t("회원 탈퇴","Delete account")}<ChevronRight size={17} aria-hidden="true"/></Button>
         </section>
-        {context.mode && <SignOutButton/>}
+        {context.mode && <SignOutButton storage={storage}/>}
         {open && <dialog className={styles.dialog} ref={dialog} aria-labelledby="close-title" aria-describedby="delete-warning" onCancel={event=>{event.preventDefault();cancel();}}>
           <header><span>{t("기록 관리","Records")}</span><Button variant="bare" type="button" disabled={!!busy} onClick={cancel} aria-label={t("회원 탈퇴 닫기","Close account deletion")}><X size={21} aria-hidden="true"/></Button></header>
           <h2 id="close-title">{t("회원 탈퇴","Delete account")}</h2>
@@ -180,7 +182,7 @@ export function MemberProfile({context, summary, receipt, epoch, displayBinding}
           {note && <p role="status">{note}</p>}
           <Field className={styles.consent}><Checkbox checked={consent} disabled={!!busy} onChange={event=>setConsent(event.target.checked)}/>{t("복구할 수 없음을 이해하고 회원 탈퇴에 동의합니다.","I understand that account deletion is permanent.")}</Field>
           {error && <p role="alert" className={styles.danger}>{messages[error] ?? messages.unknown}</p>}
-          {error==="reauthenticate" && <SignOutButton/>}
+          {error==="reauthenticate" && <SignOutButton storage={storage}/>}
           {error==="account_changed" && <Button variant="bare" type="button" className={styles.row} onClick={()=>location.reload()}>{t("새로고침","Reload")}</Button>}
           <footer>
             <Button variant="bare" type="button" disabled={!!busy} onClick={cancel}>{t("취소","Cancel")}</Button>

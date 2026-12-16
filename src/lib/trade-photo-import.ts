@@ -1,3 +1,4 @@
+import { SHARE_SCALE } from "./share-quantity.ts";
 import { Decimal, isCurrency } from "./money.ts";
 import { nativeDateOnlyAt, nativeTradeServiceDate, resolveNativeTrade } from "./native-portfolio-ledger.ts";
 import { tradePhotoDate, tradePhotoNumber, type TradePhotoCandidate } from "./trade-photo.ts";
@@ -92,7 +93,7 @@ export function importIssue(row: ReviewedPhotoTrade, context: TradeImportContext
   const asset = account.assets.find((a) => a.id === row.assetId);
   if (!asset || !isCurrency(asset.currency)) return "instrument_required";
   if (row.currency !== asset.currency) return "currency_mismatch";
-  if (!/^[\d,.]+$/.test(row.quantity) || !tradePhotoNumber(row.quantity, 6)) return "invalid_quantity";
+  if (!/^[\d,.]+$/.test(row.quantity) || !tradePhotoNumber(row.quantity, SHARE_SCALE)) return "invalid_quantity";
   if (!/^[\d,.]+$/.test(row.price) || !tradePhotoNumber(row.price)) return "invalid_amount";
   if (row.fractional && (row.currency !== "USD" || !/^[\d,]+$/.test(row.orderKrw ?? "") || !tradePhotoNumber(row.orderKrw ?? "", 0)))
     return "invalid_fractional_order";
@@ -113,7 +114,7 @@ export function importIssue(row: ReviewedPhotoTrade, context: TradeImportContext
         e.type === row.side &&
         e.date === row.date &&
         e.quantity &&
-        Decimal.from(e.quantity).compare(tradePhotoNumber(row.quantity, 6)!) === 0 &&
+        Decimal.from(e.quantity).compare(tradePhotoNumber(row.quantity, SHARE_SCALE)!) === 0 &&
         (!e.price || Decimal.from(e.price).compare(tradePhotoNumber(row.price)!) === 0),
     )
   )
@@ -198,7 +199,7 @@ export function preparePhotoTrade(row: ReviewedPhotoTrade, context: TradeImportC
     at: nativeDateOnlyAt(row.date),
     assetId: row.assetId,
     currency: row.currency as "USD" | "KRW",
-    quantity: tradePhotoNumber(row.quantity, 6)!,
+    quantity: tradePhotoNumber(row.quantity, SHARE_SCALE)!,
     price: tradePhotoNumber(row.price)!,
     settlementStatus: "unconfirmed" as const,
     ...(row.fractional ? { fractionalOrder: { amountKrw: tradePhotoNumber(row.orderKrw!, 0)! } } : {}),
@@ -265,7 +266,7 @@ export function photoCommands(rows: ReviewedPhotoTrade[], context: (id: string) 
       side: row.side,
       currency: row.currency,
       afterEventId,
-      quantity: tradePhotoNumber(row.quantity, 6)!,
+      quantity: tradePhotoNumber(row.quantity, SHARE_SCALE)!,
       price: tradePhotoNumber(row.price)!,
       ...(row.fractional ? { orderKrw: tradePhotoNumber(row.orderKrw!, 0)! } : {}),
     };
@@ -309,7 +310,7 @@ export function validPhotoCommands(values: unknown): values is PhotoCommand[] {
         ["buy", "sell"].includes(row.side) &&
         isCurrency(row.currency) &&
         (row.afterEventId === "" || row.afterEventId === "first" || id(row.afterEventId)) &&
-        decimal(row.quantity, 6) &&
+        decimal(row.quantity, SHARE_SCALE) &&
         decimal(row.price, 12) &&
         (row.orderKrw === undefined || (row.currency === "USD" && decimal(row.orderKrw, 0))),
     ) &&
@@ -350,7 +351,7 @@ export async function savePhotoTrades(commands: PhotoCommand[], port: PhotoSaveP
 
 export function photoImportMessage(code: string, t: (ko: string, en: string) => string = (ko) => ko): string {
   const english: Record<string, string> = {
-    invalid_quantity: "Check the filled quantity. Use up to six decimal places.",
+    invalid_quantity: "Check the filled quantity. Use up to eight decimal places.",
     invalid_amount: "Enter the actual positive execution price.",
     invalid_fractional_order: "For fractional trades, check the KRW order budget and USD execution price.",
     insufficient_quantity: "Insufficient historical holdings. Check the date and order of these fills.",
@@ -380,7 +381,7 @@ export function photoImportMessage(code: string, t: (ko: string, en: string) => 
   const korean =
     (
       {
-        invalid_quantity: "체결 수량을 확인해 주세요. 소수점 6자리까지 지원합니다.",
+        invalid_quantity: "체결 수량을 확인해 주세요. 소수점 8자리까지 지원합니다.",
         invalid_fractional_order: "소수점 거래는 원화 주문금액과 달러 체결단가를 확인해 주세요.",
         insufficient_quantity: "이 거래를 반영하면 보유 수량이 부족해요. 거래 날짜와 순서를 확인해 주세요.",
         recovery_storage_unavailable: "저장 요청을 안전하게 보관하지 못했어요. 브라우저 저장 권한을 확인해 주세요.",
@@ -391,7 +392,7 @@ export function photoImportMessage(code: string, t: (ko: string, en: string) => 
         opening_required: "시작 잔고를 확인한 계좌를 선택해 주세요.",
         instrument_required: "이 계좌에 등록된 종목을 선택해 주세요. 새 종목은 직접 거래 입력에서 등록할 수 있어요.",
         currency_mismatch: "체결 단가의 통화와 선택한 종목의 통화가 달라요. 사진에서 확인해 주세요.",
-        invalid_amount: "체결 수량과 단가를 확인해 주세요. 수량은 소수점 6자리까지 입력합니다.",
+        invalid_amount: "체결 수량과 단가를 확인해 주세요. 수량은 소수점 8자리까지 입력합니다.",
         invalid_date: "실제 체결일을 확인해 주세요. 주문일이나 결제일은 체결일과 다를 수 있어요.",
         included_in_opening: "시작 잔고 날짜 이전·당일 거래입니다. 시작 잔고에 이미 포함된 거래를 추가하면 수량이 중복돼요.",
         duplicate_record: "같은 계좌·종목·날짜·수량의 거래가 이미 있어요. 중복이 아닌 별도 체결이라면 직접 입력에서 기록을 대조해 주세요.",

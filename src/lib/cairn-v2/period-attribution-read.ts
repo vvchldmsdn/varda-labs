@@ -40,7 +40,7 @@ function filterClosingBasket<T extends AttributionAccountObservation>(row: T, in
 function nativePosition(row: TrackedNativePosition, at: string, fx: readonly FxEvidence[]): AttributionPosition {
   const obs = row.observation;
   const base = { assetId: row.id, name: row.name, ticker: row.ticker ?? null, market: row.market ?? null,
-    currency: obs?.currency ?? null, quantity: toNumber(obs?.quantity), fixedKrw: null };
+    currency: obs?.currency ?? null, quantity: obs?.quantity ?? null, fixedKrw: null };
   if (!obs || row.unsupportedReason || row.evidenceReason || obs.at !== at || obs.basis !== "raw" ||
     !obs.source?.trim() || obs.timestampBasis === "stored_valuation" || !isCurrency(obs.currency)) {
     return { ...base, price: null, fxRate: null, marketValueKrw: null };
@@ -82,7 +82,8 @@ function trade(row: Row): AttributionTrade {
       // Native gross settlement and the separately recorded charges are distinct. When executed in USD
       // with documented KRW gross, their ratio gives the actual conversion for this execution.
       const rate = event.currency === "KRW" ? 1 : grossKrw !== null && unit !== null && unit > 0 ? grossKrw / (q * unit) : null;
-      return { ...base, quantityDelta: sign * q, price: unit, fxRate: rate, flowKrw: grossKrw === null ? null : sign * grossKrw };
+      const quantityDelta = sign < 0 ? "-" + event.quantity : event.quantity;
+      return { ...base, quantityDelta, price: unit, fxRate: rate, flowKrw: grossKrw === null ? null : sign * grossKrw };
     } catch { return unknown; }
   }
   const q = toNumber(row.quantity_delta);
@@ -91,7 +92,7 @@ function trade(row: Row): AttributionTrade {
   const nativeGross = gross?.currency === base.currency ? toNumber(gross?.amount) : null;
   const price = toNumber(row.price) ?? (nativeGross === null ? null : nativeGross / Math.abs(q));
   const grossKrw = toNumber(row.amount_krw);
-  return { ...base, quantityDelta: q, price, fxRate: toNumber(row.fx_rate),
+  return { ...base, quantityDelta: text(row.quantity_delta) ?? q, price, fxRate: toNumber(row.fx_rate),
     flowKrw: grossKrw === null ? null : sign * Math.abs(grossKrw) };
 }
 

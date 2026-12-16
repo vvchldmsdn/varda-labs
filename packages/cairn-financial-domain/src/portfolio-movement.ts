@@ -1,4 +1,5 @@
 import {
+  SHARE_RECONCILIATION_TOLERANCE,
   calculateClosedPositionMovementKrw,
   calculateFxAwarePositionMovementKrw,
   calculateFxAwareSnapshotMovementKrw,
@@ -1110,7 +1111,7 @@ export function currentLocalPurchaseMovement(
   // if all fills carry it. An incomplete sequence is not a quantity anchor.
   const fillOpening = openingQuantityBeforePurchases(events);
   const opening = toNumber(snapshot?.quantity) ?? fillOpening;
-  const tolerance = Math.max(1e-8, holding.quantity * 1e-10);
+  const tolerance = SHARE_RECONCILIATION_TOLERANCE;
   if (boughtQuantity > holding.quantity + tolerance || (opening !== null &&
     (opening < 0 || (fillOpening !== null && Math.abs(fillOpening - opening) > tolerance) ||
     Math.abs(opening + boughtQuantity - holding.quantity) > tolerance))) return;
@@ -1163,7 +1164,7 @@ export function currentExecutionContribution(
       sellAmountKrw += gross;
     }
   }
-  const tolerance = Math.max(1e-8, holding.quantity * 1e-10);
+  const tolerance = SHARE_RECONCILIATION_TOLERANCE;
   // Without a saved opening, admit only a fully evidenced new buy. The first
   // observed fill isn't a zero opening for a top-up to an existing position.
   const openingQuantity = snapshot ? toNumber(snapshot.quantity) : 0;
@@ -1213,7 +1214,7 @@ function calculateExitedPositionAttribution(
   const openingQuantity = positiveNumber(snapshot.quantity);
   if (!events.length || !openingQuantity || events.some(event => movementTradeQuantity(event) === 0 || !(Number(event.amountKrw) > 0))) return null;
   const closingQuantity = openingQuantity + sumBy(events, event => movementTradeQuantity(event) * (event.eventType === "sell" ? -1 : 1));
-  if (Math.abs(closingQuantity) > Math.max(1e-8, openingQuantity * 1e-10)) return null;
+  if (Math.abs(closingQuantity) > SHARE_RECONCILIATION_TOLERANCE) return null;
   // Complete quantity closure and verified KRW consideration prove the net
   // result even when the instruments' local prices or FX decomposition do not.
   const changeKrw = -tradeFlowKrw - previousValueKrw;

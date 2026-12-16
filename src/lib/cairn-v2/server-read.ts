@@ -2,7 +2,7 @@ import "server-only";
 import { readOriginalCurrentValue } from "./server-current-value";
 import { readRecoveredReturnCurve } from "@/db/queries/period-return-recovery";
 import { getBetaHeatmapRead } from "./heatmap-read";
-import { randomUUID } from "node:crypto";
+import { hash, randomUUID } from "node:crypto";
 import { canonicalBetaReadEpoch } from "./read-freshness";
 import { resolveCurrentTenantContext } from "@/lib/auth/current-tenant-context";
 import { getReadOnlyTenantPortfolioAnalysisScopeContext } from "@/db/queries/portfolio-analysis-scopes";
@@ -18,12 +18,16 @@ export async function getBetaDomainRead(
   options: { allocationOnly?: boolean; includeHeatmap?: boolean; includeCurrentValue?: boolean; historyWindow?: "recent" } = {},
 ) {
   let displayBinding: string | undefined;
+  let orderOwner: string | undefined;
   const initialTargetReads = createBetaInitialTargetReadPorts();
   const read = await readBetaDomain(params, {
     session: resolveCurrentTenantContext,
     scopes: async args => {
       const scopes = await getReadOnlyTenantPortfolioAnalysisScopeContext(args);
-      if (scopes.state === "ready") displayBinding = displayBindingForScopes(args.tenantContext, scopes.catalog);
+      if (scopes.state === "ready") {
+        displayBinding = displayBindingForScopes(args.tenantContext, scopes.catalog);
+        orderOwner = hash("sha256", "holding-draft:" + args.tenantContext.ownerUserId);
+      }
       return scopes;
     },
     dashboard: args => getPortfolioDashboard({ ...args, includeInvestmentReturn: !options.allocationOnly }),
@@ -56,6 +60,7 @@ export async function getBetaDomainRead(
     ...read,
     historyWindow: options.historyWindow,
     displayBinding,
+    orderOwner,
     readReceipt: randomUUID(),
     readEpoch: canonicalBetaReadEpoch(params._betaRead),
   };

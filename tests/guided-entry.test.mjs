@@ -30,7 +30,9 @@ test('fractional drafts keep the KRW order, USD consideration and actual settlem
   const settled=input.tradeInputFromFields('buy',{...fields,replaces:'old',inputMode:'total',total:'10620',settlementCurrency:'KRW'},'USD','asset');
   assert.deepEqual(input.tradeConsideration(settled),{amount:'7.5',currency:'USD'});
   assert.deepEqual(settled.settlement,{amount:'10620',currency:'KRW'});
-  assert.throws(()=>input.tradeInputFromFields('buy',{...fields,quantity:'0.12345678'},'USD','asset'),/invalid_quantity/);
+  const exact = input.tradeInputFromFields('buy',{...fields,quantity:'0.12345678'},'USD','asset');
+  assert.equal(correctionDraft('original',{...exact,at}).fields.quantity,'0.12345678');
+  assert.throws(()=>input.tradeInputFromFields('buy',{...fields,quantity:'0.123456789'},'USD','asset'),/invalid_quantity/);
   assert.throws(()=>resolveNativeTrade({...settled,settlement:undefined,price:'10'}),/settlement_required/);
 });
 

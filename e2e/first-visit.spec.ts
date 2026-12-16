@@ -5,7 +5,7 @@ const expect = baseExpect.configure({ timeout: 20_000 });
 
 // API/session responses below are browser-test doubles, not a real authentication test.
 // Public calculator interactions use the actual application with no API substitution.
-const STORAGE = "varda.investment-plan.v1";
+const STORAGE = "cairn:draft:guest:varda.investment-plan.v1";
 const widths = [1440, 390, 320];
 const directory = "output/playwright/first-visit";
 type Input = { currency: "KRW"; amount: number; rows: { name: string; value: number; targetBps: number }[] };

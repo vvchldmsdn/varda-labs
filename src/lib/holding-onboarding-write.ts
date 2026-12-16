@@ -351,6 +351,11 @@ with prior_holdings as materialized (
   select id, code from accounts
   where id = $3::uuid and canonical_owner_user_id = $1::uuid and is_active = true
     and native_state is null
+    -- Reject the entire batch before creating a group on pre-0077 databases.
+    and (not exists (select 1 from jsonb_to_recordset($2::jsonb) as item(quantity numeric) where scale(item.quantity) > 6)
+      or (select count(*) = 2 from pg_catalog.pg_attribute
+          where attrelid in ('public.assets'::regclass, 'public.holding_onboarding_evidence'::regclass)
+            and attname = 'quantity' and not attisdropped and format_type(atttypid, atttypmod) = 'numeric(22,8)'))
   for update
 ), existing_group as materialized (
   select id from portfolio_groups

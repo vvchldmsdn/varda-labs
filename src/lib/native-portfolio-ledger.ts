@@ -1,3 +1,4 @@
+import { SHARE_QUANTITY } from "./share-quantity.ts";
 import { Decimal, isCurrency, moneyMinor, type Currency } from "./money.ts";
 
 export type NativeFraction = { n: string; d: string };
@@ -305,7 +306,7 @@ function money(value: string, currency: Currency, positive: boolean) {
   return amount;
 }
 function quantity(value: string, positive = false) {
-  if (typeof value !== "string" || !/^\d{1,14}(?:\.\d{1,6})?$/.test(value)) fail("invalid_quantity");
+  if (typeof value !== "string" || !SHARE_QUANTITY.test(value)) fail("invalid_quantity");
   const amount = Decimal.from(value); if (positive && amount.compare(0) <= 0) fail("invalid_quantity"); return amount;
 }
 function positivePrice(value: string) {

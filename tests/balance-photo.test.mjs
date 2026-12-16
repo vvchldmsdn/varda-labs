@@ -7,13 +7,20 @@ test('recently viewed and suggested sections are excluded from the holdings colu
  const result=parseBalancePhoto([line('보유수량',800,300),line('VOO',60,440),line('0.896567',790,480),line('최근 조회 종목',60,600),line('AMZN',60,700),line('15',825,740,40)],1000,2000);
  assert.deepEqual(result.rows.map(row=>[row.label,row.quantity]),[['VOO','0.896567']]);
 });
-test('fractional quantity preserves six decimals and rejects guessed numeric substitutions',()=>{
+test('fractional quantity preserves up to eight decimals and rejects guessed numeric substitutions',()=>{
  assert.equal(balanceQuantity('1,234.010709주'),'1234.010709');
- for(const value of ['1,23','0','-1','O.10709','1e4','3%','1.1234567','=1+2']) assert.equal(balanceQuantity(value),null);
+ assert.equal(balanceQuantity('0.12345678주'),'0.12345678');
+ for(const value of ['1,23','0','-1','O.10709','1e4','3%','1.123456789','=1+2']) assert.equal(balanceQuantity(value),null);
 });
 test('holdings column chooses holdings below saleable and never valuation or cost',()=>{
  const result=parseBalancePhoto([line('보유 수량',800,300),line('VOO',60,440),line('1',825,420,40),line('6.525621',790,480),line('491,250',600,420),line('499,858',600,480)],1000,2000);
  assert.equal(result.state,'review'); assert.deepEqual(result.rows.map(r=>[r.label,r.quantity]),[['VOO','6.525621']]);
+});
+test('invalid holdings never fall back to the saleable cell above',()=>{
+ for(const lower of ['0.123456789','0','O.12345678','???']){
+  const result=parseBalancePhoto([line('보유 수량',800,300),line('VOO',60,440),line('0.12345678',825,420,40),line(lower,790,480)],1000,2000);
+  assert.deepEqual(result.rows,[{label:'VOO',quantity:'',confidence:0}]);
+ }
 });
 test('trade screenshots and unlabeled numeric columns cannot create holdings',()=>{
  assert.equal(parseBalancePhoto([line('주문 내역',0,0),line('체결 수량',0,100)],1000,2000).state,'not_balance');

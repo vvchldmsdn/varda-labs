@@ -579,7 +579,7 @@ test("home and detail render the same executable orders from the shared calculat
         assert.ok(row.includes(order.quantity + "주"));
         assert.ok(row.includes(won(order.principalKrw)));
       }
-      assert.doesNotMatch(detailRows[i].summary,/목표 매수액|주문 수량 조정/);
+      assert.doesNotMatch(detailRows[i].summary,/목표 매수액|수량 조정 전 배분액|주문 수량 조정/);
     }
     const missingRow = detailRows.find(row => row.key==="MISSING");
     assert.match(missingRow.summary, /단가·환율·단위 확인 필요/);
@@ -587,7 +587,7 @@ test("home and detail render the same executable orders from the shared calculat
     assert.doesNotMatch(missingRow.summary, /0주|>0원</);
     const fractionRow = detailRows.find(row => row.key==="FRACTION");
     assert.ok(fractionRow.summary.includes(rules.FRACTION ? "0.9주" : "예산·주문 단위 적용 후 매수 수량 없음"));
-    assert.ok(fractionRow.breakdown.includes("<dt>목표 매수액</dt><dd>125,000원"));
+    assert.ok(fractionRow.breakdown.includes("<dt>수량 조정 전 배분액</dt><dd>125,000원</dd>"));
   }
 });
 // Exercise the same amount -> quote -> lot -> final-valuation path used by the calculator.

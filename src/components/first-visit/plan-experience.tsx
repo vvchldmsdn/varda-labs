@@ -1,4 +1,5 @@
 "use client";
+import { setGuestHandoff, financialDraftStorage } from "@/lib/financial-draft-storage";
 import Link from "next/link";
 import { clearPlanReturnCookies, planReturnIntentCookies } from "@/lib/auth/plan-return";
 import { useEffect, useRef, useState } from "react";
@@ -32,7 +33,7 @@ export function quickInputForPlan(input: QuickInput) {
       value: String(moneyFromMinor(Decimal.from(row.reportingValue!).minor(input.currency, "nearest"), input.currency)), target: "" })) };
 }
 
-export function PlanExperience({ personal, fromQuick = false }: { personal: boolean; fromQuick?: boolean }) {
+export function PlanExperience({ draftOwner, personal, fromQuick = false }: { draftOwner?: string; personal: boolean; fromQuick?: boolean }) {
   const router = useRouter();
   const { locale, t } = useI18n();
   const [rows, setRows] = useState<FormRow[]>(personal ? emptyRows : formRows(SAMPLE_PLAN));
@@ -53,9 +54,9 @@ export function PlanExperience({ personal, fromQuick = false }: { personal: bool
     if (!personal) { trackFirstVisit("sample_result"); return; }
     trackFirstVisit("personal_started");
     const frame=requestAnimationFrame(()=>{try {
-      const quick = fromQuick ? parseQuickDraft(localStorage.getItem(QUICK_STORAGE_KEY)) : null;
-      const restored = parseDraft(localStorage.getItem(PLAN_STORAGE_KEY));
-      const editor = parsePlanEditor(localStorage.getItem(PLAN_EDITOR_KEY));
+      const quick = fromQuick ? parseQuickDraft(financialDraftStorage(draftOwner).getItem(QUICK_STORAGE_KEY)) : null;
+      const restored = parseDraft(financialDraftStorage(draftOwner).getItem(PLAN_STORAGE_KEY));
+      const editor = parsePlanEditor(financialDraftStorage(draftOwner).getItem(PLAN_EDITOR_KEY));
       if (editor && (fromQuick ? quick && editor.quickId === quick.id : (!restored || editor.calculationId === restored.id))) {
         quickOrigin.current=editor.quickId; setCurrency(editor.currency); setAsOf(editor.asOf); setVersioned(editor.versioned);
         setRows(editor.rows); setAmount(editor.amount); setDraft(restored?.id === editor.calculationId ? restored : null);
@@ -70,27 +71,27 @@ export function PlanExperience({ personal, fromQuick = false }: { personal: bool
         setStorageNote("목표 비중과 이번 투자금만 더하면 돼요."); setLoaded(true); return;
       }
       if (restored) { setCurrency(restored.input.currency); setAsOf(restored.input.asOf); setVersioned(restored.input.version === 2); setRows(formRows(restored.input)); setAmount(String(restored.input.amount)); setResult(restored.input); setDraft(restored); setStorageNote("이 브라우저에서 계산한 입력을 복원했습니다."); }
-      else { localStorage.removeItem(PLAN_STORAGE_KEY); setAsOf(new Date().toISOString()); }
+      else { financialDraftStorage(draftOwner).removeItem(PLAN_STORAGE_KEY); setAsOf(new Date().toISOString()); }
     } catch { if (fromQuick) setQuickBlocked(true); setAsOf(new Date().toISOString()); setStorageNote("이 화면에서 계산할 수 있어요. 임시 저장을 사용할 수 없어 로그인 후에는 입력이 복원되지 않아요."); }
     setLoaded(true);});
     return()=>cancelAnimationFrame(frame);
-  }, [personal, fromQuick]);
+  }, [draftOwner, personal, fromQuick]);
   useEffect(() => {
     if (!draft) return;
-    const expire = () => { try { const current = parseDraft(localStorage.getItem(PLAN_STORAGE_KEY)); if (!current || current.id === draft.id) localStorage.removeItem(PLAN_STORAGE_KEY); } catch {} setDraft(null); setStorageNote("저장하려면 다시 계산해 주세요. 임시 보관 기간이 끝났어요."); };
+    const expire = () => { try { const current = parseDraft(financialDraftStorage(draftOwner).getItem(PLAN_STORAGE_KEY)); if (!current || current.id === draft.id) financialDraftStorage(draftOwner).removeItem(PLAN_STORAGE_KEY); } catch {} setDraft(null); setStorageNote("저장하려면 다시 계산해 주세요. 임시 보관 기간이 끝났어요."); };
     const timer = setTimeout(expire, Math.max(0, draft.expiresAt - Date.now()));
     return () => clearTimeout(timer);
-  }, [draft]);
+  }, [draftOwner, draft]);
   useEffect(() => {
     if (!personal || !loaded || quickBlocked) return;
     try {
-      if (!amount && rows.every(row => !row.name && !row.value && !row.target)) { localStorage.removeItem(PLAN_EDITOR_KEY); return; }
+      if (!amount && rows.every(row => !row.name && !row.value && !row.target)) { financialDraftStorage(draftOwner).removeItem(PLAN_EDITOR_KEY); return; }
       const value: PlanEditorDraft = { version: 1, expiresAt: Date.now() + PLAN_TTL_MS,
         calculationId: draft?.id ?? null, quickId: quickOrigin.current, currency, amount, rows, asOf, versioned, calculated: Boolean(result) };
       if (!parsePlanEditor(JSON.stringify(value))) throw new Error('invalid_editor');
-      localStorage.setItem(PLAN_EDITOR_KEY, JSON.stringify(value));
+      financialDraftStorage(draftOwner).setItem(PLAN_EDITOR_KEY, JSON.stringify(value));
     } catch { setStorageNote("입력은 화면에 남아 있어요. 임시 저장에 실패해 로그인 후 복원할 수 없어요."); }
-  }, [personal, loaded, quickBlocked, draft, currency, amount, rows, asOf, versioned, result]);
+  }, [draftOwner, personal, loaded, quickBlocked, draft, currency, amount, rows, asOf, versioned, result]);
   const input: PlanInput = { currency, amount: parseMoneyInput(amount, currency) ?? NaN, rows: rows.map(row => ({ name: row.name, value: parseMoneyInput(row.value, currency) ?? NaN, targetBps: Math.round(readNumber(row.target, 2) * 100) })), ...(versioned ? { version: 2, asOf } : {}) };
   const sampleCalculation = personal ? null : calculatePlan(input);
   function changeRow(index: number, key: keyof FormRow, value: string) { setRows(rows.map((row, i) => i === index ? { ...row, [key]: value } : row)); setResult(null); setError(""); }
@@ -101,21 +102,21 @@ export function PlanExperience({ personal, fromQuick = false }: { personal: bool
     const next = createPlanDraft(input,draft);
     setDraft(next);
     let persisted = false;
-    try { localStorage.setItem(PLAN_STORAGE_KEY, JSON.stringify(next)); persisted = true; setStorageNote("계산한 입력을 이 브라우저에 최대 24시간 임시 보관합니다."); } catch { setStorageNote("입력은 화면에 남아 있어요. 임시 저장에 실패해 로그인 후 복원할 수 없어요."); }
+    try { financialDraftStorage(draftOwner).setItem(PLAN_STORAGE_KEY, JSON.stringify(next)); persisted = true; setStorageNote("계산한 입력을 이 브라우저에 최대 24시간 임시 보관합니다."); } catch { setStorageNote("입력은 화면에 남아 있어요. 임시 저장에 실패해 로그인 후 복원할 수 없어요."); }
     trackFirstVisit("personal_result", next.id);
     if (fromQuick && persisted) router.replace("/try?mode=personal", { scroll: false });
     requestAnimationFrame(() => resultRef.current?.focus());
   }
   function save() {
     if (!draft || !result || draft.expiresAt <= Date.now()) { setError("저장 전에 다시 계산해 주세요."); return; }
-    try { localStorage.setItem(PLAN_STORAGE_KEY, JSON.stringify(draft)); if (localStorage.getItem(PLAN_STORAGE_KEY) !== JSON.stringify(draft)) throw new Error(); }
+    try { setGuestHandoff("allocation", draftOwner ? undefined : draft.id); financialDraftStorage(draftOwner).setItem(PLAN_STORAGE_KEY, JSON.stringify(draft)); if (financialDraftStorage(draftOwner).getItem(PLAN_STORAGE_KEY) !== JSON.stringify(draft)) throw new Error(); }
     catch { setError("입력을 임시 보관하지 못했습니다. 브라우저 저장을 허용한 뒤 다시 시도해 주세요."); return; }
     for (const cookie of planReturnIntentCookies("allocation", location.protocol === "https:")) document.cookie = cookie;
     router.push("/plans");
   }
   function clear() {
     let cleared = true;
-    try { localStorage.removeItem(PLAN_STORAGE_KEY); localStorage.removeItem(PLAN_EDITOR_KEY); quickOrigin.current=null; if (localStorage.getItem(PLAN_STORAGE_KEY) !== null) cleared = false; } catch { cleared = false; }
+    try { financialDraftStorage(draftOwner).removeItem(PLAN_STORAGE_KEY); financialDraftStorage(draftOwner).removeItem(PLAN_EDITOR_KEY); quickOrigin.current=null; if (financialDraftStorage(draftOwner).getItem(PLAN_STORAGE_KEY) !== null) cleared = false; } catch { cleared = false; }
     try { if (!clearPublicUserAllocationWorkspaces(sessionStorage)) cleared = false; } catch { cleared = false; }
     if (!cleared) { setStorageNote("임시 입력 삭제에 실패했습니다. 브라우저 저장 권한을 확인하고 다시 시도해 주세요."); return; }
     for (const cookie of clearPlanReturnCookies(location.protocol === "https:")) document.cookie = cookie;

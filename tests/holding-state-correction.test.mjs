@@ -37,7 +37,7 @@ describe("owner-scoped holding state correction", () => {
     const [component] = await importUiWithPorts(["src/components/holding-state-correction-form.tsx"], {
       "@/components/native-ledger-notice": { NativeLedgerNotice: () => null },
       "@/db/queries/native-account-management": { readNativeManagementAccounts: async () => [] },
-      react: { useActionState: (_action, state) => [state, () => {}, false], useRef: initial => ({ current: initial }), useCallback: callback => callback, useEffect: () => {} },
+      react: { useState: initial => [initial, () => {}], useActionState: (_action, state) => [state, () => {}, false], useRef: initial => ({ current: initial }), useCallback: callback => callback, useEffect: () => {} },
       "@/app/portfolio/holdings/actions": { correctHoldingState: () => {} },
       "@/components/i18n/management-text": { ManagementText: () => null, ManagementElement: () => null },
       "@/components/i18n/localized-text": { T: () => null },
@@ -47,7 +47,7 @@ describe("owner-scoped holding state correction", () => {
       const nodes = elements(component.HoldingStateCorrectionForm({ holdingId: ASSET_ID, updatedAt: UPDATED_AT, quantity: "3", averageCost, currency: "KRW" }));
       const cost = nodes.find(node => node.props?.name === "averageCost");
       assert.equal(Boolean(cost.props.required), false);
-      assert.equal(cost.props.defaultValue, averageCost ?? "");
+      assert.equal(cost.props.value, averageCost ?? "");
       assert.equal(nodes.find(node => node.props?.name === "quantity").props.required, true);
       assert.equal(nodes.find(node => node.props?.name === "expectedUpdatedAt").props.value, UPDATED_AT);
     }
@@ -91,6 +91,11 @@ describe("owner-scoped holding state correction", () => {
       ).ok,
       false,
     );
+    assert.equal(
+      parseHoldingStateCorrectionInput(form({ ...base, quantity: "0.00000001" })).input.quantity,
+      "0.00000001",
+    );
+    assert.equal(parseHoldingStateCorrectionInput(form({ ...base, quantity: "0.000000001" })).ok, false);
     assert.equal(
       parseHoldingStateCorrectionInput(form({ ...base, quantity: "0" })).ok,
       false,
