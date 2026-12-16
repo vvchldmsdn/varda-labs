@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/cairn-ui";
+import { Button, InfoDisclosure } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { SimulationPathDetail, SimulationPathDetailNotice, SimulationPathHandle } from "@/lib/simulation-path-detail";
 import { inspectSimulationStep, readSelectedSimulationPath } from "@/lib/simulation-point-inspection";
@@ -109,12 +109,12 @@ function SelectedPoint({ openAssets,toggleAsset,handle, notice, pathIndex, step,
           </details>)}
           {fixedHolding && <p>{fixedHolding.label} · {won(fixedHolding.valueKrw)} {t("고정 · 위 합계와 비중에서 제외", "fixed · outside the total and weights above")}</p>}
         </section>
-        {(detail.model === "economic" || point.factors.length>0) && <section className={styles.environment}><h4>{t("경제 상태", "Economic state")}</h4>
+        {(detail.model === "economic" || point.factors.length>0) && <InfoDisclosure className={styles.environment} summary={t("경제 상태", "Economic state")}>
           {point.factors.length ? <><p>{step === 0 ? t("출발 시점의 관측값", "Starting observations") : t("선택한 경로의 모형 값", "Simulated values on this path")}</p><dl>
             {point.factors.map(factor => <div key={factor.key}><dt>{factor.key==="usRate"?t("미국 목표금리 중간값","US target midpoint"):factor.key==="krRate"?t("한국 기준금리","BOK base rate"):factor.key==="fx"?t("참고 원·달러 환율","Reference USD/KRW"):factor.key==="inflation"?t("미국 소비자물가 전년비","US CPI YoY"):factor.key==="production"?t("미국 산업생산 전년비","US industrial production YoY"):factor.key === "us_10y_yield" ? t("미국 10년 국채 금리", "US 10-year Treasury yield") : factor.key === "us_10y2y_curve" ? t("미국 10년–2년 금리차", "US 10Y–2Y spread") : factor.label}</dt><dd>{formatNumber(factor.value)} <small>{factor.unit === "pp" ? t("%p", "pp") : factor.unit === "KRW / USD" ? t("원/달러", "KRW/USD") : factor.unit}</small></dd></div>)}
           </dl>{detail.model==="bootstrap" && <p>{t("참고환율은 경제 상태를 나타냅니다. 종목 평가에는 추출된 날의 원화 환산 수익률을 사용합니다.", "Reference FX describes economic conditions. Asset returns already include their historical FX movement.")}</p>}</> : <p>{t("이 실행은 경제 상태를 제공하지 않아요.", "Economic states are unavailable for this run.")}</p>}
-        </section>}
-        <details className={styles.basis}><summary>{t("계산 기준", "Calculation basis")}</summary>
+        </InfoDisclosure>}
+        <InfoDisclosure className={styles.basis} summary={t("계산 기준", "Calculation basis")}>
           {detail.model === "bootstrap" && <p>{t("추출한 과거 구간", "Historical draw")} · {point.draw ? `${point.draw.from} → ${point.draw.to} · ${point.draw.blockStart ? t("새 블록", "new block") : t("이어진 블록", "continuing block")}` : t("시작 시점에는 추출한 구간이 없어요.", "No interval was drawn at the starting step.")}</p>}
           <p>
           {t(`분석 후보 평가액 중 ${formatPercent(detail.coveragePct, 1)}를 반영한 ${detail.currency} 경로입니다. 시작 지수는 100입니다.`, `This ${detail.currency} path includes ${formatPercent(detail.coveragePct, 1)} of candidate value. The index starts at 100.`)}
@@ -123,7 +123,7 @@ function SelectedPoint({ openAssets,toggleAsset,handle, notice, pathIndex, step,
           {detail.marketPeriod && <p>{t("과거 시장 입력", "Market input")} · {detail.marketPeriod.from} — {detail.marketPeriod.to} · {detail.marketPeriod.steps} {t("개 수익률", "returns")}</p>}
           {detail.runEvidence && <p>{t("실행 당시 개인 기록", "Personal records at execution")} · {detail.runEvidence.recordFrom ?? t("처음", "First")} — {detail.runEvidence.recordTo} · {detail.runEvidence.revision?.slice(0,10) ?? t("미확인", "Unverified")}</p>}
           <p>{t("미래 생성", "Generated horizon")} · {detail.horizon} {t("단계", "steps")} · {detail.modelVersion} · seed {detail.seed}</p>
-          {point.factors.map(factor => <p key={factor.key}>{factor.label} · {factor.observationDate} · {factor.source}</p>)}</details>
+          {point.factors.map(factor => <p key={factor.key}>{factor.label} · {factor.observationDate} · {factor.source}</p>)}</InfoDisclosure>
       </>}
   </section>;
 }

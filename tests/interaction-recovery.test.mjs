@@ -352,6 +352,47 @@ test('simulation Escape clears inspection once and preserves keyboard focus befo
   const second=event();slider().props.onKeyDown(second);assert.equal(second.prevented,false);assert.equal(second.stopped,false);
 });
 
+test('a selected simulation path previews a drag and only commits its step on release', async t => {
+  const h = hooks();
+  const [ui] = await importUiWithPorts(['src/components/cairn-v2/reused/simulation-fan-explorer.tsx'], {
+    ...i18n, react:{ ...h.react, useContext:()=>null },
+  });
+  const execution = { id:'drag', name:'Example', assumptions:{horizon:2},
+    bands:[0,1,2].map(stepIndex=>({stepIndex,p10:95,p50:100,p90:105})),
+    samplePaths:[], displayPaths:{horizon:2,pathCount:1,values:[100,102,105]} };
+  const chart = () => {
+    h.begin();
+    return walk(ui.SimulationFanExplorer({execution,large:true,mobileReading:true,initialMode:'paths'}))
+      .find(row=>row.type==='svg' && row.props.role==='slider').props;
+  };
+  const globals = ['DOMPoint','requestAnimationFrame','cancelAnimationFrame'];
+  const saved = globals.map(key=>Object.getOwnPropertyDescriptor(globalThis,key));
+  t.after(()=>globals.forEach((key,i)=>{
+    if (saved[i]) Object.defineProperty(globalThis,key,saved[i]);
+    else delete globalThis[key];
+  }));
+  globalThis.DOMPoint = class {
+    constructor(x,y) {this.x=x; this.y=y;}
+    matrixTransform() {return this;}
+  };
+  let frame;
+  globalThis.requestAnimationFrame = fn=>{frame=fn;return 1;};
+  globalThis.cancelAnimationFrame = ()=>{frame=undefined;};
+  const touch = clientX=>({isPrimary:true,pointerId:1,pointerType:'touch',button:0,clientY:70,clientX,
+    currentTarget:{getScreenCTM:()=>({inverse:()=>({})}),setPointerCapture(){}}});
+  chart().onKeyDown({key:'ArrowDown',preventDefault(){},stopPropagation(){}});
+  for (const cancel of [true,false]) {
+    assert.equal(chart()['aria-valuenow'],2);
+    chart().onPointerDown(touch(930));
+    chart().onPointerMove(touch(20));
+    frame();
+    assert.equal(chart()['aria-valuenow'],0);
+    if (cancel) chart().onPointerCancel(touch(20));
+    else chart().onPointerUp(touch(20));
+    assert.equal(chart()['aria-valuenow'],cancel ? 2 : 0);
+  }
+});
+
 test('beta expanded chart shares path, step and unit with the original graph and inspects the saved path ID',async()=>{
   const h=hooks();
   const [ui]=await importUiWithPorts(['src/components/cairn-v2/reused/simulation-fan-explorer.tsx'],{...i18n,react:{...h.react,useContext:()=>null}});

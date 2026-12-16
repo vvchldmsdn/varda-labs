@@ -141,12 +141,10 @@ export function BetaLab({read}:{read:LabRead}){
 
    <ResearchDisclosure enabled={ready} title={t("차이와 매매 일정","Difference and trades")} buttonLabel={t("포트 − KODEX 200","Portfolio − KODEX 200")} caption={current ? compactMoney(-current.differenceKrw,true) : undefined}>
    {dirty && ready && <p role="status">이전 기간의 결과 · {periodLabel}</p>}
-   {ready && c && current && <LabComparisonDetails key={key} current={current} comparison={c} periodLabel={periodLabel} />}
+   {ready && c && current && <LabComparisonDetails key={key} estimated={estimated} current={current} comparison={c} periodLabel={periodLabel} />}
    {ready && model.defaultContext && <LabDefaultNote context={model.defaultContext} period={model.period} />}
-   {ready && model.personalHistory?.points.some(point => point.date >= (model.period.selectedStartServiceDate ?? "") &&
-     point.date <= (model.period.selectedEndServiceDate ?? "") && point.components.some(component => component.estimated)) &&
-     <p className={styles.note}>{t("검토한 과거 마감의 추정 평가가 포함됩니다. 같은 매매는 한 번만 반영합니다.", "Includes estimated values from reviewed closes. Trades are counted once.")}</p>}
-   {!!c&&(c.coverage.pendingAtEndRows>0||c.coverage.delayedExecutionRows>0)&&<p className={styles.caution}>지연 실행 {c.coverage.delayedExecutionRows}건 · 기간 말 보류 {c.coverage.pendingAtEndRows}건 · 비교일과 가격 관측일은 근거 표에서 구분합니다.</p>}
+   {!ready && !!c && c.coverage.pendingAtEndRows>0 && <p className={styles.caution}>{t(`기간 말 반영 대기 ${c.coverage.pendingAtEndRows}건`,`${c.coverage.pendingAtEndRows} pending at period end`)}</p>}
+   {!!c && (!ready || !c.schedule?.length) && c.coverage.delayedExecutionRows>0 && <p className={styles.caution}>{t(`지연 실행 ${c.coverage.delayedExecutionRows}건`,`${c.coverage.delayedExecutionRows} delayed trades`)}</p>}
    {ready && model.personalHistory && <PersonalHistoryPanel history={model.personalHistory} comparison={periodLabel} returns={c?.returns?.status==="ready" ? periodLabel : undefined}/>}
    <InfoDisclosure className={styles.evidence} summary="비교 기간과 포함 범위">
     <FactList rows={[
@@ -158,10 +156,13 @@ export function BetaLab({read}:{read:LabRead}){
       {label:"평가 관측",value:model.observedHistory.coverage.admittedDateCount+"일 · 제외 "+model.observedHistory.coverage.skippedDateCount+"일"},
       {label:"전략 비교",value:ready && c ? c.rows.length+"일" : "비교 보류"}
     ]}/>
+    {ready && model.personalHistory?.points.some(point => point.date >= (model.period.selectedStartServiceDate ?? "") &&
+      point.date <= (model.period.selectedEndServiceDate ?? "") && point.components.some(component => component.estimated)) &&
+      <p className={styles.note}>{t("추정 평가가 포함됩니다. 같은 매매는 한 번만 반영합니다.", "Includes estimated values. Trades are counted once.")}</p>}
+    <p className={styles.note}>{t("현금 제외 · 수수료, 세금과 주문 실행 가능성은 평가하지 않아요.", "Cash excluded. Fees, taxes and order feasibility are not assessed.")}</p>
    </InfoDisclosure>
    {(model.observedHistory.status!=='ready'||!ready)&&<div className={styles.caution} role="note"><strong>일부 기록은 비교할 수 없어요</strong><p>확인된 구간만 표시합니다.</p>{model.period.reason&&<p>{labPeriodReason(model.period.reason)}</p>}{!!c?.blockers.length&&<ul>{c.blockers.map(b=><li key={b}>{labBlockerLabel(b)}</li>)}</ul>}</div>}
 
-   <p className={styles.note}>{t("현금을 제외한 투자 평가액입니다. 수수료·세금과 주문 실행 가능성은 평가하지 않았어요.", "Values exclude cash. Fees, taxes and order feasibility are not assessed.")}</p>
    <LabDetails className={styles.evidence} summary={t("관측·가격·자금 근거","Observations, prices and funding")}>{() => <>
    {model.funding&&<dl className={styles.funding}><div><dt>실제 매매금액</dt><dd>{labFundingLabel(model.funding.actual.status)}</dd></div><div><dt>KODEX 200 매매금액</dt><dd>{labFundingLabel(model.funding.kodex200.status)}</dd></div></dl>}
    {!!model.tradeEvidence?.valued.historical_fx && <p className={styles.note}>거래 {model.tradeEvidence.valued.historical_fx}건은 당시 저장 환율로 환산했습니다.</p>}

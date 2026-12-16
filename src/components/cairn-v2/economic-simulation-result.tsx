@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { SimulationRead } from "@/lib/cairn-v2/simulation-contract";
 import research from "./mobile-research.module.css";
+import { ResearchHighlight } from "./research-summary";
 import { ResearchDisclosure } from "./research-disclosure";
 import { SimulationFanExplorer } from "./reused/simulation-fan-explorer";
 import { SimulationPeriodSummary } from "./simulation-period-summary";
@@ -44,14 +45,19 @@ export function EconomicSimulationResult({ read, evidence, dirty, inspectPathAct
     </>}
     <ResearchDisclosure enabled={ready} title={t("결과와 기준","Results and assumptions")}>
       {dirty && ready &&  <p role="status">{t("이전 조건의 결과입니다.", "Results for the previous settings.")}</p>}
-      {ready &&  <dl className={research.resultStats}>
-        <div><dt>{t("종료 수익률 중앙값","Median final return")}</dt><dd>{formatPercent(result.terminal.p50ReturnPct,2,true)}</dd></div>
+      {ready && <>
+        <ResearchHighlight label={t("종료 수익률 중앙값","Median final return")}
+          value={formatPercent(result.terminal.p50ReturnPct,2,true)}
+          note={t(`경제지표 · 가상 ${result.assumptions.horizon}단계`,`Economic · ${result.assumptions.horizon} simulated steps`)} />
+        <dl className={research.resultStats}>
         <div><dt>{t("손실로 끝난 경로","Paths ending in loss")}</dt><dd>{formatPercent(result.terminal.lossProbabilityPct,1)}</dd></div>
         <div><dt>{t("최대 낙폭 중앙값","Median maximum drawdown")}</dt><dd>{formatPercent(result.terminal.maxDrawdownP50Pct,1)}</dd><small>P90 {formatPercent(result.terminal.maxDrawdownP90Pct,1)}</small></div>
         <div><dt>{t("P5 종료수익률","P5 final return")}</dt><dd>{formatPercent(result.terminal.p5ReturnPct,2,true)}</dd></div>
         <div><dt>{t("종료수익률 하위 5% 평균","Bottom 5% mean return")}</dt><dd>{formatPercent(result.terminal.lowerTailMeanReturnPct,2,true)}</dd></div>
-      </dl>}
-      <SimulationPeriodSummary read={read} />
+        </dl>
+      </>}
+      {ready ? <InfoDisclosure summary={t("조회 및 계산 기간","Record and simulation periods")}><SimulationPeriodSummary read={read} /></InfoDisclosure>
+        : <SimulationPeriodSummary read={read} />}
       <InfoDisclosure className={styles.disclosure} summary={t("경제모형과 데이터", "Economic model and data")}>
         {ready && <dl className={styles.methodGrid}>{result.currentFactors.map(factor =>
           <div key={factor.factorKey}>

@@ -49,13 +49,22 @@
     border-radius:12px 12px 0 0; border:0;
   }
   .sheet[data-mobile-surface=page] {
-    top:var(--visible-top,0px);bottom:auto; height:var(--visible); max-height:var(--visible);
-    padding-top:env(safe-area-inset-top,0px);
+    width:min(540px,calc(100% - 16px)); margin-inline:auto;
+    bottom:calc(100dvh - var(--visible-top,0px) - var(--visible) + 8px);
+    max-height:calc(var(--visible) - max(36px,env(safe-area-inset-top,0px)) - 12px);
+    border-radius:32px; border:1px solid var(--mobile-border);
   }
   .sheet[data-mobile-surface] > header {padding:0 calc(var(--end) - 10px) 0 var(--start);min-height:56px}
   .sheet[data-mobile-surface] > header small {display:none}
-  .sheet[data-mobile-surface] > header h2 {margin:0;font:650 1.125rem/1.35 SUIT,sans-serif;letter-spacing:-.025em}
-  .sheet[data-mobile-surface=page] > header {justify-content:flex-start;gap:4px;padding-inline:calc(var(--start) - 10px) var(--end)}
+  .sheet[data-mobile-surface] > header h2 {margin:0;font:400 21px/1.3 Jua,SUIT,sans-serif;letter-spacing:-.02em}
+  .sheet[data-mobile-surface=page] > header {
+    display:grid; grid-template-columns:44px minmax(0,1fr) 44px; min-height:66px;
+    text-align:center; gap:2px; padding:10px 8px 0;
+  }
+  .sheet[data-mobile-surface=page] > header::before {
+    content:""; position:absolute; top:9px; left:calc(50% - 17px);
+    width:34px; height:4px; border-radius:8px; background:var(--mobile-line);
+  }
   .sheet[data-mobile-surface=page] > header button {order:-1}
   .sheet[data-mobile-surface=page] > header button>svg:first-child {display:none}
   .sheet[data-mobile-surface=page] .back {display:block}
@@ -67,3 +76,18 @@
     text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--mobile-muted);
   }
 }
+
+/* The chart stays visible behind the lifted card. */
+.sheet[data-mobile-surface=page] {
+  background:
+    radial-gradient(90% 65% at 100% 52%,color-mix(in srgb,var(--mobile-up) 12%,transparent),transparent),
+    radial-gradient(115% 73% at 0% 95%,color-mix(in srgb,var(--mobile-down) 19%,transparent),transparent),
+    var(--mobile-detail,var(--cairn-v2-paper));
+  box-shadow:var(--mobile-shadow,inset 0 1px 0 #ffffff20),0 18px 60px #11243f21;
+}
+.sheet[data-mobile-surface=page] .body {
+  scrollbar-width:thin; scrollbar-gutter:stable both-edges; scrollbar-color:var(--mobile-line) transparent;
+  overscroll-behavior:contain; padding-inline:clamp(10px,3.5vw,20px);
+}
+.sheet[data-mobile-surface=page] .body :where(p,small) { word-break:keep-all; overflow-wrap:anywhere }
+.sheet[data-mobile-surface=page] .body [data-cairn-disclosure] > summary { font-size:14px; font-weight:600; color:var(--mobile-ink); }

@@ -1,5 +1,5 @@
 "use client";
-import { Button as CairnButton } from "@/components/cairn-ui";
+import { Button as CairnButton, InfoDisclosure } from "@/components/cairn-ui";
 
 import Link from "next/link";
 import { useMemo, useState, type CSSProperties } from "react";
@@ -9,7 +9,6 @@ import { originalCurrentComposition } from "@/lib/cairn-v2/current-value-present
 import { betaHref, betaReadHref, type BetaContext } from "@/lib/cairn-v2/navigation";
 import { researchAllocation, type Listing } from "@/lib/cairn-v2/research-allocation";
 import type { DomainRead } from "@/lib/cairn-v2/read-contract";
-import { useV38Mobile } from "./use-v38-mobile";
 import { ResearchSheet } from "./research-sheet";
 import { BetaShell } from "./beta-shell";
 import { useBetaReadFreshness } from "./beta-provider";
@@ -17,6 +16,7 @@ import { useBetaContext } from "./use-beta-context";
 import { useBetaView } from "./use-beta-view";
 import { HoldingReadStatus, useHoldingRead } from "./v16-holding-read";
 import { MobileResearchTabs } from "./mobile-research-tabs";
+import card from "./research-summary.module.css";
 import styles from "./mobile-research.module.css";
 
 const colors = ["#647fa3", "#98abcd", "#b0a0c2", "#9babc0"];
@@ -56,24 +56,24 @@ function AllocationCanvas({ data, state, context }: {
   const delta = (value: number) => (value > 0 ? "+" : "") + percent(value) + "%p";
   const title = t("상위 " + data.top.length + "종목 비중", "Top " + data.top.length + " holdings");
   const listing: Record<Listing, string> = { domestic: t("국내 상장", "Korean listings"), overseas: t("해외 상장", "Overseas listings"), gold: t("금현물", "Spot gold"), unknown: t("시장 미확인", "Market unconfirmed") };
-  const inline = !!useV38Mobile() && !origin;
+  const subtotal = state === "partial" ? t(" · 확인 소계 기준", " · Confirmed subtotal") : "";
   const largest = data.markets[0], drift = data.differences[0];
   const shares = data.top.map(item => item.share);
   if (data.remainder > 0) shares.push(data.remainder);
   const assets = betaReadHref(betaHref("/beta/portfolio/structure", context), epoch);
-  const content = <div className={styles.detail}><h3>{t("상장시장 구성", "Listing markets")}</h3>
+  const content = <div className={styles.detail}><section className={card.panel}><h3>{t("상장시장 구성", "Listing markets")}{subtotal}</h3>
         {data.markets.map(item => <div className={styles.market} key={item.key}><span>{listing[item.key]}</span><span className={styles.marketTrack} aria-hidden="true"><i data-market={item.key} style={{ width: item.share + "%" }}/></span><b>{percent(item.share)}%</b></div>)}
-        <p className={styles.note}>{t("상장시장 기준 · 환율 노출과는 달라요", "Listing markets and currency exposure are measured separately.")}</p><h3>{t("계좌별 목표와의 간격", "Target gaps by account")}</h3>
-        {data.differences.map(item => <div key={item.key} className={styles.gap}><span>{item.name}<small>{item.account ?? t("계좌 확인 전","Unknown account")}</small></span><b>{delta(item.difference)}</b>
+        <p className={styles.note}>{t("상장시장 기준 · 환율 노출과는 달라요", "Listing markets and currency exposure are measured separately.")}</p></section><section className={card.panel}><h3>{t("계좌별 목표와의 간격", "Target gaps by account")}</h3>
+        {data.differences.map(item => <div key={item.key} className={styles.gap}><span>{item.name}<small>{item.account ?? t("계좌 확인 전","Unknown account")}</small></span><b data-under={item.difference === 0 ? undefined : item.difference < 0}>{delta(item.difference)}</b>
           <span className={styles.driftTrack} aria-hidden="true"><i data-under={item.difference < 0 || undefined} style={{ width: Math.abs(item.difference) / Math.max(1, Math.abs(drift?.difference ?? 0)) * 47 + "%", [item.difference < 0 ? "right" : "left"]: "50%" }} /></span>
           <small>{t("현재", "Current")} {percent(item.share)}% <span>{t("목표", "Target")} {percent(item.target)}%</span></small></div>)}
         {!drift && <p>{state === "partial" ? t("전체 평가액이 확인되면 목표와 비교할 수 있어요.", "Target gaps require a complete portfolio valuation.") : t("확인된 목표 비중이 없어요.", "No confirmed target weights.")}</p>}
-        <Link prefetch={false} href={assets+"#targets"}>{t("목표 비중 보기", "View targets")}</Link>
-        <details><summary>{t("추가 분석", "More analysis")}</summary>
+        <Link prefetch={false} href={assets+"#targets"}>{t("목표 비중 보기", "View targets")}</Link></section>
+        <InfoDisclosure summary={t("추가 분석", "More analysis")}>
           <Link prefetch={false} href={betaReadHref(betaHref("/beta/analysis", { ...context, mode: "domain", analysis: "risk" }), epoch)}>{t("위험·분산", "Risk and diversification")}</Link>
           <Link prefetch={false} href={betaReadHref(betaHref("/beta/analysis", { ...context, mode: "domain", analysis: "holdings" }), epoch)}>{t("집중·통화", "Concentration and currency")}</Link>
           <Link prefetch={false} href={betaReadHref("/beta/etfs?" + new URLSearchParams({ mode: "domain", scope: context.scope, currency: context.currency }), epoch)}>{t("ETF 구성", "ETF holdings")}</Link>
-        </details>
+        </InfoDisclosure>
       </div>;
   return <section className={styles.canvas} aria-label={t("포트 분석", "Portfolio analysis")}>
     {data.top.length > 0 ? <>
@@ -98,11 +98,11 @@ function AllocationCanvas({ data, state, context }: {
           <span title={item.name}><i style={{ background: colors[index] }} />{item.name}</span><b>{percent(item.share)}<small>%</small></b>
         </CairnButton>)}</div>
       </div>
-      {inline ? <section className={styles.inlineDetail}>{content}</section> : <CairnButton variant="bare" type="button" className={styles.dock} aria-haspopup="dialog" aria-expanded={!!origin} onClick={event => setOrigin(event.currentTarget)}>
+      <CairnButton variant="bare" type="button" className={styles.dock} aria-haspopup="dialog" aria-expanded={!!origin} onClick={event => setOrigin(event.currentTarget)}>
         <b>{t("포트 들여다보기", "Explore portfolio")}<Scan size={16}/></b>
-        <span className={styles.dockStats}><span><small>{t("상장시장", "Listing market")}</small>{largest && <><b>{listing[largest.key]}</b><em>{percent(largest.share)}%</em></>}</span>
+        <span className={styles.dockStats}><span><small>{t("상장시장", "Listing market")}{subtotal}</small>{largest && <><b>{listing[largest.key]}</b><em>{percent(largest.share)}%</em></>}</span>
         <span><small>{t("목표와 가장 큰 차이", "Largest target gap")}</small>{drift ? <><b>{drift.name} · {drift.account ?? t("계좌 확인 전","Unknown account")}</b><em>{delta(drift.difference)}</em></> : t("목표 확인 전", "Target unavailable")}</span></span>
-      </CairnButton>}
+      </CairnButton>
     </> : <div className={styles.empty}>{state === "ready" ? <p>{t("비중을 계산할 평가액이 없어요.", "No valued positions to compare.")}</p> :
       <HoldingReadStatus state={state} className={styles.note} />}<Link href={assets} prefetch={false}>{t("자산 보기", "View assets")}</Link></div>}
     {origin && <ResearchSheet trigger={origin} onClosed={() => setOrigin(null)} title={t("포트 들여다보기", "Explore portfolio")}>

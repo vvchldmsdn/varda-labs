@@ -1,6 +1,7 @@
 "use client";
 import { Button as CairnButton, Field as CairnField, Input as CairnInput, Select as CairnSelect, ChoiceGroup } from "@/components/cairn-ui";
 
+import { PercentileSummary } from "../research-summary";
 import { PositionContext } from "../research-position";
 import { useContext, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Expand } from "lucide-react";
@@ -161,7 +162,7 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
         if (commit) {
             inspectStep(next);
             if (canPick) selectPath(nearestSimulationFanPath(source, next, point.y, geometry.y, Infinity));
-        } else if (selectedPath === null) {
+        } else if (selectedPath === null || drag.current) {
             setHoverStep(next);
             if (canPick) setHoveredPath(nearestSimulationFanPath(source, next, point.y, geometry.y));
         }
@@ -177,24 +178,24 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
         if (!point) return;
         const gesture = drag.current;
         cancelMove();
-        const enqueue = (commit:boolean) => {
+        const previewPoint = () => {
             moveFrame.current=requestAnimationFrame(()=>{
                 moveFrame.current=null;
-                inspectPoint(point,commit);
+                inspectPoint(point,false);
             });
         };
         if (!gesture) {
-            if (event.pointerType === "mouse") enqueue(false);
+            if (event.pointerType === "mouse") previewPoint();
             return;
         }
         if (gesture.id !== event.pointerId || gesture.vertical) return;
         if (!expansion && event.pointerType !== "mouse") {
             const dx = Math.abs(point.x - gesture.x), dy = Math.abs(point.y - gesture.y);
-            if (dy > 8 && dy > dx) { gesture.vertical = true; return; }
+            if (dy > 8 && dy > dx) { gesture.vertical = true; leave(); return; }
             if (dx < 8) return;
         }
-        // Commit a path on release. Revealing its side panel changes the plot's width.
-        enqueue(selectedPath !== null);
+        // A cancelled drag must not replace the committed step in the chart or its detail.
+        previewPoint();
     }
     function openExpansion(origin: HTMLButtonElement, inspect: boolean) {
         cancelMove();
@@ -266,7 +267,9 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
                 drag.current = null;
                 const point = pointerPoint(event);
                 if (point && !gesture.vertical) inspectPoint(point, true);
+                else leave();
             }} onPointerLeave={() => { if (!drag.current) { cancelMove();leave(); } }} onPointerCancel={() => { cancelMove();drag.current = null; leave(); }}
+            onLostPointerCapture={() => { if (drag.current) { cancelMove();drag.current = null; leave(); } }}
             onKeyDown={inspectWithKeyboard} aria-label={t(`${executionName} 연구 시뮬레이션 ${source.kind === "all" ? "전체" : "표본"} ${pathCount}개 경로와 P10 P50 P90 구간`,`${executionName} simulation, ${pathCount} ${source.kind === "all" ? "paths" : "sample paths"}, P10 P50 P90`)}>
             <title>{t(`${executionName} 확률 분포`,`${executionName} probability distribution`)}</title>
             <desc>{t("좌우 방향키로 시점을, 위아래 방향키로 경로를 선택합니다. Home과 End로 처음과 마지막 시점으로 이동합니다.","Left and right choose a step. Up and down choose a path. Home and End move to the first and last steps.")}</desc>
@@ -370,10 +373,10 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
         pathIndex={focusedIdentity ?? null} step={displayedStep} indexValue={pathPoint.indexValue}/>;
     return <div className={styles.surface} data-mobile-reading={mobileReading || undefined}>
       {mobileReading && band && <div className={styles.mobileReading} data-fan-readout>
-        <small>{executionName}{fixedHolding && t(" · 변동 종목"," · Variable")} · {t(`가상 ${displayedStep}단계`,`Simulated step ${displayedStep}`)}</small>
+        <small><span className="sr-only">{executionName} · </span>{t(`가상 ${displayedStep}단계`,`Simulated step ${displayedStep}`)} · {pathPoint && focusedIdentity != null ? t("경로 " + (focusedIdentity + 1),"Path " + (focusedIdentity + 1)) : t("중앙값","Median")}{unit === "index" && t(" · 지수 (시작 100)"," · Index (base 100)")}</small>
         <strong>{unit === "return" ? simulationReturnLabel(pathPoint?.indexValue ?? band.p50) : format(pathPoint?.indexValue ?? band.p50)}</strong>
-        <span>{pathPoint && focusedIdentity != null ? t("경로 " + (focusedIdentity + 1),"Path " + (focusedIdentity + 1)) : t("중앙값","Median")} · {unit === "return" ? t("수익률","Return") : t("지수 · 시작값 100","Index · starts at 100")}</span>
-        <small>P10 {format(band.p10)}　 P90 {format(band.p90)}</small>
+        <small className={styles.limits}><span>P10 {format(band.p10)}</span><span>P90 {format(band.p90)}</span></small>
+        {fixedHolding && <small className={styles.fixedNote}>{t("변동 종목 기준", "Variable holdings")} · {fixedHolding.label} {fixedHolding.valueKrw.toLocaleString("ko-KR",{maximumFractionDigits:0})}{t("원 고정"," KRW fixed")}</small>}
       </div>}
       <div className={landscape.entry} data-fan-expand><h3>{t("미래 경로","Future paths")}</h3><CairnButton variant="bare" className={landscape.expand} type="button"
         aria-label={t("시뮬레이션 그래프 가로로 확대","Expand simulation chart in landscape")} aria-haspopup="dialog" aria-expanded={!!expansion}
@@ -390,7 +393,7 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
         <span>{selected ? t("상세 보기","Details") : t("살펴보기","Explore")}</span>
       </CairnButton>}
       {PointSheet && !expansion && pathCount > 0 && <PointSheet slot="point" title={t("종목별 시점 정보","Holdings at a point in time")}
-        buttonLabel={selected ? t("종목별 상세","Holdings detail") : undefined} tools={
+        buttonLabel={selected ? t("종목별 상세","Holdings detail") : t("경로별 종목","Path holdings")} tools={
         <div className={styles.pointTools}>
           <CairnField label={t("경로 번호","Path number")}>
             <PathNumber label={t("살펴볼 경로 번호","Path to inspect")} path={selectedPath} count={pathCount} select={selectPath}/>
@@ -400,9 +403,12 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
               value={displayedStep} onChange={event=>inspectStep(Number(event.target.value))}/>
           </CairnField>
         </div>}>
-          {selected ? <VisiblePoint key={focusedIdentity}>{inspector}</VisiblePoint> : <p>{t("경로 번호를 입력하거나 전체 경로에서 선을 선택해 주세요.","Enter a path number or choose a line in All paths.")}</p>}
-        {band && <div className={styles.pointBand}><small>{t("이 시점의 분포","Distribution at this step")}</small>
-          <span>P10 {format(band.p10)}</span><span>P50 {format(band.p50)}</span><span>P90 {format(band.p90)}</span></div>}
+        {selected ? <VisiblePoint key={focusedIdentity}>{inspector}</VisiblePoint> :
+          <p className={styles.pointHint}>{t("경로를 고르면 종목별 결과를 볼 수 있어요.", "Choose a path to see holding details.")}</p>}
+        {band && <PercentileSummary title={unit === "return"
+          ? t(`${displayedStep}단계 수익률 분포`,`Step ${displayedStep} returns`)
+          : t(`${displayedStep}단계 지수 분포 · 시작 100`,`Step ${displayedStep} index · starts at 100`)}
+          values={[format(band.p10),format(band.p50),format(band.p90)]}/>}
       </PointSheet>}
       {expansion && <SimulationLandscape origin={expansion.origin} onClose={closeExpansion}
         reading={selected ? format(pathPoint.indexValue) : band ? format(band.p50) : "—"}
@@ -434,7 +440,10 @@ function PathNumber({label,path,count,select}:{
         setInvalid(null);
         select(raw==="" ? null : n-1);
       }}/>
-    {invalid!==null && <span id={error} role="alert">{t(`1~${count} 사이의 경로 번호를 입력해 주세요.`,`Enter a path number from 1 to ${count}.`)}</span>}
+    {invalid!==null && <span id={error} role="alert">
+      {t(`1~${count} 사이의 경로 번호를 입력해 주세요.`,`Enter a path number from 1 to ${count}.`)}
+      {path!==null && t(` 현재 경로 ${path+1}의 결과입니다.`,` Showing results for path ${path+1}.`)}
+    </span>}
   </>;
 }
 

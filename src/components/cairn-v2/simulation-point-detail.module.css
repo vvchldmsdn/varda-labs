@@ -10,7 +10,7 @@
 .point h4 { font: inherit; font-size: 14px; font-weight: 600; }
 .point [data-tone=positive] { color: var(--accent); }
 .point [data-tone=negative] { color: var(--negative); }
-.environment { padding: 17px 0 18px; border-block: 1px solid var(--line); }
+.point .environment, .point .basis {padding:0; border-top:1px solid var(--line)}
 .environment p, .assets p, .basis p, .status { color: var(--muted); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
 .environment p { margin-top: 8px; }
 .environment dl { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-top: 13px; }
@@ -35,7 +35,6 @@
 .comparison h5 { margin: 0 0 12px; font: inherit; font-size: 13px; font-weight: 600; line-height: 1.5; }
 .comparison dl > div { flex-wrap: wrap; }
 .comparison dd { margin-inline-start: auto; }
-.basis { padding-top: 10px; }
 .basis summary, .status button { min-height: 44px; padding: 13px 0; cursor: pointer; color: var(--muted); font-size: 13px; }
 .basis p { margin: 4px 0 12px; }
 .status { margin: 10px 0; }
@@ -45,8 +44,22 @@
   .heading > span { font-size:12px; }
   .heading strong { font-size:29px; }
   .heading p { margin: 4px 0 10px; }
-  .environment { padding-block: 10px; }
   .assets { padding-top: 10px; }
 }
 @media (prefers-reduced-motion:reduce) { .asset i { transition: none; } }
 :global([data-reduced=true]) .asset i { transition: none; }
+
+:global(dialog[data-mobile-surface=page]) .point .assets {
+  padding:16px; border:1px solid var(--mobile-border); border-radius:24px; margin:14px 0;
+  background:var(--mobile-glass,var(--mobile-control)); box-shadow:var(--mobile-shadow);
+}
+:global(dialog[data-mobile-surface=page]) .heading>div {
+  display:flex; flex-direction:column-reverse; align-items:center; text-align:center;
+}
+:global(dialog[data-mobile-surface=page]) .heading p {text-align:center}
+:global(dialog[data-mobile-surface=page]) .heading strong {font-size:clamp(26px,8vw,36px)}
+.assets .asset:last-child {border:0}
+.assets .asset>summary {min-height:58px; padding-block:10px}
+.assets .asset>summary b {font-size:16px;letter-spacing:-.025em}
+.assets .asset dl>div {flex-wrap:wrap;row-gap:3px}
+.assets .asset dd {margin-inline-start:auto}

@@ -14,6 +14,7 @@ import { StatusPill } from "./ui/atoms";
 import { DetailHeader, Metric, MetricGroup, SectionHeading } from "./ui/molecules";
 import { formatNumber, formatPercent } from "./ui/format";
 import styles from "./simulation-result.module.css";
+import { ResearchHighlight } from "./research-summary";
 import { ResearchDisclosure } from "./research-disclosure";
 import research from "./mobile-research.module.css";
 import { SimulationPeriodSummary } from "./simulation-period-summary";
@@ -77,6 +78,7 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
   const chart = ownerResearchChart(model, read.resultIdentity, compact ? modelName : fixed ? t("변동 종목", "Variable holdings") : undefined);
   if (!chart || !execution.terminal) return null;
   const terminal = execution.terminal;
+  const lastBand = chart.bands.at(-1);
   const source = resolveSimulationFanPathSource(chart);
   const pathCount = simulationFanPathCount(source);
   const coverage = fixed?.coveragePct ?? Math.max(0, Math.min(100, execution.coverage.modeledCurrentValuePct));
@@ -109,13 +111,12 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
     {heading && <DetailHeader title="시뮬레이션" description={scopeLabel + " · KRW"} />}
 
     {!compact && <SimulationPeriodSummary read={read} />}
-    {compact && fixed && <p className={styles.variableHeading}>{instrumentLabel(fixed.instrument)} {formatNumber(fixed.fixedKrw,{maximumFractionDigits:0})}{t("원 고정 · 그래프는 변동 종목 기준", " KRW fixed · variable holdings chart")}</p>}
     {!compact && fixed && <>
       <FixedValuationSummary fixed={fixed} />
       <h3 className={styles.variableHeading}>{t("변동 종목만 반영한 지표와 경로", "Metrics and paths for variable holdings only")}</h3>
     </>}
     {!compact && sourceInformation}
-    {compact && partial && !fixed && <StatusPill>일부 종목만 포함</StatusPill>}
+    {compact && partial && <StatusPill>일부 종목만 포함</StatusPill>}
     {!compact && <MetricGroup className={styles.metrics}>
       <Metric label="종료 수익률 중앙값" value={formatPercent(terminal.p50ReturnPct, 2, true)}
         tone={terminal.p50ReturnPct < 0 ? "negative" : "positive"} />
@@ -134,6 +135,31 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
     </section>
 
     <ResearchDisclosure enabled={!heading} title={t("결과와 기준","Results and assumptions")}>
+    {compact && dirty && <p role="status">{t("이전 조건의 결과입니다.", "Results for the previous settings.")}</p>}
+    {compact && <>
+      <ResearchHighlight label={fixed ? t("변동 종목 · 종료 수익률 중앙값","Variable holdings · median final return") : t("종료 수익률 중앙값","Median final return")} value={formatPercent(terminal.p50ReturnPct,2,true)}
+        note={<>
+          {modelName} · {t(`가상 ${chart.assumptions.horizon}단계`,`${chart.assumptions.horizon} simulated steps`)}
+          {lastBand && <span className={styles.bounds}>
+            <span>P10 {formatPercent(lastBand.p10-100,2,true)}</span>
+            <span>P90 {formatPercent(lastBand.p90-100,2,true)}</span>
+          </span>}
+        </>} />
+      <dl className={research.resultStats}>
+        <div><dt>손실로 끝난 경로</dt><dd>{formatPercent(terminal.lossProbabilityPct,1)}</dd></div>
+        <div><dt>최대 낙폭 중앙값</dt><dd>{formatPercent(terminal.maxDrawdownP50Pct,1)}</dd><small>P90 {formatPercent(terminal.maxDrawdownP90Pct,1)}</small></div>
+      </dl>
+      {fixed && <InfoDisclosure summary={<span className={styles.combined}>
+        {t("수동 평가액 포함 · 종료 중앙값","Median ending value incl. fixed holdings")}
+        <b>{formatNumber(fixed.outcomes[1].endKrw,{maximumFractionDigits:0})}{t("원"," KRW")}</b>
+      </span>}>
+        <FixedValuationSummary fixed={fixed} />
+      </InfoDisclosure>}
+      <InfoDisclosure summary={t("기간과 시세 기준","Dates and prices")}>
+        <SimulationPeriodSummary read={read} />
+        {sourceInformation}
+      </InfoDisclosure>
+    </>}
     {read.scenario && <InfoDisclosure className={styles.disclosure} data-scenario-comparison={read.scenario.mode} summary={t("같은 조건으로 기존 경로와 비교", "Compare with historical paths")}>
       <p>{t("같은 보유 비중과 시장 자료로 계산한 가상 결과입니다. 수동 평가액은 비교에서 제외합니다.", "Both simulations use the same weights and data, excluding fixed valuations.")}</p>
       <div className={styles.tableScroll}><table><thead><tr><th>{t("지표","Metric")}</th><th>{t("과거 수익률","Historical")}</th><th>{modelName}</th></tr></thead>
@@ -144,18 +170,6 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
       {read.scenario.observed!==null && <p>{t("경제지표 변화 확인","Observed transitions")} {read.scenario.observed} · {t("시작 시점 유효 표본","Initial effective sample")} {Math.round(read.scenario.effectiveCount!)}</p>}
       <p>{t("과거 검증에는 이후 수정된 지표가 포함될 수 있습니다.","Historical comparisons may include later data revisions.")}</p>
     </InfoDisclosure>}
-    {compact && dirty && <p role="status">{t("이전 조건의 결과입니다.", "Results for the previous settings.")}</p>}
-    {compact && fixed && <FixedValuationSummary fixed={fixed} />}
-    {compact && fixed && <h3 className={styles.variableHeading}>{t("변동 종목만 반영", "Variable holdings only")}</h3>}
-    {compact && <dl className={research.resultStats}>
-      <div><dt>종료 수익률 중앙값</dt><dd>{formatPercent(terminal.p50ReturnPct,2,true)}</dd></div>
-      <div><dt>손실로 끝난 경로</dt><dd>{formatPercent(terminal.lossProbabilityPct,1)}</dd></div>
-      <div><dt>최대 낙폭 중앙값</dt><dd>{formatPercent(terminal.maxDrawdownP50Pct,1)}</dd><small>P90 {formatPercent(terminal.maxDrawdownP90Pct,1)}</small></div>
-    </dl>}
-    {compact && chart.bands.length > 0 && <div className={research.bandSummary}><small>{chart.assumptions.horizon}단계 종료 수익률</small>
-      <dl>{(["p10","p50","p90"] as const).map(key => <div key={key}><dt>{key.toUpperCase()}</dt><dd>{formatPercent(chart.bands[chart.bands.length - 1][key] - 100,2,true)}</dd></div>)}</dl></div>}
-    {compact && <SimulationPeriodSummary read={read} />}
-    {compact && sourceInformation}
     <section className={styles.coverage} aria-label="연구에 포함된 보유 범위">
       <div>
         <SectionHeading title="어디까지 포함했나요?"
@@ -165,15 +179,15 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
         </div>
         <p className={styles.coverageCaption}><strong>후보 평가액의 {formatPercent(coverage, 1)} 포함</strong>{coverage < 100 && <span>{formatPercent(100 - coverage, 1)} 제외</span>}</p>
       </div>
+    </section>
+
+    <InfoDisclosure className={styles.disclosure} summary="포함 종목과 제외 사유">
       <p className={styles.coverageCopy}>{fixed
         ? t("후보 평가액 중 변동 종목과 고정 평가액을 합친 비중입니다. 그래프와 경로 상세는 변동 종목을 100%로 환산합니다.",
           "Coverage combines variable and fixed valuations within eligible holdings. Charts and path details normalize variable holdings to 100%.")
         : read.state === "partial"
         ? "포함 종목만 100%로 환산한 부분 결과입니다."
         : "현재 비중으로 시작하며 이후 매매·추가 투입은 가정하지 않습니다."}</p>
-    </section>
-
-    <InfoDisclosure className={styles.disclosure} summary="포함 종목과 제외 사유">
       <div className={styles.tableScroll} role="region" aria-label="시뮬레이션 포함 종목" tabIndex={0}>
         <table>
           <caption>{fixed ? t("현재 후보 비중과 변동 종목 경로 내 비중", "Current weights and weights in variable paths") : "현재 후보 비중과 계산에 사용한 비중"}</caption>
