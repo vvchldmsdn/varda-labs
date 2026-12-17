@@ -308,6 +308,13 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
     setKind(draft.kind); setFields(draft.fields.afterEventId ? {...draft.fields,afterEventId:""} : draft.fields); setEntryEdited(resume); setConfirmed(false);
     setPendingOperation(null); setError(""); setSuccess(saved);
   }
+  function markSavedIncome(operation: PendingOperation) {
+    const event = operation.mutation.event;
+    const receipt = event?.type === "dividend" ? event.income : undefined;
+    setIncomeSaved(!!receipt);
+    if (receipt) setMonthly({identity:operation.sessionKey + operation.mutation.accountId, month:receipt.paidOn.slice(0,7), open:true});
+    return !!receipt;
+  }
   async function load(rebase = false) {
     originalLookup.current?.abort(); originalLookup.current = null; setRecordLookupBusy(false);
     setLoading(true); setError(""); setData(null);
@@ -516,13 +523,6 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
       if (form.isConnected === false || submission.current !== attempt) return;
       if (!sourceSheet || sourceSheet.acceptsSubmission()) return submitLocked(event,readNow());
     });
-  }
-  function markSavedIncome(operation: PendingOperation) {
-    const event = operation.mutation.event;
-    const receipt = event?.type === "dividend" ? event.income : undefined;
-    setIncomeSaved(!!receipt);
-    if (receipt) setMonthly({identity:operation.sessionKey + operation.mutation.accountId, month:receipt.paidOn.slice(0,7), open:true});
-    return !!receipt;
   }
   async function submitLocked(event: FormEvent, submittedAt: number) {
     event.preventDefault(); if (photoOpen || originalLookup.current || lock.current || loading || checking || expiredOperation || !account || !data?.canWrite || conflict) return;
