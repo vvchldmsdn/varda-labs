@@ -202,7 +202,7 @@ it('investment-basis caller explicitly omits unused history while still rejectin
     '@/db/client': { sqlClient: { query() { throw Error('An empty ledger must not read historical FX'); } } },
   });
   assert.deepEqual(await reader.loadNativeInvestmentBasis(tenantContext), []);
-  assert.deepEqual(calls[0], [tenantContext, undefined, { includeSnapshots: false }]);
+  assert.deepEqual(calls[0], [tenantContext, undefined, { includeSnapshots: false, includeOpeningReview: true }]);
   complete = false;
   await assert.rejects(reader.loadNativeInvestmentBasis(tenantContext), /investment_history_incomplete/);
 });

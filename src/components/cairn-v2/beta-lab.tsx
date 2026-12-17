@@ -134,6 +134,11 @@ export function BetaLab({read}:{read:LabRead}){
   {crudAvailable && !dirty && !ready && visible === read && !['loading','unauthorized','invalid','idle'].includes(visible.state) && <HoldingAnalysisRecovery key={`${context.scope}:${read.readReceipt}:${read.readEpoch}`} scope={context.scope} />}
   {model&&<>
    {(model.scopeEvidence?.excluded?.status === "applied" || model.fount?.status === "applied") && <p className={styles.note}>{t("전략 비교에서 FOUNT 보유와 매매를 제외했어요.", "The comparison excludes FOUNT holdings and trades.")}</p>}
+   {c?.returns?.blockers.some(reason => reason === "price_basis_mismatch") &&
+     <p role="note" className={styles.caution}>{t("KODEX 200의 원종가와 조정종가가 달라요. 배당 등 조정 범위를 확인할 수 없어 평가액만 표시하고 수익률 비교는 보류했어요.",
+       "Raw and adjusted KODEX 200 closes differ. The adjustment may include distributions, so only values are shown and return comparison is unavailable.")}</p>}
+   {c?.returns?.blockers.some(reason => reason === "price_basis_unavailable") &&
+     <p role="note" className={styles.caution}>{t("비교 기간의 종가 기준을 확인할 수 없어 수익률 비교를 보류했어요.", "Return comparison is unavailable because the closing price basis could not be verified.")}</p>}
    {ready&&c?.rows.length?<LabComparisonResult key={key} rows={c.rows} estimated={estimated} selectedIndex={index} previous={dirty} onSelect={at=>{if(at!==index && c.rows[at]){positions?.savePast({key:viewKey,date:c.rows[at].serviceDate});setSelection({rows:c.rows,at});}}} />:model.observedHistory.segments.length>0?<div className={`${styles.chart} ${styles.observedChart}`} tabIndex={0} role="region" aria-label="분절된 저장 관측 이력"><ObservedHistoryChart segments={model.observedHistory.segments}/></div>:<p className={styles.empty}>전략 비교에 사용할 평가 기록이 부족해요.</p>}
    {inlinePeriod && <LabPeriodBar key={viewKey} dates={dates} observedDates={observedDates}
      initial={initial} draft={values} dirty={dirty} ready={ready} pending={pending}
@@ -165,9 +170,13 @@ export function BetaLab({read}:{read:LabRead}){
 
    <LabDetails className={styles.evidence} summary={t("관측·가격·자금 근거","Observations, prices and funding")}>{() => <>
    {model.funding&&<dl className={styles.funding}><div><dt>실제 매매금액</dt><dd>{labFundingLabel(model.funding.actual.status)}</dd></div><div><dt>KODEX 200 매매금액</dt><dd>{labFundingLabel(model.funding.kodex200.status)}</dd></div></dl>}
-   {!!model.tradeEvidence?.valued.historical_fx && <p className={styles.note}>거래 {model.tradeEvidence.valued.historical_fx}건은 당시 저장 환율로 환산했습니다.</p>}
-   {!!model.tradeEvidence?.valued.reported_execution_krw && <p className={styles.note}>거래 {model.tradeEvidence.valued.reported_execution_krw}건은 기록된 원화 체결가 기준입니다.</p>}
-   <p className={styles.note}>가격 기준 {c?.scenario.priceBasis==='kis_raw_close'?'KIS 원종가 · 총수익 아님':c?.scenario.priceBasis==='provider_adjusted_close'?'제공자 조정종가 · 배당·비용 별도 미관측':'근거 없음'}</p>
+   {!!model.tradeEvidence?.valued.historical_fx && <p className={styles.note}>{t(`거래 ${model.tradeEvidence.valued.historical_fx}건은 거래 당시 기준환율로 추정했어요.`, `${model.tradeEvidence.valued.historical_fx} trades use historical reference rates as estimates.`)}</p>}
+   {!!model.tradeEvidence?.valued.reported_execution_krw && <p className={styles.note}>{t(`거래 ${model.tradeEvidence.valued.reported_execution_krw}건은 체결 내역과 적용환율을 기준으로 원화 대금을 계산했어요.`, `${model.tradeEvidence.valued.reported_execution_krw} trades use execution details and the applicable exchange rate.`)}</p>}
+   <p className={styles.note}>{c?.scenario.priceBasis==='kis_raw_close'
+     ? t("KODEX 200은 KIS 원종가를 사용해요. 양쪽 모두 배당금을 따로 더하지 않아요.", "KODEX 200 uses raw KIS closes. Neither side adds cash dividends.")
+     : c?.scenario.priceBasis==='provider_adjusted_close'
+       ? t("KODEX 200은 공급사 조정종가를 사용해요. 배당 반영 여부는 확인되지 않았어요.", "KODEX 200 uses provider-adjusted closes. Dividend treatment is unverified.")
+       : t("종가 기준을 확인할 수 없어요.", "Closing price basis unavailable.")}</p>
     {ready && c?.returns?.blockers.some(reason => reason === 'cash_evidence_unavailable') &&
       <LabCashNote />}
     {!!model.tradeEvidence?.valued.recorded_krw && <p>원화 거래금액이 기록된 매매 {model.tradeEvidence.valued.recorded_krw}건</p>}

@@ -129,15 +129,15 @@ describe("execution-adjusted movement of currently held positions", () => {
     assert.equal(unmatched.changeKrw, null);
     assert.equal(unmatched.exclusions[0].reason, "incomplete_trade_attribution");
   });
-  it("counts partial-sale execution proceeds once and excludes fully exited positions from this view", () => {
+  it("counts partial-sale proceeds once and retains fully exited positions", () => {
     const result = run([mark(6)], [position({ quantity: 10 })], [fill("sell", 4, 108)]);
     assert.equal(result.changeKrw, 92);
     assert.equal(result.rows[0].execution.sellAdjustmentKrw, -8);
     assert.equal(result.rows[0].execution.buyPriceReturnPctLocal, null);
     assert.equal(result.rows[0].tradeFlowKrw, -432);
-    assert.equal(run([], [position({ quantity: 10 })], [fill("sell", 10, 108)]).changeKrw, null);
+    assert.equal(run([], [position({ quantity: 10 })], [fill("sell", 10, 108)]).changeKrw, 80);
     const exited = run([mark(0)], [position({ quantity: 10 })], [fill("sell", 10, 108)]);
-    assert.deepEqual([exited.changeKrw, exited.includedCount, exited.excludedCount], [null, 0, 0]);
+    assert.deepEqual([exited.changeKrw, exited.includedCount, exited.excludedCount], [80, 1, 0]);
   });
   it("reconciles fractional buys and sales at their own execution FX without inferring realized lots", () => {
     const us = mark(2.25, { market: "us", currency: "USD", ticker: "VOO", valueKrw: 2.25 * 110 * 1300 });

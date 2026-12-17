@@ -219,7 +219,12 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
             "The selected date applies only to return observations. Each path starts and ends with the same manual valuation added. Returns use the combined starting value.")}</dd></div>}
         <div><dt>경로 계산</dt><dd>과거 수익률을 평균 {chart.assumptions.expectedBlockLength}단계 블록으로 재표본 추출</dd><dd>초기 비중으로 시작 · 중간 리밸런싱 없음</dd></div>
         <div><dt>분포 읽기</dt><dd>P50은 시점별 중앙값이며 특정 경로 하나가 아닙니다. P10–P90는 모형 안의 80% 구간입니다.</dd></div>
-        <div><dt>계산 범위</dt><dd>{model.candidate.historicalPriceBasis === 'provider_adjusted_close' ? 'KRW 기준 제공사 조정 종가와 날짜별 환율을 사용합니다. 배당 재투자 총수익, 비용·세금은 보장하지 않습니다.' : 'KRW 기준 원가격 수익률입니다. 배당·분할 조정 총수익, 비용·세금은 반영하지 않았습니다.'}</dd></div>
+        <div><dt>{t("계산 범위", "Calculation basis")}</dt><dd>{execution.source?.priceBasis === 'provider_adjusted_close'
+          ? t("공급사 조정종가와 날짜별 환율로 원화 수익률을 계산해요. 조정종가의 배당 반영 여부는 확인되지 않았어요. 수수료와 세금은 제외해요.",
+            "KRW returns use provider-adjusted closes and dated exchange rates. Dividend treatment is unverified. Fees and taxes are excluded.")
+          : execution.source?.priceBasis === 'raw_price_return'
+            ? t("원종가 기준 원화 수익률입니다. 배당, 분할 조정, 수수료와 세금은 제외합니다.", "KRW price returns use raw closes without dividend or split adjustments, fees or taxes.")
+            : t("과거 가격 기준을 확인할 수 없어요.", "Historical price basis unavailable.")}</dd></div>
       </dl>
       <p>{read.scenario?.mode==="policy"?t("한미 금리와 원·달러 참고환율, 미국 물가·산업생산의 변화와 종목별 수익률을 함께 뽑습니다. 다음 블록은 바뀐 경제 상태와 비슷한 구간에 더 높은 확률을 줍니다.","Each new block favors dates with economic conditions similar to the evolving state."):read.scenario?.mode==="adjusted"?t("종목별 평균 로그수익률을 50% 반영하고 최근 변동성으로 조정합니다. 같은 날의 종목들을 함께 추출합니다.","Joint returns reflect half the historical log drift and recent volatility."):t("같은 날의 종목별 원화 수익률을 함께 뽑아 당시 자산 간 관계를 유지합니다.","Returns are sampled jointly across assets.")}</p>
       <InfoDisclosure summary={t("계산 버전과 재현 정보","Reproduction details")}>

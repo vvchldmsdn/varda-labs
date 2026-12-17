@@ -11,7 +11,7 @@ import { Button as CairnButton, Checkbox as CairnCheckbox, FactList, InfoDisclos
 
 import Link from "next/link";
 import { OnboardingInstrumentSearch as InstrumentSearch } from "./onboarding-instrument-search";
-import { nativeDateOnlyAt, nativeTradeServiceDate, nativeTradeTimeAllowed, resolveNativeTrade, type NativeDateEvidence, type NativeTradeInput } from "../../../lib/native-portfolio-ledger";
+import { nativeDateOnlyAt, nativeTradeServiceDate, nativeTradeTimeAllowed, resolveStoredNativeTrade, type NativeDateEvidence, type NativeTradeInput } from "../../../lib/native-portfolio-ledger";
 import { NativeLedgerTimestamp } from "./native-ledger-timestamp";
 import { NativeTradeFields } from "./native-trade-fields";
 import { renderTradeAmount } from "@/components/trade-amount";
@@ -34,7 +34,7 @@ import { correctionDraft, newTradeDraft, tradeCorrectionChanges, type RecordedTr
 import { accountContextHref } from "@/lib/portfolio-navigation-context";
 import { NativeLedgerRecords } from "@/components/native-ledger-records";
 import { editLedgerDraft, restoreTradeFields, freshLedgerKindDraft, applyTradePhotoFields, selectNewInstrument } from "@/lib/ledger-form-draft";
-import { existingPhotoFillTrades } from "@/lib/trade-photo-ledger";
+import { existingPhotoFillTrades, readPhotoFillHistory } from "@/lib/trade-photo-ledger";
 import { TradePhotoFill } from "@/components/trade-import/trade-photo-fill";
 import entryMotion from "@/components/onboarding/entry-motion.module.css";
 
@@ -95,7 +95,6 @@ export function buildNativeLedgerMutation({ account, kind, fields, lots, operati
     if (!isNew && !asset) throw new Error("holding_required");
     const unit = currency(isNew ? fields.currency : asset!.currency);
     const event = { ...tradeInputFromFields(kind, fields, unit, isNew ? newAssetId : asset!.id), at, ...(dateEvidence ? { dateEvidence } : {}) };
-    resolveNativeTrade(event);
     if (fields.historyMode && fields.notInOpening !== "yes") throw new Error("opening_confirmation_required");
     const history = fields.historyMode || fields.afterEventId ? {
       reason: fields.reason?.trim() || "Confirmed execution order", notInOpening:true as const,
@@ -246,8 +245,8 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
     if (code === "invalid_memo") return t("메모는 300자 이내로 입력해 주세요.", "Keep the memo within 300 characters.");
     if (code === "insufficient_quantity" && issue?.quantity) {
       const name = instrumentLabel(account?.assets.find(row=>row.id===issue.assetId) ?? {});
-      return t(`${issue.date} · ${name} ${issue.quantity}주 매도(${issue.id.slice(-8)}) 시점에 수량이 부족해요. 변경을 저장하지 않았어요.`,
-        `Insufficient shares for the ${issue.date} sale of ${issue.quantity} ${name} (${issue.id.slice(-8)}). No change was saved.`);
+      return t(`${issue.date} · ${name} ${issue.quantity}주 매도(${issue.id.slice(-8)}) 시점에 ${issue.shortage ? issue.shortage + "주가" : "수량이"} 부족해요. 변경을 저장하지 않았어요.`,
+        `${issue.shortage ? issue.shortage + " shares short" : "Insufficient shares"} for the ${issue.date} sale of ${issue.quantity} ${name} (${issue.id.slice(-8)}). No change was saved.`);
     }
     if (code === "insufficient_quantity") return t("보유 수량보다 많이 매도할 수 없어요.", "You cannot sell more than you hold.");
     if (code === "holding_required") return t("기록할 종목을 선택해 주세요.", "Choose a holding.");
@@ -838,6 +837,7 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
           holdings={(compact && initialSelection.assetId ? account.assets.filter(row => row.id === initialSelection.assetId) : account.assets).map(row => ({ ...row, name: row.name ?? row.ticker ?? t("종목 확인 필요", "Check holding") }))}
           selectedAssetId={fields.assetId} side={kind} serverNow={data.serverNow} readServerNow={() => new Date(nativeLedgerNow(clock.current)).toISOString()} t={t}
           existingTrades={existingPhotoFillTrades(data.trades ?? [], account.id)}
+          readHistory={signal => readPhotoFillHistory(account.id, data.sessionKey, account.state!.sequence, signal)}
           disabled={busy || uncertain || conflict} onOpenChange={setPhotoOpen}
           onApply={photo => {
             if (busy || uncertain || conflict) return;
@@ -891,9 +891,10 @@ function positionFor(account: Account, assetId: string) { return account.state?.
 function renderTradeSummary(trade: NativeTradeInput, name: string, date: string,
   intent: "create" | "edit" | "void", t: (ko: string, en: string) => string, dateOnly: boolean,
   deletion?: { affectedFrom: string; reason: string }) {
-  const resolved = resolveNativeTrade(trade);
+  const resolved = resolveStoredNativeTrade(trade);
   const total = resolved.calculatedConsideration ?? resolved.settlement;
   const order = trade.fractionalOrder;
+  const reportedFxRate = trade.reportedFxRate ?? order?.reportedFxRate;
   const money = (value?: { amount: string; currency: Currency } | null) => value
     ? nativeRecordNumber(value.amount) + " " + value.currency
     : t("미확인", "Unconfirmed");
@@ -905,8 +906,8 @@ function renderTradeSummary(trade: NativeTradeInput, name: string, date: string,
     {label:t("세금","Tax"), value:trade.tax},
   ];
   const missing = [
-    ...(trade.currency === "USD" && !order?.reportedFxRate ? [t("적용환율","Exchange rate")] : []),
-    ...(!resolved.settlement ? [t("실제 결제 기준금액","Broker payment amount")] : []),
+    ...(trade.currency === "USD" && !reportedFxRate ? [t("적용환율","Exchange rate")] : []),
+    ...(!resolved.settlement && !trade.netSettlementKrw ? [t("실제 결제 기준금액","Broker payment amount")] : []),
     ...costs.filter(row => !row.value).map(row => row.label),
   ];
   const showSettlement = trade.settlement && resolved.calculatedConsideration;
@@ -927,6 +928,7 @@ function renderTradeSummary(trade: NativeTradeInput, name: string, date: string,
       )}</p>
       <p className={styles.note}>{t("삭제 이유", "Reason for deletion")} · {deletion.reason}</p>
     </>}
+    {resolved.legacyFxConflict && <CairnStatus as="p" tone="warning">{t("기존 적용환율과 정산 기준금액이 달라요. 원본을 확인해 주세요.", "The recorded FX and settlement disagree. Check the original statement.")}</CairnStatus>}
     <p className={styles.note}>{amountLabel} · {t("수수료·세금 제외","Excluding fees and taxes")}</p>
     {total && renderTradeAmount(total, t, total.currency === "USD" ? 2 : 0)}
     <div className={styles.reviewGroup}>
@@ -936,14 +938,19 @@ function renderTradeSummary(trade: NativeTradeInput, name: string, date: string,
         {label:t("실제 체결수량","Executed quantity"), value:nativeRecordNumber(trade.quantity) + " " + t("주","shares")},
         ...(resolved.executionUnitPrice ? [{label:t("체결 단가","Execution price"), value:money(resolved.executionUnitPrice)}] : []),
         ...(trade.orderUnitPrice ? [{label:t("주문 참고 단가","Order reference price"), value:money(trade.orderUnitPrice)}] : []),
-        ...(order?.reportedFxRate ? [{label:t("실제 적용환율","Reported exchange rate"), value:nativeRecordNumber(order.reportedFxRate) + " KRW/USD"}] : []),
+        ...(reportedFxRate ? [{label:t("실제 적용환율","Reported exchange rate"), value:nativeRecordNumber(reportedFxRate) + " KRW/USD"}] : []),
+        ...(resolved.grossKrw && (trade.executionGrossKrw || reportedFxRate) ? [{
+          label:trade.executionGrossKrw ? t("원화 체결대금 · 비용 제외","Gross execution in KRW") : t("적용환율로 환산한 체결대금","Converted at reported FX"),
+          value:nativeRecordNumber(resolved.grossKrw) + " KRW",
+        }] : []),
         {label:t("체결일","Execution date"), value:date},
       ]}/>
     </div>
-    {(showSettlement || trade.fee || trade.tax) && <div className={styles.reviewGroup}>
-      <h4>{showSettlement ? t("결제 증빙과 비용","Payment and costs") : t("수수료와 세금","Fees and taxes")}</h4>
+    {(showSettlement || trade.netSettlementKrw || trade.fee || trade.tax) && <div className={styles.reviewGroup}>
+      <h4>{showSettlement || trade.netSettlementKrw ? t("결제 증빙과 비용","Payment and costs") : t("수수료와 세금","Fees and taxes")}</h4>
       <FactList rows={[
         ...(showSettlement ? [{label:t("정산 기준금액 · 비용 제외","Recorded settlement before costs"), value:money(trade.settlement)}] : []),
+        ...(trade.netSettlementKrw ? [{label:trade.type === "buy" ? t("실제 순출금액","Net debit") : t("실제 순입금액","Net credit"), value:nativeRecordNumber(trade.netSettlementKrw) + " KRW"}] : []),
         ...costs.flatMap(({label,value}) => value ? [{label, value:money(value)}] : []),
       ]}/>
     </div>}

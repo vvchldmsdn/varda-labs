@@ -1,5 +1,6 @@
 import {
   buildDailyPositionMovement,
+  hasPostTradeQuote,
   buildPreviousCloseMovement,
   currentExecutionContribution,
   currentLocalPurchaseMovement,
@@ -15,7 +16,8 @@ import {
   type PortfolioMovementExclusion,
   type PortfolioMovementExclusionReason,
 } from './portfolio-movement.ts';
-import { normalizeTicker, toNumber, SHARE_RECONCILIATION_TOLERANCE } from './portfolio-math.ts';
+import { closedInvestmentMovements } from './closed-investment-movement.ts';
+import { verifiedSplitRatio, normalizeTicker, toNumber, SHARE_RECONCILIATION_TOLERANCE } from './portfolio-math.ts';
 
 export type CurrentHoldingMovement = {
   basis: 'current_quantity_price_fx' | 'execution_adjusted_price_fx';
@@ -27,14 +29,15 @@ export type CurrentHoldingMovement = {
   includedCount: number;
   excludedCount: number;
   partial: boolean;
+  estimatedFx?: boolean;
   valuationChangeKrw: number | null;
   quantityChangeKrw: number | null;
   rows: PortfolioMovementContribution[];
   exclusions: PortfolioMovementExclusion[];
 };
 
-/** Remaining holdings only. With the effective cycle ledger, use actual fills
- * and opening quantities. Omitted eventRows requests a constant-basket comparison. */
+/** An explicit ledger (including an empty one) requests investment P&L.
+ * Without ledger evidence only the separate constant-basket comparison is available. */
 export function buildCurrentHoldingMovement(request: {
   holdings: PortfolioMovementHoldingInput[];
   eventRows?: PortfolioMovementEventInput[];
@@ -44,10 +47,27 @@ export function buildCurrentHoldingMovement(request: {
   usdKrwRate: number;
   movementCycle: PortfolioMovementCycle;
 }): CurrentHoldingMovement {
-  // Some ledgers retain a zero-share asset after liquidation. This view lists
-  // currently held assets. Historical account performance covers closed trades.
-  const input = request.eventRows === undefined ? request : { ...request,
-    holdings: request.holdings.filter(holding => holding.quantity !== 0 || holding.valueKrw !== 0) };
+  const events = request.eventRows?.filter(e => e.eventDate === request.movementCycle.snapshotDate &&
+    (e.movementEvidence || ['buy','sell','split'].includes(e.eventType)));
+  const active = request.holdings.filter(h => h.quantity !== 0 || h.valueKrw !== 0);
+  const exits = events ? closedInvestmentMovements(active, request.positionRows, events) : { rows: [], exclusions: [] };
+  // Convert the opening mark to post-split units once. Mixed legs require ordering
+  // evidence and must not be silently scaled along with the opening.
+  const admitted = new Set<PortfolioMovementEventInput>();
+  const positionRows = events?.some(e => e.splitRatio) ? request.positionRows.map(row => {
+    const h = active.find(a => positionSnapshotMatchesHolding(row, a));
+    if (!h) return row;
+    const trades = events.filter(e => eventMatchesHolding(e,h,'all'));
+    const split = trades[0], ratio = split?.splitRatio;
+    const factor = verifiedSplitRatio(row.quantity ?? null,h.quantity,ratio);
+    if (trades.length !== 1 || split.eventType !== 'split' || split.movementEvidence || !factor ||
+        !hasPostTradeQuote(h, trades, request.movementCycle)) return row;
+    const price = toNumber(row.unitPrice) ?? toNumber(row.closePrice) ?? toNumber(row.currentPrice);
+    if (!price) return row;
+    admitted.add(split);
+    return { ...row, quantity:h.quantity, unitPrice:price / factor };
+  }) : request.positionRows;
+  const input = { ...request, positionRows, holdings: events ? active : request.holdings, eventRows: events?.filter(e => !admitted.has(e)) };
   const normalized = input.holdings.flatMap(holding => {
     const exact = input.positionRows.filter(row => row.assetId === holding.id && (!row.account || row.account === holding.account));
     const candidates = exact.length ? exact : input.positionRows.filter(row => !row.assetId && row.account === holding.account && (
@@ -107,6 +127,15 @@ export function buildCurrentHoldingMovement(request: {
         continue;
       }
       const unchanged = selected.contributionRows.find(row => row.holdingId === holding.id);
+      if (snapshot && !unchanged) {
+        const known = currentExecutionContribution(holding,snapshot,[],input.usdKrwRate,input.movementCycle);
+        if (typeof known !== 'string' && known.grossOnly) comparable.push(known);
+        continue;
+      }
+      if (!snapshot || toNumber(snapshot.quantity) === null) {
+        issues.set(holding.id, 'missing_baseline_snapshot');
+        continue;
+      }
       if (!unchanged) continue;
       // Repricing today's quantity at yesterday's close must not hide an
       // observed change of quantity for which no comparable fill was found.
@@ -120,12 +149,11 @@ export function buildCurrentHoldingMovement(request: {
       comparable.push(unchanged);
     }
   }
-  const rows = comparable.filter((row): row is PortfolioMovementContribution & { priceChangeKrw: number; fxChangeKrw: number } =>
-    row.priceChangeKrw !== null && row.fxChangeKrw !== null,
-  );
+  const rows = [...comparable.filter(r => r.priceChangeKrw !== null && r.fxChangeKrw !== null || r.grossOnly), ...exits.rows];
+  const decomposed = rows.length > 0 && rows.every(r => r.priceChangeKrw !== null && r.fxChangeKrw !== null);
   const previous = rows.reduce((sum, row) => sum + row.previousValueKrw, 0);
   const change = rows.reduce((sum, row) => sum + row.changeKrw, 0);
-  const excludedCount = Math.max(0, input.holdings.length - rows.length);
+  const excludedCount = input.holdings.length - (rows.length - exits.rows.length) + exits.exclusions.length;
   const includedIds = new Set(rows.map(row => row.holdingId));
   const exclusions: PortfolioMovementExclusion[] = input.holdings.filter(holding => !includedIds.has(holding.id)).map(holding => {
     const recorded = selected.exclusions.find(row => row.subject !== 'aggregate' && row.holdingId === holding.id);
@@ -139,24 +167,16 @@ export function buildCurrentHoldingMovement(request: {
       ticker: holding.ticker, assetName: holding.name, account: holding.account, currency: holding.currency, valueKrw: holding.valueKrw,
       ...(localPurchases.has(holding.id) ? { localPurchases: localPurchases.get(holding.id) } : {}) };
   });
-  const rawChanges = rows.map(row => {
-    if (row.execution) {
-      const holding = input.holdings.find(candidate => candidate.id === row.holdingId);
-      return holding ? holding.valueKrw - row.previousValueKrw : null;
-    }
-    if (row.source !== 'daily_position_snapshot') return null;
-    const normalizedRow = normalized.find(snapshot => snapshot.assetId === row.holdingId);
-    const original = input.positionRows.find(snapshot => snapshot.id === normalizedRow?.id);
-    const holding = input.holdings.find(holding => holding.id === row.holdingId);
-    const value = original ? toNumber(original.marketValueKrw) : null;
-    return value !== null && holding ? holding.valueKrw - value : null;
-  });
-  const rawChange = rows.length && rawChanges.every(value => value !== null) ? rawChanges.reduce<number>((sum, value) => sum + value!, 0) : null;
+  exclusions.push(...exits.exclusions);
+  const tradeFlow = rows.reduce((sum, r) => sum + r.tradeFlowKrw, 0);
+  const rawChange = rows.length && (events || rows.every(r => r.source === 'daily_position_snapshot'))
+    ? change + tradeFlow : null;
   return { basis: input.eventRows === undefined ? 'current_quantity_price_fx' : 'execution_adjusted_price_fx', changeKrw: rows.length ? change : null,
-    priceChangeKrw: rows.length ? rows.reduce((sum, row) => sum + row.priceChangeKrw, 0) : null,
-    fxChangeKrw: rows.length ? rows.reduce((sum, row) => sum + row.fxChangeKrw, 0) : null,
-    returnPct: rows.length && previous > 0 ? change / previous * 100 : null,
+    priceChangeKrw: decomposed ? rows.reduce((sum, row) => sum + row.priceChangeKrw!, 0) : null,
+    fxChangeKrw: decomposed ? rows.reduce((sum, row) => sum + row.fxChangeKrw!, 0) : null,
+    ...(events?.some(e => e.estimatedFx) ? { estimatedFx: true } : {}),
+    returnPct: rows.length && (!events || !excludedCount) && previous > 0 ? change / previous * 100 : null,
     previousValueKrw: rows.length ? previous : null, includedCount: rows.length, excludedCount,
-    partial: excludedCount > 0, valuationChangeKrw: rawChange, quantityChangeKrw: rawChange === null ? null : rawChange - change,
+    partial: excludedCount > 0, valuationChangeKrw: rawChange, quantityChangeKrw: rawChange === null ? null : tradeFlow,
     rows, exclusions };
 }

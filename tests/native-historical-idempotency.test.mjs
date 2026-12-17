@@ -56,7 +56,7 @@ it('historical retry resolves an operation committed between preflight and repla
       event:{...request.event,quantity:'1'},history:{...request.history,replaces:request.operationId}}]){
       const result=await write(input);
       assert.equal(result.reason,'insufficient_quantity');
-      assert.deepEqual(result.issue,{id:saleRow.id,date:'2026-08-04',type:'sell',assetId:asset,quantity:'9'});
+      assert.deepEqual(result.issue,{id:saleRow.id,date:'2026-08-04',type:'sell',assetId:asset,quantity:'9',shortage:input.history.void?'2':'1'});
       assert.deepEqual(await snapshot(),before);
     }
     const voidSale=erase(saleRow.id,3);

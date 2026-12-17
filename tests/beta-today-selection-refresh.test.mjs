@@ -49,8 +49,14 @@ it('includes an unchanged dated manual mark in the verified account value while 
   assert.match(homeMarkup(view),/-5\.00%/);
   assert.match(homeMarkup(view),/금현물 수동 평가액 유지/);
   assert.match(homeMarkup(view),/-100원/);
+  const added = reconcileManualCarryWithClose({...input,hasCycleEvents:true,tradedAssetIds:['etf'],
+    holdings:[{...holdings[0],quantity:2,valueKrw:1800},holdings[1]],
+    movement:{...movement,basis:"execution_adjusted_price_fx",quantityChangeKrw:900,
+      rows:[{holdingId:"etf",execution:{openingQuantity:1,boughtQuantity:1,soldQuantity:0}}]}});
+  assert.deepEqual(added,{cutoffDate,previousValueKrw:2000,valueKrw:2800,manualNames:["금현물"]});
   view.totalKrw=1800;
-  assert.match(homeMarkup(view),/-10\.00%/);
+  assert.doesNotMatch(homeMarkup(view),/-10\.00%/);
+  assert.match(homeMarkup(view),/소계/);
   assert.doesNotMatch(homeMarkup(view),/수동 평가액 유지/);
   const second = {...holdings[1], id:'other-manual',name:'기타 실물자산'};
   const both = {...input, holdings:[...holdings,second], positions:[...positions,{...positions[1],assetId:second.id}],
@@ -70,7 +76,7 @@ it('includes an unchanged dated manual mark in the verified account value while 
   }
 });
 
-it('keeps the restored close, today totals and per-holding price, FX and quantity changes on one basis', async () => {
+it('keeps the restored account value bridge separate from unverified daily P&L', async () => {
   const [{ TodayDetail }, { projectReviewedCurrentMovement }] = await importUiWithPorts([
     'src/components/cairn-v2/today-detail.tsx', 'src/lib/cairn-v2/reviewed-current-movement.ts',
   ], {
@@ -102,31 +108,19 @@ it('keeps the restored close, today totals and per-holding price, FX and quantit
   assert.equal(movement.priceChangeKrw + movement.fxChangeKrw + movement.quantityChangeKrw, 249500);
   view.domain.reviewedCurrentMovement = movement;
   view.domain.accountHistoryReview.points[0].positions = undefined; // Client receives only the projected rows.
+  // Even fully reviewed marks do not prove what was paid for that extra share.
   const home = homeMarkup(view);
-  assert.match(home, /\+249,500/);
-  assert.match(home, /\+40\.24%/);
-  assert.match(home, /\+51,500원/);
-  assert.match(home, /\+44,000원/);
-  assert.match(home, /수량·기타/);
-  assert.doesNotMatch(home, /\+999원/);
+  assert.doesNotMatch(home, /\+249,500|\+40\.24%|\+999원|수량·기타/);
+  assert.match(home, /비교 근거 확인 전/);
   const context = { mode: 'domain', scope: 'account:qa', currency: 'KRW' };
   const detailMarkup = () => renderToStaticMarkup(createElement(TodayDetail, { view, context }));
-  const detail = detailMarkup();
-  assert.match(detail, /2026-11-23 평가액/);
-  assert.match(detail, /2026-11-24 오전 7시 저장/);
-  assert.match(detail, /620,000/);
-  assert.match(detail, /869,500/);
-  assert.match(detail, /VOO.+\+250,000/);
-  assert.match(detail, /국내 ETF.+-500/);
-  assert.doesNotMatch(detail, /Legacy-only/);
   const attribution = () => renderToStaticMarkup(createElement(TodayDetail, { view, context, contributorsOnly: true }));
-  assert.match(attribution(), /종목별 변동 기여 목록.+VOO.+가격 변동.+환율 변동/);
-  assert.doesNotMatch(attribution(), /오전 7시 마감 평가액 대비|평가액 변동률|실현손익/);
-
+  assert.doesNotMatch(detailMarkup(), /Legacy-only|\+249,500/);
+  assert.doesNotMatch(attribution(), /Legacy-only|\+249,500/);
   view.domain.currentValuePresentation.data.totalValueKrw++;
   assert.doesNotMatch(homeMarkup(view), /\+51,500원/);
-  assert.match(detailMarkup(), /종목별 근거가 아직 없어요/);
-  assert.match(attribution(), /종목별 근거가 아직 없어요/);
+  assert.match(detailMarkup(), /종목별 기록이 아직 없어요/);
+  assert.match(attribution(), /종목별 기록이 아직 없어요/);
 });
 
 it('daily change and contributor controls open distinct panels through the same scoped read', async () => {
@@ -187,7 +181,7 @@ it('shows the opening shares and today’s fills in their own currency even when
   assert.match(excludedDetail, /가격손익 합계<\/dt><dd>\+17.59 USD/);
   assert.match(homeMarkup(movementView(base)), /1종목 제외/);
   assert.match(homeMarkup(movementView(base)), /원화 변동액 확인 전/);
-  assert.doesNotMatch(homeMarkup(movementView(base)), /오늘 변동액/);
+  assert.doesNotMatch(homeMarkup(movementView(base)), /오늘 투자손익/);
 
   const execution = { ...purchase, soldQuantity: 0, buyAmountKrw: 338500, sellAmountKrw: 0,
     buyMarkChangeKrw: -1100, openingMarkChangeKrw: 18690, sellAdjustmentKrw: 0 };
@@ -198,7 +192,7 @@ it('shows the opening shares and today’s fills in their own currency even when
     }] } });
   const included = { ...base, rows, exclusions: [], excludedCount: 0, includedCount: 1, partial: false, changeKrw: 17590 };
   assert.match(details(included), /오늘 매수 1주<\/dt><dd>-1.10 USD/);
-  assert.match(homeMarkup(movementView(included)), /오늘 변동액 · KRW[^>]*>\+17,590/);
+  assert.match(homeMarkup(movementView(included)), /오늘 투자손익 · KRW[^>]*>\+17,590/);
 });
 
 it('compact home movement preserves signed totals, independent factors and every exclusion reason', () => {
@@ -207,8 +201,8 @@ it('compact home movement preserves signed totals, independent factors and every
     exclusions: [{ subject: 'holding', assetName: '금현물', reason: 'missing_quoted_instrument' },
       { subject: 'holding', assetName: 'VOO', reason: 'missing_baseline_fx' }] });
   const before = structuredClone(view), markup = homeMarkup(view);
-  assert.match(markup, /오늘 변동액 · KRW[^>]*>-1,000/);
-  assert.match(markup, /-1.25%/);
+  assert.match(markup, /오늘 투자손익 · KRW[^>]*>-1,000/);
+  assert.doesNotMatch(markup, /-1.25%/);
   assert.match(markup, /-1,500원/); assert.match(markup, /\+500원/);
   assert.match(markup, /<details[^>]*><summary>2종목 제외<\/summary>/);
   assert.match(markup, /금현물 · 비교할 종목 티커 없음/);
@@ -222,10 +216,10 @@ it('unavailable home movement has a concise status while preserving reasons with
   assert.match(markup, /role="status">비교 근거 확인 전/);
   assert.match(markup, /<summary>1종목 제외<\/summary>/);
   assert.match(markup, /VOO · 비교 기준 확인 필요/);
-  assert.doesNotMatch(markup, /오늘 변동액|—|0원|0\.00%/);
+  assert.doesNotMatch(markup, /오늘 투자손익|—|0원|0\.00%/);
   const zero = homeMarkup(movementView({ changeKrw: 0, returnPct: 0, includedCount: 1, excludedCount: 0,
     priceChangeKrw: 0, fxChangeKrw: 0, exclusions: [] }));
-  assert.match(zero, /오늘 변동액 · KRW[^>]*>0</);
+  assert.match(zero, /오늘 투자손익 · KRW[^>]*>0</);
   assert.doesNotMatch(zero, /비교 근거 확인 전/);
 });
 
@@ -235,7 +229,7 @@ it('unavailable USD translation retains the valid KRW rate and access guards dis
   const usd = homeMarkup(movementView(movement, null), 'USD');
   assert.match(usd, /환산할 환율 확인 전/);
   assert.match(usd, /변동률은 KRW 기준/);
-  assert.doesNotMatch(usd, /오늘 변동액 · USD/);
+  assert.doesNotMatch(usd, /오늘 투자손익 · USD/);
   for (const state of ['loading', 'unauthorized']) {
     const guarded = homeMarkup(movementView(movement, 1300, state));
     assert.match(guarded, /비교 근거 확인 전/);

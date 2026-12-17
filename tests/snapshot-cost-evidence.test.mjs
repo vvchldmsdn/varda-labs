@@ -50,6 +50,7 @@ describe("snapshot purchase cost evidence", () => {
       asset_price_snapshots: holdings.map((row) => ({ ...row, priceDate: "2026-09-08", closePrice: "105", isSample: false, source: "kis", fetchedAt: now })),
       live_price_quotes: holdings.map((row) => ({ ticker: row.ticker, market: row.market, currency: row.currency, price: "110", source: "kis", provider: "kis", quoteType: "live", status: "ok", fetchedAt: now, priceAsOf: now })),
     };
+    const { captureSnapshotWrite } = await import("./helpers/snapshot-write.mjs");
     const writes = [];
     const selection = () => {
       let table;
@@ -64,7 +65,7 @@ describe("snapshot purchase cost evidence", () => {
       "@/db/tenant-transaction-context": { runTenantReadTransaction: async (_owner, build) => build({ query: () => [] }) }, "./holdings-revision-repair": { repairHoldingsSnapshotRevisions: async () => ({status:"ready",repaired:0}) }, "@/db/queries/snapshot-cutoff-observations": { readSnapshotCutoffObservations: async () => ({ quotes: [], fxRows: [] }) },
       "@/db/client": { sqlClient: { transaction: async build => build({query:()=>[]}) }, db: {
         select: selection, selectDistinct: selection,
-        insert: (table) => ({ values: (rows) => { writes.push({ table: getTableName(table), rows: Array.isArray(rows) ? rows : [rows] }); return {toSQL:()=>({sql:"select 1",params:[]})}; } }),
+        insert: (table) => ({ values: (rows) => { writes.push({ table: getTableName(table), rows: captureSnapshotWrite(rows) }); return {toSQL:()=>({sql:"select 1",params:[]})}; } }),
         batch: async () => [],
       } },
     });

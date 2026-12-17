@@ -44,7 +44,7 @@ export function planPhotoTrades(scope: Scope, commands: PhotoCommand[], now = ne
         key: command.operationId,
         label: "",
         priceSource: "reported",
-        gross: "",
+        gross: command.gross ?? "",
         status: "review",
         fractional: !!command.orderKrw,
       };

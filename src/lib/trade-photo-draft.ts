@@ -1,5 +1,6 @@
 import { validPhotoCommands, type PhotoCommand, type ReviewedPhotoTrade } from "./trade-photo-import.ts";
 import { TRADE_BATCH_LIMIT } from "./trade-csv.ts";
+import { photoEvidenceKeys } from "./trade-photo.ts";
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 export const photoDraftKey = (owner: string) => (/^[a-f0-9]{64}$/.test(owner) ? `cairn:trade-photo:v1:${owner}` : null);
 const fields = [
@@ -22,11 +23,13 @@ const fields = [
 function clean(row: ReviewedPhotoTrade): ReviewedPhotoTrade {
   return {
     ...Object.fromEntries(fields.map((key) => [key, row[key]])),
+    ...Object.fromEntries([...photoEvidenceKeys, "fee" as const, "tax" as const, "chargeCurrency" as const]
+      .filter(key => row[key] !== undefined).map(key => [key, row[key]])),
     ...(row.fractional ? { fractional: true, orderKrw: row.orderKrw ?? "" } : {}),
     ...(row.manual ? { manual: true } : {}),
     ...(row.source === "manual" ? { source: "manual", manual: true } : {}),
     ...(row.source === "csv" ? {
-      source: "csv", csvLine: row.csvLine, time: row.time, fee: row.fee, tax: row.tax, chargeCurrency: row.chargeCurrency,
+      source: "csv", csvLine: row.csvLine, time: row.time,
     } : {}),
   } as ReviewedPhotoTrade;
 }
@@ -42,10 +45,12 @@ export function readPhotoDraft(store: Store | null, owner: string, now = Date.no
       fields.every((k) => (k === "verified" ? typeof r[k] === "boolean" : typeof r[k] === "string" && r[k].length <= 200)) &&
       (r.fractional === undefined || (r.fractional === true && typeof r.orderKrw === "string" && r.orderKrw.length <= 24)) &&
       (r.manual === undefined || r.manual === true) &&
+      photoEvidenceKeys.every(key => r[key] === undefined || (typeof r[key] === "string" && r[key].length <= 30)) &&
+      [r.fee, r.tax].every((v) => v === undefined || (typeof v === "string" && v.length <= 24)) &&
+      (r.chargeCurrency === undefined || ["", "KRW", "USD"].includes(r.chargeCurrency)) &&
       (r.source === undefined || r.source === "manual" || (r.source === "csv" &&
         (r.csvLine === undefined || (Number.isSafeInteger(r.csvLine) && r.csvLine > 0)) &&
-        [r.time, r.fee, r.tax].every((v) => v === undefined || (typeof v === "string" && v.length <= 24)) &&
-        (r.chargeCurrency === undefined || ["", "KRW", "USD"].includes(r.chargeCurrency)))) &&
+        (r.time === undefined || (typeof r.time === "string" && r.time.length <= 24)))) &&
       /^[0-9a-f-]{36}$/i.test(r.operationId) &&
       ["buy", "sell"].includes(r.side) &&
       ["USD", "KRW", ""].includes(r.currency) &&

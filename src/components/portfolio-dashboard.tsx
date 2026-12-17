@@ -54,13 +54,13 @@ export function PortfolioDashboard({
   const currentComposition = originalCurrentComposition({kind:"legacy",data}, "KRW")!;
   const movementReady = data.dataHealth.movementReady;
   const baselineIsDelayed = data.dataHealth.movementReason === "stale_baseline_snapshot";
-  const todayChangeKrw = movementReady ? data.todayChangeKrw ?? 0 : null;
+  const todayChangeKrw = movementReady ? data.todayChangeKrw : null;
   const todayReturnPct = movementReady ? data.todayReturnPct : null;
   const topContributor = movementReady
     ? selectLargestMovementContributor(data.holdings)
     : null;
   const priceImpactKrw = movementReady
-    ? (data.todayChangeKrw ?? 0) - (data.todayFxChangeKrw ?? 0)
+    ? data.todayMovement.priceChangeKrw
     : null;
   const fxImpactPct = percentageOfPrevious(
     data.todayFxChangeKrw,
@@ -117,15 +117,16 @@ export function PortfolioDashboard({
               <p><T ko={`보유 ${currentComposition.counts.positions}건 · ${data.accountSummaries.length}개 계좌${currentComposition.counts.excluded ? ` · 평가 제외 ${currentComposition.counts.excluded}건` : ""}`} en={`${currentComposition.counts.positions} holdings · ${data.accountSummaries.length} accounts${currentComposition.counts.excluded ? ` · ${currentComposition.counts.excluded} excluded` : ""}`}/></p>
             </div>
             <dl className={styles.summaryMetric}>
-              <dt><T ko="오늘 변동" en="Today"/></dt>
+              <dt><T ko={data.todayMovement.exclusions.length ? "투자손익 소계" : "오늘 투자손익"} en={data.todayMovement.exclusions.length ? "P&L subtotal" : "Today’s investment P&L"}/></dt>
               <dd className={`${home.movementValue} ${toneClass(todayChangeKrw)}`}>
                 <span><T ko={movementReady ? formatSignedKrw(todayChangeKrw) : "계산 대기"} en={translateHomeHistory(movementReady ? formatSignedKrw(todayChangeKrw) : "계산 대기")}/></span>
                 {movementReady ? <ValueText className={home.movementRate} tone={valueTone(todayReturnPct)}>{formatPercent(todayReturnPct, true)}</ValueText> : null}
               </dd>
               <dd className={styles.status}><T ko={baselineIsDelayed ? "마지막 기준일" : "기준일"} en={baselineIsDelayed ? "Last baseline" : "As of"}/> {<T ko={formatDate(data.movementBaselineDate)} en={translateHomeHistory(formatDate(data.movementBaselineDate))}/>}</dd>
+              {movementReady && data.currentHoldingMovement?.estimatedFx && <dd className={styles.status}><T ko="기준환율 추정 포함" en="Includes estimated FX" /></dd>}
             </dl>
             <dl className={styles.summaryMetric}>
-              <dt><T ko="투자자산 수익률" en="Investment return"/></dt>
+              <dt><T ko="투자자산 수익률" en="Investment return"/>{data.totalReturnPct !== null && data.estimatedPerformance && <T ko=" · 추정 포함" en=" · Includes estimates"/>}</dt>
               <dd className={toneClass(data.totalReturnPct)}>{formatPercent(data.totalReturnPct, true)}</dd>
               <dd className={styles.status}>{data.totalReturnPct === null ? <T ko="매입원가·거래 확인 필요" en="Cost and trades needed" /> : <T ko={`누적 손익 ${formatSignedKrw(data.totalPnlKrw)}`} en={translateHomeHistory(`누적 손익 ${formatSignedKrw(data.totalPnlKrw)}`)} />}</dd>
             </dl>
@@ -192,7 +193,7 @@ export function PortfolioDashboard({
                 <p className={styles.evidenceIntro}><T ko="평가액의 변화를 가격과 환율로 나누어 확인합니다." en="See how prices and exchange rates contributed to the change in value."/></p>
               </div>
               <dl className={styles.metrics}>
-                <RailMetric label="평가액 변동" value={movementReady ? formatSignedKrw(todayChangeKrw) : "계산 대기"} tone={todayChangeKrw} />
+                <RailMetric label={data.todayMovement.exclusions.length ? "투자손익 소계" : "오늘 투자손익"} value={movementReady ? formatSignedKrw(todayChangeKrw) : "계산 대기"} tone={todayChangeKrw} />
                 <RailMetric label="가격 영향" value={movementReady ? formatSignedKrw(priceImpactKrw ?? 0) : "계산 대기"} tone={priceImpactKrw} />
                 <RailMetric label="환율 영향" value={formatSignedKrw(data.todayFxChangeKrw)} tone={data.todayFxChangeKrw} />
                 <RailMetric label="최대 기여" value={movementReady ? topContributor?.name ?? "변동 없음" : "계산 대기"} valueEn={movementReady ? topContributor?.name ?? "No change" : "Awaiting data"} tone={topContributor?.dailyChangeKrw ?? null} />

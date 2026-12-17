@@ -31,7 +31,8 @@ import { initialHistorySeries, toggleHistorySeries, type HistorySeries } from "@
 import { readStateText } from "@/lib/cairn-v2/read-presentation";
 import { displayReadMoney, type DomainRead } from "@/lib/cairn-v2/read-contract";
 import { originalCurrentComposition } from "@/lib/cairn-v2/current-value-presentation";
-import { currentHistoryValuation, todayChangeForHistory } from "@/lib/cairn-v2/history-current";
+import { investmentDay } from "@/lib/cairn-v2/investment-day";
+import { currentHistoryValuation } from "@/lib/cairn-v2/history-current";
 import { useBetaView } from "./use-beta-view";
 import { useHomeHistoryRead } from "./use-home-history-read";
 import type { BetaContext } from "@/lib/cairn-v2/navigation";
@@ -179,9 +180,7 @@ export function BetaHome({
   const formattedValue = originalValue
     ? originalValue.amount === null ? "—" : Number(originalValue.amount).toLocaleString("ko-KR", {maximumFractionDigits: context.currency === "USD" ? 2 : 0})
     : displayMoney(view.rows.length ? view.totalKrw : null, context.currency);
-  const movement = view.domain?.currentHoldingMovement;
-  const change = todayChangeForHistory(view);
-  const todayReturn = change ? change.returnPct : !movement?.excludedCount ? movement?.returnPct : null;
+  const {returnPct:todayReturn} = investmentDay(view);
   const homeSummary = {
     count: originalValue?.coverage?.positions ?? (view.domain ? null : view.rows.length),
     balance: formattedValue === "—" ? null : `${originalValue && !originalValue.complete ? t("확인 소계 ", "Confirmed subtotal ") : ""}${formattedValue} ${unit}`,

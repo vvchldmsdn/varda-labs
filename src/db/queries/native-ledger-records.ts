@@ -2,6 +2,8 @@ import "server-only";
 import { getTenantSqlClient } from "@/db/tenant-client";
 import type { TenantContext } from "@/lib/session-resolver-contract";
 import type { NativeEvent } from "@/lib/native-portfolio-ledger";
+import { datedExecution } from "@/lib/native-execution";
+import { investmentEventKey } from "@/lib/native-investment-basis";
 import { NATIVE_RECORD_ID, NATIVE_RECORD_LIMIT, projectNativeLedgerRecord, type NativeLedgerRecordsRead, type NativeRecordRow, type NativeRecordsFilter } from "@/lib/native-ledger-records";
 
 /** Owner + account are applied before the cap. The effective view preserves corrections. */
@@ -29,7 +31,13 @@ select (select row_to_json(owned) from owned) as account,budget.bounded,
   case when budget.bounded then (select coalesce(jsonb_agg(to_jsonb(selected) order by native_sequence desc,id desc),'[]'::jsonb) from selected)
   else '[]'::jsonb end as rows from budget`;
 
-export async function readNativeLedgerRecords(tenant: TenantContext, accountId: string, filter: NativeRecordsFilter = {}): Promise<NativeLedgerRecordsRead> {
+async function readInvestment(tenant: TenantContext, accountId: string) {
+  const { loadNativeInvestmentBasis } = await import("./native-investment-basis");
+  return loadNativeInvestmentBasis(tenant, undefined, false, accountId);
+}
+
+export async function readNativeLedgerRecords(tenant: TenantContext, accountId: string, filter: NativeRecordsFilter = {},
+  investment = readInvestment): Promise<NativeLedgerRecordsRead> {
   if (!NATIVE_RECORD_ID.test(tenant.ownerUserId) || !NATIVE_RECORD_ID.test(accountId)) return { state: "not_found", records: [], complete: false };
   try {
     const [, result] = await getTenantSqlClient().transaction(tx => [
@@ -49,6 +57,45 @@ export async function readNativeLedgerRecords(tenant: TenantContext, accountId: 
     }
     const records = row.rows.slice(0, NATIVE_RECORD_LIMIT).map((value: NativeRecordRow) => projectNativeLedgerRecord(value, accountId));
     if (new Set(records.map(record => record.id)).size !== records.length) return { state: "integrity_error", records: [], complete: false };
+    // A sale's disposed lots may originate before this page. Use the full
+    // account projection once, fenced by the same effective ledger revision.
+    if (records.some(record => record.type === "sell")) {
+      const basis = (await investment(tenant, accountId).catch(() => [])).find(item => item.accountId === accountId);
+      if (basis && basis.sourceSequence !== sequence) return { state: "changed", records: [], complete: false };
+      const trades = new Map(basis?.trades.map(trade => [trade.id, trade]));
+      for (const [index, record] of records.entries()) {
+        const trade = trades.get(record.id);
+        if (!trade || trade.eventKey !== investmentEventKey(row.rows[index].event)) continue;
+        if (record.type === "sell") {
+          record.disposedCostKrw = trade.costKrw;
+          if (trade.costEstimated) record.costEstimated = true;
+          record.realizedPnlKrw = trade.realizedPnlKrw;
+        }
+        if (record.executionSource === "unavailable" && trade.executionSource === "daily_reference") {
+          record.grossKrw = trade.amountKrw;
+          record.executionSource = trade.executionSource;
+        }
+      }
+    } else {
+      // Purchases already have the effective event on this page. No replay
+      // or earlier lots are needed to translate their principal.
+      const pending = records.flatMap((record, index) => {
+        const event = row.rows[index].event as NativeEvent;
+        return event.type === "buy" && record.executionSource === "unavailable" &&
+          event.currency === "USD" && !record.legacyFxConflict ? [{record, event}] : [];
+      });
+      if (pending.length) {
+        const now = new Date().toISOString();
+        const references = await import("./native-investment-basis")
+          .then(m => m.readNativeInvestmentFx(pending.map(item => item.event.at), now)).catch(() => []);
+        for (const {record,event} of pending) {
+          const execution = datedExecution(event, references, now);
+          if (execution.source !== "daily_reference" || !execution.grossKrw) continue;
+          record.grossKrw = execution.grossKrw.toExactString();
+          record.executionSource = execution.source;
+        }
+      }
+    }
     const hasMore = row.rows.length > NATIVE_RECORD_LIMIT;
     return { state: "ready", account: { id: accountId, name: row.account.name }, records, sequence,
       ...(hasMore ? { before: row.rows[NATIVE_RECORD_LIMIT - 1].native_sequence } : {}), hasMore, complete: !hasMore && filter.before === undefined, limit: NATIVE_RECORD_LIMIT };
@@ -90,8 +137,10 @@ export async function readNativeTradeForCorrection(tenant: TenantContext, accoun
   if (rows.length !== 1 || row.id !== id || row.accountId !== accountId) throw new Error("invalid_native_record");
   projectNativeLedgerRecord({ id, accountId, event: row.event, assetName: null, ticker: null }, accountId);
   const { type, at, dateEvidence, assetId, quantity, currency, price, executionUnitPrice, executionTotal,
-    orderUnitPrice, settlement, settlementStatus, fee, tax, memo, fractionalOrder } = row.event as Extract<NativeEvent, { type: "buy" | "sell" }>;
+    orderUnitPrice, settlement, settlementStatus, fee, tax, memo, fractionalOrder,
+    executionGrossKrw, reportedFxRate, netSettlementKrw } = row.event as Extract<NativeEvent, { type: "buy" | "sell" }>;
   if (type !== "buy" && type !== "sell") throw new Error("invalid_native_trade");
   return { id, accountId, event: { type, at, dateEvidence, assetId, quantity, currency, price, executionUnitPrice,
-    executionTotal, orderUnitPrice, settlement, settlementStatus, fee, tax, memo, ...(fractionalOrder ? { fractionalOrder } : {}) } };
+    executionTotal, orderUnitPrice, settlement, settlementStatus, fee, tax, memo, executionGrossKrw, reportedFxRate, netSettlementKrw,
+    ...(fractionalOrder ? { fractionalOrder } : {}) } };
 }

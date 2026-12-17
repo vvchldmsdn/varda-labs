@@ -2,8 +2,8 @@
   "version": 1,
   "authority": "packages/cairn-financial-domain/src",
   "files": {
-    "portfolio-math.ts": "f2117ac82255ccbba2192845dab4115de0260391d9f055d16d21708af7c1f18e",
-    "portfolio-movement.ts": "afc8712f8d9200f0f2ead33980f208b31c3f008a621564ab0b9636d1816eb294",
-    "current-holding-movement.ts": "e8dab2e82a712ba90ddd9cb9e037ac4a3054b5e4c49e036211334f76e44da55a"
+    "portfolio-math.ts": "8b551699b56c498e80308f4e6c0aa045ddae5725cc36299fb2e7e443b085e55d",
+    "portfolio-movement.ts": "675112e8de3989adf5ea4375f75052ffecc7d6b605ac89751fb310a1c6eaf68f",
+    "current-holding-movement.ts": "3a21a0a822799ca8ad038740bdd2f478bacd50bd30682c2ac120bbb4b5ec27bb"
   }
 }

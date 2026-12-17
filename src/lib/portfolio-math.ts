@@ -6,6 +6,16 @@ export const SHARE_RECONCILIATION_TOLERANCE = 5e-9;
 type Shares = string | number;
 type SnapshotTrade = { quantityDelta: Shares; price: number; fxRate: number };
 
+/** Convert an opening quote to post-action units only after the exact ledger
+ * ratio explains all shares. A price change alone is never a split. */
+export function verifiedSplitRatio(before: Shares | null, after: Shares | null,
+  ratio: { n: string; d: string } | undefined) {
+  const a = shareUnits(before), b = shareUnits(after);
+  if (!ratio || !a || !b || a <= 0 || b <= 0 || !/^[1-9]\d{0,39}$/.test(ratio.n) ||
+      !/^[1-9]\d{0,39}$/.test(ratio.d) || a === b || a * BigInt(ratio.n) !== b * BigInt(ratio.d)) return null;
+  return Number(ratio.n) / Number(ratio.d);
+}
+
 /** At 2^26 shares the spacing between doubles exceeds one stored 1e-8 unit.
  * Only the original decimal text can establish the balance at that scale. */
 export function shareUnits(value: Shares | null): bigint | null {

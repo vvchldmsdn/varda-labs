@@ -1,18 +1,48 @@
 import { SHARE_SCALE } from "./share-quantity.ts";
 import { Decimal } from "./money.ts";
 import type { BalanceTextLine } from "./balance-photo";
+import type { NativeTradeEvidence } from "./native-portfolio-ledger";
 
-export type TradePhotoCandidate = {
+export type TradePhotoCandidate = NativeTradeEvidence & {
   label: string; side: "buy" | "sell"; date: string; quantity: string;
   price: string; currency: "USD" | "KRW" | ""; gross: string;
   fractional?: boolean; orderKrw?: string;
   priceSource: "reported" | "derived" | "missing";
 };
 const compact = (text: string) => text.replace(/\s/g, "");
+export const photoEvidenceKeys = ["executionGrossKrw", "reportedFxRate", "netSettlementKrw"] as const;
+export function reviewedPhotoEvidence(input: NativeTradeEvidence): NativeTradeEvidence {
+  const evidence: NativeTradeEvidence = {};
+  for (const key of photoEvidenceKeys) {
+    const raw = input[key];
+    if (raw === undefined || raw === "") continue;
+    const value = typeof raw === "string" && /^[\d,.]+$/.test(raw) && tradePhotoNumber(raw, key === "netSettlementKrw" ? 0 : 12);
+    if (!value) throw new Error("invalid_execution_evidence");
+    evidence[key] = value;
+  }
+  return evidence;
+}
 export function tradePhotoNumber(value: string, scale = 12): string | null {
   const text = value.trim().replace(/(?:USD|KRW|달러|원|주)$/i, "").trim();
   if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(text) || (text.split(".")[1]?.length ?? 0) > scale || text.length > 30) return null;
   try { const number = Decimal.from(text.replaceAll(",", "")); return number.compare(0) > 0 && number.compare("1000000000000") <= 0 ? number.toExactString() : null; } catch { return null; }
+}
+type PhotoAmounts = { quantity: string; price?: string; executionTotal?: string; gross?: string };
+/** Compare alternative presentations only after identity, time and quantity
+ * match. A displayed unit price can differ even when the broker gross agrees. */
+export function photoAmountsOverlap(a: PhotoAmounts, b: PhotoAmounts): boolean {
+  const priceA = a.price && tradePhotoNumber(a.price);
+  const priceB = b.price && tradePhotoNumber(b.price);
+  if (priceA && priceA === priceB) return true;
+  const amount = (row: PhotoAmounts, price: string | undefined | null) => {
+    const raw = row.executionTotal || row.gross;
+    const total = raw && tradePhotoNumber(raw);
+    if (total) return Decimal.from(total);
+    const quantity = tradePhotoNumber(row.quantity, SHARE_SCALE);
+    return price && quantity ? Decimal.from(quantity).mul(price) : null;
+  };
+  const left = amount(a, priceA), right = amount(b, priceB);
+  return !!left && !!right && left.compare(right) === 0;
 }
 export function tradePhotoDate(text: string): string {
   const match = /\b(20\d{2})[.\-/](\d{1,2})[.\-/](\d{1,2})(?!\d)/.exec(text);
@@ -116,6 +146,13 @@ export function parseTradePhoto(lines: BalanceTextLine[], width: number, height:
       (unit.currency === "KRW" || total.currency === "KRW");
     const gross = mixedCurrency ? "" : total.amount;
     const currency = [unit.currency, mixedCurrency ? "" : total.currency].find(c => c === "USD" || c === "KRW") ?? "";
+    // Only fields explicitly labelled as gross fills, actual FX or net cash.
+    // Generic payment or order amounts cannot establish any of these.
+    const krw = fillMoney(field(/^(?:원화체결금액|원화체결대금|원화매매대금)/));
+    const executionGrossKrw = (krw.currency === "KRW" || !krw.currency ? krw.amount : "") ||
+      (unit.currency === "USD" && total.currency === "KRW" ? total.amount : "");
+    const reportedFxRate = currency === "USD" ? tradePhotoNumber(field(/^(?:실제)?적용환율/)) : null;
+    const net = fillMoney(field(compact(start.text).startsWith("매수") ? /^순출금액/ : /^순입금액/));
     let price = unit.amount;
     let priceSource: TradePhotoCandidate["priceSource"] = price ? "reported" : "missing";
     // A completed status (including a progress strip) is not itself evidence of
@@ -142,7 +179,9 @@ export function parseTradePhoto(lines: BalanceTextLine[], width: number, height:
     const label = nameLines.map(line => line.text.trim().replace(/^(?:종\s*목\s*명|상\s*품\s*명)\s*[:：]?\s*/, "")).filter(Boolean).join(" · ").slice(0, 120);
     // No usable fill evidence: don't fabricate a blank transaction from a clipped card.
     if (!quantity && !gross && !price) continue;
-    rows.push({ label: label || "종목 확인 필요", ...(fractional ? {fractional, orderKrw} : {}), side: compact(start.text).startsWith("매수") ? "buy" : "sell", date, quantity, price, currency, gross, priceSource });
+    rows.push({ label: label || "종목 확인 필요", ...(fractional ? {fractional, orderKrw} : {}), side: compact(start.text).startsWith("매수") ? "buy" : "sell", date, quantity, price, currency, gross, priceSource,
+      ...(executionGrossKrw ? { executionGrossKrw } : {}), ...(reportedFxRate ? { reportedFxRate } : {}),
+      ...(net.currency === "KRW" ? { netSettlementKrw: net.amount } : {}) });
   }
   return { rows, excluded };
 }

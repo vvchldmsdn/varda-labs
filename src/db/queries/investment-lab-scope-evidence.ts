@@ -26,6 +26,7 @@ import {
 } from "@/lib/investment-lab-event-account";
 import { attachBase44ImportedTickerEvidence } from "@/lib/investment-lab-special-holding-authority";
 import { holdingsPortfolioSql } from "@/lib/portfolio-presentation-policy";
+import { labCloseRevisionSql } from "@/lib/snapshots/holdings-revision-policy";
 import type { PortfolioAnalysisScope } from "@/lib/portfolio-analysis-scope";
 import type { InvestmentLabPeriodRequest } from "@/lib/investment-lab-period-selection";
 import { isRiskDate } from "@/lib/portfolio-risk-calendar";
@@ -44,6 +45,11 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
   period?: InvestmentLabPeriodRequest;
 }): Promise<InvestmentLabAnalysisScopeEvidence> {
   const readNative = includeEffectiveNativeTrades;
+  const startDate = period?.startServiceDate;
+  const endDate = period?.endServiceDate;
+  const bounded = typeof startDate === "string" && typeof endDate === "string" &&
+    isRiskDate(startDate) && isRiskDate(endDate) && startDate <= endDate;
+  const dayBefore = bounded ? new Date(Date.parse(startDate)-86400000).toISOString().slice(0,10) : undefined;
   // Read revision markers before the valuation queries. Recheck them with
   // the effective ledger so a concurrent correction cannot mix generations.
   const ownedAccounts = await db
@@ -51,6 +57,15 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
         id: accounts.id,
         code: accounts.code,
         isActive: accounts.isActive,
+        // A regular close can prove its daily return on its own, but the
+        // cumulative series needs an approved anchor and every intervening link.
+        ...(readNative && personalOnly && dayBefore ? {
+          reviewStart: sql<string | null>`(select max(s.snapshot_date)::text
+            from daily_portfolio_snapshots s where s.account_id="accounts".id
+              and s.canonical_owner_user_id=${tenantContext.ownerUserId} and not s.is_sample
+              and s.source='varda_manual_daily_snapshot' and s.rule_version=${CANONICAL_REVIEW_RULE}
+              and s.snapshot_date<=${dayBefore}::date)`,
+        } : {}),
         ...(readNative ? {
           // A stale or excluded close still proves this account already existed.
           firstRecord: sql<string|null>`least(
@@ -78,12 +93,8 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
             and h.account_id="accounts"."id")`} : {}),
       })
       .from(accounts)
-      .where(eq(accounts.canonicalOwnerUserId, tenantContext.ownerUserId));
-  const startDate = period?.startServiceDate;
-  const endDate = period?.endServiceDate;
-  const bounded = typeof startDate === "string" && typeof endDate === "string" &&
-    isRiskDate(startDate) && isRiskDate(endDate) && startDate < endDate;
-  const previousStart = bounded ? new Date(Date.parse(startDate)-86400000).toISOString().slice(0,10) : undefined;
+      .where(and(eq(accounts.canonicalOwnerUserId, tenantContext.ownerUserId),
+        personalOnly && scope.kind==="account" ? eq(accounts.id,scope.accountId) : undefined));
   const memberships = await (
     scope.kind === "portfolio_group"
       ? loadTenantPortfolioGroupMemberships({
@@ -100,9 +111,15 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
   const selectedIds = ownedAccounts.filter(a=>scope.kind==="all" ? a.isActive :
     scope.kind==="account" ? a.id===scope.accountId :
     a.groupAssets?.length || memberships.accountMemberships.some(m=>m.targetId===a.id)).map(a=>a.id);
+  const earlier = ownedAccounts.flatMap(a=>dayBefore && a.reviewStart && a.reviewStart<dayBefore && selectedIds.includes(a.id)
+    ? [{id:a.id, first:a.reviewStart}] : []);
+  const previousStart = dayBefore && earlier.reduce((first,a)=>a.first<first ? a.first : first,dayBefore);
+  const anchorByAccount = earlier.length
+    ? sql`${JSON.stringify(Object.fromEntries(earlier.map(a=>[a.id,a.first])))}::jsonb` : undefined;
   const restrict = (table: typeof dailyPositionSnapshots | typeof dailyPortfolioSnapshots) => personalOnly
     ? sql`${table.accountId}=any(${sql.param(selectedIds)}::uuid[])
-      and ${table.snapshotDate} between ${previousStart ?? "0001-01-01"}::date and ${bounded?endDate:"9999-12-31"}::date`
+      and ${table.snapshotDate} between ${previousStart ?? "0001-01-01"}::date and ${bounded?endDate:"9999-12-31"}::date
+      ${anchorByAccount ? sql`and ${table.snapshotDate}>=coalesce((${anchorByAccount}->>${table.accountId}::text)::date,${dayBefore}::date)` : sql``}`
     : undefined;
   const [positionRows,eventRows,provenanceRows] = await Promise.all([
     db
@@ -208,8 +225,8 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
         ...(readNative ? {
           numAssets: dailyPortfolioSnapshots.numAssets, totalMarketValue:dailyPortfolioSnapshots.totalMarketValue,
           snapshotId: dailyPortfolioSnapshots.id,
-          closeRevision:sql<number>`coalesce((${dailyPortfolioSnapshots.nativeEvidence}->>'revision')::int,
-            substring(${dailyPortfolioSnapshots.description} from '(?:^|; )native_revision=([0-9]+)(?:;|$)')::int,0)`,
+          closeRevision: sql<number>`case when ${dailyPortfolioSnapshots.accountId}=any(${sql.param(selectedIds)}::uuid[])
+            then ${sql.raw(labCloseRevisionSql())} else -1 end`.mapWith(Number),
           receipt:personalOnly ? sql<unknown>`${dailyPortfolioSnapshots.closingPerformance} - 'reviewedTrades'`
             : sql<unknown>`${dailyPortfolioSnapshots.closingPerformance}`,
         } : {}),

@@ -50,9 +50,12 @@ export async function loadNativeLegacyTrades(tenant: TenantContext, options: Nat
   const result = await getTenantSqlClient().transaction(tx => [
     tx.query("select set_config('app.current_user_id',$1,true)", [tenant.ownerUserId]),
     tx.query(`select e.id,e.account_id as "accountId",e.native_data as data,e.recorded_at as "recordedAt",
+      origin.recorded_at as "enteredAt",origin.native_sequence as "originalSequence",a.native_state->>'sequence' as "accountSequence",
       a.code,a.name as "accountName",a.sort_order as "accountSortOrder",
       h.id as "assetId",h.name,h.ticker,h.legacy_base44_id as "legacyBase44Id"
       from effective_native_ledger_entries e
+      left join event_ledger_entries origin on origin.canonical_owner_user_id=e.canonical_owner_user_id
+        and origin.account_id=e.account_id and origin.native_operation_id=e.native_operation_id and origin.native_data is not null and not origin.is_sample
       join accounts a on a.id=e.account_id and a.canonical_owner_user_id=e.canonical_owner_user_id
       join assets h on h.id::text=e.native_data->'event'->>'assetId'
         and h.account_id=a.id and h.canonical_owner_user_id=e.canonical_owner_user_id
@@ -71,8 +74,14 @@ export async function loadNativeLegacyTrades(tenant: TenantContext, options: Nat
       assets: [{ id: String(row.assetId), name: String(row.name), ticker: row.ticker as string | null, legacyBase44Id: row.legacyBase44Id as string | null }],
     });
     if (!projected) throw new Error("native_trade_projection_unavailable");
+    let executionSource;
     if (options.investment) {
-      const basis = investment.find(a => a.accountId === row.accountId)?.trades.find(t => t.id === row.id && t.eventKey === investmentEventKey(projected.nativeData.event as import("@/lib/native-portfolio-ledger").NativeEvent));
+      const accountBasis = investment.find(a => a.accountId === row.accountId);
+      if (row.accountSequence != null && accountBasis && Number(row.accountSequence) !== accountBasis.ledgerSequence) {
+        throw new Error("investment_state_changed");
+      }
+      const basis = accountBasis?.trades.find(t => t.id === row.id && t.eventKey === investmentEventKey(projected.nativeData.event as import("@/lib/native-portfolio-ledger").NativeEvent));
+      executionSource = basis?.executionSource;
       projected.amountKrw = basis?.amountKrw ?? null;
       projected.nativeRemainingCostKrw = basis?.remainingCostKrw ?? null;
       projected.afterValue.trade_metrics.disposed_cost_krw = basis?.costKrw ?? null;
@@ -86,7 +95,8 @@ export async function loadNativeLegacyTrades(tenant: TenantContext, options: Nat
       brokerRecoveryAssetId: null, nativeSequence: null, nativeOperationId: null,
       groupId: null, legacyGroupId: null, groupName: null, correctsEventId: null, legacyCorrectsEventId: null,
       source: "native_ledger_v1", description: null, isSample: false, base44CreatedAt: null, base44UpdatedAt: null,
-      updatedAt: time, ...projected, recordedAt: time,
+      updatedAt: time, ...projected, executionSource, recordedAt: time,
+      createdAt: row.enteredAt ? new Date(String(row.enteredAt)) : time, originalSequence: row.originalSequence,
       beforeValue: JSON.stringify(projected.beforeValue), afterValue: JSON.stringify(projected.afterValue),
       accountName: String(row.accountName), accountSortOrder: Number(row.accountSortOrder),
     } as typeof eventLedgerEntries.$inferSelect & Pick<typeof projected, "nativeProjection" | "nativeCostBasisStatus" | "nativeRemainingCostKrw"> & { accountName: string; accountSortOrder: number }];

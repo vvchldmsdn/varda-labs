@@ -22,7 +22,7 @@ test("photo review preserves execution evidence and does not infer missing date,
 test("applying reported price preserves fractional quantity and precision and returns editable fields only", () => {
   assert.equal(preparePhotoFill(ready({quantity:"0.01070901"}), holdings, [], "2026-11-05T00:00:00Z").value.fields.quantity, "0.01070901");
   const result = preparePhotoFill(ready(), holdings, [], "2026-11-05T00:00:00Z"); assert.equal(result.ok, true);
-  assert.deepEqual(result.value, { assetId: "voo", side: "sell", fields: { quantity: "0.010709", price: "701.263896", executionTotal: "", currency: "USD", inputMode: "execution", executionInputMode: "execution", timePrecision: "date_only", tradeDate: "2026-10-26", at: "" } });
+  assert.deepEqual(result.value, { assetId: "voo", side: "sell", fields: { quantity: "0.010709", price: "701.263896", executionTotal: "7.51", currency: "USD", inputMode: "execution", executionInputMode: "paired", timePrecision: "date_only", tradeDate: "2026-10-26", at: "" } });
   assert.equal("fees" in result.value.fields, false); assert.equal("settlementCurrency" in result.value.fields, false);
 });
 test("exact fill total stays exact instead of rounding a recurring average", () => {
@@ -47,7 +47,7 @@ test("date-only fills require an exact time only before their service day begins
   assert.equal(result.value.fields.timePrecision, "exact"); assert.equal(new Date(result.value.fields.at).getTime(), Date.parse("2026-11-05T08:59:00+09:00"));
 });
 test("duplicate review uses exact holding, side, date, quantity and amount with normalized decimals", () => {
-  const row = ready({ quantity: "1,000", price: "2" });
+  const row = ready({ quantity: "1,000", price: "2", executionTotal: "" });
   const existing = [{ assetId: "voo", side: "sell", date: row.date, quantity: "1000.000000", executionTotal: "2,000.00" }];
   assert.equal(photoFillDuplicate(row, existing), true); assert.equal(preparePhotoFill(row, holdings, existing).issue.reason, "duplicate");
   for (const patch of [{ assetId: "other" }, { side: "buy" }, { date: "2026-10-27" }, { quantity: "999" }, { executionTotal: "2000.01" }, { executionTotal: "" }]) assert.equal(photoFillDuplicate(row, [{ ...existing[0], ...patch }]), false);

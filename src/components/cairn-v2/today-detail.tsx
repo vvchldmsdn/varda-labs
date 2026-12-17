@@ -10,8 +10,7 @@ import type { BetaView, BetaMovementRow, DomainRead } from "@/lib/cairn-v2/read-
 import { displayReadMoney } from "@/lib/cairn-v2/read-contract";
 import { eventNumber } from "@/lib/cairn-v2/event-display";
 import { movementDisplay } from "@/lib/cairn-v2/read-display";
-import { todayChangeForHistory } from "@/lib/cairn-v2/history-current";
-import { reviewedMovementForView } from "@/lib/cairn-v2/reviewed-current-movement";
+import { investmentDay } from "@/lib/cairn-v2/investment-day";
 import { betaHref, betaReadHref, type BetaContext } from "@/lib/cairn-v2/navigation";
 import { useBetaReadFreshness } from "./beta-provider";
 import styles from "./today-detail.module.css";
@@ -44,21 +43,13 @@ export function TodayDetail({view,context,read,contributorsOnly=false}:{
    <T ko="이 미리보기에는 종목별 가격·환율의 비교 근거가 없어요." en="Holding-level price and FX evidence is unavailable in this preview."/>
  </p>;
  if(!d || ["loading","unauthorized"].includes(d.state)) return <p role="status" className={styles.status}>{movement.message ?? "조회 근거 확인 중"}</p>;
- const reviewChange=todayChangeForHistory(view);
+ const {review:reviewChange,market,changeKrw,returnPct}=investmentDay(view);
  const manualNames=reviewChange?.manualNames.join(", ");
- const reviewMovement=reviewedMovementForView(view,reviewChange);
- const market=reviewChange && !manualNames ? undefined : d.currentHoldingMovement;
- const changeKrw=reviewChange ? reviewChange.changeKrw ?? null : market?.changeKrw ?? null;
- const returnPct=reviewChange ? reviewChange.returnPct ?? null : market?.returnPct ?? null;
- const reviewedRows=reviewMovement?.rows.map(row=>({
-   ...row, accountLabel:row.account, source:"reviewed_close", identityStatus:"matched",
-   execution:undefined, currentPrice:undefined,
- }));
- const rows=[...(reviewedRows ?? market?.rows ?? [])].sort((a,b)=>Math.abs(b.changeKrw)-Math.abs(a.changeKrw));
+ const rows=[...(market?.rows ?? [])].sort((a,b)=>Math.abs(b.changeKrw)-Math.abs(a.changeKrw));
  const hasCurrentValue = rows.some(row => row.currentValueKrw !== undefined);
  const sources=[...new Set(rows.map(row=>sourceLabel(row.source)))].join(" · ");
  const comparisonDate=reviewChange?.baselineDate ?? d.comparisonDate;
- const factors=reviewMovement ?? market;
+ const factors=market;
  const active=rows.find(row=>selection?.read===readKey&&row.key===selection.key) ?? rows[0] ?? null;
  const maximum=Math.max(1,...rows.map(row=>Number.isFinite(row.changeKrw)?Math.abs(row.changeKrw):0));
  const excluded=market?.exclusions?.filter(row=>row.subject!=="aggregate") ?? [];
@@ -71,8 +62,8 @@ export function TodayDetail({view,context,read,contributorsOnly=false}:{
  const overview = !contributorsOnly && <>
   <header className={styles.heading}>
    <dl className={styles.primaryMetrics}>
-    <Metric label={reviewChange ? "평가액 변동률" : market?.partial ? "시세 비교 종목 변동률" : "총변동률"} value={formatPercent(returnPct,2,true)} size="hero" tone={tone(returnPct)} note={reviewChange ? "오전 7시 마감 평가액 대비" : adjusted ? "시작 평가액 대비 · KRW" : "KRW 기준"} />
-    <Metric label={reviewChange ? "평가액 변동" : market?.partial || market?.excludedCount ? "비교 종목 소계" : "총변동액"} value={money(changeKrw,true)} unit={context.currency} tone={tone(changeKrw)} note={!reviewChange && market?.partial ? "비교 가능한 종목의 소계" : undefined} />
+    <Metric label={"오늘 수익률"} value={formatPercent(returnPct,2,true)} size="hero" tone={tone(returnPct)} note={reviewChange ? "오전 7시 마감 평가액 대비" : adjusted ? "시작 평가액 대비 · KRW" : "KRW 기준"} />
+    <Metric label={!reviewChange && (market?.partial || market?.excludedCount) ? "비교 종목 소계" : "오늘 투자손익"} value={money(changeKrw,true)} unit={context.currency} tone={tone(changeKrw)} note={!reviewChange && market?.partial ? "비교 가능한 종목의 소계" : undefined} />
    </dl>
    <div className={styles.basis}>
     <span>비교 기준</span>
@@ -86,7 +77,7 @@ export function TodayDetail({view,context,read,contributorsOnly=false}:{
   </dl>}
   {factors && rows.length > 0 && <div className={styles.breakdown}>
     <MovementBreakdown view={view} currency={context.currency} priceChangeKrw={factors.priceChangeKrw} fxChangeKrw={factors.fxChangeKrw}
-      previousValueKrw={reviewChange?.previousValueKrw ?? factors.previousValueKrw} quantityChangeKrw={reviewMovement?.quantityChangeKrw}/>
+      previousValueKrw={reviewChange?.previousValueKrw ?? factors.previousValueKrw} />
   </div>}
   {market && <div className={styles.coverage}><StatusPill tone={market.partial ? "muted" : "positive"}>비교 {market.includedCount}종목 · 제외 {market.excludedCount}종목</StatusPill></div>}
   {!reviewChange&&!rows.length&&!localOnly.length&&movement.message&&<p className={styles.notice} role="status">{movement.message}</p>}
@@ -112,7 +103,7 @@ export function TodayDetail({view,context,read,contributorsOnly=false}:{
        <span className={styles.identity}><strong title={instrumentLabel(row)}>{instrumentLabel(row)}</strong><small>{row.accountLabel??"계좌 확인 전"}{row.ticker?" · "+row.ticker:""}</small></span>
        <DotBar value={row.changeKrw} maximum={maximum} active={active?.key===row.key}/>
        <span className={styles.rowBreakdown}><MovementBreakdown view={view} currency={context.currency} priceChangeKrw={row.priceChangeKrw} fxChangeKrw={row.fxChangeKrw}
-        quantityChangeKrw={"quantityChangeKrw" in row ? row.quantityChangeKrw : undefined}/></span>
+        /></span>
        <span className={styles.rowValue} data-tone={tone(row.changeKrw)}>{money(row.changeKrw,true)}<small>{row.returnPct===null?"변동률 —":formatPercent(row.returnPct,2,true)}</small></span>
       </button>)}
      </div>
@@ -138,27 +129,26 @@ export function TodayDetail({view,context,read,contributorsOnly=false}:{
     <p>{adjusted?"오늘의 변동은 비교한 종목의 평가액 변화에서 매수 원금을 빼고 매도 대금을 더한 값입니다. 수수료와 세금은 별도입니다.":"보유 수량이 바뀌면 평가액도 달라집니다."}</p>
   </details>}
   <details className={styles.evidence}><summary>숫자·시세·비교 근거</summary>
-   {reviewMovement && <p>가격·환율 영향은 마감과 현재 공통 보유 수량을 기준으로 계산합니다.</p>}
+   {market?.estimatedFx && <p>체결일 기준환율로 추정한 거래 포함</p>}
    {manualNames && <p>수동 평가액 유지 · {manualNames}{market && <> · 시세 비교 {market.includedCount}종목 {formatPercent(market.returnPct,2,true)}</>}</p>}
    {rows.length>0&&<>
    <div className={styles.tableScroll} tabIndex={0} aria-label="종목별 변동 원본 숫자 표">
     <table><caption>종목별 변동 근거 · KRW 원본</caption>
-     <thead><tr><th>종목 · 계좌</th><th>총변동액</th><th>가격 변동</th><th>환율 변동</th>{reviewMovement && <th>수량·기타</th>}<th>변동률</th><th>시작 평가액</th>{hasCurrentValue && <th>현재 평가액</th>}</tr></thead>
+     <thead><tr><th>종목 · 계좌</th><th>총변동액</th><th>가격 변동</th><th>환율 변동</th><th>변동률</th><th>시작 평가액</th>{hasCurrentValue && <th>현재 평가액</th>}</tr></thead>
      <tbody>{rows.map(row=><tr key={row.key}>
       <th>{instrumentLabel(row)}<small>{row.accountLabel??"계좌 확인 전"}{row.ticker?" · "+row.ticker:""}</small></th>
       <td data-tone={tone(row.changeKrw)}>{exact(row.changeKrw,true)}</td>
       <td data-tone={tone(row.priceChangeKrw)}>{exact(row.priceChangeKrw,true)}</td>
       <td data-tone={tone(row.fxChangeKrw)}>{exact(row.fxChangeKrw,true)}</td>
-      {"quantityChangeKrw" in row && <td data-tone={tone(row.quantityChangeKrw)}>{exact(row.quantityChangeKrw,true)}</td>}
       <td>{row.returnPct===null?"—":exact(row.returnPct,true)+"%"}</td><td>{exact(row.previousValueKrw)}</td>
       {hasCurrentValue && <td>{exact(row.currentValueKrw ?? null)}</td>}
      </tr>)}</tbody></table>
    </div>
 
    </>}
-   <p>화면 갱신 {reviewMovement?.asOf??d.refreshedAt??"미제공"} · 비교 기준일 {comparisonDate??"미제공"} · {reviewChange && !manualNames ? sourceLabel("reviewed_close") : sources || sourceLabel(d.movementSource)}</p>
+   <p>화면 갱신 {d.refreshedAt??"미제공"} · 비교 기준일 {comparisonDate??"미제공"} · {reviewChange && !manualNames ? sourceLabel("reviewed_close") : sources || sourceLabel(d.movementSource)}</p>
    {market && <p>USD/KRW {exact(d.moneyBasis.dashboard.usdKrwRate)} · <T {...valuationFxLabel(d.moneyBasis.dashboard)}/></p>}
-   {adjusted&&<p>현재 보유 종목을 비교합니다. 기존 보유분은 시작 가격부터, 오늘 산 수량은 체결가부터 계산합니다. 일부 매도한 수량은 매도 체결가까지 반영합니다.</p>}
+   {adjusted&&<p>기초 보유와 당일 체결을 함께 비교합니다. 기존 보유분은 시작 가격부터, 오늘 산 수량은 체결가부터 계산합니다. 매도한 수량은 매도 체결가까지 반영합니다.</p>}
    {!reviewChange && <p>원본 상태: {d.movementSource??"none"}{d.movementReason?" · "+d.movementReason:""}{d.movementRead?.reasons.length?" · "+d.movementRead.reasons.join(", "):""}</p>}
   </details>
   <ActionGroup label="오늘 변동 더 살펴보기"><Link prefetch={false} href={historyHref}><ActionContent icon={<History size={22}/>} title="지난 변동과 이어서 보기" description="날짜별 평가액과 수익률"/></Link></ActionGroup>

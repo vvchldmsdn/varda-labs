@@ -14,6 +14,7 @@ import type { PortfolioAnalysisScope } from "@/lib/portfolio-analysis-scope";
 import { NATIVE_REPLAY_ACCOUNT_LIMIT, NATIVE_REPLAY_EVENT_LIMIT, replayNativeTrade, TradeReplayError, type HistoricalTrade } from "@/lib/native-ledger-replay";
 import type { SaleEntry } from "@/lib/native-recorded-sales";
 import type { FxEvidence } from "@/lib/currency-valuation";
+import { OPENING_REVIEW_SQL, joinReviewPages, type AccountHistoryReview } from "./account-history-review";
 
 export type NativeStoredAsset = { id: string; quantity: string; currency: string; archived: boolean; name: string; ticker: string | null; market: string; assetType: string | null };
 export type NativeStoredAccount = { id: string; name: string; active?: boolean; updatedAt?: string; revision?:number; state: NativePortfolioState | null; assets: NativeStoredAsset[] };
@@ -163,7 +164,7 @@ export const requiresNativePortfolioSurface = cache(async (tenant: TenantContext
 });
 
 /** The SQL connection remains the tenant role; owner predicates AND RLS apply. */
-export async function readNativeLedger(tenant: TenantContext, accountId?: string, options: NativeSnapshotRange & { includeSnapshots?: boolean } = {}) {
+export async function readNativeLedger(tenant: TenantContext, accountId?: string, options: NativeSnapshotRange & { includeSnapshots?: boolean; includeOpeningReview?: boolean } = {}) {
   if (!UUID.test(tenant.ownerUserId) || (accountId && !UUID.test(accountId))) throw new Error("native_invalid_scope");
   const sql = getTenantSqlClient();
   const result = await sql.transaction(tx => [
@@ -171,6 +172,8 @@ export async function readNativeLedger(tenant: TenantContext, accountId?: string
     tx.query(NATIVE_ACCOUNTS_QUERY, [tenant.ownerUserId, accountId ? [accountId] : null]),
     tx.query(NATIVE_ENTRIES_QUERY, [tenant.ownerUserId, accountId ?? null]),
     ...(options.includeSnapshots === false ? [] : [tx.query(NATIVE_SNAPSHOTS_QUERY, snapshotParams(tenant, accountId, options))]),
+    ...(options.includeOpeningReview ? [tx.query(OPENING_REVIEW_SQL,
+      [tenant.ownerUserId, accountId ? [accountId] : null, "0001-01-01", "9999-12-31"])] : []),
   ], { isolationLevel: "RepeatableRead", readOnly: true });
   const accountsComplete = result[1].length <= 200;
   const entriesComplete = result[2][0]?.complete === true;
@@ -181,7 +184,18 @@ export async function readNativeLedger(tenant: TenantContext, accountId?: string
   // Current balances and original cost lots live in account state. A bounded
   // historical read must not make that state, or future transactions, unusable.
   // Do not present a truncated ledger as complete cash-flow/performance evidence.
+  const reviews = new Map<string, AccountHistoryReview>();
+  if (options.includeOpeningReview && accountsComplete && entriesComplete) {
+    const pages = result.at(-1)!;
+    for (const account of result[1] as NativeStoredAccount[]) {
+      const selected = pages.filter(p => p.account_id === account.id);
+      if (!selected.length || !account.state || Number(selected[0].captured_revision) > account.state.sequence) continue;
+      const history = joinReviewPages(selected, "positions");
+      if (history?.materialized) reviews.set(account.id, history);
+    }
+  }
   return { accounts: result[1].slice(0, 200) as NativeStoredAccount[], accountsComplete, entriesComplete, historyComplete,
+    ...(options.includeOpeningReview && { reviews }),
     entries: (entriesComplete ? result[2][0].rows : []) as NativeStoredEntry[], snapshots: (snapshots ?? []) as { accountId: string; evidence: unknown }[] };
 }
 
@@ -295,12 +309,17 @@ function validNativeMutationChecked(value: unknown): value is NativeMutation {
     } else if (!strictKeys(v.opening, ["at", "cash", "positions"]) || !v.opening.cash) return false;
   }
   if (v.event) {
-    const tradeFields = ["assetId", "quantity", "price", "currency", "settlement", "settlementStatus", "executionUnitPrice", "executionTotal", "memo", "orderUnitPrice", "fractionalOrder", "fee", "tax"];
+    const tradeFields = ["assetId", "quantity", "price", "currency", "settlement", "settlementStatus", "executionUnitPrice", "executionTotal", "memo", "orderUnitPrice", "fractionalOrder", "fee", "tax", "executionGrossKrw", "reportedFxRate", "netSettlementKrw"];
     const fields: Record<string, string[]> = { deposit: ["amount", "currency"], withdraw: ["amount", "currency"], dividend: ["amount", "currency", "assetId", "cashTracking", "income"], fee: ["amount", "currency", "assetId", "cashTracking"], buy: tradeFields, sell: tradeFields, exchange: ["debit", "credit", "fee"], transfer: ["direction", "amount", "currency", "transferId", "peerAccountId"], split: ["assetId", "ratio"], cost_basis: ["assetId", "costLots"] };
     if ((v.event.type === "dividend" || v.event.type === "fee") && v.event.cashTracking !== undefined && v.event.cashTracking !== "excluded") return false;
     if (v.event.type === "dividend" && v.event.income !== undefined &&
         (!validIncomeEvent(v.event) || (v.event.assetId !== undefined && (typeof v.event.assetId !== "string" || !UUID.test(v.event.assetId))))) return false;
     if (!fields[v.event.type] || !strictKeys(v.event, ["type", "at", "dateEvidence", ...fields[v.event.type]]) || v.expectedSequence === null) return false;
+    if (v.event.type === "buy" || v.event.type === "sell") {
+      for (const value of [v.event.executionGrossKrw, v.event.reportedFxRate, v.event.netSettlementKrw]) {
+        if (value !== undefined && (typeof value !== "string" || !/^\d{1,16}(?:\.\d{1,12})?$/.test(value))) return false;
+      }
+    }
     if ((v.event.type === "buy" || v.event.type === "sell") && v.event.fractionalOrder !== undefined) {
       const order = v.event.fractionalOrder;
       if (!order || typeof order !== "object" || Array.isArray(order) || !strictKeys(order, ["amountKrw", "reportedFxRate"])) return false;

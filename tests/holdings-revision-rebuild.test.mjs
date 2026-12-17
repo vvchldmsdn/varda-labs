@@ -76,6 +76,43 @@ test('preserves manual evidence and separate entered fractional KRW amounts',()=
   const fixedOnly=run([rows[1]],[native('a','0',[])]);
   assert.equal(fixedOnly.status,'ready');assert.equal(fixedOnly.positions[0].marketValueKrw,'50');assert.equal(fixedOnly.positions[0].costKrw,'30');
 });
+test('same-quantity corrections reprice cost and profit without changing a confirmed gold valuation',()=>{
+  for(const basis of ['asset_average_cost','native_remaining_cost']) {
+    const gold=position('gold',{priceSource:'user_confirmed_total_valuation',priceBasis:'confirmed_manual_total',
+      description:`confirmation=gold; cost_basis_source=${basis}`,quantity:'1',totalQuantity:'1',
+      currentPrice:null,unitPrice:null,closePrice:null,marketValueKrw:'120',marketValueLocal:'120',costKrw:'100',pnlKrw:'20'});
+    const before=structuredClone(gold);
+    const result=run([gold],[native('gold','1',[lot('90')])]);
+    assert.equal(result.status,'ready',result.reason);
+    const [row]=result.positions;
+    assert.equal(row.marketValueKrw,'120');assert.equal(row.unitPrice,null);
+    assert.equal(row.priceSource,gold.priceSource);assert.equal(row.priceBasis,gold.priceBasis);
+    assert.equal(row.avgCost,'90');assert.equal(row.costKrw,'90');assert.equal(row.pnlKrw,'30');assert.equal(row.pnlPct,'33.333333');
+    assert.match(row.description,/confirmation=gold/);assert.match(row.description,/cost_basis_source=native_remaining_cost/);
+    assert.equal(result.portfolio.totalMarketValue,'120');assert.equal(result.portfolio.totalCost,'90');assert.equal(result.portfolio.totalPnl,'30');
+    assert.deepEqual(gold,before);
+    const next=run([row],[native('gold','1',[lot('80')])],{revision:3});
+    assert.equal(next.portfolio.totalPnl,'40');
+  }
+});
+test('manual observations keep independently recorded costs distinct across revisions and block discrepancies',()=>{
+  for(const description of [null,'cost_basis_source=preserved_manual_evidence','cost_basis_source=user_confirmed_cost']) {
+    const gold=position('gold',{ticker:null,sourceType:'manual',description});
+    const match=run([gold],[native('gold','10')]);
+    assert.equal(match.status,'ready',match.reason);
+    assert.equal(match.positions[0].costKrw,'1000');
+    assert.deepEqual(run(match.positions,[native('gold','10',[lot('900')])],{revision:3}),
+      {status:'blocked',reason:'revision_manual_cost_conflict',assetIds:['gold']});
+  }
+});
+test('a manual total never restores stale derived profit when corrected acquisition evidence is missing',()=>{
+  const gold=position('gold',{sourceType:'manual',ticker:null});
+  const result=run([gold],[native('gold','10',null)]);
+  assert.equal(result.status,'ready',result.reason);
+  assert.equal(result.positions[0].marketValueKrw,'1200');
+  for(const key of ['avgCost','costKrw','pnlKrw','pnlPct'])assert.equal(result.positions[0][key],null,key);
+  assert.equal(result.portfolio.totalCost,null);assert.equal(result.portfolio.totalPnl,null);
+});
 test('unknown fractional cost remains unknown rather than becoming zero',()=>{
   const result=run([position('a',{fractionalKrwValue:'50',fractionalAvgCost:null})],[native('a','4',[lot('400')])]);
   assert.equal(result.status,'ready');assert.equal(result.positions[0].costKrw,null);assert.equal(result.portfolio.totalCost,null);assert.equal(result.portfolio.totalPnl,null);

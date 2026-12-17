@@ -39,9 +39,13 @@ async function setup(pg) {
 
 function tenantReadPort(pg) {
   return {
-    runTenantReadTransaction: (ownerId, queryFactory) => pg.transaction(async tx => {
-      await tx.query("select set_config('app.current_user_id',$1,true)", [ownerId]);
+    runTenantReadTransaction: (ownerId, queryFactory, isolation) => pg.transaction(async tx => {
       const work = queryFactory({query: (sql,args) => [sql,args]});
+      if (work.length > 1) {
+        assert.equal(isolation, "RepeatableRead", "fills and closes must share a single read snapshot");
+        await tx.query("set transaction isolation level repeatable read, read only");
+      }
+      await tx.query("select set_config('app.current_user_id',$1,true)", [ownerId]);
       const results = [];
       for (const [sql,args] of work) results.push((await tx.query(sql,args)).rows);
       return results;
@@ -300,15 +304,58 @@ test("holdings executions at 07:02 and exactly 07:04 are included in an actual 0
         values($1,$2,'acct','varda_manual_daily_snapshot',$3,$4,$5,'KRW',1,$6)`,[owner,account,saved,held,q,value]);
     }
     for (const [time,q,amount] of [["07:02:00",1,110],["07:04:00",0.5,55],["07:05:00",0.5,60]]) {
-      await pg.query(`insert into event_ledger_entries(canonical_owner_user_id,account_id,asset_id,event_date,event_type,quantity_delta,amount_krw,broker_recovery_data)
-        values($1,$2,$3,'2025-06-03','buy',$4,$5,$6)`,[owner,account,held,q,amount,{executedAt:"2025-06-03T"+time+"+09:00"}]);
+      await pg.query(`insert into event_ledger_entries(canonical_owner_user_id,account_id,asset_id,event_date,event_type,quantity_delta,amount_krw,broker_recovery_data,created_at)
+        values($1,$2,$3,'2025-06-03','buy',$4,$5,$6,'2025-06-03T07:10:00+09:00')`,[owner,account,held,q,amount,{executedAt:"2025-06-03T"+time+"+09:00"}]);
     }
     const run=end=>read(owner,account,{start:"2025-06-01",end},{includeLive:false});
     assert.ok(Math.abs((await run("2025-06-02")).points.at(-1).returnPct-10)<1e-8);
     assert.ok(Math.abs((await run("2025-06-03")).points.at(-1).returnPct-20)<1e-8);
     await pg.query("update daily_portfolio_snapshots set description='snapshot_status=complete' where snapshot_date='2025-06-03' and account_id=$1",[account]);
+    // The actual delayed cutoff is independent evidence even for untagged old snapshots.
+    assert.ok(Math.abs((await run("2025-06-02")).points.at(-1).returnPct-10)<1e-8);
+    await pg.query("update event_ledger_entries set created_at='2025-06-03T09:00:00+09:00' where account_id=$1",[account]);
     assert.equal((await run("2025-06-02")).points.at(-1).returnPct,null);
   } finally { await pg.close(); }
+});
+
+test("an unrelated replay cannot move an early native fill out of a delayed close; FX outages remain retryable", async () => {
+  const pg = new PGlite();
+  try {
+    await setup(pg);
+    const read=await reader(pg,"return");
+    await pg.exec(`drop view effective_native_ledger_entries;
+      create view effective_native_ledger_entries as
+      select canonical_owner_user_id,account_id,native_operation_id,native_data,native_sequence,
+        '2025-06-05T08:00:00+09:00'::timestamptz as recorded_at from event_ledger_entries where native_data is not null`);
+    for (const [day,q,price] of [["2025-06-02",1,100],["2025-06-03",2,105]]) {
+      await pg.query(`insert into daily_portfolio_snapshots(canonical_owner_user_id,account_id,account,source,snapshot_date,num_assets,cycle_end_at,captured_at,description)
+        values($1,$2,'acct','varda_manual_daily_snapshot',$3,1,$4,$5,'snapshot_status=complete; valuation_policy=execution_collection_v1')`,
+        [owner,account,day,day+"T07:04:00+09:00",day+"T07:05:00+09:00"]);
+      await pg.query(`insert into daily_position_snapshots(canonical_owner_user_id,account_id,account,snapshot_date,source,asset_id,quantity,currency,unit_price,fx_rate,market_value_krw)
+        values($1,$2,'acct',$3,'varda_manual_daily_snapshot',$4,$5,'USD',$6,1400,$7)`,[owner,account,day,held,q,price,q*price*1400]);
+    }
+    const at="2025-06-03T07:02:00+09:00";
+    const event={type:"buy",assetId:held,currency:"USD",quantity:"1",at,settlementStatus:"unconfirmed",executionUnitPrice:{currency:"USD",amount:"100"}};
+    await pg.query(`insert into event_ledger_entries(canonical_owner_user_id,account_id,native_operation_id,native_sequence,native_data,recorded_at)
+        values($1,$2,$3,3,$4,$5)`,[owner,account,id(44),{event},at]);
+    const run=readFx=>read(owner,account,{start:"2025-06-01",end:"2025-06-02"},{includeLive:false,readFx});
+    const fx=async times=>{
+      assert.deepEqual(times,[at]);
+      return [{base:"USD",quote:"KRW",rate:"1300",kind:"daily_reference",source:"fixture",
+        observedAt:"2025-06-02T20:00:00Z",fetchedAt:"2025-06-02T21:00:00Z"}];
+    };
+    await assert.rejects(run(async()=>{throw new Error("fx_read_failed");}),/fx_read_failed/);
+    assert.equal((await run(async()=>[])).points.at(-1).dailyReturnPct,null);
+    const verify=async()=>{
+      const point=(await run(fx)).points.at(-1);
+      assert.ok(Math.abs(point.dailyReturnPct-24000/140000*100)<1e-8);
+    };
+    await verify();
+    await pg.exec("update event_ledger_entries set recorded_at='2025-06-04T08:00:00+09:00'");
+    assert.equal((await run(fx)).points.at(-1).dailyReturnPct,null);
+    await pg.exec("update daily_portfolio_snapshots set description=description || '; native_revision=3; revision_rebuild=holdings_at_original_cutoff' where snapshot_date='2025-06-03'");
+    await verify();
+  } finally {await pg.close();}
 });
 
 test("historical attribution reads archived sales, dated FX and owner-scoped revision-valid endpoints", async () => {
@@ -545,6 +592,10 @@ test("only an active account recovery with a matched ending value extends its cu
     const anchored=await read(owner,account,r);
     assert.deepEqual(returns(anchored),[0,null,20,32]);
     assert.ok(Math.abs(anchored.points.at(-1).dailyReturnPct-10)<1e-8);
+    await pg.query("insert into recovered_close_valuations(canonical_owner_user_id,account_id,revision,valuation_date,value_krw) values ($1,$2,1,$3,110)", [owner,account,missing]);
+    assert.deepEqual(returns(await read(owner,account,r)),[0,10,20,32]);
+    await pg.exec("drop table recovered_close_valuations");
+    assert.deepEqual(returns(await read(owner,account,r)),returns(anchored));
     const unanchored=[null,null,0,10];
     assert.deepEqual(returns(await read(owner,account,r,{includeLive:false})),unanchored);
     assert.deepEqual(returns(await read(owner,null,r)),unanchored);

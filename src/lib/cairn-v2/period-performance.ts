@@ -1,5 +1,5 @@
 import { calculateUnitModifiedDietz } from "../investment-lab-modified-dietz.ts";
-import { resolveKrwFxRate, shareUnits, toNumber } from "../portfolio-math.ts";
+import { resolveKrwFxRate, shareUnits, toNumber, verifiedSplitRatio } from "../portfolio-math.ts";
 import type { RecoveredReturnCurve } from "../period-return-recovery.ts";
 import type { AttributionAccountObservation, AttributionPosition, AttributionTrade, PeriodAttributionRange } from "./period-attribution.ts";
 import type { CanonicalClose } from "./canonical-close.ts";
@@ -130,6 +130,12 @@ function holdingFlows(before: Frame, after: Frame, trades: AttributionTrade[], f
   for (const trade of trades) {
     const id = trade.assetId;
     if (!id) return "trade";
+    if (trade.splitRatio) {
+      const a = before.positions.get(id)?.quantity ?? null, b = after.positions.get(id)?.quantity ?? null;
+      if (trades.some(t => t !== trade && t.assetId === id) || !verifiedSplitRatio(a,b,trade.splitRatio)) return "trade";
+      traded.set(id,shareUnits(b)! - shareUnits(a)!);
+      continue;
+    }
     const currency = before.positions.get(id)?.currency ?? after.positions.get(id)?.currency;
     const execution = holdingTradeAmount(trade, currency);
     if (!execution) return "trade";

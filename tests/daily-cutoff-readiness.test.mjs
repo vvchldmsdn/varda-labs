@@ -274,7 +274,8 @@ async function fixture({ live = true, close = true, canonical = false } = {}) {
         else if (sql.includes('"snapshot_date" =')) result = result.filter(row => row.snapshotDate === "2026-09-10");
       }
       return Promise.resolve(result).then(resolve, reject); } }; return query; };
-  const record = (table, values) => { writes.push({ table: getTableName(table), rows: Array.isArray(values) ? values : [values] });
+  const { captureSnapshotWrite } = await import("./helpers/snapshot-write.mjs");
+  const record = (table, values) => { writes.push({ table: getTableName(table), rows: captureSnapshotWrite(values) });
     const q = { where() { return q; }, onConflictDoNothing() { return q; }, toSQL: () => ({ sql: "select 1", params: [] }) }; return q; };
   const retained = { quotes: [], fxRows: [] };
   const [module] = await importWithPorts(["src/lib/snapshots/daily.ts"], { "@/db/tenant-transaction-context": { runTenantReadTransaction: async (_owner, build) => build({ query: () => canonical ? [{ date: "2026-09-08", receipt: { version:1,currency:"KRW",basis:"invested_assets_excluding_cash",date:"2026-09-08",returnPct:0,dailyReturnPct:null,segment:"2026-09-08",reviewEstimated:false,reviewEvidenceHash:"c".repeat(64),excludedLabels:["Excluded"],excludedTickers:["NO-BUY"] }}] : [] }) }, "./holdings-revision-repair": { repairHoldingsSnapshotRevisions: async () => ({status:"ready",repaired:0}) }, "@/db/queries/snapshot-cutoff-observations": { readSnapshotCutoffObservations: async () => retained }, "@/db/client": { sqlClient: { transaction: async build => build({ query: () => [] }) }, db: {

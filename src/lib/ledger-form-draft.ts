@@ -54,7 +54,7 @@ export function editLedgerDraft(fields: Fields, kind: string, name: string, valu
     // A correction edits one record. Its separate broker total, price and
     // charges remain visible when correcting a fractional order designation.
     if (fields.replaces) return next;
-    for (const field of ["inputMode", "executionInputMode", "quantity", "price", "executionTotal", "fee", "tax", "feeCurrency", "taxCurrency"]) {
+    for (const field of ["inputMode", "executionInputMode", "quantity", "price", "executionTotal", "fee", "tax", "feeCurrency", "taxCurrency", "reportedFxRate", "executionGrossKrw", "netSettlementKrw"]) {
       next[`${current}.${field}`] = fields[field] ?? "";
       next[field] = fields[`${value}.${field}`] || (field === "inputMode" ? "execution" : "");
     }
@@ -65,6 +65,7 @@ export function editLedgerDraft(fields: Fields, kind: string, name: string, valu
     return next;
   }
   if (name === "inputMode") {
+    if (fields.executionInputMode === "paired" || (fields.replaces && fields.price && fields.executionTotal)) return fields;
     if (value !== "execution" && value !== "execution_total") return fields;
     return { ...fields, inputMode: value, executionInputMode: value };
   }

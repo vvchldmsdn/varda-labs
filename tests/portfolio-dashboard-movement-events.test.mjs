@@ -12,6 +12,19 @@ const native = { type: "buy", at: "2026-09-21T00:00:00Z", assetId: "asset-a", qu
 const project = (rows, more = {}) => projectDashboardMovementEvents({ rows, positions: [], assets: [asset], serviceDate,
   now: new Date("2026-09-22T05:00:00+09:00"), ...more });
 
+it("uses a half-open Seoul day for US summer and winter clocks, rejecting future fills", () => {
+  for (const [date, eastern, offset] of [["2026-07-08","18","-04:00"],["2026-12-08","17","-05:00"]]) {
+    const prior = date.slice(0,8)+"07";
+    const at = [date+"T06:59:59+09:00", prior+"T"+eastern+":00:00"+offset, date+"T07:00:01+09:00",
+      date+"T23:59:59+09:00", date.slice(0,8)+"09T00:30:00+09:00",date.slice(0,8)+"09T07:00:00+09:00"];
+    const rows=at.map((time,i)=>({...base,id:String(i),eventDate:date,nativeData:{event:{...native,at:time}}}));
+    for (const [until,count] of [[2,2],[5,4]]) {
+      const result=project(rows,{serviceDate:date,now:new Date(at[until])});
+      assert.deepEqual(result.map(r=>r.movementEffectiveAt),at.slice(1,1+count).map(s=>new Date(s).toISOString()));
+    }
+  }
+});
+
 it("projects executed units and actual KRW principal, retaining unpriced FX and fractional quantity", () => {
   const settled = { ...native, settlementStatus: undefined, settlement: { amount: "65000", currency: "KRW" }, fee: {amount: "100", currency: "KRW"} };
   const [known] = project([{ ...base, amountKrw: "63000", nativeData: { event: settled }}]);

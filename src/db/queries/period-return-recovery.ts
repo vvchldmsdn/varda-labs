@@ -10,16 +10,20 @@ import { toNumber } from '@/lib/portfolio-math';
  * timeline also admits a later, identifiable trade revision strictly after
  * the matched closing valuation. Its earliest effective timestamp is returned
  * for comparison with the selected snapshot's actual cutoff. */
-export function ownedRecoveredReturnSql(withRange = false) {
-  return `
-      SELECT jsonb_set(e.native_data->'request'->'returnRecovery','{points}',
+export function ownedRecoveredReturnSql(withRange = false, supplements = false) {
+  // The supplemental archive predates the regular migration journal. PostgreSQL
+  // resolves joined tables even for an account with no recovery revision.
+  const curve = supplements ? `jsonb_set(e.native_data->'request'->'returnRecovery','{points}',
         (SELECT jsonb_agg(CASE WHEN p.value->'valueKrw'='null'::jsonb AND v.value_krw IS NOT NULL
           THEN jsonb_set(p.value,'{valueKrw}',to_jsonb(v.value_krw)) ELSE p.value END ORDER BY p.ordinality)
          FROM jsonb_array_elements(case when jsonb_typeof(e.native_data#>'{request,returnRecovery,points}')='array'
            then e.native_data#>'{request,returnRecovery,points}' else '[]'::jsonb end) WITH ORDINALITY p(value,ordinality)
-         LEFT JOIN recovered_close_valuations v ON v.account_id=e.account_id
+         LEFT JOIN public.recovered_close_valuations v ON v.account_id=e.account_id
            AND v.canonical_owner_user_id=e.canonical_owner_user_id AND v.revision=r.marker_sequence
-           AND v.valuation_date::text=p.value->>'date')) AS recovery
+           AND v.valuation_date::text=p.value->>'date'))` : "e.native_data->'request'->'returnRecovery'";
+  return `
+      SELECT ${curve} AS recovery,
+        to_regclass('public.recovered_close_valuations') is not null as has_supplements
       ${withRange ? ", subsequent.first_affected_at::text as revised_from" : ""}
       FROM event_ledger_entries e JOIN accounts a ON a.id=e.account_id AND a.canonical_owner_user_id=e.canonical_owner_user_id
       JOIN native_ledger_revisions r ON r.account_id=e.account_id AND r.canonical_owner_user_id=e.canonical_owner_user_id AND r.operation_id=e.native_operation_id AND r.marker_sequence=e.native_sequence
@@ -64,6 +68,10 @@ export function ownedRecoveredReturnSql(withRange = false) {
 }
 
 type Row = Readonly<Record<string, unknown>>;
+export function needsRecoverySupplement(row: Row | undefined) {
+  const points = (row?.recovery as { points?: unknown } | null)?.points;
+  return row?.has_supplements === true && Array.isArray(points) && points.some(point => point?.valueKrw === null);
+}
 export function recoveredCurveAtClose(row: Row | undefined, ends: readonly Row[], accountId: string) {
   const curve = parseRecoveredReturnCurve(row?.recovery);
   if (!curve || row?.revised_from == null) return curve;
@@ -82,15 +90,19 @@ export async function readRecoveredReturnCurve(tenant: TenantContext, accountId:
   if (!/^[0-9a-f-]{36}$/i.test(accountId)) return null;
   try {
     const params = forPerformance ? [tenant.ownerUserId, accountId, '0001-01-01', '9999-12-31'] : [tenant.ownerUserId, accountId];
-    const [rows] = await runTenantReadTransaction(tenant.ownerUserId, tx => [tx.query(ownedRecoveredReturnSql(forPerformance), params)]);
+    const read = async (supplements: boolean) => (await runTenantReadTransaction(tenant.ownerUserId,
+      tx => [tx.query(ownedRecoveredReturnSql(forPerformance, supplements), params)]))[0];
+    const raw = await read(false);
+    const supplements = needsRecoverySupplement(raw[0]);
+    const rows = supplements ? await read(true) : raw;
     const curve = parseRecoveredReturnCurve(rows[0]?.recovery);
     if (!curve || rows[0]?.revised_from == null) return curve;
     // Only accounts with a later trade need to reverify the original actual close.
     // Re-read the revision alongside it so a concurrent edit cannot retain an invalid anchor.
     const [checked, ends] = await runTenantReadTransaction(tenant.ownerUserId, tx => [
-      tx.query(ownedRecoveredReturnSql(true), [tenant.ownerUserId, accountId, curve.baseDate, curve.endDate]),
+      tx.query(ownedRecoveredReturnSql(true, supplements), [tenant.ownerUserId, accountId, curve.baseDate, curve.endDate]),
       tx.query(PERFORMANCE_ENDS_SQL, [accountId, curve.endDate, curve.endDate]),
-    ]);
+    ], "RepeatableRead");
     return recoveredCurveAtClose(checked[0], ends, accountId);
   } catch { return null; }
 }

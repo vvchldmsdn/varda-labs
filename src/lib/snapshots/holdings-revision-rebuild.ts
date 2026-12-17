@@ -1,6 +1,7 @@
 import type { DailyPortfolioSnapshot, DailyPositionSnapshot } from "../../db/schema.ts";
 import { Decimal } from "../money.ts";
-import { nativeCostAmounts, type NativePortfolioState, type NativePosition } from "../native-portfolio-ledger.ts";
+import type { NativePortfolioState, NativePosition } from "../native-portfolio-ledger.ts";
+import { costLotsInReportingCurrency, type FxEvidence } from "../currency-valuation.ts";
 
 export type HoldingsRevisionRebuildInput = {
   portfolio: DailyPortfolioSnapshot;
@@ -10,6 +11,8 @@ export type HoldingsRevisionRebuildInput = {
   revision: number;
   /** Historical evidence admitted by the caller at this exact snapshot/cutoff. Never live quotes. */
   positionTemplates?: readonly DailyPositionSnapshot[];
+  /** Dated acquisition references are independent of the original closing FX. */
+  acquisitionFx?: readonly FxEvidence[];
   assets?: readonly { id: string; maAssetClass?: string | null }[];
 };
 export type HoldingsRevisionRebuildResult =
@@ -70,9 +73,16 @@ export function buildHoldingsRevisionAggregate(
   } catch { return blocked("invalid_revision_snapshot_evidence"); }
 }
 
-function rebuild({ portfolio, positions, state, revision, positionTemplates = [], assets = [] }: HoldingsRevisionRebuildInput): HoldingsRevisionRebuildResult {
+/** Keep the state read and validation consistent with holdingsCutoffAppliesSql.
+ * A delayed capture can predate the explicit collection policy tag. */
+export function holdingsCutoffInclusive(portfolio: DailyPortfolioSnapshot) {
+  return timestamp(portfolio.cycleEndAt) > Date.parse(portfolio.snapshotDate + "T07:00:00+09:00") ||
+    (portfolio.description ?? "").split(";").some(tag => tag.trim() === "valuation_policy=execution_collection_v1");
+}
+
+function rebuild({ portfolio, positions, state, revision, positionTemplates = [], assets = [], acquisitionFx = [] }: HoldingsRevisionRebuildInput): HoldingsRevisionRebuildResult {
   const cutoff = timestamp(portfolio.cycleEndAt);
-  const executionCollection = (portfolio.description ?? "").split(";").some(tag => tag.trim() === "valuation_policy=execution_collection_v1");
+  const executionCollection = holdingsCutoffInclusive(portfolio);
   const stateAt = Date.parse(state.at);
   if (!portfolio.canonicalOwnerUserId || !portfolio.accountId || portfolio.account === "all" || portfolio.isSample ||
       state.accountId !== portfolio.accountId || !Number.isSafeInteger(revision) || revision < 0 ||
@@ -89,16 +99,43 @@ function rebuild({ portfolio, positions, state, revision, positionTemplates = []
   const native = new Map(state.positions.map(row => [row.assetId, row]));
   const original = new Map(positions.map(row => [row.assetId, row]));
   const templates = new Map(positionTemplates.map(row => [row.assetId, row]));
+  const references = acquisitionFx.filter(rate => rate.kind === "daily_reference" && !rate.fixing);
   const rebuilt: DailyPositionSnapshot[] = [];
 
   for (const row of positions) {
     if (manual(row)) {
-      if (nonnegative(row.marketValueKrw) === null) return blocked("invalid_revision_snapshot_evidence", row.assetId);
-      rebuilt.push({ ...row, ...withoutMovement(), description: positionDescription(row.description, revision, "preserved_manual_evidence") });
+      const value = nonnegative(row.marketValueKrw);
+      if (value === null) return blocked("invalid_revision_snapshot_evidence", row.assetId);
+      const holding = row.assetId ? native.get(row.assetId) : undefined;
+      if (!holding) {
+        rebuilt.push({ ...row, ...withoutMovement(), description: positionDescription(row.description, revision) });
+        continue;
+      }
+      const quantity = nonnegative(holding.quantity);
+      if (quantity === null || row.quantity == null || quantity.compare(row.quantity) !== 0) {
+        return blocked("revision_manual_quantity_conflict", row.assetId);
+      }
+      const fractional = nonnegative(row.fractionalKrwValue ?? "0");
+      if (fractional === null || (row.currency && row.currency !== holding.currency)) return blocked("invalid_revision_snapshot_evidence", row.assetId);
+      const fields = positionCostFields(row, holding, portfolio, references, quantity, fractional, value);
+      // A confirmed total establishes value only. Replace an existing cost only
+      // when the snapshot writer recorded its derivation unambiguously.
+      const sources = (row.description ?? "").split(";").map(tag => tag.trim()).filter(tag => tag.startsWith("cost_basis_source="));
+      const derived = sources.length === 1 && ["cost_basis_source=native_remaining_cost", "cost_basis_source=asset_average_cost"].includes(sources[0]);
+      if (row.costKrw != null && !derived) {
+        if (fields.costKrw === null || Decimal.from(row.costKrw).compare(fields.costKrw) !== 0) {
+          return blocked("revision_manual_cost_conflict", row.assetId);
+        }
+        rebuilt.push({ ...row, ...withoutMovement(), pnlKrw: fields.pnlKrw, pnlPct: fields.pnlPct,
+          description: positionDescription(row.description, revision) });
+      } else {
+        rebuilt.push({ ...row, ...withoutMovement(), ...fields,
+          description: positionDescription(row.description, revision, fields.costKrw === null ? "unknown" : "native_remaining_cost") });
+      }
       continue;
     }
     if (!row.assetId) return blocked("revision_snapshot_identity_missing");
-    const result = rebuildPosition(row, native.get(row.assetId), portfolio, revision);
+    const result = rebuildPosition(row, native.get(row.assetId), portfolio, revision, references);
     if (result.status === "blocked") return result;
     if (result.position) rebuilt.push(result.position);
   }
@@ -107,7 +144,7 @@ function rebuild({ portfolio, positions, state, revision, positionTemplates = []
     if (Decimal.from(position.quantity).compare(0) === 0 || original.has(position.assetId)) continue;
     const template = templates.get(position.assetId);
     if (!template || manual(template)) return blocked("missing_revision_price_evidence", position.assetId);
-    const result = rebuildPosition(template, position, portfolio, revision);
+    const result = rebuildPosition(template, position, portfolio, revision, references);
     if (result.status === "blocked") return result;
     if (result.position) rebuilt.push(result.position);
   }
@@ -150,7 +187,7 @@ function rebuild({ portfolio, positions, state, revision, positionTemplates = []
   };
 }
 
-function rebuildPosition(row: DailyPositionSnapshot, position: NativePosition | undefined, portfolio: DailyPortfolioSnapshot, revision: number):
+function rebuildPosition(row: DailyPositionSnapshot, position: NativePosition | undefined, portfolio: DailyPortfolioSnapshot, revision: number, references: readonly FxEvidence[]):
   { status: "ready"; position: DailyPositionSnapshot | null } | Extract<HoldingsRevisionRebuildResult, { status: "blocked" }> {
   const quantity = nonnegative(position?.quantity ?? "0");
   const fractional = nonnegative(row.fractionalKrwValue ?? "0");
@@ -162,38 +199,46 @@ function rebuildPosition(row: DailyPositionSnapshot, position: NativePosition | 
     return blocked("missing_revision_price_evidence", row.assetId);
   }
   const value = quantity.compare(0) > 0 ? quantity.mul(price!).mul(fx!).add(fractional) : fractional;
-  const nativeCost = quantity.compare(0) === 0 ? Decimal.from(0) : remainingKrwCost(position!);
-  const fractionalCost = fractional.compare(0) > 0 ? nonnegative(row.fractionalAvgCost) : Decimal.from(0);
-  const cost = nativeCost === null || fractionalCost === null ? null : nativeCost.add(fractionalCost);
-  const pnl = cost === null ? null : value.sub(cost);
+  const fields = positionCostFields(row, position, portfolio, references, quantity, fractional, value);
   return { status: "ready", position: {
-    ...row, ...withoutMovement(),
+    ...row, ...withoutMovement(), ...fields,
     quantity: stored(quantity, 8), totalQuantity: stored(quantity, 8), estimatedFractionalQuantity: fractional.compare(0) > 0 ? null : "0",
-    avgCost: row.currency === "KRW" && nativeCost !== null && quantity.compare(0) > 0 ? stored(nativeCost.div(quantity)) : null,
     unitValueKrw: price !== null && fx !== null ? stored(price.mul(fx)) : null,
     marketValueKrw: stored(value), marketValueLocal: fx !== null && fx.compare(0) > 0 ? stored(value.div(fx)) : null,
-    costKrw: stored(cost), pnlKrw: stored(pnl), pnlPct: cost !== null && cost.compare(0) > 0 && pnl !== null ? percent(pnl, cost) : null,
-    description: positionDescription(row.description, revision, cost === null ? "unknown" : "native_remaining_cost"),
+    description: positionDescription(row.description, revision, fields.costKrw === null ? "unknown" : "native_remaining_cost"),
   } };
 }
 
-function remainingKrwCost(position: NativePosition): Decimal | null {
-  const lots = nativeCostAmounts(position.costLots);
-  if (lots === null || lots.some(lot => lot.currency !== "KRW")) return null;
-  return lots.reduce((value, lot) => value.add(lot.amount), Decimal.from(0));
+function positionCostFields(row: DailyPositionSnapshot, position: NativePosition | undefined, portfolio: DailyPortfolioSnapshot,
+  references: readonly FxEvidence[], quantity: Decimal, fractional: Decimal, value: Decimal) {
+  const lots = costLotsInReportingCurrency(position?.costLots ?? null, "KRW", references, 3 * 86400000, new Date(timestamp(portfolio.cycleEndAt)).toISOString());
+  const nativeCost = quantity.compare(0) === 0 ? Decimal.from(0) : lots.ok ? lots.value : null;
+  const fractionalCost = fractional.compare(0) > 0 ? nonnegative(row.fractionalAvgCost) : Decimal.from(0);
+  const cost = nativeCost === null || fractionalCost === null ? null : nativeCost.add(fractionalCost);
+  const pnl = cost === null ? null : value.sub(cost);
+  return {
+    avgCost: row.currency === "KRW" && nativeCost !== null && quantity.compare(0) > 0 ? stored(nativeCost.div(quantity)) : null,
+    costKrw: stored(cost), pnlKrw: stored(pnl), pnlPct: cost !== null && cost.compare(0) > 0 && pnl !== null ? percent(pnl, cost) : null,
+  };
 }
+
 function withoutMovement() {
   return { previousFxRate: null, previousQuantity: null, previousUnitPrice: null, previousUnitValueKrw: null, previousMarketValueKrw: null,
     priceChangeKrw: null, fxChangeKrw: null, marketValueChangeKrw: null, marketValueChangePct: null, unitValueChangeKrw: null,
     unitValueChangePct: null, previousReferenceDate: null, previousSnapshotDate: null };
 }
-function positionDescription(value: string | null, revision: number, basis: string) {
-  return tags(value, ["native_revision", "cost_basis_source", "movement_attribution"], [`native_revision=${revision}`, `cost_basis_source=${basis}`, "movement_attribution=revision_rebuild_unavailable"]);
+function positionDescription(value: string | null, revision: number, basis?: string) {
+  return tags(value, ["native_revision", "movement_attribution", ...(basis ? ["cost_basis_source"] : [])], [
+    `native_revision=${revision}`, ...(basis ? [`cost_basis_source=${basis}`] : []), "movement_attribution=revision_rebuild_unavailable",
+  ]);
 }
 function tags(value: string | null, replaced: string[], append: string[]) {
   return [...(value ?? "").split(";").map(part => part.trim()).filter(part => part && !replaced.includes(part.split("=")[0])), ...append].join("; ");
 }
-function manual(row: DailyPositionSnapshot) { return !row.ticker?.trim() || row.sourceType === "manual"; }
+function manual(row: DailyPositionSnapshot) {
+  return !row.ticker?.trim() || row.sourceType === "manual" || row.priceSource === "user_confirmed_total_valuation" ||
+    ["confirmed_manual_total", "preserved_stored_manual_carry", "preserved_manual_observation"].includes(row.priceBasis ?? "");
+}
 function identity(row: DailyPositionSnapshot) { return row.assetId ?? row.legacyAssetId ?? row.id; }
 function timestamp(value: Date | string | null) { return value === null ? NaN : new Date(value).getTime(); }
 function nonnegative(value: string | null): Decimal | null {

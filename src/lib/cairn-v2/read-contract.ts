@@ -63,14 +63,15 @@ export function movementEvidenceRows(dashboard: DashboardData) {
   const labels = new Map((dashboard.accountSummaries ?? []).map(row => [row.code, row.label]));
   const occurrences = new Map<string, number>();
   const rows: BetaMovementRow[] = (dashboard.todayMovement.contributionRows ?? []).map((row) => {
-    const holding = holdings.get(row.holdingId);
+    const held = holdings.get(row.holdingId);
+    const holding = row.closed ? { ...row.closed, market: null } : held;
     const identity = JSON.stringify([holding?.account ?? null, holding?.market ?? null, holding?.currency ?? null, holding?.ticker ?? null, holding?.name ?? null]);
     const occurrence = occurrences.get(identity) ?? 0;
     occurrences.set(identity, occurrence + 1);
     return { key: JSON.stringify([identity, occurrence]), name: holding?.name ?? null, ticker: holding?.ticker ?? null, account: holding?.account ?? null, accountLabel: holding ? labels.get(holding.account) ?? holding.account : null, market: holding?.market ?? null, currency: holding?.currency ?? null,
       changeKrw: row.changeKrw, priceChangeKrw: row.priceChangeKrw, fxChangeKrw: row.fxChangeKrw,
-      ...(row.execution ? { currentPrice: row.currentPrice, execution: row.execution } : {}),
-      currentValueKrw: holding ? availableHoldingValueKrw(holding, dashboard.usdKrwRate) : null,
+      ...(row.execution && row.currentPrice !== null ? { currentPrice: row.currentPrice, execution: row.execution } : {}),
+      currentValueKrw: row.closed ? 0 : held ? availableHoldingValueKrw(held, dashboard.usdKrwRate) : null,
       returnPct: row.returnPct, previousValueKrw: row.previousValueKrw, tradeFlowKrw: row.tradeFlowKrw, source: row.source, identityStatus: holding ? 'matched' : 'unmatched' };
   });
   const exclusions: BetaMovementExclusion[] = dashboard.todayMovement.exclusions.map(row => ({subject:row.subject,reason:row.reason,source:row.source,ticker:row.ticker,assetName:row.assetName,account:row.account,currency:row.currency,valueKrw:row.valueKrw}));
@@ -142,8 +143,9 @@ export function adaptBetaRead({ dashboard, structure, history, context }: {
   view.history = historyProjection.view.history;
   view.domain = historyProjection.view.domain;
   // Price/FX decomposition is not independently exposed by this contract: do not synthesize it.
-  view.todayMoveKrw = empty || (context.currency === "USD" && !(dashboard.usdKrwRate > 0)) || partial || dashboard.todayMovement.exclusions.length > 0 || !dashboard.todayMovement.ready ? null : dashboard.todayChangeKrw;
-  const movementState: ReadState = empty ? "empty" : view.todayMoveKrw === null ? "unavailable" : "ready";
+  const emptyMovement = empty && !currentHoldingMovement?.includedCount;
+  view.todayMoveKrw = emptyMovement || (context.currency === "USD" && !(dashboard.usdKrwRate > 0)) || partial || dashboard.todayMovement.exclusions.length > 0 || !dashboard.todayMovement.ready ? null : dashboard.todayChangeKrw;
+  const movementState: ReadState = emptyMovement ? "empty" : view.todayMoveKrw === null ? "unavailable" : "ready";
   const historyState = view.domain!.historyState;
   view.domain = { ...view.domain!, state: valueState === "unavailable" ? "unavailable" : empty ? "empty" :
       partial || historyState !== "ready" || movementState !== "ready" ? "partial" : "ready",

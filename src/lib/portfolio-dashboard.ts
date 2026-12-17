@@ -164,6 +164,7 @@ export type DashboardEventActivity = {
 
 export type DashboardData = {
   investmentReturn?: InvestmentReturn;
+  estimatedPerformance?: boolean;
   currentHoldingMovement?: CurrentHoldingMovement;
   manualCarryClose?: ReturnType<typeof reconcileManualCarryWithClose>;
   selectedScope: PortfolioAnalysisScope;
@@ -288,6 +289,7 @@ export async function getPortfolioDashboard(
     eventRows,
     movementEventRows,
     nativeHoldingCosts,
+    estimatedPerformance,
     investmentReturnBasis,
     unmatchedSnapshotCountRows,
     liveQuoteRows,
@@ -391,7 +393,7 @@ export async function getPortfolioDashboard(
   const canUsePreviousCloseFallback = movementEventRows.length === 0;
   // Never relabel a delayed snapshot's multi-day move as today's change. The
   // historical baseline date remains visible, and live valuation stays intact.
-  const movement = baselineIsDelayed
+  const comparison = baselineIsDelayed
     ? {
         ...dailyPositionMovement,
         reason: "stale_baseline_snapshot",
@@ -405,15 +407,28 @@ export async function getPortfolioDashboard(
     : canUsePreviousCloseFallback && previousCloseFallback.ready
       ? previousCloseFallback
       : dailyPositionMovement;
-  const fallbackContributions = canUsePreviousCloseFallback && previousCloseFallback.ready
-    ? previousCloseFallback.contributions
-    : new Map<string, PortfolioMovementContribution>();
+  // Both services consume the same verified legs, including assets no longer held.
+  // Preserve comparison diagnostics but never substitute a valuation delta for a missing leg.
+  const day = currentHoldingMovement;
+  const manualCarryClose = scope.kind === "account" && baselineIsCurrent ? reconcileManualCarryWithClose({
+    holdings: holdingsBase, positions: latestPositionRows, movement: day, closingRows: recentPortfolioRows,
+    cutoffDate: movementCycle.snapshotDate, cycleStart: movementCycle.liveWindowStartAt, hasCycleEvents: movementEventRows.length > 0,
+    tradedAssetIds: movementEventRows.map(row => row.assetId),
+  }) : null;
+  const movement = baselineIsDelayed ? comparison : {
+    ...comparison, ready: day.changeKrw !== null, changeKrw: day.changeKrw,
+    reason: day.changeKrw === null ? comparison.reason ?? "incomplete_trade_attribution" : null,
+    source: day.rows[0]?.source ?? comparison.source,
+    previousTotalKrw: manualCarryClose?.previousValueKrw ?? day.previousValueKrw ?? comparison.previousTotalKrw,
+    tradeFlowKrw: day.quantityChangeKrw ?? 0, priceChangeKrw: day.priceChangeKrw, fxChangeKrw: day.fxChangeKrw,
+    contributionRows: day.rows, contributions: new Map(day.rows.map(row => [row.holdingId, row])),
+    exclusions: manualCarryClose ? [] : day.exclusions,
+  };
   const holdings = holdingsBase
     .map((holding) =>
       attachDailyContribution(
         { ...holding, dailyPriceReturn: buildHoldingPriceReturn({ holding, priceRows: recentPriceRows, movementCycle, now }) },
-        movement.contributions.get(holding.id) ??
-          fallbackContributions.get(holding.id),
+        movement.contributions.get(holding.id),
       ),
     )
     .sort((a, b) => b.valueKrw - a.valueKrw);
@@ -429,7 +444,7 @@ export async function getPortfolioDashboard(
   // Compare the exact movement-eligible set, never add today's manual value
   // to fabricate yesterday's whole-portfolio value.
   const scopePreviousTotalKrw = movement.ready ? movement.previousTotalKrw : null;
-  const scopeTodayReturnPct = percentOrNull(
+  const scopeTodayReturnPct = movement.exclusions.length ? null : percentOrNull(
     movement.changeKrw,
     scopePreviousTotalKrw,
   );
@@ -486,12 +501,10 @@ export async function getPortfolioDashboard(
 
   return {
     selectedScope: scope,
+    ...(estimatedPerformance && { estimatedPerformance: true }),
     ...(includeInvestmentReturn ? { investmentReturn: investmentHoldingReturn(holdings, investmentReturnBasis) } : {}),
     currentHoldingMovement,
-    manualCarryClose: scope.kind === "account" && baselineIsCurrent ? reconcileManualCarryWithClose({
-      holdings: holdingsBase, positions: latestPositionRows, movement: currentHoldingMovement, closingRows: recentPortfolioRows,
-      cutoffDate: movementCycle.snapshotDate, cycleStart: movementCycle.liveWindowStartAt, hasCycleEvents: movementEventRows.length > 0,
-    }) : null,
+    manualCarryClose,
     analysisScopes,
     generatedAt: new Date().toISOString(),
     usdKrwRate,

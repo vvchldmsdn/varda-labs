@@ -5,6 +5,7 @@ import { getTableColumns, getTableName } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { brokerRecoverySnapshotPredicate, brokerRecoveryBaselinePredicate } from '../src/db/queries/broker-recovery-snapshot-scope.ts';
 import { importWithPorts } from './helpers/import-with-ports.mjs';
+import { holdingsCloseRevisionSql, holdingsRevisionValidSql, labCloseRevisionSql } from '../src/lib/snapshots/holdings-revision-policy.ts';
 
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const owner = id(1), otherOwner=id(2), brokerage=id(11), isa=id(12), otherAccount=id(21);
@@ -19,6 +20,38 @@ async function revisionFixture(pg) {
 }
 
 describe('broker recovery historical evidence admission', () => {
+  it('stamps only revisions applicable to the captured holdings and verifies pre-tag closes independently',async()=>{
+    const pg=new PGlite();
+    try {
+      await revisionFixture(pg);
+      await pg.exec(`alter table daily_portfolio_snapshots add rule_version text, add native_evidence jsonb, add closing_performance jsonb`);
+      const cutoff='2026-12-13T22:00:00Z';
+      for(const [uid,account,at,seq] of [
+        [owner,brokerage,'2026-12-12T04:00:00Z',25],[owner,brokerage,cutoff,26],
+        [owner,isa,'2026-12-12T01:00:00Z',77],[otherOwner,brokerage,'2026-12-12T01:00:00Z',88],
+      ]) await pg.query('insert into native_ledger_revisions values ($1,$2,$3,$4,$5)',[uid,account,at,recorded,seq]);
+      await pg.query(`insert into daily_portfolio_snapshots(id,canonical_owner_user_id,account_id,account,snapshot_date,
+        cycle_end_at,captured_at,description,source,rule_version,closing_performance)
+        values('s',$1,$2,'brokerage','2026-12-14',$3,$3,'snapshot_status=complete',
+          'varda_manual_daily_snapshot','varda-manual-daily-snapshot-v1','{"revision":99}')`,[owner,brokerage,cutoff]);
+      const read=async()=> (await pg.query(`select ${labCloseRevisionSql()} as rev from daily_portfolio_snapshots
+        where ${holdingsRevisionValidSql('daily_portfolio_snapshots')}`)).rows[0]?.rev;
+      assert.equal(await read(),25);
+      await pg.exec("update daily_portfolio_snapshots set description='snapshot_status=complete; valuation_policy=execution_collection_v1'");
+      assert.equal(await read(),26);
+      await pg.exec(`update daily_portfolio_snapshots stamp set description=stamp.description||'; native_revision='||${holdingsCloseRevisionSql("stamp")}::text`);
+      assert.equal((await pg.query('select description from daily_portfolio_snapshots')).rows[0].description.endsWith('native_revision=26'),true);
+      await pg.exec("update daily_portfolio_snapshots set description='snapshot_status=complete; native_revision=7'");
+      assert.equal(await read(),7);
+      await pg.exec("update daily_portfolio_snapshots set description='snapshot_status=complete; native_revision=bad'");
+      assert.equal(await read(),-1);
+      await pg.exec("update daily_portfolio_snapshots set description='snapshot_status=complete', captured_at=null");
+      assert.equal(await read(),-1);
+      await pg.exec("update daily_portfolio_snapshots set captured_at=cycle_end_at");
+      await pg.query("insert into native_ledger_revisions values($1,$2,'2026-12-12T02:00Z','2026-12-15T01:00Z',27)",[owner,brokerage]);
+      assert.equal(await read(),undefined);
+    } finally { await pg.close(); }
+  });
   it('excludes old observations only in the recovered owner/scope, preserving original rows and admitting new evidence', async () => {
     const pg = new PGlite();
     try {

@@ -7,10 +7,11 @@ import { Button, Field, Input, Select } from "@/components/cairn-ui/forms";
 import { parseTradePhoto, type TradePhotoCandidate } from "@/lib/trade-photo";
 import { photoFillNeedsTime, photoFillReview, preparePhotoFill, type ExistingPhotoFillTrade, type TradePhotoFillApplication, type TradePhotoFillHolding, type TradePhotoFillIssue, type TradePhotoFillReview } from "@/lib/trade-photo-fill";
 import styles from "./trade-photo-fill.module.css";
+import { TradePhotoEvidence } from "./trade-photo-evidence";
 
 type Translate = (ko: string, en: string) => string;
 type PhotoState = {
-  open: boolean; progress: number | null; rows: TradePhotoCandidate[]; selected: string;
+  open: boolean; checking?: boolean; progress: number | null; rows: TradePhotoCandidate[]; selected: string;
   review: TradePhotoFillReview | null; url: string; error: string; excluded: number; attempted: boolean;
 };
 const emptyPhoto = (): PhotoState => ({ open: false, progress: null, rows: [], selected: "", review: null, url: "", error: "", excluded: 0, attempted: false });
@@ -18,11 +19,13 @@ export type TradePhotoFillProps = {
   accountId: string; holdings: readonly TradePhotoFillHolding[]; selectedAssetId?: string;
   side: "buy" | "sell"; disabled?: boolean; serverNow?: string; readServerNow?: () => string;
   existingTrades?: readonly ExistingPhotoFillTrade[];
+  readHistory?: (signal: AbortSignal) => Promise<readonly ExistingPhotoFillTrade[]>;
   onApply: (value: TradePhotoFillApplication) => void; onOpenChange?: (open: boolean) => void; t?: Translate;
 };
 
 function issueMessage(reason: TradePhotoFillIssue["reason"], t: Translate) {
   switch (reason) {
+    case "evidence": return t("체결 수량·단가·총액·환율·순정산액을 확인해 주세요. 주문금액이 있으면 체결 단가도 필요해요.", "Check quantity, price, gross, FX and net amounts. A fractional order requires a unit price.");
     case "holding": return t("사진의 종목을 이 계좌에서 선택해 주세요.", "Choose the pictured holding in this account.");
     case "side": return t("매수인지 매도인지 확인해 주세요.", "Confirm whether this is a buy or sell.");
     case "date": return t("실제로 체결된 날짜를 입력해 주세요.", "Enter the actual execution date.");
@@ -40,11 +43,12 @@ function issueMessage(reason: TradePhotoFillIssue["reason"], t: Translate) {
 /** Local OCR only: confirmation fills the caller's editable fields, never its writer.
  * The caller keys this component by session/account identity and locks its save
  * action while onOpenChange is true. No photo or OCR text enters draft storage. */
-export function TradePhotoFill({ accountId, holdings, selectedAssetId, side, disabled = false, existingTrades = [], serverNow, readServerNow, onApply, onOpenChange, t = ko => ko }: TradePhotoFillProps) {
+export function TradePhotoFill({ accountId, holdings, selectedAssetId, side, disabled: locked = false, existingTrades = [], readHistory, serverNow, readServerNow, onApply, onOpenChange, t = ko => ko }: TradePhotoFillProps) {
   const [photo, setPhoto] = useState<PhotoState>(emptyPhoto), [showTime, setShowTime] = useState(false), [applied, setApplied] = useState(false);
   const input = useRef<HTMLInputElement>(null), trigger = useRef<HTMLButtonElement>(null), heading = useRef<HTMLHeadingElement>(null), reviewArea = useRef<HTMLDivElement>(null);
   const task = useRef<AbortController | null>(null), generation = useRef(0), photoUrl = useRef(""), mounted = useRef(true), opening = useRef(onOpenChange);
   const id = useId();
+  const disabled = locked || !!photo.checking;
   useEffect(() => { opening.current = onOpenChange; }, [onOpenChange]);
   useEffect(() => { mounted.current = true;
     const clear = () => {
@@ -108,7 +112,7 @@ export function TradePhotoFill({ accountId, holdings, selectedAssetId, side, dis
     const changed=photo.review?.currency && currency!==undefined && currency!==photo.review.currency;
     const nextCurrency:TradePhotoFillReview["currency"]=currency==="USD"||currency==="KRW"?currency:"";
     setPhoto(previous => ({ ...previous, review: previous.review ? { ...previous.review, verified: false,
-      ...(changed?{price:"",executionTotal:"",currency:nextCurrency}:{}), ...patch } : null, error: "" }));
+      ...(changed?{price:"",executionTotal:"",currency:nextCurrency, executionGrossKrw:undefined, reportedFxRate:undefined, netSettlementKrw:undefined, orderKrw:undefined}:{}), ...patch } : null, error: "" }));
   }
   const now = readServerNow?.() ?? serverNow;
   const result = photo.review ? preparePhotoFill(photo.review, holdings, existingTrades, now) : null;
@@ -117,12 +121,32 @@ export function TradePhotoFill({ accountId, holdings, selectedAssetId, side, dis
   const message = visibleIssue ? issueMessage(visibleIssue.reason, t) : "";
   const fieldError = (field: TradePhotoFillIssue["field"]) => visibleIssue?.field === field ? <span id={`${id}-${field}-error`}>{message}</span> : undefined;
   const fieldProps = (field: TradePhotoFillIssue["field"]) => ({ "aria-invalid": visibleIssue?.field === field || undefined, "aria-describedby": visibleIssue?.field === field ? `${id}-${field}-error` : undefined });
-  function apply() {
-    if (disabled || photo.progress !== null || !photo.review) return;
+  async function apply() {
+    if (disabled || task.current || photo.progress !== null || !photo.review) return;
     const checked = preparePhotoFill(photo.review, holdings, existingTrades, readServerNow?.() ?? serverNow);
     if (!checked.ok) {
       setPhoto(previous => ({ ...previous, attempted: true }));
       requestAnimationFrame(() => reviewArea.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()); return;
+    }
+    if (readHistory) {
+      const controller = new AbortController();
+      task.current = controller;
+      setPhoto(previous => ({ ...previous, checking: true, error: "" }));
+      try {
+        const history = await readHistory(controller.signal);
+        if (controller.signal.aborted || !mounted.current) return;
+        const fresh = preparePhotoFill(photo.review, holdings, history, readServerNow?.() ?? serverNow);
+        if (!fresh.ok) {
+          setPhoto(previous => ({ ...previous, checking: false, error: issueMessage(fresh.issue.reason, t) }));
+          return;
+        }
+      } catch (error) {
+        if (!controller.signal.aborted && mounted.current) setPhoto(previous => ({ ...previous, checking: false,
+          error: error instanceof Error && error.message === "account_changed"
+            ? t("계좌 상태가 바뀌었어요. 새로고침 후 다시 확인해 주세요.", "The account changed. Reload and review again.")
+            : t("전체 이력을 확인하지 못했어요. 다시 시도하거나 직접 입력해 주세요.", "Could not check the complete history. Retry or enter manually.") }));
+        return;
+      } finally { if (task.current === controller) task.current = null; }
     }
     close(); setApplied(true); onApply(checked.value);
   }
@@ -149,16 +173,22 @@ export function TradePhotoFill({ accountId, holdings, selectedAssetId, side, dis
         {showTime || row.time || photoFillNeedsTime(row.date, now) ? <Field label={t("체결 시각 · 한국시간", "Execution time · Korean time")} error={fieldError("time")}><Input type="time" value={row.time} disabled={disabled} {...fieldProps("time")} onChange={event => change({ time: event.target.value })} /></Field> : <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => setShowTime(true)}>{t("체결 시각도 입력", "Add execution time")}</Button>}
         <Field label={t("체결 수량", "Filled quantity")} error={fieldError("quantity")} className={styles.amount}><Input inputMode="decimal" value={row.quantity} disabled={disabled} {...fieldProps("quantity")} onChange={event => change({ quantity: event.target.value })} /></Field>
         <div className={styles.mode} aria-label={t("체결 가격 입력 방식", "Execution amount mode")}><Button type="button" size="sm" variant="selection" aria-pressed={row.mode === "execution"} disabled={disabled} onClick={() => change({ mode: "execution" })}>{t("1주 가격", "Unit price")}</Button><Button type="button" size="sm" variant="selection" aria-pressed={row.mode === "execution_total"} disabled={disabled} onClick={() => change({ mode: "execution_total" })}>{t("체결 총액", "Execution total")}</Button></div>
+        {row.mode === "execution" && row.executionTotal && <Field label={t("사진 속 체결 총액", "Execution total in photo")} error={fieldError("executionTotal")}><Input inputMode="decimal" value={row.executionTotal} disabled={disabled} {...fieldProps("executionTotal")} onChange={event => change({ executionTotal: event.target.value })} /></Field>}
+        {row.mode === "execution_total" && row.price && <Field label={t("사진 속 체결 단가", "Execution price in photo")} error={fieldError("price")}><Input inputMode="decimal" value={row.price} disabled={disabled} {...fieldProps("price")} onChange={event => change({ price: event.target.value })} /></Field>}
         <div className={styles.pair}>
           {row.mode === "execution" ? <Field label={t("1주 체결 가격", "Execution unit price")} error={fieldError("price")}><Input inputMode="decimal" value={row.price} disabled={disabled} {...fieldProps("price")} onChange={event => change({ price: event.target.value })} /></Field> : <Field label={t("체결 총액", "Execution total")} error={fieldError("executionTotal")}><Input inputMode="decimal" value={row.executionTotal} disabled={disabled} {...fieldProps("executionTotal")} onChange={event => change({ executionTotal: event.target.value })} /></Field>}
           <Field label={t("가격 통화", "Price currency")} error={fieldError("currency")}><Select value={row.currency} disabled={disabled} {...fieldProps("currency")} onChange={event => change({ currency: event.target.value as TradePhotoFillReview["currency"] })}><option value="">{t("통화 선택", "Choose currency")}</option><option value="KRW">KRW</option><option value="USD">USD</option></Select></Field>
         </div>
+        {row.currency === "USD" && <Field label={t("소수점 주문금액 · 원 (선택)", "Fractional order in KRW (optional)")}>
+          <Input inputMode="numeric" disabled={disabled} value={row.orderKrw ?? ""} maxLength={24} onChange={e => change({ orderKrw: e.target.value })} />
+        </Field>}
+        <TradePhotoEvidence row={row} change={change} t={t} disabled={disabled} />
         <Field className={styles.confirm} error={fieldError("verified")}><Input type="checkbox" checked={row.verified} disabled={disabled} {...fieldProps("verified")} onChange={event => change({ verified: event.target.checked })} /><span>{t("체결 정보를 확인했으며, 이미 등록한 잔고에 포함된 거래가 아니에요.", "I checked the execution; it is not already included in my registered balance.")}</span></Field>
       </>}
       {photo.url && <details className={styles.photo}><summary>{t("선택한 사진 보기", "View selected photo")}</summary><Image src={photo.url} alt={t("확인 중인 체결 내역 사진", "Execution photo under review")} width={600} height={900} unoptimized /></details>}
       <div className={styles.actions}>
         <Button type="button" variant="ghost" onClick={close}>{t("취소하고 직접 입력", "Cancel and enter manually")}</Button>
-        {row ? <Button type="button" variant="primary" disabled={disabled || busy} onClick={apply}>{t("입력칸에 채우기", "Fill fields")}</Button> : !busy && <Button type="button" disabled={disabled} onClick={() => input.current?.click()}>{t("다른 사진 선택", "Choose another photo")}</Button>}
+        {row ? <Button type="button" variant="primary" disabled={disabled || busy} onClick={apply}>{photo.checking ? t("중복 확인 중…", "Checking for duplicates…") : t("입력칸에 채우기", "Fill fields")}</Button> : !busy && <Button type="button" disabled={disabled} onClick={() => input.current?.click()}>{t("다른 사진 선택", "Choose another photo")}</Button>}
       </div>
     </div>}
   </div>;

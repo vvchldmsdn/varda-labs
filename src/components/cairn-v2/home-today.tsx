@@ -4,8 +4,7 @@ import { Button } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { displayReadMoney, type BetaView } from "@/lib/cairn-v2/read-contract";
 import { movementDisplay } from "@/lib/cairn-v2/read-display";
-import { todayChangeForHistory } from "@/lib/cairn-v2/history-current";
-import { reviewedMovementForView } from "@/lib/cairn-v2/reviewed-current-movement";
+import { investmentDay } from "@/lib/cairn-v2/investment-day";
 import type { BetaCurrency } from "@/lib/cairn-v2/navigation";
 import { MovementBreakdown } from "./movement-breakdown";
 import { movementExclusionLabel } from "./movement-exclusion-label";
@@ -15,54 +14,53 @@ import styles from "./home-today.module.css";
 export function HomeToday({ view, currency, onMobileDetail }: { view: BetaView; currency: BetaCurrency; onMobileDetail?: (button: HTMLButtonElement) => void }) {
   const { t } = useI18n();
   const domain = view.domain;
-  const market = domain && !["loading", "unauthorized"].includes(domain.state) ? domain.currentHoldingMovement : null;
-  const reviewChange = todayChangeForHistory(view);
+  const { market, review:reviewChange, changeKrw, returnPct:rate } = investmentDay(view);
   const manualNames = reviewChange?.manualNames.join(", ");
-  const reviewedMovement = reviewedMovementForView(view, reviewChange);
-  const change = reviewChange ? reviewChange.changeKrw ?? null : domain ? market?.changeKrw ?? null : movementDisplay(view).value;
+  const change = domain ? changeKrw : movementDisplay(view).value;
   const amount = displayReadMoney(view, change, currency, true, "dashboard");
-  const rate = reviewChange ? reviewChange.returnPct : market?.returnPct;
   const unavailable = amount === "—";
   const excluded = market?.exclusions?.filter(row => row.subject !== "aggregate") ?? [];
   const hasLocalPriceEvidence = excluded.some(row => row.localPurchases);
-  const factors = reviewChange && !manualNames ? reviewedMovement : market;
-  const showFactors = reviewChange && !manualNames ? !!reviewedMovement : market ? market.includedCount > 0 : !domain && view.rows.length > 0 && change !== null;
+  const factors = market;
+  const showFactors = market ? market.includedCount > 0 : !domain && view.rows.length > 0 && change !== null;
   const notes: string[] = [];
   if (reviewChange) {
     notes.push("오전 7시 마감 평가액 대비");
     if (manualNames) notes.push(`${manualNames} 수동 평가액 유지`);
-    else if (!reviewedMovement && !unavailable) notes.push("가격·환율 근거 확인 전");
+    else if (market?.priceChangeKrw == null && !unavailable) notes.push("가격·환율 근거 확인 전");
   } else if ((market?.partial || market?.excludedCount) && !unavailable) {
     notes.push("비교 " + market.includedCount + "종목 소계");
   } else if (!domain) {
     notes.push("예시 · 전일 대비");
   }
+  if (market?.estimatedFx) notes.push("체결 환율 추정");
   if (currency === "USD" && rate != null) notes.push("변동률은 KRW 기준");
   if (onMobileDetail) return <div data-mobile-daily>
     <Button variant="bare" type="button" onClick={e => onMobileDetail(e.currentTarget)} aria-haspopup="dialog">
-      <span>{!unavailable && !reviewChange && (market?.partial || market?.excludedCount) ? t("오늘 소계","Today · subtotal") : t("오늘","Today")}</span><b data-tone={change == null || change === 0 ? "neutral" : change < 0 ? "negative" : "positive"}>
+      <span>{!unavailable && !reviewChange && (market?.partial || market?.excludedCount) ? t("오늘 소계","Today · subtotal") : t("오늘 투자손익","Today’s investment P&L")}</span><b data-tone={change == null || change === 0 ? "neutral" : change < 0 ? "negative" : "positive"}>
         {amount}{!unavailable && (currency === "KRW" ? t("원"," KRW") : " USD")}</b>
       {rate != null && <><span aria-hidden>·</span><b data-tone={rate === 0 ? "neutral" : rate < 0 ? "negative" : "positive"}>{formatPercent(rate,2,true)}</b></>}
     </Button>
     {showFactors && <MovementBreakdown compact view={view} currency={currency}
       priceChangeKrw={domain ? factors?.priceChangeKrw ?? null : view.priceMoveKrw}
       fxChangeKrw={domain ? factors?.fxChangeKrw ?? null : view.fxMoveKrw}
-      quantityChangeKrw={reviewedMovement?.quantityChangeKrw}/>}
+/>}
     {unavailable ? <small>{t("비교 근거 확인 전","Comparison unavailable")}</small>
       : !reviewChange && (market?.partial || market?.excludedCount) ? <small>{t("비교 " + market.includedCount + "종목 · 제외 " + market.excludedCount + "종목","Subtotal · " + market.includedCount + " included, " + market.excludedCount + " excluded")}</small> : null}
+    {market?.estimatedFx && <small>{t("체결 환율 추정","Estimated trade FX")}</small>}
     {!unavailable && currency === "USD" && rate != null && <small>{t("변동률은 원화 기준","Return in KRW")}</small>}
   </div>;
   return <div className={styles.body} data-available={!unavailable}>
     <div className={styles.headline}>
       {unavailable
         ? <p className={styles.unavailable} role="status">{change != null && currency === "USD" ? "환산할 환율 확인 전" : hasLocalPriceEvidence ? "원화 변동액 확인 전" : "비교 근거 확인 전"}</p>
-        : <span aria-label={`오늘 변동액 · ${currency}`} data-tone={change === 0 ? "neutral" : change !== null && change < 0 ? "negative" : "positive"}>{amount}<small>{currency === "KRW" ? "원" : "USD"}</small></span>}
+        : <span aria-label={`오늘 투자손익 · ${currency}`} data-tone={change === 0 ? "neutral" : change !== null && change < 0 ? "negative" : "positive"}>{amount}<small>{currency === "KRW" ? "원" : "USD"}</small></span>}
       {rate != null && <strong aria-label="오늘 변동률 · KRW 기준" data-tone={rate === 0 ? "neutral" : rate > 0 ? "positive" : "negative"}>{formatPercent(rate, 2, true)}</strong>}
     </div>
     {showFactors && <MovementBreakdown compact view={view} currency={currency}
       priceChangeKrw={domain ? factors?.priceChangeKrw ?? null : view.priceMoveKrw}
       fxChangeKrw={domain ? factors?.fxChangeKrw ?? null : view.fxMoveKrw}
-      quantityChangeKrw={reviewedMovement?.quantityChangeKrw} />}
+ />}
     <div className={styles.context} data-show-mobile={!!manualNames || !!market?.partial || !!market?.excludedCount || currency === "USD" && rate != null || undefined}>
       {!reviewChange && !!market?.excludedCount && <details className={styles.exclusions}>
         <summary>{market.excludedCount}종목 제외</summary>

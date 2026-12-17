@@ -93,6 +93,9 @@ export type PortfolioMovementEventInput = {
   memo?: string | null;
   recordedAt?: Date | string | null;
   createdAt?: Date | string;
+  currency?: string | null;
+  splitRatio?: { n: string; d: string };
+  estimatedFx?: boolean;
   movementEffectiveAt?: string;
   movementEvidence?: "unresolved";
   movementWindowResolved?: boolean;
@@ -123,10 +126,12 @@ export type PortfolioMovementContribution = {
   tradeFlowKrw: number;
   priceChangeKrw: number | null;
   fxChangeKrw: number | null;
-  previousPrice: number;
-  currentPrice: number;
-  previousFxRate: number;
-  currentFxRate: number;
+  previousPrice: number | null;
+  currentPrice: number | null;
+  previousFxRate: number | null;
+  currentFxRate: number | null;
+  grossOnly?: true;
+  closed?: { name: string; account: string; ticker: string | null; currency: string | null };
   execution?: {
     openingQuantity: number;
     boughtQuantity: number;
@@ -1076,7 +1081,7 @@ function movementTradeLegs(events: PortfolioMovementEventInput[], requiresFx: bo
   return legs;
 }
 
-function hasPostTradeQuote(holding: PortfolioMovementHoldingInput, events: PortfolioMovementEventInput[], cycle: PortfolioMovementCycle) {
+export function hasPostTradeQuote(holding: PortfolioMovementHoldingInput, events: PortfolioMovementEventInput[], cycle: PortfolioMovementCycle) {
   const quoteTime = holding.priceAsOf == null ? NaN : new Date(holding.priceAsOf).getTime();
   const start = cycle.liveWindowStartAt.getTime();
   return hasFreshMovementPrice(holding, cycle) && holding.currentPrice > 0 && quoteTime >= start &&
@@ -1141,9 +1146,30 @@ export function currentExecutionContribution(
     return "incomplete_trade_attribution";
   }
   // A provider fetch after a purchase can still carry a pre-purchase quote.
-  if (!hasPostTradeQuote(holding, events, cycle)) return movementPriceExclusionReason(holding);
+  if (events.length ? !hasPostTradeQuote(holding, events, cycle) : !hasFreshMovementPrice(holding,cycle)) return movementPriceExclusionReason(holding);
   if (snapshot?.currency && snapshot.currency.trim().toUpperCase() !== currentFx.currency) return "incomplete_trade_attribution";
-  if (currentFx.requiresFx && events.some(event => positiveNumber(event.fxRate) === null)) return "missing_trade_fx";
+  // A documented gross still establishes P&L when no native unit price/FX decomposition is possible.
+  const missingFx = currentFx.requiresFx && events.some(event => positiveNumber(event.fxRate) === null);
+  const missingBaseline = snapshot && positiveNumber(snapshot.quantity) && (snapshotPositionPrice(snapshot) === null ||
+    currentFx.requiresFx && !positiveNumber(snapshot.fxRate) && !positiveNumber(snapshot.previousFxRate));
+  if (missingBaseline || missingFx || events.some(e => !positiveNumber(e.price))) {
+    const opening = snapshot ? toNumber(snapshot.quantity) : openingQuantityBeforePurchases(events);
+    const previous = snapshot ? toNumber(snapshot.marketValueKrw) : opening === 0 ? 0 : null;
+    if ((snapshot || opening === 0) && opening !== null && opening >= 0 && previous !== null && previous >= 0 && (opening === 0) === (previous === 0) &&
+        holding.currentPrice > 0 && Number.isFinite(holding.valueKrw) &&
+        Math.abs(holding.currentPrice * currentFx.rate * holding.quantity - holding.valueKrw) <= Math.max(.01,holding.valueKrw*1e-10) &&
+        events.every(e => e.movementWindowResolved && movementTradeQuantity(e) > 0 && positiveNumber(Math.abs(toNumber(e.amountKrw) ?? 0)))) {
+      const delta = sumBy(events, e => movementTradeQuantity(e) * (e.eventType === "buy" ? 1 : -1));
+      if (Math.abs(opening + delta - holding.quantity) <= SHARE_RECONCILIATION_TOLERANCE) {
+        const tradeFlowKrw = sumBy(events, e => Math.abs(Number(e.amountKrw)) * (e.eventType === "buy" ? 1 : -1));
+        const changeKrw = holding.valueKrw - previous - tradeFlowKrw;
+        return { holdingId:holding.id, previousValueKrw:previous, changeKrw, returnPct:percentOrNull(changeKrw, previous),
+          tradeFlowKrw, grossOnly:true, priceChangeKrw:null, fxChangeKrw:null, previousPrice:null, previousFxRate:null,
+          currentPrice:holding.currentPrice, currentFxRate:currentFx.rate, source:snapshot ? "daily_position_snapshot" : "trade_execution" };
+      }
+    }
+    return missingFx ? "missing_trade_fx" : "incomplete_trade_attribution";
+  }
   const legs = movementTradeLegs(events, currentFx.requiresFx);
   const first = legs?.[0];
   if (!legs || !first) return "incomplete_trade_attribution";
@@ -1170,7 +1196,7 @@ export function currentExecutionContribution(
   const openingQuantity = snapshot ? toNumber(snapshot.quantity) : 0;
   if (openingQuantity === null || openingQuantity < 0 ||
       Math.abs(openingQuantity + boughtQuantity - soldQuantity - holding.quantity) > tolerance) return "incomplete_trade_attribution";
-  const fillOpening = soldQuantity ? null : openingQuantityBeforePurchases(events);
+  const fillOpening = soldQuantity && snapshot ? null : openingQuantityBeforePurchases(events);
   if (fillOpening !== null && Math.abs(openingQuantity - fillOpening) > tolerance) return "incomplete_trade_attribution";
   if (!snapshot) {
     if (fillOpening !== 0) return "missing_baseline_snapshot";
@@ -1235,7 +1261,7 @@ function parseMovementObject(value: unknown): Record<string, unknown> {
     ? value as Record<string, unknown> : {};
 }
 
-function isInvestmentSnapshot(row: PortfolioMovementPositionSnapshotInput) {
+export function isInvestmentSnapshot(row: PortfolioMovementPositionSnapshotInput) {
   if (!row.assetType) return true;
   return MOVEMENT_INVESTMENT_ASSET_TYPES.has(row.assetType);
 }

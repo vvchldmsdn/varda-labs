@@ -5,7 +5,9 @@ import { and, eq, getTableColumns, sql } from "drizzle-orm";
 import { db, sqlClient } from "@/db/client";
 import { assets, assetPriceSnapshots, dailyPortfolioSnapshots, dailyPositionSnapshots, type DailyPortfolioSnapshot, type DailyPositionSnapshot } from "@/db/schema";
 import { readNativeLedger } from "@/db/queries/native-portfolio-ledger";
-import { buildHoldingsRevisionSnapshot, buildHoldingsRevisionAggregate } from "./holdings-revision-rebuild";
+import { readNativeInvestmentFx } from "@/db/queries/native-investment-basis";
+import { projectWithOpeningReview } from "../reviewed-opening-cost";
+import { buildHoldingsRevisionSnapshot, buildHoldingsRevisionAggregate, holdingsCutoffInclusive } from "./holdings-revision-rebuild";
 import { holdingsRevisionInvalidSql, holdingsRevisionValidSql } from "./holdings-revision-policy";
 import { snapshotFence } from "./write-context";
 import { CANONICAL_REVIEW_RULE } from "../cairn-v2/canonical-close";
@@ -35,7 +37,7 @@ export async function repairHoldingsSnapshotRevisions(tenant: TenantContext, sna
     if (original.ruleVersion === CANONICAL_REVIEW_RULE) {
       return { status: "blocked" as const, reason: "canonical_close_revision_requires_review" };
     }
-    const ledger = await readNativeLedger(tenant, original.accountId, { includeSnapshots: false });
+    const ledger = await readNativeLedger(tenant, original.accountId, { includeSnapshots: false, includeOpeningReview: true });
     if (!ledger.accountsComplete || !ledger.entriesComplete) return { status: "blocked" as const, reason: "revision_ledger_incomplete" };
     const storedAccount = ledger.accounts.find(row => row.id === original.accountId);
     const cutoff = original.cycleEndAt && new Date(original.cycleEndAt).getTime();
@@ -46,9 +48,24 @@ export async function repairHoldingsSnapshotRevisions(tenant: TenantContext, sna
       Math.abs(Date.parse(row.data.event.at)-cutoff) < 12*3600000)) {
       return { status: "blocked" as const, reason: "revision_intraday_order_unknown" };
     }
-    const inclusive = cutoff > Date.parse(snapshotDate+"T07:00:00+09:00") || original.description?.includes("valuation_policy=execution_collection_v1") === true;
-    let state = events.filter(row => inclusive ? Date.parse(row.data.event.at) <= cutoff : Date.parse(row.data.event.at) < cutoff).at(-1)?.data.state;
+    const inclusive = holdingsCutoffInclusive(original);
+    const throughClose = events.filter(row => inclusive ? Date.parse(row.data.event.at) <= cutoff : Date.parse(row.data.event.at) < cutoff);
+    let state = throughClose.at(-1)?.data.state;
     if (!state) return { status: "blocked" as const, reason: "revision_opening_missing" };
+    // Cash state intentionally omits unsettled purchase costs. Reuse the same
+    // fee-exclusive projection as the dashboard for effective executions.
+    // A balance-only checkpoint without fills can still supply its own lots.
+    const asOf = new Date(cutoff).toISOString();
+    if (ledger.reviews?.has(storedAccount.id) || throughClose.some(({data: {event}}) => (event.type === "buy" || event.type === "sell") && event.assetId)) {
+      try {
+        const projected = projectWithOpeningReview(storedAccount, events, ledger.reviews, { asOf, boundary: inclusive ? "inclusive" : "before" });
+        if (!projected) return { status: "blocked" as const, reason: "revision_opening_missing" };
+        state = projected.state;
+      } catch (error) {
+        return { status: "blocked" as const, reason: error instanceof Error && error.message === "investment_execution_order_unknown"
+          ? "revision_intraday_order_unknown" : "revision_ledger_inconsistent" };
+      }
+    }
     const policyDay = valuationDateForCutoff(snapshotDate);
     const policy = original.description?.includes("canonical_basket=verified")
       ? (await readDailyCloseBaskets(tenant.ownerUserId,[original.accountId],policyDay)).get(original.accountId) : null;
@@ -68,7 +85,10 @@ export async function repairHoldingsSnapshotRevisions(tenant: TenantContext, sna
     ));
     const revision = storedAccount.revision ?? 0;
     const positionTemplates = await historicalPositionTemplates(original, positions, state);
-    const built = buildHoldingsRevisionSnapshot({ portfolio: original, positions, state, revision, positionTemplates });
+    const foreignPurchases = state.positions.flatMap(position =>
+      position.costLots?.filter(lot => lot.currency === "USD").map(lot => lot.at) ?? []);
+    const acquisitionFx = await readNativeInvestmentFx(foreignPurchases, asOf);
+    const built = buildHoldingsRevisionSnapshot({ portfolio: original, positions, state, revision, positionTemplates, acquisitionFx });
     if (built.status !== "ready") return built;
     if (dryRun) return { status: "blocked" as const, reason: "snapshot_revision_repair_pending" };
     const { originalToken: ignoredToken, ...portfolio } = { ...built.portfolio, originalToken: original.originalToken };

@@ -1,6 +1,7 @@
 import type { eventLedgerEntries } from "../db/schema.ts";
 import { projectBrokerRecoveryDisplay } from "./broker-recovery-display.ts";
-import { resolveNativeTrade, type NativeEvent } from "./native-portfolio-ledger.ts";
+import { nativeExecution } from "./native-execution.ts";
+import type { NativeEvent } from "./native-portfolio-ledger.ts";
 import { normalizeTicker, toNumber } from "./portfolio-math.ts";
 import type { PortfolioMovementEventInput } from "./portfolio-movement.ts";
 import { resolveSnapshotCycle } from "./snapshots/market-calendar.ts";
@@ -12,7 +13,7 @@ type Position = {
   capturedAt: Date | null; cycleEndAt: Date | null;
 };
 type Asset = { id: string; accountId: string | null; legacyBase44Id: string | null; currency: string | null };
-export type MovementSplit = { id: string; accountId: string; account: string; assetId: string; at: string; reportedDate?: string };
+export type MovementSplit = { id: string; accountId: string; account: string; assetId: string; at: string; ratio?: { n: string; d: string }; reportedDate?: string };
 
 function timestamp(value: unknown) {
   if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.getTime() : null;
@@ -40,18 +41,18 @@ function nativeFill(row: LedgerRow, event: NativeEvent): Partial<PortfolioMoveme
     return { movementEvidence: "unresolved" };
   }
   try {
-    const execution = resolveNativeTrade(event);
+    const execution = nativeExecution(event);
     const quantity = positive(event.quantity);
     const signedQuantity = toNumber(row.quantityDelta);
     if (!quantity || signedQuantity !== (event.type === "sell" ? -quantity : quantity)) return { movementEvidence: "unresolved" };
-    const principal = execution.settlement ?? execution.calculatedConsideration;
-    const localGross = principal?.currency === event.currency ? positive(principal.amount) : null;
-    const price = positive(execution.executionUnitPrice?.amount) ?? (localGross === null ? null : localGross / quantity);
-    // The cost projection's amountKrw may use a historical reporting rate. Only
-    // recorded KRW gross qualifies as execution FX here. Fee/tax are separate.
-    const grossKrw = principal?.currency === "KRW" ? positive(principal.amount) : null;
-    const fxRate = event.currency === "KRW" ? 1 : price && grossKrw ? grossKrw / (price * quantity) : null;
-    return { price, fxRate, amountKrw: grossKrw };
+    const price = execution.unitPrice?.toNumber() ?? null;
+    // Only an effective event matched against the dated investment ledger can supply a reference.
+    const estimate = (row as LedgerRow & { executionSource?: string }).executionSource === "daily_reference" &&
+      !execution.grossKrw && event.currency === "USD" ? positive(row.amountKrw) : null;
+    return { price, currency: event.currency, fxRate: execution.fxRate?.toNumber() ??
+        (estimate && execution.nativeGross ? estimate / execution.nativeGross.toNumber() : null),
+      amountKrw: execution.grossKrw?.toNumber() ?? estimate,
+      ...(estimate ? { estimatedFx: true } : {}) };
   } catch {
     return { movementEvidence: "unresolved" };
   }
@@ -83,7 +84,8 @@ export function projectDashboardMovementEvents(input: {
     const exact = timestamp(exactValue);
     if (exact !== null ? exact < start || exact >= end || exact > now.getTime() : row.eventDate !== serviceDate) continue;
     const matches = positions.filter(position => positionMatches(row, position));
-    const captured = matches.filter(p => p.description?.split(/;\s*/).includes("valuation_policy=execution_collection_v1"));
+    const captured = matches.filter(p => p.description?.split(/;\s*/).includes("valuation_policy=execution_collection_v1") ||
+      (timestamp(p.cycleEndAt) ?? -Infinity) > start);
     let uncertain = row.correctsEventId != null || row.legacyCorrectsEventId != null || corrected.has(key) ||
       (row.legacyBase44Id != null && corrected.has(row.accountId + "/legacy/" + row.legacyBase44Id)) ||
       !buySell || (exactValue != null && exact === null) || (row.source === "broker_recovery_v1" && !broker);
@@ -97,13 +99,17 @@ export function projectDashboardMovementEvents(input: {
       const recorded = timestamp(row.createdAt ?? row.recordedAt);
       // The live-collection writer includes effective events through its real collection
       // instant. Late entries didn't exist when it saved. Date-only is never a wall clock.
-      if (recorded !== null && saved !== null && recorded <= saved) {
+      const revision = Number(captured[0].description?.match(/(?:^|; *)native_revision=(\d+)(?:;|$)/)?.[1]);
+      const sequence = positive((row as LedgerRow & { originalSequence?: number }).originalSequence);
+      if ((recorded !== null && saved !== null && recorded <= saved) ||
+          (native && sequence !== null && sequence <= revision)) {
         if (exact !== null && cutoff !== null && exact <= cutoff) continue;
         if (exact === null || cutoff === null) uncertain = true;
       } else if (recorded === null || saved === null) uncertain = true;
     }
     const base: PortfolioMovementEventInput = {
       eventDate: serviceDate, eventType: row.eventType, account: row.account, assetId: row.assetId,
+      currency: assets.find(a => a.id === row.assetId && a.accountId === row.accountId)?.currency ?? null,
       legacyAssetId: row.legacyAssetId, ticker: row.ticker, assetName: row.assetName, amountKrw: row.amountKrw,
       quantityDelta: row.quantityDelta, price: row.price, fxRate: row.fxRate,
       beforeValue: row.beforeValue, afterValue: row.afterValue, recordedAt: row.recordedAt, createdAt: row.createdAt,
@@ -137,7 +143,8 @@ export function projectDashboardMovementEvents(input: {
         (!split.reportedDate && at > now.getTime())) continue;
     result.push({ eventDate: serviceDate, eventType: "split", account: split.account, assetId: split.assetId,
       legacyAssetId: null, ticker: null, assetName: null, amountKrw: null, beforeValue: null, afterValue: null,
-      movementEvidence: "unresolved", movementWindowResolved: true });
+      ...(split.ratio && positive(split.ratio.n) && positive(split.ratio.d) ? { splitRatio: split.ratio, movementEffectiveAt: split.reportedDate ? undefined : split.at }
+        : { movementEvidence: "unresolved" as const }), movementWindowResolved: true });
   }
   for (const account of input.unverifiedAccounts ?? []) {
     // No assertion that a fill occurred: an incomplete ledger cannot establish

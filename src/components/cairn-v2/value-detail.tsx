@@ -97,15 +97,16 @@ export function ValueDetail({ view, context }: { view: BetaView; context: BetaCo
     </InfoDisclosure>
 
     {investment && <section className={styles.costSection} aria-label="투자자산 보유 수익률">
-      <SectionHeading title="보유 원가와 손익" actions={costCoverage && <StatusPill tone={partialCost ? "muted" : "positive"}>원가 확인 {costCoverage.confirmed}/{costCoverage.total}종목</StatusPill>} />
-      {partialCost && <p className={styles.costNotice} role="status">{costCoverage!.total - costCoverage!.confirmed}종목의 매입원가 근거가 없어 전체 보유 수익률을 계산할 수 없습니다. {costCoverage!.confirmed > 0 ? "아래는 원가가 확인된 종목만의 소계입니다." : "종목별 매입원가를 확인하면 계산할 수 있습니다."}</p>}
+      <SectionHeading title="보유 원가와 손익" actions={costCoverage && <StatusPill tone={partialCost ? "muted" : "positive"}>원가 계산 {costCoverage.confirmed}/{costCoverage.total}종목</StatusPill>} />
+      {investment.costEstimated && <p className={styles.costNotice}>과거 거래·환율로 추정한 원가 포함 · 수수료와 세금 제외</p>}
+      {partialCost && <p className={styles.costNotice} role="status">{costCoverage!.total - costCoverage!.confirmed}종목의 원가 또는 평가액을 확인할 수 없어 전체 보유 수익률을 계산할 수 없습니다. {costCoverage!.confirmed > 0 ? "계산 가능한 종목만 합산했어요." : "종목별 원가와 평가액을 확인해 주세요."}</p>}
       <dl className={styles.investmentMetrics}>
-        <Metric label={partialCost ? "확인된 매입원가 소계" : "남은 매입원가"} value={formatNumber(partialCost ? costCoverage!.confirmed ? costCoverage!.knownCostKrw : null : investment.costKrw,{maximumFractionDigits:0})} unit="원" note="KRW · 수수료·세금 제외" />
-        <Metric label={partialCost ? "확인 종목 평가손익" : "보유 평가손익"} value={formatNumber(partial ? null : partialCost ? costCoverage!.confirmed ? costCoverage!.knownPnlKrw : null : investment.pnlKrw, {signDisplay:"exceptZero",maximumFractionDigits:0})} unit="원" note={partialCost ? "전체 계좌 손익이 아닙니다" : "현금 제외 · 남은 보유 기준"} />
-        <Metric label={partialCost ? "확인 종목 보유 수익률" : "보유 수익률"} value={formatPercent(partial ? null : partialCost ? costCoverage!.knownReturnPct : investment.returnPct, 2, true)} note={partialCost ? "원가 확인 종목만 비교" : "매입원가 대비 평가손익"} />
+        <Metric label={partialCost ? "매입원가 소계" : "남은 매입원가"} value={formatNumber(partialCost ? costCoverage!.confirmed ? costCoverage!.knownCostKrw : null : investment.costKrw,{maximumFractionDigits:0})} unit="원" note="KRW · 수수료·세금 제외" />
+        <Metric label={partialCost ? "평가손익 소계" : "보유 평가손익"} value={formatNumber(partial ? null : partialCost ? costCoverage!.confirmed ? costCoverage!.knownPnlKrw : null : investment.pnlKrw, {signDisplay:"exceptZero",maximumFractionDigits:0})} unit="원" note={partialCost ? "전체 계좌 손익이 아닙니다" : "현금 제외 · 남은 보유 기준"} />
+        <Metric label={partialCost ? "계산 가능 종목 수익률" : "보유 수익률"} value={formatPercent(partial ? null : partialCost ? costCoverage!.knownReturnPct : investment.returnPct, 2, true)} note={partialCost ? "계산 가능한 종목만 비교" : "매입원가 대비 평가손익"} />
       </dl>
       {!costCoverage && investment.reason && <p className={styles.costNotice} role="status">{investment.reason === "valuation_basis_changed" ? "조회 중 평가 근거가 바뀌었습니다. 다시 조회하면 원가와 평가액을 같은 기준으로 비교합니다." : "매입원가 근거를 불러오지 못했습니다. 다시 조회해 주세요."}</p>}
-      {!!investment.rows?.length && <details className={styles.costEvidence}><summary>종목별 원가 확인 상태</summary><ul>{investment.rows.map(row => <li key={row.key}><span><strong>{instrumentLabel(view.rows.find(holding => holding.key === row.key) ?? row)}</strong><small>{row.account}</small></span><span>{row.costKrw === null ? costReason(row.reason) : formatNumber(row.costKrw) + "원"}</span></li>)}</ul></details>}
+      {!!investment.rows?.length && <details className={styles.costEvidence}><summary>종목별 원가 확인 상태</summary><ul>{investment.rows.map(row => <li key={row.key}><span><strong>{instrumentLabel(view.rows.find(holding => holding.key === row.key) ?? row)}</strong><small>{row.account}</small></span><span>{row.costKrw === null ? costReason(row.reason) : (row.costEstimated ? "추정 " : "") + formatNumber(row.costKrw) + "원"}</span></li>)}</ul></details>}
     </section>}
 
     {domain.excluded.length > 0 && <section className={styles.excluded} aria-label="평가 제외 근거">

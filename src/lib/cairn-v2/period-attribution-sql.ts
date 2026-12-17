@@ -29,7 +29,7 @@ export const CANONICAL_CLOSE_SCOPE_SQL = `select (snapshot.snapshot_date-1)::tex
 // alongside history. A trade committed between the two reads cannot become P&L.
 export const PERFORMANCE_LIVE_SCOPE_SQL = `
 select a.id::text as account_id, a.native_state->>'sequence' as sequence,
-  a.native_state->>'at' as last_event_at,
+  a.native_state->>'at' as last_event_at, a.native_state->'dateEvidence' as last_date_evidence,
   h.id::text as asset_id, h.asset_type, h.currency, h.quantity::text, h.fractional_krw_value::text as fixed_krw
 from public.accounts a left join public.assets h on h.account_id=a.id and h.account=a.code
   and h.canonical_owner_user_id=a.canonical_owner_user_id and h.archived_at is null
@@ -71,7 +71,7 @@ with owned as (
   select snapshot.id,snapshot.account_id,snapshot.account,snapshot.canonical_owner_user_id,
     snapshot.snapshot_date,snapshot.source,snapshot.native_evidence,snapshot.captured_at,snapshot.created_at,snapshot.cycle_end_at,
     snapshot.description,snapshot.num_assets,snapshot.rule_version,snapshot.closing_performance,snapshot.total_market_value,
-    ${performance ? "snapshot.usdkrw," : ""}case
+    snapshot.usdkrw,case
     when snapshot.native_evidence is not null then
       (((snapshot.native_evidence->'frame'->>'at')::timestamptz at time zone 'Asia/Seoul')::date-1)
     when snapshot.source='varda_manual_daily_snapshot' or snapshot.source like 'broker_reconstructed_close_v1:%' then
@@ -105,16 +105,19 @@ with owned as (
 select c.account_id::text as account_id,c.valued_on::text as date,c.source,
   case when c.source='varda_manual_daily_snapshot' and c.rule_version='${CANONICAL_REVIEW_RULE}' then c.closing_performance end as canonical_receipt,
   c.total_market_value::text as close_value,
-  ${performance ? `c.id::text as snapshot_id,c.captured_at::text as captured_at,opening.value_krw as recovery_opening_krw,
-    case when c.source='varda_manual_daily_snapshot' and c.description ~ '(^|; *)valuation_policy=execution_collection_v1(;|$)'
-      then c.cycle_end_at::text end as execution_end_at,` : ""}
+  c.captured_at::text as captured_at,
+  substring(c.description from '(?:^|; )native_revision=([0-9]+)(?:;|$)')::integer as applied_revision,
+  ${performance ? "c.id::text as snapshot_id,opening.value_krw as recovery_opening_krw," : ""}
+    case when c.source='varda_manual_daily_snapshot' and (c.description ~ '(^|; *)valuation_policy=execution_collection_v1(;|$)'
+      or c.cycle_end_at > (c.snapshot_date::timestamp at time zone 'Asia/Seoul') + interval '7 hours')
+      then c.cycle_end_at::text end as execution_end_at,
   case when c.source='varda_manual_daily_snapshot' and coalesce(c.description,'') not like '%snapshot_status=complete%' then null
     else c.num_assets end as expected_positions,
   c.native_evidence->'frame'->>'at' as frame_at,c.native_evidence->'frame'->'scopeComplete' as frame_complete,
   c.native_evidence->'fx' as native_fx,
-  ${performance ? `c.native_evidence->'availableCurrencies' as available_currencies,
+  ${performance ? "c.native_evidence->'availableCurrencies' as available_currencies," : ""}
     case when c.source='varda_manual_daily_snapshot' and c.description ~ '(^|; )fx_source=(fx_rates|daily_valuation_fx)[:@]'
-      then c.usdkrw end as portfolio_usd_krw,` : ""}
+      then c.usdkrw end as portfolio_usd_krw,
   case when c.native_evidence is not null then (
     select jsonb_agg(jsonb_build_object('id',p->>'id','accountId',p->>'accountId','ownerId',p->>'ownerId',
         'kind',p->>'kind','name',p->>'name','ticker',p->>'ticker','market',p->>'market',
@@ -188,24 +191,27 @@ with owned as (${ownedAccounts}), events as (
       select 1 from public.event_ledger_entries correction where correction.account_id=a.id
         and correction.canonical_owner_user_id=a.canonical_owner_user_id and not correction.is_sample
         and (correction.corrects_event_id=e.id or correction.legacy_corrects_event_id=e.legacy_base44_id)
-    ) as uncertain,null::jsonb as native_event
+    ) as uncertain,null::jsonb as native_event,coalesce(e.created_at,e.recorded_at) as entered_at,null::integer as original_sequence
   from owned a join public.event_ledger_entries e on e.account_id=a.id and e.canonical_owner_user_id=a.canonical_owner_user_id
   left join public.assets h on h.account_id=a.id and h.canonical_owner_user_id=a.canonical_owner_user_id
     and (h.id=e.asset_id or (e.asset_id is null and h.legacy_base44_id=e.legacy_asset_id))
   where not e.is_sample and e.native_data is null and e.event_date between $2::date-1 and $3::date+1
     and (e.event_type in ('buy','sell','split','native_buy','native_sell') or e.quantity_delta<>0)
   union all
-  select a.id,(((ev->>'at')::timestamptz at time zone 'Asia/Seoul')-interval '7 hours')::date,
+  select a.id,case when ev->'dateEvidence'->>'precision'='date_only' then (ev->'dateEvidence'->>'reportedDate')::date
+    else (((ev->>'at')::timestamptz at time zone 'Asia/Seoul')-interval '7 hours')::date end,
     ev->>'type',linked.id,null,null,null,null,linked.name,linked.ticker,linked.market,ev->>'currency',
-    null::jsonb,ev->>'at',false,ev-'source'-'memo'
+    null::jsonb,ev->>'at',false,ev-'source'-'memo',coalesce(origin.recorded_at,e.recorded_at),origin.native_sequence
   from owned a join public.effective_native_ledger_entries e on e.account_id=a.id and e.canonical_owner_user_id=a.canonical_owner_user_id
+  left join public.event_ledger_entries origin on origin.canonical_owner_user_id=a.canonical_owner_user_id
+    and origin.account_id=a.id and origin.native_operation_id=e.native_operation_id and origin.native_data is not null and not origin.is_sample
   cross join lateral(select e.native_data->'event' as ev) n
   left join public.assets linked on linked.id::text=ev->>'assetId' and linked.account_id=a.id
     and linked.canonical_owner_user_id=a.canonical_owner_user_id
   where ev->>'type' in ('buy','sell','split')
 )
 select account_id::text,valued_on::text as date,event_type,asset_id::text,quantity_delta::text,price::text,
-  fx_rate::text,amount_krw::text,name,ticker,market,currency,gross,executed_at,uncertain,native_event from events
+  fx_rate::text,amount_krw::text,name,ticker,market,currency,gross,executed_at,uncertain,native_event,entered_at::text,original_sequence from events
 where valued_on between $2::date and $3::date${includeFollowingDay ? "+1" : ""} order by account_id,valued_on`;
 }
 export const ATTRIBUTION_TRADES_SQL = tradesSql(false);

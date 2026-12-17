@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { importWithPorts } from "./helpers/import-with-ports.mjs";
 
 import {
   assessTenantTransactionContext,
@@ -11,6 +12,27 @@ import {
 const OWNER_ID = "11111111-2222-4333-8444-555555555555";
 
 describe("tenant transaction context", () => {
+  it("fences a multi-statement calculation without changing tenant identity, read-only mode or other reads", async () => {
+    const calls = [];
+    const client = { transaction: async (build, options) => {
+      calls.push(options);
+      const commands = build({ query: (sql, args) => ({sql,args}) });
+      assert.deepEqual(commands[0].args, ["app.current_user_id", OWNER_ID]);
+      const context = [{tenant_context_value: OWNER_ID}];
+      return [context, context, [{close: 100}], [{principal: 10}]];
+    } };
+    const [{runTenantReadTransaction}] = await importWithPorts(["src/db/tenant-transaction-context.ts"], {
+      "./tenant-client": { getTenantSqlClient: () => client },
+      "@/lib/database-read-metrics": { measureDatabaseRead: (_, read) => read() },
+    });
+    const read = isolation => runTenantReadTransaction(OWNER_ID,
+      tx => [tx.query("select 100 as close"), tx.query("select 10 as principal")], isolation);
+    await read();
+    assert.deepEqual(await read("RepeatableRead"), [[{close: 100}], [{principal: 10}]]);
+    await read();
+    assert.deepEqual(calls, ["ReadCommitted","RepeatableRead","ReadCommitted"].map(isolationLevel => ({isolationLevel,readOnly:true})));
+  });
+
   it("normalizes a canonical UUID and rejects untrusted identifiers", () => {
     assert.equal(
       normalizeTenantContextOwnerUserId(`  ${OWNER_ID.toUpperCase()}  `),

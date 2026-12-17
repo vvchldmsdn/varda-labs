@@ -1,5 +1,5 @@
 import { Decimal } from "./money.ts";
-import { hasUnsettledTrades, nativeTradeTimeAllowed, resolveNativeTrade } from "./native-portfolio-ledger.ts";
+import { hasUnsettledTrades, nativeTradeTimeAllowed, resolveStoredNativeTrade } from "./native-portfolio-ledger.ts";
 import type { TrackedPortfolioEvidence, TrackedValuationFrame, TrackedNativePosition, TrackedTrade } from "./currency-tracked-portfolio.ts";
 import { nativeQuantitiesMatch, projectNativeRecordedSales } from "./native-recorded-sales.ts";
 import type { FxEvidence } from "./currency-valuation.ts";
@@ -98,7 +98,7 @@ export function attachNativeLedgerEvidence(base: TrackedPortfolioEvidence, ledge
     if (afterBaseline(event.at) && (event.type === "buy" || event.type === "sell") && includesAsset(entry.accountId, event.assetId)) {
       // Settlement is sufficient for cash/realized proceeds. Price/FX attribution
       // additionally needs an actual instrument-currency execution price.
-      const execution = resolveNativeTrade(event);
+      const execution = resolveStoredNativeTrade(event);
       let price: string | null = execution.executionUnitPrice?.amount ?? null;
       if (!price && execution.average) try { price = Decimal.from(execution.average.n).div(execution.average.d).toExactString(); } catch { /* repeating average: retain exact settlement, do not round a price */ }
       trades.push({ id: `${entry.id}:asset`, ownerId: base.ownerId, positionId: event.assetId, quantityDelta: Decimal.from(event.quantity).mul(event.type === "buy" ? 1 : -1).toExactString(), price, currency: event.currency, at: event.at, source: event.source, sequence: entry.data.state.sequence });

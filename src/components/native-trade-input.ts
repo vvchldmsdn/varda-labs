@@ -1,6 +1,6 @@
 import { SHARE_QUANTITY } from "@/lib/share-quantity";
 import { Decimal, isCurrency, moneyMinor, type Currency } from "@/lib/money";
-import { resolveNativeTrade, type NativeTradeInput } from "@/lib/native-portfolio-ledger";
+import { resolveNativeTrade, resolveStoredNativeTrade, type NativeTradeInput } from "@/lib/native-portfolio-ledger";
 
 function amount(value: string | undefined, unit?: Currency, positive = true) {
   if (typeof value !== "string" || !/^\d+(?:\.\d+)?$/.test(value) || value.length > 60) throw new Error("invalid_amount");
@@ -18,7 +18,7 @@ export function tradeInputFromFields(kind: "buy" | "sell", fields: Record<string
   const fractional = fields.tradeKind === "fractional";
   const legacySettlement = !!fields.replaces && (mode === "total" || mode === "unit");
   if (!legacySettlement && mode !== "execution" && mode !== "execution_total") throw new Error("invalid_input");
-  // Existing records can carry both price and total. The ledger checks their exact product.
+  // A photo can report a unit price and a separately rounded gross.
   if (fractional && mode === "execution_total" && !fields.replaces) throw new Error("invalid_input");
   if (fractional && mode === "unit") throw new Error("invalid_input");
   const fractionalOrder = fractional ? {
@@ -37,21 +37,24 @@ export function tradeInputFromFields(kind: "buy" | "sell", fields: Record<string
   const event: NativeTradeInput = {
     type: kind, assetId, currency: unit, quantity: amount(fields.quantity).toExactString(),
     ...(fractionalOrder ? { fractionalOrder } : {}),
+    ...(!fractional && unit === "USD" && fields.reportedFxRate ? { reportedFxRate: amount(fields.reportedFxRate).toExactString() } : {}),
+    ...(fields.executionGrossKrw ? { executionGrossKrw: amount(fields.executionGrossKrw).toExactString() } : {}),
+    ...(fields.netSettlementKrw ? { netSettlementKrw: amount(fields.netSettlementKrw, "KRW").toExactString() } : {}),
     ...(mode === "execution" || mode === "execution_total" ? { settlementStatus: "unconfirmed" as const } : {}),
     ...(fields.memo?.trim() ? { memo: fields.memo.trim() } : {}),
     ...(mode === "execution_total" ? { executionTotal: { amount: amount(fields.executionTotal).toExactString(), currency: unit } } : gross ? { settlement: { amount: gross.toExactString(), currency: grossUnit } } : { price: amount(fields.price).toExactString() }),
     // A historical settlement can accompany exact execution evidence.
-    ...(gross && fields.executionInputMode === "execution_total" && fields.executionTotal
+    ...(((gross && fields.executionInputMode === "execution_total") || (mode === "execution" && fields.executionInputMode === "paired")) && fields.executionTotal
       ? {executionTotal:{amount:amount(fields.executionTotal).toExactString(),currency:unit}} : {}),
     ...((gross || mode === "execution_total" && fields.replaces) && fields.price ? { executionUnitPrice: { amount: amount(fields.price).toExactString(), currency: unit } } : {}),
     ...((!fractional || fields.replaces) && fields.orderPrice ? { orderUnitPrice: { amount: amount(fields.orderPrice).toExactString(), currency: unit } } : {}),
     ...(fee ? { fee: { amount: fee.toExactString(), currency: feeUnit } } : {}),
     ...(tax ? { tax: { amount: tax.toExactString(), currency: taxUnit } } : {}),
   };
-  resolveNativeTrade(event);
+  resolveNativeTrade(event, fields.replaces ? fields.priorLegacyFx : undefined);
   return event;
 }
 
 export function tradeConsideration(event: NativeTradeInput) {
-  return resolveNativeTrade(event).calculatedConsideration ?? null;
+  return resolveStoredNativeTrade(event).calculatedConsideration ?? null;
 }

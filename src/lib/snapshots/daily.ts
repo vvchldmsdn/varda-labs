@@ -6,7 +6,7 @@ import { getSnapshotFxExposureType } from "./fx-exposure";
 import { loadNativeLegacyTrades, loadNativeHoldingCosts } from "@/db/queries/native-legacy-trades";
 import { resolveStoredManualCutoffCarry } from "./manual-cutoff-carry";
 import { repairHoldingsSnapshotRevisions } from "./holdings-revision-repair";
-import { holdingsRevisionValidSql } from "./holdings-revision-policy";
+import { holdingsCloseRevisionSql, holdingsRevisionValidSql } from "./holdings-revision-policy";
 import { ASSERT_DAILY_CLOSE_BASKET_SQL, readDailyCloseBaskets, type DailyCloseBaskets } from "./canonical-basket";
 import { CANONICAL_REVIEW_RULE } from "../cairn-v2/canonical-close";
 import { brokerRecoveryBaselinePredicate, brokerRecoverySnapshotPredicate } from "@/db/queries/broker-recovery-snapshot-scope";
@@ -1636,6 +1636,18 @@ function pushPortfolioWriteQuery(
   existing: PortfolioRow | null,
   insertOnly: boolean,
 ) {
+  // Resolve the marker in the write transaction, after the owner lock and
+  // input checks. The last account sequence may apply only to a later day.
+  const stamped = portfolio.accountId && portfolio.account !== "all" &&
+    portfolio.source === SNAPSHOT_SOURCE && portfolio.ruleVersion === SNAPSHOT_RULE_VERSION &&
+    portfolio.cycleEndAt && portfolio.description
+    ? { ...portfolio, description: sql`(select stamp.description || '; native_revision=' ||
+        ${sql.raw(holdingsCloseRevisionSql("stamp"))}::text from (values (
+          ${portfolio.canonicalOwnerUserId}::uuid, ${portfolio.accountId}::uuid,
+          ${portfolio.snapshotDate}::date, ${portfolio.cycleEndAt.toISOString()}::timestamptz,
+          ${portfolio.description}::text
+        )) stamp(canonical_owner_user_id,account_id,snapshot_date,cycle_end_at,description))` }
+    : portfolio;
   if (existing) {
     if (insertOnly) {
       throw new Error("insert-only snapshot backfill cannot update a portfolio row");
@@ -1643,7 +1655,7 @@ function pushPortfolioWriteQuery(
     queries.push(
       db
         .update(dailyPortfolioSnapshots)
-        .set({ ...portfolio, updatedAt: new Date() })
+        .set({ ...stamped, updatedAt: new Date() })
         .where(
           and(
             eq(dailyPortfolioSnapshots.id, existing.id),
@@ -1657,7 +1669,7 @@ function pushPortfolioWriteQuery(
     return;
   }
 
-  queries.push(db.insert(dailyPortfolioSnapshots).values(portfolio));
+  queries.push(db.insert(dailyPortfolioSnapshots).values(stamped));
 }
 
 function pushPositionWriteQueries(

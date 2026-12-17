@@ -39,10 +39,10 @@ export type TodayHoldingDetailContribution = {
   tradeFlowKrw: number;
   priceChangeKrw: number | null;
   fxChangeKrw: number | null;
-  previousPrice: number;
-  currentPrice: number;
-  previousFxRate: number;
-  currentFxRate: number;
+  previousPrice: number | null;
+  currentPrice: number | null;
+  previousFxRate: number | null;
+  currentFxRate: number | null;
   source: string;
 };
 

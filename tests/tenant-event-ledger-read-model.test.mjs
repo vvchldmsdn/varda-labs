@@ -267,7 +267,7 @@ async function recoveryQueryFixture() {
   const pg = new PGlite();
   await pg.exec(`
     create role event_query_test;
-    create table accounts(id uuid primary key, canonical_owner_user_id uuid, code text, name text, sort_order integer, is_active boolean);
+    create table accounts(id uuid primary key, canonical_owner_user_id uuid, code text, name text, sort_order integer, is_active boolean, native_state jsonb);
     create table assets(id uuid primary key, canonical_owner_user_id uuid, account_id uuid, account text, archived_at timestamptz,
       name text, ticker text, legacy_base44_id text);
     create table event_ledger_entries(

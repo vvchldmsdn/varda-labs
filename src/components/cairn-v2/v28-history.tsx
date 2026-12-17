@@ -107,12 +107,16 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
   const returnStatus = returnUnavailable && (performance
     ? <PerformanceStatus empty={performance.status === "ready"} className={styles.seriesStatus} onSelectAccount={openScope} />
     : <Status as="p" role="status" className={styles.seriesStatus}>{t("수익률을 표시할 기록이 없어요.", "No returns are available.")}</Status>);
+  // Keep small balances in won. Otherwise 1,320 becomes 0.1만원 and every
+  // tick on the same chart can round to 0만.
+  const compact = currency === "KRW" && !detail && !mobileHome &&
+    Math.abs(selected.value?.value ?? 0) >= 100000;
   const money = (amount: number | null) => {
     if (amount === null) return "—";
-    if (currency === "KRW" && !detail && !mobileHome) return (amount / 10000).toLocaleString(locale, { maximumFractionDigits: 1 });
+    if (compact) return (amount / 10000).toLocaleString(locale, { maximumFractionDigits: 1 });
     return displayReadMoney(valuation, amount, currency);
   };
-  const unit = currency === "USD" ? "USD" : detail || mobileHome ? t("원", "KRW") : t("만원", "×10k KRW");
+  const unit = currency === "USD" ? "USD" : compact ? t("만원", "×10k KRW") : t("원", "KRW");
   const percent = (amount: number) => amount.toLocaleString(locale, { maximumFractionDigits: 2, signDisplay: "exceptZero" }) + "%";
   const valueText = money(selected.value?.value ?? null);
   const returnText = selected.return?.value == null ? "—" : (selected.return.estimated ? "≈ " : "") + percent(selected.return.value);
@@ -221,24 +225,28 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
             const amounts = (comparable.length ? comparable : rows).flatMap(row => row.value === null ? [] : [row.value]);
             const min = Math.min(...amounts), max = Math.max(...amounts);
             const pad = (max - min || Math.max(Math.abs(min), 1) * .1) * .1;
-            const spread = Math.max(max - min, Math.abs(max) * .025, metric === "value" ? 120000 : .12);
+            const wonTicks = metric === "value" && currency === "KRW" && Math.max(Math.abs(min), Math.abs(max)) < 100000;
+            const spread = Math.max(max - min, Math.abs(max) * .025, metric === "value" ? Math.max(1, Math.min(Math.abs(max), 120000)) : .12);
             const low = min - (mobileChart ? spread * .12 : pad), high = max + (mobileChart ? spread * .18 : pad);
             const rawStep = (high - low) / 3, magnitude = 10 ** Math.floor(Math.log10(rawStep));
             const step = ([1, 2, 2.5, 5, 10].find(n => n * magnitude >= rawStep) ?? 10) * magnitude;
             const ticks = mobileChart ? Array.from({ length: 4 }, (_, i) => (Math.ceil(low / step) + i) * step).filter(n => n <= high) : [high, (high + low) / 2, low];
+            const returnDigits = high - low < .1 ? 3 : high - low < 1 ? 2 : 1;
             const y = (amount: number) => margin.bottom - (amount - low) / (high - low) * (margin.bottom - margin.top);
             const last = rows.at(-1), before = rows.at(-2);
             return <g key={metric} data-history-series={metric} data-plot-top={margin.top} data-plot-bottom={margin.bottom} className={metric === "return" ? styles.returnLine : styles.valueLine}>
               {mobileDetail && <>
                 <text className={styles.axisUnit} x={metric === "value" ? 0 : width} y={margin.top - 13} textAnchor={metric === "value" ? "start" : "end"}>
-                  {metric === "return" ? t("수익률 · %", "Return · %") : currency === "USD" ? t("평가액 · USD", "Value · USD") : t("평가액 · 만원", "Value · ×10k KRW")}
+                  {metric === "return" ? t("수익률 · %", "Return · %") : currency === "USD" ? t("평가액 · USD", "Value · USD") : wonTicks ? t("평가액 · 원", "Value · KRW") : t("평가액 · 만원", "Value · ×10k KRW")}
                 </text>
                 {metric === (series.value && available.value ? "value" : "return") && ticks.map(amount => <line key={amount} className={styles.grid} x1={margin.left} x2={margin.right} y1={y(amount)} y2={y(amount)} />)}
               </>}
               {!mobileHome && ticks.map(amount => <text className={styles.axis} key={amount} x={metric === "value" ? margin.left - 7 : margin.right + 7} textAnchor={metric === "value" ? "end" : "start"} y={y(amount)} dy=".3em">
-                {metric === "return" ? amount.toLocaleString(locale, { maximumFractionDigits: 1 }) + "%" : currency === "USD"
+                {metric === "return" ? amount.toLocaleString(locale, { maximumFractionDigits: returnDigits,
+                  signDisplay: Math.abs(amount) < .5 * 10 ** -returnDigits ? "never" : "auto" }) + "%" : currency === "USD"
                   ? (rate && amount / rate >= 1000 ? (amount / rate / 1000).toLocaleString(locale, { maximumFractionDigits: 1 }) + "k" : displayReadMoney(valuation, amount, currency))
-                  : (amount / 10000).toLocaleString(locale, { maximumFractionDigits: 0 }) + (mobileDetail ? "" : t("만", "×10k"))}
+                  : wonTicks ? amount.toLocaleString(locale, { maximumFractionDigits: 0 })
+                  : (amount / 10000).toLocaleString(locale, { maximumFractionDigits: high - low < 20000 ? 2 : 0 }) + (mobileDetail ? "" : t("만", "×10k"))}
               </text>)}
               {historyPlotRuns(rows).map(run => {
                 const points = run.map(row => ({x: x(row.date), y: y(row.value!)}));

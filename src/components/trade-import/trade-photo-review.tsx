@@ -14,6 +14,7 @@ import {
   type TradeImportContext,
 } from "@/lib/trade-photo-import";
 import styles from "./trade-photo-import.module.css";
+import { TradePhotoEvidence } from "./trade-photo-evidence";
 
 export function TradePhotoReview({
   row,
@@ -87,7 +88,7 @@ export function TradePhotoReview({
               afterEventId: "",
               currency,
               ...(row.currency && currency !== row.currency
-                ? { price: "", gross: "", priceSource: "missing", fractional: false, orderKrw: "" }
+                ? { price: "", gross: "", priceSource: "missing", fractional: false, orderKrw: "", reportedFxRate: undefined, executionGrossKrw: undefined, netSettlementKrw: undefined }
                 : {}),
             });
           }}
@@ -170,7 +171,7 @@ export function TradePhotoReview({
           onChange={(e) =>
             change({
               currency: e.target.value as ReviewedPhotoTrade["currency"],
-              ...(row.currency ? { price: "", gross: "", priceSource: "missing" } : {}),
+              ...(row.currency ? { price: "", gross: "", priceSource: "missing", reportedFxRate: undefined, executionGrossKrw: undefined, netSettlementKrw: undefined } : {}),
             })
           }
         >
@@ -187,7 +188,7 @@ export function TradePhotoReview({
           )}
         </Status>
       )}
-      {csv && (
+      <TradePhotoEvidence row={row} change={change} t={t} />
         <div className={styles.csvCosts}>
           <Field label={t("비용 통화", "Charge currency")}>
             <Select value={row.chargeCurrency ?? ""} onChange={(e) => change({ chargeCurrency: e.target.value as ReviewedPhotoTrade["chargeCurrency"] })}>
@@ -206,29 +207,19 @@ export function TradePhotoReview({
           </div>
           <p className={styles.hint}>{t("미확인은 빈칸으로 두고, 비용이 없다고 확인한 경우에만 0을 입력하세요.", "Leave unknowns blank. Enter 0 only for a confirmed zero charge.")}</p>
         </div>
-      )}
       <div className={styles.total}>
         <span>{t("기록할 체결금액", "Consideration to record")}</span>
         <strong>
-          {total} <small>{row.currency}</small>
+          {row.gross || total} <small>{row.currency}</small>
         </strong>
-        <span>{t("수량 × 단가 · 수수료·세금 제외", "Quantity × price · before fees and taxes")}</span>
+        <span>{row.gross ? t("사진 속 체결 총액 · 수수료·세금 제외", "Photo total before fees and taxes") : t("수량 × 단가 · 수수료·세금 제외", "Quantity × price · before fees and taxes")}</span>
       </div>
-      {row.gross && (
-        <details className={styles.help}>
-          <summary>
-            {t("사진 속 금액", "Amount in photo")} · {row.gross} {row.currency}
-          </summary>
-          <p>
-            {t(
-              "표시 반올림으로 차이가 날 수 있어요. 확인한 수량 × 단가를 기록합니다.",
-              "Display rounding can cause a difference. We record the verified quantity × price.",
-            )}
-          </p>
-        </details>
-      )}
+      {!row.source && !row.manual && <Field label={t("사진 속 체결 총액 · 선택", "Execution total in photo · optional")}>
+        <Input inputMode="decimal" maxLength={30} value={row.gross} onChange={e => change({ gross: e.target.value })} />
+        <span className={styles.hint}>{t("수량 × 단가", "Quantity × price")} · {total} {row.currency}</span>
+      </Field>}
       <p className={styles.hint}>
-        {t("실제 결제액과 원가·환율은 확정하지 않아요.", "Settlement, cost basis and exchange rate remain unconfirmed.")}
+        {t("주문금액과 순정산액은 참고용이에요. 원화 체결대금이나 환율은 확인된 값만 입력하세요.", "Enter only confirmed gross or FX. Order amounts and net cash are for reference.")}
       </p>
       {(row.afterEventId ||
         dayEntries.some((e) => overlapsRecord(row, e) && e.assetId === row.assetId && [row.side === "buy" ? "sell" : "buy", "split", "cost_basis"].includes(e.type)) ||

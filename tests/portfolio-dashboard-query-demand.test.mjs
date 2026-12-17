@@ -319,7 +319,7 @@ describe("dashboard query demand and independent market reads", () => {
     assert.equal(home.totalValueKrw, 1_442_000);
   });
 
-  it("uses only the comparable holdings as Today denominator without inventing a manual baseline", async (t) => {
+  it("keeps comparable amounts without presenting a whole-account return when the manual baseline is missing", async (t) => {
     t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-09-08T15:20:00Z") });
     const manual={...baseAsset,id:otherAssetId,ticker:null,name:"Manual",market:"kr",currency:"KRW",assetType:"commodity",quantity:"1",currentPrice:"9000000"};
     const f=await fixture({assetRows:[baseAsset,manual],eventRows:[],
@@ -331,7 +331,8 @@ describe("dashboard query demand and independent market reads", () => {
     assert.equal(home.totalValueKrw,10442000);
     assert.equal(home.todayMovement.scopePreviousTotalKrw,1000000);
     assert.equal(home.todayMovement.scopeCurrentTotalKrw,1442000);
-    assert.equal(home.todayMovement.returnPct,44.2);
+    assert.equal(home.todayMovement.changeKrw,442000);
+    assert.equal(home.todayMovement.returnPct,null);
     assert.equal(home.dataHealth.movementExcludedAssetCount,1);
     const [{ PortfolioDashboard }, { LocaleProvider }] = await importUiWithPorts([
       "src/components/portfolio-dashboard.tsx", "src/components/i18n/locale-provider.tsx",
@@ -348,7 +349,8 @@ describe("dashboard query demand and independent market reads", () => {
       const todayMetric = summary?.match(/<dl\b[^>]*>[\s\S]*?<\/dl>/)?.[0];
       assert.ok(todayMetric, "the home summary includes today's movement metric");
       assert.match(todayMetric, /442,000/, "the amount uses the comparable holdings' valuation movement");
-      assert.match(todayMetric, /\+44\.20%/, "the daily rate uses the same valuation baseline, not native price or lifetime return");
+      assert.doesNotMatch(todayMetric, /\+44\.20%/, "an incomplete subtotal cannot represent a portfolio return");
+      assert.match(todayMetric, /투자손익 소계|P&amp;L subtotal/);
       assert.match(todayMetric, /2026\.09\.07/, "the market baseline remains alongside the amount and rate");
     }
   });
@@ -444,8 +446,8 @@ describe("dashboard query demand and independent market reads", () => {
       assetRows: [{ ...baseAsset, quantity: "11" }, assets[1]],
       baselineRows: assets.map((asset) => ({ id: `snapshot-${asset.id}`, snapshotDate: "2026-09-08", assetId: asset.id, legacyAssetId: null, account: asset.account,
         ticker: "QQQ", assetName: "QQQ", assetType: "etf", currency: "USD", quantity: "10", unitPrice: "100", marketValueKrw: "1400000", fxRate: "1400" })),
-      liveRows: [{ ticker: "QQQ", market: "us", currency: "USD", price: "110", status: "ok", quoteType: "live", fetchedAt: new Date("2026-09-08T01:00:00Z") }],
-      eventRows: [event, { ...event, id: "buy-today", eventDate: "2026-09-08", eventType: "buy", quantityDelta: "1", beforeValue: {}, afterValue: {} }],
+      liveRows: [{ ticker: "QQQ", market: "us", currency: "USD", price: "110", status: "ok", quoteType: "live", priceAsOf: new Date("2026-09-08T01:00:00Z"), fetchedAt: new Date("2026-09-08T01:00:00Z") }],
+      eventRows: [event, { ...event, id: "buy-today", eventDate: "2026-09-08", createdAt:new Date("2026-09-08T00:50:00Z"), eventType: "buy", quantityDelta: "1", beforeValue: {}, afterValue: {} }],
     });
     const args = { analysisScopes: [scope], scope, tenantContext };
     const home = await f.model.getPortfolioDashboard(args);

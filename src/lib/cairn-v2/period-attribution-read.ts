@@ -2,11 +2,12 @@ import "server-only";
 
 import { runTenantReadTransaction } from "@/db/tenant-transaction-context";
 import { ACCOUNT_HISTORY_ATTRIBUTION_SQL, joinReviewPages } from "@/db/queries/account-history-review";
-import { ownedRecoveredReturnSql, recoveredCurveAtClose } from "@/db/queries/period-return-recovery";
+import { needsRecoverySupplement, ownedRecoveredReturnSql, recoveredCurveAtClose } from "@/db/queries/period-return-recovery";
 import { fxFactor, valuePosition, type FxEvidence } from "../currency-valuation";
 import type { TrackedNativePosition } from "../currency-tracked-portfolio";
 import { isCurrency } from "../money";
-import { resolveNativeTrade, type NativeTradeInput } from "../native-portfolio-ledger";
+import { datedExecution, executionEvidenceAt } from "../native-execution.ts";
+import type { NativeTradeInput } from "../native-portfolio-ledger";
 import type { PortfolioAnalysisScope } from "../portfolio-analysis-scope";
 import { toNumber } from "../portfolio-math";
 import type { TenantContext } from "../session-resolver-contract";
@@ -20,7 +21,7 @@ import {
   buildPeriodAttribution, type AttributionAccountObservation, type AttributionPosition, type AttributionTrade,
   type PeriodAttributionRange,
 } from "./period-attribution";
-import { ATTRIBUTION_ACCOUNTS_SQL, ATTRIBUTION_ENDS_SQL, ATTRIBUTION_TRADES_SQL, CANONICAL_CLOSE_SCOPE_SQL, MONTHLY_ENDS_SQL,
+import { ATTRIBUTION_ACCOUNTS_SQL, ATTRIBUTION_ENDS_SQL, CANONICAL_CLOSE_SCOPE_SQL, MONTHLY_ENDS_SQL,
   PERFORMANCE_ACCOUNTS_SQL, PERFORMANCE_CASH_SQL, PERFORMANCE_ENDS_SQL, PERFORMANCE_LIVE_SCOPE_SQL, PERFORMANCE_TRADES_SQL } from "./period-attribution-sql";
 import { buildPeriodPerformance, joinRecoveredPerformance, MAX_PERFORMANCE_DAYS, type PeriodPerformance, type PerformanceFlow, type PerformanceObservation, type PerformanceTrade } from "./period-performance";
 import { performanceLiveFrame } from "./period-performance-live";
@@ -62,28 +63,29 @@ function observation(row: Row, ownerId: string): AttributionAccountObservation {
     positions: owned.map(p => nativePosition(p, String(row.frame_at), Array.isArray(row.native_fx) ? row.native_fx : [])) };
 }
 
-function trade(row: Row): AttributionTrade {
+function trade(row: Row, references: readonly FxEvidence[], observed: string): PerformanceTrade {
   const base = { date: String(row.date), accountId: String(row.account_id), assetId: text(row.asset_id),
     name: text(row.name), ticker: text(row.ticker), market: text(row.market), currency: text(row.currency) };
   const unknown = { ...base, quantityDelta: null, price: null, fxRate: null, flowKrw: null };
+  const action = row.native_event as { type?:string; assetId?:string; ratio?:AttributionTrade["splitRatio"] } | null;
+  if (!row.uncertain && row.event_type === "split" && action?.type === "split" && action.assetId === base.assetId) {
+    return { ...unknown, splitRatio: action.ratio };
+  }
   const sign = row.event_type === "buy" ? 1 : row.event_type === "sell" ? -1 : null;
   if (!sign || row.uncertain) return unknown;
   if (row.native_event) {
-    const event = row.native_event as NativeTradeInput;
+    const event = row.native_event as NativeTradeInput & { at: string };
     const q = toNumber(event.quantity);
     if (q === null || q <= 0) return unknown;
     try {
-      const execution = resolveNativeTrade(event);
-      const gross = execution.settlement;
-      const consideration = gross ?? execution.calculatedConsideration;
-      const unit = toNumber(execution.executionUnitPrice?.amount) ??
-        (consideration?.currency === event.currency ? Number(consideration.amount) / q : null);
-      const grossKrw = gross?.currency === "KRW" ? toNumber(gross.amount) : null;
-      // Native gross settlement and the separately recorded charges are distinct. When executed in USD
-      // with documented KRW gross, their ratio gives the actual conversion for this execution.
-      const rate = event.currency === "KRW" ? 1 : grossKrw !== null && unit !== null && unit > 0 ? grossKrw / (q * unit) : null;
+      if (event.type !== row.event_type || event.assetId !== base.assetId || event.currency !== base.currency) return unknown;
+      const execution = datedExecution(event, references, observed);
+      const unit = execution.unitPrice?.toNumber() ?? null;
+      const grossKrw = execution.grossKrw?.toNumber() ?? null;
+      const rate = execution.fxRate?.toNumber() ?? null;
       const quantityDelta = sign < 0 ? "-" + event.quantity : event.quantity;
-      return { ...base, quantityDelta, price: unit, fxRate: rate, flowKrw: grossKrw === null ? null : sign * grossKrw };
+      return { ...base, quantityDelta, price: unit, fxRate: rate, flowKrw: grossKrw === null ? null : sign * grossKrw,
+        ...(execution.source === "daily_reference" ? { closingFx:true } : {}) };
     } catch { return unknown; }
   }
   const q = toNumber(row.quantity_delta);
@@ -97,12 +99,13 @@ function trade(row: Row): AttributionTrade {
 }
 
 function tradeMarks(ends: readonly Row[], observations: readonly PerformanceObservation[]) {
-  const executionEnds = new Map<string, {date: string; at: number}>();
+  const executionEnds = new Map<string, {date: string; at: number; saved: number; revision: number | null}>();
   for (const row of ends) {
     if (typeof row.execution_end_at !== "string") continue;
     const at = new Date(row.execution_end_at);
     if (Number.isFinite(at.getTime())) {
-      executionEnds.set(String(row.account_id) + "/" + resolveSnapshotCycle(at).snapshotDate, { date: String(row.date), at: at.getTime() });
+      executionEnds.set(String(row.account_id) + "/" + resolveSnapshotCycle(at).snapshotDate,
+        { date: String(row.date), at: at.getTime(), saved: Date.parse(String(row.captured_at)), revision: toNumber(row.applied_revision) });
     }
   }
   // Translate only a recorded foreign execution at its own service-day portfolio mark.
@@ -132,20 +135,46 @@ function tradeMarks(ends: readonly Row[], observations: readonly PerformanceObse
   return { executionEnds, closeRates };
 }
 
-function performanceTrades(trades: readonly Row[], range: PeriodAttributionRange,
+async function loadReferences(times: string[], observed: string) {
+  const { readNativeInvestmentFx } = await import("@/db/queries/native-investment-basis");
+  return readNativeInvestmentFx(times, observed);
+}
+
+async function performanceTrades(trades: readonly Row[], range: PeriodAttributionRange,
   { executionEnds, closeRates }: ReturnType<typeof tradeMarks>, includes?: ReturnType<typeof canonicalBasketIncludes>,
-  byNow?: (row: Row, at: unknown) => boolean): PerformanceTrade[] {
-  return trades.flatMap(row => {
+  byNow?: (row: Row, at: unknown) => boolean, observed = new Date().toISOString(), readFx = loadReferences): Promise<PerformanceTrade[]> {
+  // Read one bounded series for the entire scoped ledger. A historical mark can
+  // translate a legacy flow, but is not a native fill's exchange rate.
+  const admitted = trades.flatMap(row => {
     // A current holdings writer values through its actual cycle_end_at,
     // including executions exactly at that instant. A retrospective cutoff
     // uses the usual exclusive 07:00 boundary regardless of when it was saved.
     const previousClose = executionEnds.get(String(row.account_id) + "/" + String(row.date));
     const nativeEvent = row.native_event as {dateEvidence?: unknown} | null;
     const exact = typeof row.executed_at === "string" && !nativeEvent?.dateEvidence;
-    const date = previousClose && exact && Date.parse(String(row.executed_at)) <= previousClose.at ? previousClose.date : String(row.date);
+    // Replaying an unrelated mutation restamps every effective entry. Compare
+    // the immutable operation with the capture, including a verified repair.
+    const sequence = toNumber(row.original_sequence);
+    const included = previousClose && (Date.parse(String(row.entered_at)) <= previousClose.saved ||
+      (nativeEvent && sequence !== null && sequence > 0 && sequence <= (previousClose.revision ?? 0)));
+    const date = previousClose && exact && included && Date.parse(String(row.executed_at)) <= previousClose.at
+      ? previousClose.date : String(row.date);
     if (date < range.start || date > range.end || byNow && !byNow(row, exact ? row.executed_at : null)) return [];
-    const leg = { ...trade(row), date };
+    return [{row,date,nativeEvent}];
+  });
+  const times = admitted.flatMap(({row}) => {
+    const event = row.native_event as (NativeTradeInput & { at: string; dateEvidence?: unknown }) | null;
+    return event?.currency === "USD" && !event.executionGrossKrw && !event.reportedFxRate &&
+      !event.fractionalOrder?.reportedFxRate && event.settlement?.currency !== "KRW" &&
+      Number.isFinite(Date.parse(event.at)) ? [executionEvidenceAt(event.at, !!event.dateEvidence, observed)] : [];
+  });
+  // A failed read must reach the durable worker. Only a successful empty
+  // result is evidence that the reference was unavailable.
+  const references = times.length ? await readFx(times, observed) : [];
+  return admitted.flatMap(({row,date,nativeEvent}) => {
+    const leg = { ...trade(row, references, observed), date };
     if (includes && !includes(leg)) return [];
+    if (nativeEvent) return leg;
     const rates = closeRates.get(leg.accountId + "/" + leg.date);
     if (leg.currency !== "USD" || leg.flowKrw !== null || leg.fxRate !== null ||
         !leg.price || !leg.quantityDelta || rates?.size !== 1) return leg;
@@ -170,10 +199,10 @@ export async function readAttributionEvidence({ tenantContext, scope, range }: A
   const [accounts, ends, events, reviews, scopes] = await runTenantReadTransaction(tenantContext.ownerUserId, tx => [
     tx.query(ATTRIBUTION_ACCOUNTS_SQL, [account]),
     tx.query(monthly ? MONTHLY_ENDS_SQL : ATTRIBUTION_ENDS_SQL, period),
-    tx.query(monthly ? PERFORMANCE_TRADES_SQL : ATTRIBUTION_TRADES_SQL, period),
+    tx.query(PERFORMANCE_TRADES_SQL, period),
     ...(account ? [tx.query(ACCOUNT_HISTORY_ATTRIBUTION_SQL, [tenantContext.ownerUserId, account, range.start, cutoffDateForValuation(range.end)]),
       tx.query(CANONICAL_CLOSE_SCOPE_SQL,[account, range.end])] : []),
-  ]);
+  ], "RepeatableRead");
   const review = account && joinReviewPages(reviews ?? [], "attribution");
   const scopeReceipt = parseCanonicalClose(scopes?.[0]?.receipt, String(scopes?.[0]?.date));
   const includes = scopeReceipt && (scopeReceipt.excludedLabels.length || scopeReceipt.excludedTickers.length)
@@ -200,8 +229,7 @@ export async function readAttributionEvidence({ tenantContext, scope, range }: A
     canonicalDays.add(obs.accountId + "/" + obs.date);
     return { ...obs, reviewed: { valueKrw: toNumber(row.close_value), estimated: receipt.reviewEstimated, tradesKnown: known, materialized: true as const } };
   });
-  const executions = monthly ? performanceTrades(events, range, tradeMarks(ends, observations), includes)
-    : events.map(trade).filter(row => !includes || includes(row));
+  const executions = await performanceTrades(events, range, tradeMarks(ends, observations), includes);
   const trades = [...executions.filter(row => !canonicalDays.has(row.accountId + "/" + row.date)), ...savedTrades];
   const owned = accounts.map(a => ({ id: String(a.id), name: String(a.name) }));
   if (monthly && ((reviews?.length && !review) || (scopes?.length && !scopeReceipt))) {
@@ -292,13 +320,14 @@ function performanceFlows(rows: readonly Row[], ends: readonly Row[], accounts: 
 
 type PerformanceReadRequest = {
   tenantContext: TenantContext; scope: PortfolioAnalysisScope; range: PeriodAttributionRange;
+  readFx?: typeof loadReferences;
   now?: Date; includeLive?: boolean; onClosedEvidence?: (rows: readonly {date: string; snapshotId: string}[]) => void;
 };
 export async function readPeriodPerformance(request: PerformanceReadRequest) {
   return performanceRange(request, true);
 }
-async function performanceRange({ tenantContext, scope, range, now = new Date(), includeLive = true, onClosedEvidence }: PerformanceReadRequest,
-  canExpand: boolean): Promise<PeriodPerformance> {
+async function performanceRange({ tenantContext, scope, range, now = new Date(), includeLive = true, onClosedEvidence, readFx }: PerformanceReadRequest,
+  canExpand: boolean, supplements = false): Promise<PeriodPerformance> {
   if (scope.kind === "portfolio_group") throw new Error("period_performance_group_unsupported");
   const account = scope.kind === "account" ? scope.accountId : null;
   const params = [account, range.start, range.end];
@@ -306,13 +335,15 @@ async function performanceRange({ tenantContext, scope, range, now = new Date(),
   const open = includeLive && range.start <= serviceDay && serviceDay <= range.end &&
     now.getTime() > Date.parse(serviceDay + "T07:00:00+09:00");
   const readRecovery = includeLive && account !== null;
+  // A price-only revision leaves quantities unchanged. Read the validity
+  // of the saved closes and their effective fills at one database snapshot.
   const [accounts, ends, trades, cash, ...extra] = await runTenantReadTransaction(tenantContext.ownerUserId, tx => [
     tx.query(PERFORMANCE_ACCOUNTS_SQL, [account]), tx.query(PERFORMANCE_ENDS_SQL, params),
     tx.query(PERFORMANCE_TRADES_SQL, params), tx.query(PERFORMANCE_CASH_SQL, params),
     ...(open ? [tx.query(PERFORMANCE_LIVE_SCOPE_SQL, [account])] : []),
-    ...(readRecovery ? [tx.query(ownedRecoveredReturnSql(true), [tenantContext.ownerUserId, account, range.start, range.end])] : []),
+    ...(readRecovery ? [tx.query(ownedRecoveredReturnSql(true, supplements), [tenantContext.ownerUserId, account, range.start, range.end])] : []),
     ...(account ? [tx.query(CANONICAL_CLOSE_SCOPE_SQL, [account, range.end])] : []),
-  ]);
+  ], "RepeatableRead");
   const guards = open ? extra[0] : undefined;
   const recoveryRow = readRecovery ? extra[open ? 1 : 0]?.[0] : undefined;
   const scopeRow = account ? extra.at(-1)?.[0] : undefined;
@@ -320,9 +351,14 @@ async function performanceRange({ tenantContext, scope, range, now = new Date(),
   if (receipt && canExpand && receipt.date < range.start && Date.parse(range.end) - Date.parse(receipt.date) < MAX_PERFORMANCE_DAYS * 86_400_000) {
     // The storage worker and a clipped chart both use the same corrected
     // opening and all intervening closed links, even after several new closes.
-    const full = await performanceRange({ tenantContext, scope, range: {start:receipt.date,end:range.end}, now, includeLive, onClosedEvidence }, false);
+    const full = await performanceRange({ tenantContext, scope, range: {start:receipt.date,end:range.end}, now, includeLive, onClosedEvidence, readFx }, false);
     return { ...full, range, points: full.points.filter(p => p.date >= range.start),
       gaps: full.gaps.filter(g => g.end >= range.start).map(g => ({ ...g,start: g.start < range.start ? range.start : g.start })) };
+  }
+  if (!receipt && !supplements && needsRecoverySupplement(recoveryRow)) {
+    // Repeat the owner-scoped snapshot as a unit. Do not splice an older
+    // endpoint into a newer trade revision if a correction raced the read.
+    return performanceRange({tenantContext, scope, range, now, includeLive, onClosedEvidence, readFx}, canExpand, true);
   }
   const recovery = account && !receipt ? recoveredCurveAtClose(recoveryRow, ends, account) : null;
   onClosedEvidence?.(ends.flatMap(row => typeof row.snapshot_id === "string" ? [{ date: String(row.date), snapshotId: row.snapshot_id }] : []));
@@ -365,7 +401,7 @@ async function performanceRange({ tenantContext, scope, range, now = new Date(),
   const byNow = (row: Row, at: unknown) => !open || row.date !== serviceDay || at == null || Date.parse(String(at)) <= now.getTime();
   const result = buildPeriodPerformance(range, {
     accounts: accounts.map(a => ({ id: String(a.id), holdings: a.holdings === true })),
-    observations, trades: performanceTrades(trades, range, marks, includes, byNow),
+    observations, trades: holdings ? await performanceTrades(trades, range, marks, includes, byNow, now.toISOString(), readFx) : [],
     cashFlows: performanceFlows(cash.filter(row => byNow(row, row.at)), fxEnds, accounts),
   });
   return recovery && account ? joinRecoveredPerformance(result, recovery, account, observations) : result;

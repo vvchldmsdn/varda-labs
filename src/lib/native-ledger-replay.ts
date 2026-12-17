@@ -1,9 +1,10 @@
-import { applyNativeEvent, nativeTradeImpactAt, nativeTradeServiceDate, type NativeEvent, type NativePortfolioState } from "./native-portfolio-ledger";
+import { applyNativeEvent, legacyFxEvidence, nativeTradeImpactAt, nativeTradeServiceDate, type NativeEvent, type NativePortfolioState } from "./native-portfolio-ledger";
+import { Decimal } from "./money";
 import type { NativeMutation, NativeStoredAccount, NativeStoredEntry } from "@/db/queries/native-portfolio-ledger";
 
 export type HistoricalTrade = { reason: string; notInOpening: true; replaces?: string; afterEventId?: string; void?: true };
 export type TradeReplayIssue = {
-  id: string; date: string; type: string; quantity?: string; assetId?: string;
+  id: string; date: string; type: string; quantity?: string; shortage?: string; assetId?: string;
   preceding?: { id: string; label: string }[];
 };
 export class TradeReplayError extends Error {
@@ -137,12 +138,22 @@ export function replayNativeTrade(accounts: NativeStoredAccount[], entries: Nati
     let state: NativePortfolioState = structuredClone(effective.at(-1)!.data.state);
     for (const row of events.slice(prefix)) {
       if (row.data.event.type === "opening") throw new Error("historical_opening_ambiguous");
-      const applied = applyNativeEvent(state, { ...row.data.event, sequence: state.sequence + 1 }, true);
+      // A new command cannot supply its own exception for contradictory
+      // pre-existing FX. Compare only with this account's stored evidence.
+      const prior = row.id === input.operationId ? replaced : row.data.event;
+      const priorFx = prior?.type === "buy" || prior?.type === "sell" ? legacyFxEvidence(prior) : undefined;
+      const applied = applyNativeEvent(state, { ...row.data.event, sequence: state.sequence + 1 }, true, priorFx);
       if (!applied.ok) {
         const failed = row.data.event;
+        if (applied.reason === "execution_evidence_conflict") throw new Error(applied.reason);
         if (failed.type === "sell" && ["position_missing", "insufficient_quantity"].includes(applied.reason)) {
-          throw new TradeReplayError("insufficient_quantity", { id: row.id, date: failed.dateEvidence?.reportedDate ?? new Date(Date.parse(failed.at)+9*3600000).toISOString().slice(0,10),
-            type: failed.type, quantity: failed.quantity, assetId: failed.assetId });
+          // Use the balance immediately before the first failed sale, not the
+          // current balance or the quantity of the corrected purchase.
+          const held = state.positions.find(p => p.assetId === failed.assetId);
+          const shortage = Decimal.from(failed.quantity).sub(held?.quantity ?? "0").toExactString();
+          const date = failed.dateEvidence?.reportedDate ?? new Date(Date.parse(failed.at) + 9 * 3600000).toISOString().slice(0, 10);
+          throw new TradeReplayError("insufficient_quantity", { id: row.id, date,
+            type: failed.type, quantity: failed.quantity, shortage, assetId: failed.assetId });
         }
         throw new Error("historical_replay_invalid");
       }

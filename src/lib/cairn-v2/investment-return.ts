@@ -3,11 +3,13 @@ import type { DashboardData } from "../portfolio-dashboard";
 import type { PortfolioStructureResult } from "../portfolio-structure";
 
 export type InvestmentCostRow = {
+  costEstimated?: boolean;
   key: string; name: string; ticker: string | null; account: string;
   costKrw: number | null; valueKrw: number | null; pnlKrw: number | null; returnPct: number | null;
   reason: string | null;
 };
 export type InvestmentReturn = {
+  costEstimated?: boolean;
   basis: "investment_assets_excluding_cash"; currency: "KRW";
   costKrw: number | null; pnlKrw: number | null; returnPct: number | null; reason: string | null;
   coverage?: { confirmed: number; total: number; knownCostKrw: number; knownPnlKrw: number; knownReturnPct: number | null };
@@ -24,7 +26,7 @@ export function alignedInvestmentReturn(dashboard: DashboardData, structure: Por
   return !structure.exclusions.length && JSON.stringify(a) === JSON.stringify(b) ? result
     : { ...result, costKrw: null, pnlKrw: null, returnPct: null, coverage: undefined, rows: undefined, reason: "valuation_basis_changed" };
 }
-type BasisPosition = { assetId: string; currency: string; quantity: string; costKrw: string | null };
+type BasisPosition = { assetId: string; currency: string; quantity: string; costKrw: string | null; costEstimated?: boolean };
 
 /** Compare the current holdings with their remaining purchase cost after disposals. */
 export function investmentHoldingReturn(holdings: DashboardData["holdings"], basis: { positions: BasisPosition[] } | null): InvestmentReturn {
@@ -53,12 +55,14 @@ function calculateHoldingReturn(holdings: DashboardData["holdings"], basis: Basi
     const known = hasCost && !pending && Number.isFinite(row.valueKrw) && row.valueKrw >= 0;
     const pnl = known ? Decimal.from(row.valueKrw).sub(c) : null;
     rows.push({ key: JSON.stringify([row.account, row.market, row.currency, row.ticker, row.name]), name: row.name, ticker: row.ticker, account: row.account,
+      ...(hasCost && p?.costEstimated && {costEstimated:true}),
       costKrw: hasCost ? Number(c) : null, valueKrw: pending ? null : row.valueKrw, pnlKrw: pnl?.toNumber() ?? null,
       returnPct: known && Number(c) > 0 ? pnl!.div(c).mul(100).toNumber() : null,
       reason: known ? null : !aligned ? 'quantity_basis_changed' : 'cost_or_valuation_missing' });
     if (known) { cost = cost.add(c); value = value.add(row.valueKrw); }
   }
   const coverage = { confirmed: rows.filter(r => r.pnlKrw !== null).length, total: rows.length, knownCostKrw: cost.toNumber(), knownPnlKrw: value.sub(cost).toNumber(), knownReturnPct: cost.compare(0) > 0 ? value.sub(cost).div(cost).mul(100).toNumber() : null };
+  if (rows.some(row => row.pnlKrw !== null && row.costEstimated)) result = { ...result, costEstimated:true };
   if (coverage.confirmed !== coverage.total) return { ...result, rows, coverage, reason: 'cost_coverage_incomplete' };
   return { ...result, rows, coverage, costKrw: cost.toNumber(), pnlKrw: value.sub(cost).toNumber(), returnPct: coverage.knownReturnPct, reason: cost.compare(0) === 0 ? "zero_cost" : null };
 }

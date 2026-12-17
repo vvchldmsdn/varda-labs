@@ -25,7 +25,7 @@ export type TodayContributionDisplayRow = Readonly<{
   accountLabel: string;
   changeKrw: number;
   fxImpactKrw: number | null;
-  href: string;
+  href: string | null;
   key: string;
   name: string;
   priceImpactKrw: number | null;
@@ -46,7 +46,7 @@ export function TodayContributionExplorer({
   const selectedRow = rows.find((row) => row.selected) ?? null;
   const mobileSelectedRow = rows.find((row) => row.key === mobileSelectedKey) ?? selectedRow ?? null;
   const activeRow =
-    rows.find((row) => row.href === hoveredHref) ?? selectedRow ?? rows[0] ?? null;
+    rows.find((row) => row.href && row.href === hoveredHref) ?? selectedRow ?? rows[0] ?? null;
   const maxMagnitude = Math.max(
     1,
     ...rows.map((row) => Math.abs(row.changeKrw)),
@@ -92,7 +92,9 @@ export function TodayContributionExplorer({
 
             return (
               <div key={row.key}>
-              <Link
+              {row.href === null ? <div className={`${guided.row} ${interaction.desktopRow}`}>
+                <ContributionRowContent row={row} maximum={maxMagnitude} active={false} />
+              </div> : <Link
                 aria-current={row.selected ? "true" : undefined}
                 className={`${guided.row} ${interaction.desktopRow}`}
                 data-holding-detail-trigger="row"
@@ -106,7 +108,7 @@ export function TodayContributionExplorer({
                 onMouseLeave={() => setHoveredHref(null)}
               >
                 <ContributionRowContent row={row} maximum={maxMagnitude} active={activeRow?.key === row.key} />
-              </Link>
+              </Link>}
               <CairnButton variant="bare"
                 type="button"
                 className={`${guided.row} ${interaction.mobileRow}`}
@@ -143,9 +145,12 @@ export function TodayContributionExplorer({
           <AttributionRow label={t("순매매", "Net trades")} value={activeRow?.tradeFlowKrw ?? null} />
         </dl>
 
-        {activeRow ? <ActionGroup label={t("선택 종목 살펴보기", "Explore selected holding")}><Link href={activeRow.href} scroll={false} data-holding-detail-trigger="summary"><ActionContent title={<T ko="종목 상세 보기" en="View holding details"/>}/></Link></ActionGroup> : null}
+        {activeRow?.href ? <ActionGroup label={t("선택 종목 살펴보기", "Explore selected holding")}><Link href={activeRow.href} scroll={false} data-holding-detail-trigger="summary"><ActionContent title={<T ko="종목 상세 보기" en="View holding details"/>}/></Link></ActionGroup> : null}
       </aside>
-      {mobileSelectedRow ? (
+      {mobileSelectedRow && !mobileSelectedRow.href ? <div className={guided.mobileSummary} id="today-selected-holding-summary">
+        <span>{mobileSelectedRow.name} · {t("전량 매도","Sold out")}</span>
+        <strong>{formatSignedKrw(mobileSelectedRow.changeKrw)}</strong>
+      </div> : mobileSelectedRow?.href ? (
         <Link
           id="today-selected-holding-summary"
           href={mobileSelectedRow.href}

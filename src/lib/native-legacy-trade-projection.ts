@@ -1,5 +1,5 @@
 import { Decimal } from "./money.ts";
-import { nativeCostAmounts, resolveNativeTrade, type NativeCostLot, type NativeEvent, type NativePortfolioState } from "./native-portfolio-ledger.ts";
+import { nativeCostAmounts, resolveStoredNativeTrade, type NativeCostLot, type NativeEvent, type NativePortfolioState } from "./native-portfolio-ledger.ts";
 import { resolveSnapshotCycle } from "./snapshots/market-calendar.ts";
 
 export type NativeLegacyTradeEntry = {
@@ -79,7 +79,7 @@ export function projectNativeLegacyTrade<T extends object>(
   if (includedAt == null || !Number.isFinite(new Date(includedAt).getTime())) return null;
 
   try {
-    const execution = resolveNativeTrade(event);
+    const execution = resolveStoredNativeTrade(event);
     const quantity = Decimal.from(event.quantity);
     const quantityDelta = quantity.mul(event.type === "sell" ? -1 : 1).toExactString();
     const position = entry.data.state.positions.find(row => row.assetId === asset.id);

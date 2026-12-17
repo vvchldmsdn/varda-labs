@@ -6,7 +6,7 @@ import { DismissButton, Button, InfoDisclosure, Select } from "@/components/cair
 import { useI18n } from "@/components/i18n/locale-provider";
 import { RecoveryJourneyLink } from "@/components/recovery/recovery-return";
 import { betaHref, type BetaContext } from "@/lib/cairn-v2/navigation";
-import { todayChangeForHistory } from "@/lib/cairn-v2/history-current";
+import { investmentDay } from "@/lib/cairn-v2/investment-day";
 import { movementDisplay } from "@/lib/cairn-v2/read-display";
 import { displayReadMoney, type BetaView } from "@/lib/cairn-v2/read-contract";
 import { instrumentLabel } from "@/lib/instrument-display";
@@ -83,13 +83,11 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
   const positive=rising.reduce((sum,row)=>sum+row.changeKrw,0),negative=falling.reduce((sum,row)=>sum+row.changeKrw,0);
   const domain = view.domain;
   const unavailable = domain && ["loading", "unavailable", "unauthorized"].includes(domain.state);
-  const review = todayChangeForHistory(view);
-  const market = unavailable ? undefined : domain?.currentHoldingMovement;
+  const {review, market, changeKrw, returnPct:rate} = investmentDay(view);
   const partial = !review && market && (market.partial || market.excludedCount > 0) ? market : null;
   const excluded = market?.exclusions?.filter(row => row.subject !== "aggregate") ?? [];
   const manualNames = review?.manualNames.join(", ");
-  const net=review?review.changeKrw??null:view.domain?market?.changeKrw??null:movementDisplay(view).value;
-  const rate=review?review.returnPct:market?.returnPct??null;
+  const net=domain?changeKrw:movementDisplay(view).value;
   const unit=context.currency==="KRW"?t("원","KRW"):"USD";
   const money=(n:number|null,signed=true)=>displayReadMoney(view,n,context.currency,signed,"dashboard");
   const withUnit = (amount: number | null, signed = true) => {
@@ -107,7 +105,7 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
   const caption=context.mode==="domain"?view.scopeLabel:t("예시","Demo");
   const title = t("종목별 변동", "Holding changes");
   const summary = <div className={css.summary}>
-    <span>{t("오늘의 변동", "Today's change")}</span>
+    <span>{t("오늘 투자손익", "Today’s investment P&L")}</span>
     <div>
       <strong data-tone={tone(net)}>{amountWithUnit(net)}</strong>
       {rate != null && <b data-tone={tone(rate)}>{formatPercent(rate, 2, true)}</b>}
@@ -119,6 +117,13 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
         {row.assetName ?? row.ticker ?? t("종목 확인 전", "Unknown holding")} · {movementExclusionLabel(row.reason)}
       </li>)}</ul> : t("제외 사유 확인 전", "Exclusion reasons unavailable")}
     </InfoDisclosure>}
+    {market?.valuationChangeKrw != null && <InfoDisclosure summary={t("평가액 증감과 순매수","Value change and net buys")}>
+      <p>{t("평가액 증감", "Value change")} {withUnit(market.valuationChangeKrw)}</p>
+      {market.quantityChangeKrw != null && <p>{t("순매수", "Net purchases")} {withUnit(market.quantityChangeKrw)}</p>}
+      {market.priceChangeKrw != null && <p>{t("가격", "Price")} {withUnit(market.priceChangeKrw)}</p>}
+      {market.fxChangeKrw != null && <p>{t("환율", "FX")} {withUnit(market.fxChangeKrw)}</p>}
+      {market.estimatedFx && <p>{t("체결 환율 추정","Estimated trade FX")}</p>}
+    </InfoDisclosure>}
     {review && <p>{t("오전 7시 마감 평가액 대비", "Compared with the 7 AM closing valuation")}</p>}
     {manualNames && <p>{t("수동 평가액 유지 · ", "Manual valuations carried forward · ")}{manualNames}
       {market && t(" · 시세 비교 " + market.includedCount + "종목", " · " + market.includedCount + " holdings with market comparisons")}</p>}
@@ -127,8 +132,8 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
     {context.currency === "USD" && net != null && money(net) === "—" &&
       <p>{t("환산할 환율 확인 전", "Exchange rate unavailable")}</p>}
   </div>;
-  const empty = <p role="status">{(unavailable || domain?.movementState === "unavailable") && domain?.message ||
-    t("비교할 종목 정보가 없어요.", "No comparable holdings.")}</p>;
+  const empty = <p role="status">{unavailable && domain?.message ||
+    t("비교할 기준이 없어 오늘 투자손익을 계산할 수 없어요.", "There is no comparable baseline for today’s investment P&L.")}</p>;
 
   return <dialog data-cairn-window="" ref={sheet} className={css.dialog} data-v38-movement aria-label={title}
     onCancel={event => { event.preventDefault(); close(); }}>

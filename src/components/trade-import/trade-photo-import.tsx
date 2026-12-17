@@ -156,7 +156,7 @@ export function TradePhotoImport({
                 ...c,
                 key: c.operationId,
                 label: "",
-                gross: "",
+                gross: c.gross ?? "",
                 priceSource: "reported",
                 fractional: !!c.orderKrw,
                 manual: c.source === "manual",

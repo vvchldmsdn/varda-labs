@@ -97,6 +97,6 @@ export function originalLegacyValueView(view: BetaView, read: Extract<OriginalCu
       color:view.rows.find(existing=>existing.key===position.key)?.color ?? ["#ef5a32","#343932","#cca17b","#8c9f89","#697f8c"][index%5]})),
     domain:{...view.domain,excluded,valueState:!data.holdings.length ? "empty" : excluded.length ? "partial" : "ready",
       knownSubtotalKrw:composition.amount===null ? null : Number(composition.amount),refreshedAt:data.generatedAt,valuationBasis:"현재 투자자산 평가 · 원본 조회 근거",
-      investmentReturn:data.investmentReturn ?? view.domain.investmentReturn,
+      investmentReturn:"investmentReturn" in data ? data.investmentReturn : view.domain.investmentReturn,
       moneyBasis:{...view.domain.moneyBasis,structure:data.fxBasis ?? {usdKrwRate:data.usdKrwRate > 0 ? data.usdKrwRate : null,rateDate:null}}}};
 }

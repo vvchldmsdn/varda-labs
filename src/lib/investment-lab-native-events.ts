@@ -1,9 +1,10 @@
-import { convertMoney, type FxEvidence } from "./currency-valuation.ts";
-import { resolveNativeTrade, validateNativeDateEvidence, type NativeEvent } from "./native-portfolio-ledger.ts";
+import type { FxEvidence } from "./currency-valuation.ts";
+import { datedExecution, TRADE_REFERENCE_AGE_MS } from "./native-execution.ts";
+import { validateNativeDateEvidence, type NativeEvent } from "./native-portfolio-ledger.ts";
 import { resolveSnapshotCycle } from "./snapshots/market-calendar.ts";
 import type { InvestmentLabScopeEventCandidate } from "./investment-lab-analysis-scope.ts";
 
-export const LAB_TRADE_FX_AGE_MS = 3 * 86400000;
+export const LAB_TRADE_FX_AGE_MS = TRADE_REFERENCE_AGE_MS;
 export type LabNativeTradeIssue = "fx_missing" | "unsupported" | "opening_boundary";
 export type LabNativeAmountBasis = "recorded_krw" | "reported_execution_krw" | "historical_fx";
 export type LabNativeTrace =
@@ -17,8 +18,7 @@ export type LabEffectiveEvent = {
 };
 
 /** The caller supplies only effective entries. Revisions are not transactions. */
-export function projectLabNativeEvents(rows: readonly LabEffectiveEvent[], fx: readonly FxEvidence[]): InvestmentLabScopeEventCandidate[] {
-  const rates = fx.filter(rate => rate.kind === "daily_reference");
+export function projectLabNativeEvents(rows: readonly LabEffectiveEvent[], fx: readonly FxEvidence[], asOf = new Date().toISOString()): InvestmentLabScopeEventCandidate[] {
   const projected: InvestmentLabScopeEventCandidate[] = [];
   for (const row of rows) {
     const e = row.event;
@@ -32,22 +32,12 @@ export function projectLabNativeEvents(rows: readonly LabEffectiveEvent[], fx: r
     let nativeTrace: LabNativeTrace = { reason: e.type === "opening" ? "opening_boundary" : "unsupported" };
     if (trade && row.linkedAssetId === trade.assetId) {
       try {
-        const execution = resolveNativeTrade(trade);
-        // Cairn's investment-only amount is gross consideration before fees and
-        // taxes. Unknown settlement can still have explicitly recorded execution.
-        const gross = execution.settlement ?? execution.calculatedConsideration;
-        if (gross?.currency === "KRW") {
-          amountKrw = gross.amount;
-          nativeTrace = { basis: trade.settlement?.currency === "KRW" ? "recorded_krw" : "reported_execution_krw" };
-        } else if (gross?.currency === "USD") {
-          const converted = convertMoney(gross.amount, gross.currency, "KRW", trade.at, rates, LAB_TRADE_FX_AGE_MS);
-          if (converted.ok) {
-            amountKrw = converted.value.toExactString();
-            nativeTrace = { basis: "historical_fx" };
-          } else {
-            nativeTrace = { reason: "fx_missing" };
-          }
-        }
+        const execution = datedExecution(trade, fx, asOf);
+        if (execution.grossKrw) {
+          amountKrw = execution.grossKrw.toExactString();
+          nativeTrace = { basis: execution.source === "daily_reference" ? "historical_fx" :
+            execution.source === "legacy_gross" || execution.source === "reported_gross" ? "recorded_krw" : "reported_execution_krw" };
+        } else if (trade.currency === "USD") nativeTrace = { reason: "fx_missing" };
       } catch {
         // Invalid or conflicting execution evidence stays blocked.
       }

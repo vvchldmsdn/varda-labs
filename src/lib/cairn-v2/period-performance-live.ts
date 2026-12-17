@@ -4,6 +4,7 @@ import { Decimal, isCurrency } from "../money.ts";
 import { toNumber } from "../portfolio-math.ts";
 import type { PerformanceObservation } from "./period-performance.ts";
 import { isSnapshotInvestmentAssetType } from "../snapshots/investment-eligibility.ts";
+import { nativeTradeTimeAllowed, type NativeDateEvidence } from "../native-portfolio-ledger.ts";
 
 type Row = Readonly<Record<string, unknown>>;
 export type CurrentMarks = TrackedPortfolioEvidence & { activeAccountIds?: readonly string[]; fixedKrwByAsset?: ReadonlyMap<string, number> };
@@ -28,7 +29,8 @@ export function performanceLiveFrame(evidence: CurrentMarks, owner: string, guar
     isSnapshotInvestmentAssetType(typeof row.asset_type === "string" ? row.asset_type : null) &&
     !isEmptyInvestment(row.quantity, row.fixed_krw)) ? [[row.asset_id, row] as const] : []));
   if (guards.some(row => (toNumber(row.sequence) !== (evidence.nativeSequences?.[String(row.account_id)] ?? null)) ||
-      row.last_event_at != null && !(Date.parse(String(row.last_event_at)) <= Date.parse(asOf)))) return null;
+      row.last_event_at != null && !nativeTradeTimeAllowed(String(row.last_event_at),
+        holdings ? row.last_date_evidence as NativeDateEvidence | undefined : undefined, Date.parse(asOf)))) return null;
 
   // This chart needs only the current valuation. Historic performance uses
   // the actual closing rows and effective events from the tenant transaction.

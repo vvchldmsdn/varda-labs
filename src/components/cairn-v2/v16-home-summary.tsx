@@ -6,8 +6,7 @@ import { V16JoinedTabs } from "./v16-joined-tabs";
 import { ArrowDownRight, ArrowUpRight, ChartNoAxesCombined, Grid2X2 } from "lucide-react";
 import { CairnMark } from "@/components/brand-logo";
 import { RecoveryJourneyLink as Link } from "@/components/recovery/recovery-return";
-import { reviewedMovementForView } from "@/lib/cairn-v2/reviewed-current-movement";
-import { todayChangeForHistory } from "@/lib/cairn-v2/history-current";
+import { investmentDay } from "@/lib/cairn-v2/investment-day";
 import type { BetaContext, BetaCurrency } from "@/lib/cairn-v2/navigation";
 import { originalCurrentComposition } from "@/lib/cairn-v2/current-value-presentation";
 import { ownedManagementHref } from "@/lib/cairn-v2/owned-management-contract";
@@ -43,7 +42,7 @@ function costMetrics(view: BetaView, currency: BetaCurrency) {
   }
   if (currency !== "KRW" || read?.kind === "unavailable") return null;
   const result = read?.kind === "legacy" ? read.data.investmentReturn : view.domain?.investmentReturn;
-  return result ? { cost: result.costKrw, pnl: result.pnlKrw, pct: result.returnPct } : null;
+  return result ? { cost: result.costKrw, pnl: result.pnlKrw, pct: result.returnPct, estimated: result.costEstimated } : null;
 }
 
 function missingPerformanceInputs(view: BetaView, currency: BetaCurrency) {
@@ -81,6 +80,7 @@ export function PerformanceStrip({ view, currency, context }: { view: BetaView; 
     return () => { media.removeEventListener("change", reset); reset(); };
   }, [reduced]);
   const metrics = costMetrics(view, currency);
+  const estimated = metrics && "estimated" in metrics && metrics.estimated;
   const gaps = missingPerformanceInputs(view, currency);
   const hasValuationGap = gaps.valuation.length > 0 || gaps.scopeIncomplete;
   const hasCostGap = gaps.unrecorded.length + gaps.cost.length > 0;
@@ -128,6 +128,8 @@ export function PerformanceStrip({ view, currency, context }: { view: BetaView; 
       if (rolling.current?.animation === animation) rolling.current = null;
     }, () => {});
   }
+  const compactWon = (value: number | null | undefined) => currency === "KRW" && value != null && Math.abs(value) >= 100000;
+  const amountUnit = (value: number | null | undefined) => currency === "USD" ? "USD" : compactWon(value) ? t("만원", "×10k KRW") : t("원", "KRW");
   const items = [
     {
       key: "return",
@@ -140,21 +142,21 @@ export function PerformanceStrip({ view, currency, context }: { view: BetaView; 
       key: "pnl",
       label: t("평가 손익", "Unrealized P&L"),
       value: metrics?.pnl,
-      unit: currency === "KRW" ? t("만원", "×10k KRW") : "USD",
+      unit: amountUnit(metrics?.pnl),
       note: t("현재 평가액에서 보유분의 취득원가를 뺀 값이에요.", "Current value less the acquisition cost of these holdings."),
     },
     {
       key: "cost",
       label: t("매입금액", "Cost basis"),
       value: metrics?.cost,
-      unit: currency === "KRW" ? t("만원", "×10k KRW") : "USD",
+      unit: amountUnit(metrics?.cost),
       note: t("현재 보유 중인 수량에 해당하는 취득원가예요.", "Acquisition cost of the units currently held."),
     },
   ] as const;
   const active = items.find((item) => item.key === tab)!;
   const format = (value: number | null | undefined, key: typeof tab, compact: boolean) => {
     if (value == null) return "—";
-    const scale = compact && currency === "KRW" && key !== "return" ? 10000 : 1;
+    const scale = compact && key !== "return" && compactWon(value) ? 10000 : 1;
     return (
       (key !== "cost" && value > 0 ? "+" : "") +
       (value / scale).toLocaleString("ko-KR", {
@@ -171,7 +173,8 @@ export function PerformanceStrip({ view, currency, context }: { view: BetaView; 
             type="button"
             key={item.key}
             aria-haspopup="dialog"
-            aria-label={t(item.label + " 상세 보기", "View " + item.label + " details")}
+            aria-label={t(item.label + " 상세 보기", "View " + item.label + " details") +
+              (estimated && item.value != null ? t(" · 추정 원가 포함", " · Includes estimated cost") : "")}
             onPointerEnter={event => {if (event.pointerType === "mouse") roll(event.currentTarget);}}
             onPointerLeave={event => settle(event.currentTarget)}
             onFocus={event => {if (event.currentTarget.matches(":focus-visible")) roll(event.currentTarget);}}
@@ -192,7 +195,8 @@ export function PerformanceStrip({ view, currency, context }: { view: BetaView; 
       </div>
       <small>{items.every(item => item.value == null)
         ? unavailableLabel
-        : t("현재 보유분의 성과", "Holding performance")}</small>
+        : estimated ? t("보유 성과 · 추정 원가 포함", "Holdings · Includes estimated cost")
+          : t("현재 보유분의 성과", "Holding performance")}</small>
       {open && (
         <BetaDialog v16 homeMotion origin={open} label={t("현재 보유분의 성과", "Holding performance")} onClosed={() => setOpen(null)}>
           <V16JoinedTabs label={t("보유 성과 보기", "Performance metric")} items={items} value={tab} onChange={setTab}>
@@ -202,7 +206,8 @@ export function PerformanceStrip({ view, currency, context }: { view: BetaView; 
                 {format(active.value, tab, false)}{" "}
                 {active.value == null ? "" : tab === "return" ? "%" : currency === "KRW" ? t("원", "KRW") : "USD"}
               </strong>
-              <p>{active.value == null ? unavailableLabel : active.note}</p>
+              <p>{active.value == null ? unavailableLabel : estimated
+                ? t("추정 원가 포함 · 수수료와 세금 제외", "Includes estimated cost · before fees and taxes") : active.note}</p>
               {active.value == null && <>
                 {metrics?.cost === 0 && tab === "return" && <p>{t("취득원가가 0원이면 보유 수익률을 계산할 수 없어요.", "A holding return needs a nonzero cost basis.")}</p>}
                 {gaps.scopeIncomplete && <p>{t("조회 범위의 전체 보유 내역을 확인하지 못했어요.", "The full holdings in this scope could not be confirmed.")}</p>}
@@ -222,11 +227,9 @@ export function PerformanceStrip({ view, currency, context }: { view: BetaView; 
 
 export function rankedDailyMovements(view: BetaView) {
   if (view.domain && ["loading","unauthorized","unavailable"].includes(view.domain.state)) return [];
-  const change = todayChangeForHistory(view);
-  const reviewed = reviewedMovementForView(view, change);
-  const market = change && !change.manualNames.length ? undefined : view.domain?.currentHoldingMovement;
+  const { market } = investmentDay(view);
   const rows = view.domain
-    ? (reviewed?.rows ?? market?.rows ?? [])
+    ? (market?.rows ?? [])
     : view.rows.map((row) => ({ ...row, changeKrw: row.priceMove + row.fxMove, returnPct: percentOrNull(row.priceMove + row.fxMove, row.valueKrw - row.priceMove - row.fxMove) }));
   return [...rows].sort((a, b) => b.changeKrw - a.changeKrw);
 }
@@ -234,6 +237,8 @@ export function rankedDailyMovements(view: BetaView) {
 export function DailyCards({ view, currency, open }: { view: BetaView; currency: BetaCurrency; open: Open }) {
   const { t } = useI18n();
   const ranked = rankedDailyMovements(view);
+  const { market, review, changeKrw } = investmentDay(view);
+  const subtotal = !review && changeKrw != null && (market?.partial || !!market?.excludedCount);
   const high = ranked[0]?.changeKrw > 0 ? ranked[0] : null;
   const last = ranked.at(-1);
   const low = last && last.changeKrw < 0 ? last : null;
@@ -253,7 +258,7 @@ export function DailyCards({ view, currency, open }: { view: BetaView; currency:
         </div>
         <h2>
           <CairnButton variant="bare" onClick={(e) => open("today", e.currentTarget)}>
-            {t("오늘의 변동", "Daily change")}
+            {subtotal ? t("오늘 투자손익 소계", "Today's P&L subtotal") : t("오늘 투자손익", "Today’s investment P&L")}
           </CairnButton>
         </h2>
         <HomeToday view={view} currency={currency} />

@@ -1,14 +1,18 @@
 import { Decimal } from "./money.ts";
-import type { NativeDateEvidence, NativeMoney, NativeTradeInput } from "./native-portfolio-ledger";
+import { legacyFxEvidence, type NativeDateEvidence, type NativeMoney, type NativeTradeInput } from "./native-portfolio-ledger.ts";
 
 export type RecordedTrade = NativeTradeInput & { at: string; dateEvidence?: NativeDateEvidence };
 
 export type TradeDraftInput = { kind: "buy" | "sell"; fields: Record<string, string> };
 /** A correction gets its own fields. Never inherit the new trade's confirmations or amounts. */
 export function correctionDraft(id: string, trade: RecordedTrade): TradeDraftInput {
+  const priorLegacyFx = legacyFxEvidence(trade);
   return { kind: trade.type, fields: {
+    ...(priorLegacyFx ? { priorLegacyFx } : {}),
     currency: trade.currency, assetId: trade.assetId, quantity: trade.quantity,
-    ...(trade.fractionalOrder ? { tradeKind: "fractional", orderAmountKrw: trade.fractionalOrder.amountKrw, reportedFxRate: trade.fractionalOrder.reportedFxRate ?? "" } : {}),
+    ...(trade.fractionalOrder ? { tradeKind: "fractional", orderAmountKrw: trade.fractionalOrder.amountKrw } : {}),
+    reportedFxRate: trade.reportedFxRate ?? trade.fractionalOrder?.reportedFxRate ?? "",
+    executionGrossKrw: trade.executionGrossKrw ?? "", netSettlementKrw: trade.netSettlementKrw ?? "",
     inputMode: trade.settlementStatus === "unconfirmed" ? trade.executionTotal ? "execution_total" : "execution" : trade.settlement ? "total" : "price",
     executionInputMode: trade.executionTotal ? "execution_total" : "execution",
     total: trade.settlement?.amount ?? "", settlementCurrency: trade.settlement?.currency ?? trade.currency,
@@ -47,7 +51,11 @@ export function tradeCorrectionChanges(before: RecordedTrade, after: RecordedTra
   if (before.settlementStatus !== after.settlementStatus) compare("정산 상태", "Settlement status", before.settlementStatus ?? "confirmed", after.settlementStatus ?? "confirmed");
   compare("입력 방식", "Trade entry mode", before.fractionalOrder ? "소수점" : "일반", after.fractionalOrder ? "소수점" : "일반");
   compare("원화 주문금액", "KRW order amount", before.fractionalOrder ? before.fractionalOrder.amountKrw + " KRW" : "—", after.fractionalOrder ? after.fractionalOrder.amountKrw + " KRW" : "—");
-  compare("실제 적용환율", "Reported exchange rate", before.fractionalOrder?.reportedFxRate ?? "—", after.fractionalOrder?.reportedFxRate ?? "—");
+  const fx = (trade: RecordedTrade) => trade.reportedFxRate ?? trade.fractionalOrder?.reportedFxRate;
+  const krw = (value?: string) => value ? number(value) + " KRW" : "—";
+  compare("실제 적용환율", "Reported exchange rate", fx(before) ?? "—", fx(after) ?? "—");
+  compare("원화 체결대금 · 비용 제외", "Gross execution in KRW", krw(before.executionGrossKrw), krw(after.executionGrossKrw));
+  compare("순정산액 · 비용 포함", "Net settlement in KRW", krw(before.netSettlementKrw), krw(after.netSettlementKrw));
   compare("주문 참고 단가", "Order price", money(before.orderUnitPrice), money(after.orderUnitPrice));
   compare("수수료", "Fee", money(before.fee), money(after.fee));
   compare("세금", "Tax", money(before.tax), money(after.tax));
@@ -58,6 +66,6 @@ export function tradeCorrectionChanges(before: RecordedTrade, after: RecordedTra
 export function newTradeDraft(draft: TradeDraftInput): TradeDraftInput {
   const fields = { ...draft.fields };
   // Old drafts may have retained a target after unchecking history mode.
-  if (fields.replaces) for (const key of ["replaces", "reason", "notInOpening", "afterEventId"]) delete fields[key];
+  if (fields.replaces) for (const key of ["replaces", "reason", "notInOpening", "afterEventId", "priorLegacyFx"]) delete fields[key];
   return { kind: draft.kind, fields };
 }

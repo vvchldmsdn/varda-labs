@@ -81,6 +81,13 @@ export function TodayMovement({
   const rows = movement.contributionRows
     .map((row): TodayContributionDisplayRow | null => {
       const holding = holdingById.get(row.holdingId);
+      if (row.closed) return {
+        accountLabel:accountLabelByCode.get(row.closed.account) ?? row.closed.account,
+        changeKrw:row.changeKrw, fxImpactKrw:row.fxChangeKrw, href:null,
+        key:JSON.stringify([row.closed.account,row.holdingId]), name:row.closed.name,
+        priceImpactKrw:row.priceChangeKrw, returnPct:row.returnPct, selected:false,
+        ticker:row.closed.ticker, tradeFlowKrw:row.tradeFlowKrw,
+      };
       if (!holding) return null;
       return {
         accountLabel:
@@ -136,7 +143,7 @@ export function TodayMovement({
           <div className={guided.body}>
           <section className={guided.summary} aria-labelledby="today-movement-title">
             <div className={styles.balance}>
-              <span><T ko={scopeLabel(data.selectedScope)} en={data.selectedScope.kind === "all" ? "All assets" : data.selectedScope.label}/> <T ko={data.dataHealth.movementExcludedAssetCount>0?"상장 종목 변동":"오늘 평가액 변동"} en={data.dataHealth.movementExcludedAssetCount>0?"Listed holdings change":"Today's value change"}/></span>
+              <span><T ko={scopeLabel(data.selectedScope)} en={data.selectedScope.kind === "all" ? "All assets" : data.selectedScope.label}/> <T ko={movement.exclusions.length?"투자손익 소계":"오늘 투자손익"} en={movement.exclusions.length?"P&L subtotal":"Today’s investment P&L"}/></span>
               <strong className={toneClass(attribution.changeKrw)}>
                 {<T ko={movement.ready ? formatSignedKrw(attribution.changeKrw) : "계산 대기"} en={translateHomeHistory(movement.ready ? formatSignedKrw(attribution.changeKrw) : "계산 대기")}/>}
               </strong>
@@ -151,6 +158,7 @@ export function TodayMovement({
               <dd className={toneClass(attribution.fxImpactKrw)}>{<T ko={formatSignedKrw(attribution.fxImpactKrw)} en={translateHomeHistory(formatSignedKrw(attribution.fxImpactKrw))}/>}</dd>
             </dl>
           <div className={styles.stageNote}>
+          {data.currentHoldingMovement?.estimatedFx && <p><T ko="체결일 기준환율 추정 포함" en="Includes estimated execution FX"/></p>}
           {!movement.ready ? (
             <div className={`${styles.stageWarning} text-[var(--warning)]`}>
               <p className="text-sm font-medium">{baselineIsDelayed && snapshotProgress!=="completed" ? <T {...baselineMessage} /> : <T ko={reasonLabel(movement.reason)} en={translateHomeHistory(reasonLabel(movement.reason))}/>}</p>

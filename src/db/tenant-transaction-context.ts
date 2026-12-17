@@ -21,6 +21,7 @@ type TenantReadQueryFactory = (
   transaction: TransactionSql,
 ) => NeonQueryInTransaction[];
 type QueryRows = readonly Record<string, unknown>[];
+type ReadIsolation = typeof TENANT_TRANSACTION_CONTEXT_POLICY.isolationLevel | "RepeatableRead";
 
 const READ_CONTEXT_SQL = `
   select current_setting($1, true) as tenant_context_value
@@ -32,10 +33,12 @@ const CONFIGURE_CONTEXT_SQL = `
 export async function runTenantReadTransaction(
   ownerUserId: string,
   buildQueries: TenantReadQueryFactory,
+  isolation: ReadIsolation = TENANT_TRANSACTION_CONTEXT_POLICY.isolationLevel,
 ): Promise<readonly QueryRows[]> {
   const execution = await executeTenantReadTransaction(
     ownerUserId,
     buildQueries,
+    isolation,
   );
   if (execution.attestation.status !== "transaction_context_passed") {
     throw new TenantTransactionContextError("context_attestation_failed");
@@ -78,6 +81,7 @@ export async function auditTenantTransactionContextIsolation(): Promise<
 async function executeTenantReadTransaction(
   ownerUserId: string,
   buildQueries: TenantReadQueryFactory,
+  isolation: ReadIsolation = TENANT_TRANSACTION_CONTEXT_POLICY.isolationLevel,
 ) {
   const canonicalOwnerUserId = normalizeTenantContextOwnerUserId(ownerUserId);
   const tenantSqlClient = getTenantSqlClient();
@@ -98,7 +102,7 @@ async function executeTenantReadTransaction(
         ...requestedQueries,
       ];
     },
-    transactionOptions(),
+    transactionOptions(isolation),
   ));
 
   if (results.length !== requestedQueryCount + 2) {
@@ -139,9 +143,9 @@ function settingName() {
   return TENANT_TRANSACTION_CONTEXT_POLICY.settingName;
 }
 
-function transactionOptions() {
+function transactionOptions(isolation: ReadIsolation = TENANT_TRANSACTION_CONTEXT_POLICY.isolationLevel) {
   return {
-    isolationLevel: TENANT_TRANSACTION_CONTEXT_POLICY.isolationLevel,
+    isolationLevel: isolation === "RepeatableRead" ? isolation : TENANT_TRANSACTION_CONTEXT_POLICY.isolationLevel,
     readOnly: TENANT_TRANSACTION_CONTEXT_POLICY.readOnly,
   } as const;
 }

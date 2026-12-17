@@ -15,7 +15,14 @@ export type NativePortfolioState = NativeCashState & { version: 1; accountId: st
 export type NativeMoney = { amount: string; currency: Currency };
 type EventBase = { id: string; sequence: number; at: string; source: string; dateEvidence?: NativeDateEvidence };
 export type NativeFractionalOrder = { amountKrw: string; reportedFxRate?: string };
-export type NativeTradeInput = { fractionalOrder?: NativeFractionalOrder; type: "buy" | "sell"; assetId: string; quantity: string; currency: Currency; price?: string; executionTotal?: NativeMoney; memo?: string; settlement?: NativeMoney; settlementStatus?: "unconfirmed"; executionUnitPrice?: NativeMoney; orderUnitPrice?: NativeMoney; fee?: NativeMoney | null; tax?: NativeMoney | null };
+export type NativeTradeEvidence = {
+  /** Broker-confirmed gross before costs. Independent of the order and cash. */
+  executionGrossKrw?: string;
+  reportedFxRate?: string;
+  /** Actual net debit/credit. Never implies a gross amount or FX rate. */
+  netSettlementKrw?: string;
+};
+export type NativeTradeInput = NativeTradeEvidence & { fractionalOrder?: NativeFractionalOrder; type: "buy" | "sell"; assetId: string; quantity: string; currency: Currency; price?: string; executionTotal?: NativeMoney; memo?: string; settlement?: NativeMoney; settlementStatus?: "unconfirmed"; executionUnitPrice?: NativeMoney; orderUnitPrice?: NativeMoney; fee?: NativeMoney | null; tax?: NativeMoney | null };
 export type NativeEvent = EventBase & (
   | { type: "deposit" | "withdraw" | "dividend" | "fee"; amount: string; currency: Currency; assetId?: string; cashTracking?: "excluded"; income?: NativeIncome }
   | NativeTradeInput
@@ -61,8 +68,69 @@ export function nativeTradeTimeAllowed(at: string, evidence?: NativeDateEvidence
   return evidence.reportedDate <= nativeTradeServiceDate(now);
 }
 
+/** Only the original combination of legacy settlement and nested order FX
+ * can survive a correction. The server compares its own stored event. */
+export function legacyFxEvidence(event: NativeTradeInput) {
+  if (event.currency !== "USD" || event.settlement?.currency !== "KRW" ||
+      !event.fractionalOrder?.reportedFxRate || event.reportedFxRate !== undefined ||
+      event.executionGrossKrw !== undefined || event.netSettlementKrw !== undefined) return undefined;
+  const amount = (value?: string) => value === undefined ? null : Decimal.from(value).toExactString();
+  return JSON.stringify([amount(event.quantity), amount(event.executionUnitPrice?.amount ?? event.price),
+    amount(event.executionTotal?.amount), amount(event.fractionalOrder.reportedFxRate), amount(event.settlement.amount)]);
+}
+
+/** A broker may display a gross in whole won or cents. More precise
+ * reported totals must agree exactly, without rounding either input away. */
+function matchesExecutionTotal(total: Decimal, computed: Decimal, currency: Currency) {
+  if (total.compare(computed) === 0) return true;
+  const scale = currency === "USD" ? BigInt(100) : BigInt(1);
+  return scale % total.d === BigInt(0) && total.minor(currency) === computed.minor(currency, "nearest");
+}
+
+/** Validate independent evidence at its stated precision. Only an explicitly
+ * documented gross or actual applied rate can translate foreign fills here. */
+function confirmedKrw(event: NativeTradeInput, native: Decimal | null, priorLegacyFx?: string): { grossKrw: string | null; legacyFxConflict?: true } {
+  const reported = event.reportedFxRate ?? event.fractionalOrder?.reportedFxRate;
+  const gross = event.executionGrossKrw === undefined ? null : positivePrice(event.executionGrossKrw);
+  const legacy = event.settlement?.currency === "KRW" ? money(event.settlement.amount, "KRW", true) : null;
+  if (event.reportedFxRate !== undefined && event.fractionalOrder?.reportedFxRate !== undefined) fail("execution_evidence_conflict");
+  if (reported !== undefined && event.currency !== "USD") fail("execution_currency_mismatch");
+  const rate = reported === undefined ? null : positivePrice(reported);
+  const computed = event.currency === "KRW" ? native : rate && native ? native.mul(rate) : null;
+  const agrees = (amount: Decimal, reference: Decimal) => matchesExecutionTotal(amount, reference, "KRW");
+  if ((legacy && gross && !agrees(legacy, gross)) ||
+      (computed && gross && !agrees(gross, computed))) fail("execution_evidence_conflict");
+  if (computed && legacy && !agrees(legacy, computed)) {
+    if (!priorLegacyFx || priorLegacyFx !== legacyFxEvidence(event)) fail("execution_evidence_conflict");
+    return { grossKrw: null, legacyFxConflict: true as const };
+  }
+  const amount = gross ?? legacy ?? computed;
+  if (event.netSettlementKrw !== undefined) {
+    const net = money(event.netSettlementKrw, "KRW", true);
+    if (amount) {
+      // Unknown charges can only increase a debit or decrease a credit.
+      // Do not turn them into reported zeros or infer FX on foreign fees.
+      const known = [event.fee, event.tax].flatMap(cost => {
+        if (!cost) return [];
+        const charge = money(cost.amount, cost.currency, false);
+        return cost.currency === "KRW" || charge.compare(0) === 0 ? [charge] : [];
+      });
+      const costs = known.reduce((sum, charge) => sum.add(charge), Decimal.from(0));
+      const bound = event.type === "buy" ? amount.add(costs) : amount.sub(costs);
+      const difference = net.minor("KRW") - bound.minor("KRW", "nearest");
+      if (difference !== BigInt(0) && (known.length === 2 || (event.type === "buy" ? difference < 0 : difference > 0)))
+        fail("execution_evidence_conflict");
+    }
+  }
+  return { grossKrw: amount?.toExactString() ?? null };
+}
+
+export function resolveStoredNativeTrade(event: NativeTradeInput) {
+  return resolveNativeTrade(event, legacyFxEvidence(event));
+}
+
 /** Instrument currency and actual settlement are separate. Order prices never settle cash. */
-export function resolveNativeTrade(event: NativeTradeInput) {
+export function resolveNativeTrade(event: NativeTradeInput, priorLegacyFx?: string) {
   if (!isCurrency(event.currency)) fail("invalid_currency");
   const q = quantity(event.quantity, true);
   if (event.memo !== undefined && (typeof event.memo !== "string" || event.memo.length > 300)) fail("invalid_memo");
@@ -88,18 +156,18 @@ export function resolveNativeTrade(event: NativeTradeInput) {
   if (event.settlementStatus !== undefined) {
     if (event.settlementStatus !== "unconfirmed" || event.settlement !== undefined || (!price && !event.executionTotal)) fail("invalid_settlement_status");
     const total = event.executionTotal ? positivePrice(event.executionTotal.amount) : q.mul(price!);
-    if (price && event.executionTotal && q.mul(price).compare(total) !== 0) fail("execution_evidence_conflict");
+    if (price && event.executionTotal && !matchesExecutionTotal(total, q.mul(price), event.currency)) fail("execution_evidence_conflict");
     for (const cost of [event.fee, event.tax]) if (cost) money(cost.amount, cost.currency, false);
     // Execution evidence is not a bank settlement. Preserve all price digits;
     // the product is reference consideration, never a rounded cash debit/credit.
-    return { settlement: null, average: null, executionUnitPrice: unit ?? null, fee: event.fee ?? null, tax: event.tax ?? null,
+    return { settlement: null, ...confirmedKrw(event, total), average: null, executionUnitPrice: unit ?? null, fee: event.fee ?? null, tax: event.tax ?? null,
       settlementStatus: "unconfirmed" as const, calculatedConsideration: { amount: total.toExactString(), currency: event.currency } };
   }
   if (!event.settlement && !unit) fail("settlement_required");
   const settlement = event.settlement ?? { amount: q.mul(price!).toExactString(), currency: event.currency };
   const total = money(settlement.amount, settlement.currency, true);
   const consideration = event.executionTotal ? positivePrice(event.executionTotal.amount) : price ? q.mul(price) : null;
-  if (price && event.executionTotal && q.mul(price).compare(consideration!) !== 0) fail("execution_evidence_conflict");
+  if (price && event.executionTotal && !matchesExecutionTotal(consideration!, q.mul(price), event.currency)) fail("execution_evidence_conflict");
   // A broker may settle the exact execution consideration in minor units.
   // Compare at that precision only for independently supplied cash evidence.
   // No computed cash leg replaces the amount the user actually reported.
@@ -107,6 +175,7 @@ export function resolveNativeTrade(event: NativeTradeInput) {
   // A repeating average remains rational. Never invent a USD average for a KRW settlement.
   const average = settlement.currency === event.currency ? (consideration ?? total).div(q) : null;
   return { settlement: { amount: total.toExactString(), currency: settlement.currency },
+    ...confirmedKrw(event, consideration ?? (settlement.currency === event.currency ? total : null), priorLegacyFx),
     average: average ? { n: average.n.toString(), d: average.d.toString(), currency: event.currency, source: unit ? "reported_execution" as const : "derived_execution_average" as const } : null,
     executionUnitPrice: unit ?? null, fee: event.fee ?? null, tax: event.tax ?? null,
     ...(consideration ? { calculatedConsideration: { amount: consideration.toExactString(), currency: event.currency } } : {}) };
@@ -133,8 +202,8 @@ export function createNativePortfolioState(input: NativeOpeningInput): { ok: tru
 
 /** Pure single-account reducer. The DB transaction must authorize account/asset/peer ownership,
  * serialize updates, enforce event-id uniqueness and commit both sides of a transfer together. */
-export function applyNativeEvent(state: NativePortfolioState, event: NativeEvent, confirmedOrder = false): NativeEventResult {
-  return reduceNativeEvent(state, event, false, confirmedOrder);
+export function applyNativeEvent(state: NativePortfolioState, event: NativeEvent, confirmedOrder = false, priorLegacyFx?: string): NativeEventResult {
+  return reduceNativeEvent(state, event, false, confirmedOrder, priorLegacyFx);
 }
 
 /** Read projection only. Reuses the same proportional disposal and quantity
@@ -144,7 +213,7 @@ export function projectNativeInvestmentEvent(state: NativePortfolioState, event:
   return reduceNativeEvent(state, event, true);
 }
 
-function reduceNativeEvent(state: NativePortfolioState, event: NativeEvent, investmentOnly: boolean, confirmedOrder = false): NativeEventResult {
+function reduceNativeEvent(state: NativePortfolioState, event: NativeEvent, investmentOnly: boolean, confirmedOrder = false, priorLegacyFx?: string): NativeEventResult {
   try {
     validateState(state, investmentOnly);
     text(event.id, "event_id"); text(event.source, "source");
@@ -204,9 +273,11 @@ function reduceNativeEvent(state: NativePortfolioState, event: NativeEvent, inve
         text(event.assetId, "asset_id");
         if (!isCurrency(event.currency)) fail("invalid_currency");
         const amount = quantity(event.quantity, true);
-        execution = resolveNativeTrade(event);
+        execution = investmentOnly ? resolveStoredNativeTrade(event) : resolveNativeTrade(event, priorLegacyFx);
         const settlement = execution.settlement;
-        const consideration = settlement ?? (investmentOnly ? execution.calculatedConsideration : null);
+        const consideration = investmentOnly
+          ? execution.legacyFxConflict ? null : execution.grossKrw !== null ? { amount: execution.grossKrw, currency: "KRW" as const } : execution.calculatedConsideration ?? settlement
+          : settlement;
         const gross = consideration ? Decimal.from(consideration.amount) : null;
         let holding = next.positions.find(row => row.assetId === event.assetId);
         if (!holding && event.type === "buy") {
@@ -218,7 +289,7 @@ function reduceNativeEvent(state: NativePortfolioState, event: NativeEvent, inve
         if (holding!.currency !== event.currency) fail("instrument_currency_mismatch");
         const oldQuantity = quantity(holding!.quantity);
         if (event.type === "buy") {
-          if (settlement && gross) { cash(settlement.currency, gross.mul(-1), "trade"); fee(event.fee); fee(event.tax); }
+          if (settlement) { cash(settlement.currency, Decimal.from(settlement.amount).mul(-1), "trade"); fee(event.fee); fee(event.tax); }
           holding!.quantity = quantity(oldQuantity.add(amount).toExactString()).toExactString();
           if (oldQuantity.compare(0) === 0) holding!.costLots = [];
           // A known new purchase cannot fill unknown original acquisition evidence.
@@ -226,12 +297,11 @@ function reduceNativeEvent(state: NativePortfolioState, event: NativeEvent, inve
           else if (holding!.costLots !== null && gross) holding!.costLots.push({ amount: gross.toExactString(), currency: consideration.currency, at: event.at, source: event.source, remaining: { n: "1", d: "1" }, ...(event.dateEvidence ? { dateEvidence: event.dateEvidence } : {}) });
           quantityDelta = { assetId: event.assetId, quantity: amount.toExactString() };
         } else {
-          if (amount.compare(oldQuantity) > 0) fail("insufficient_quantity");
-          const retained = oldQuantity.sub(amount).div(oldQuantity), disposed = amount.div(oldQuantity);
-          realized = consideration && gross ? { proceeds: { amount: gross.toExactString(), currency: consideration.currency }, disposedCostLots: holding!.costLots === null ? null : holding!.costLots.map(lot => ({ ...lot, remaining: encoded(fraction(lot.remaining).mul(disposed)) })) } : null;
+          const sale = allocateNativeSale(holding!.costLots, oldQuantity, amount);
+          realized = consideration && gross ? { proceeds: { amount: gross.toExactString(), currency: consideration.currency }, disposedCostLots: sale.disposed } : null;
           holding!.quantity = oldQuantity.sub(amount).toExactString();
-          holding!.costLots = holding!.quantity === "0" ? [] : holding!.costLots === null ? null : holding!.costLots.map(lot => ({ ...lot, remaining: encoded(fraction(lot.remaining).mul(retained)) }));
-          if (settlement && gross) { cash(settlement.currency, gross, "trade"); fee(event.fee); fee(event.tax); }
+          holding!.costLots = sale.retained;
+          if (settlement) { cash(settlement.currency, Decimal.from(settlement.amount), "trade"); fee(event.fee); fee(event.tax); }
           quantityDelta = { assetId: event.assetId, quantity: amount.mul(-1).toExactString() };
         }
         // In a holdings-only account the journal retains each original fill.
@@ -320,6 +390,16 @@ function quantity(value: string, positive = false) {
 function positivePrice(value: string) {
   if (typeof value !== "string" || !/^\d{1,16}(?:\.\d{1,12})?$/.test(value)) fail("invalid_price");
   const amount = Decimal.from(value); if (amount.compare(0) <= 0) fail("invalid_price"); return amount;
+}
+/** Same exact proportional disposal for effective trades and reviewed opening estimates. */
+export function allocateNativeSale(lots: NativeCostLot[] | null, held: Decimal, sold: Decimal) {
+  if (sold.compare(0) <= 0 || held.compare(sold) < 0) fail("insufficient_quantity");
+  const portion = (ratio: Decimal) => lots === null ? null :
+    lots.map(lot => ({ ...lot, remaining: encoded(fraction(lot.remaining).mul(ratio)) }));
+  return {
+    disposed: portion(sold.div(held)),
+    retained: held.compare(sold) === 0 ? [] : portion(held.sub(sold).div(held)),
+  };
 }
 function fraction(value: NativeFraction, atMostOne = true) {
   if (!value || typeof value.n !== "string" || typeof value.d !== "string" || !/^\d+$/.test(value.n) || !/^[1-9]\d*$/.test(value.d) || value.n.length > NATIVE_LEDGER_POLICY.rationalDigits || value.d.length > NATIVE_LEDGER_POLICY.rationalDigits) fail("invalid_cost_fraction");

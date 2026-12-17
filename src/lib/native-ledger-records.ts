@@ -1,6 +1,7 @@
 import { validIncomeEvent, type NativeIncome } from "./native-income.ts";
+import { nativeExecution, type NativeExecutionSource } from "./native-execution.ts";
 import { Decimal, isCurrency, moneyMinor, type Currency } from "./money.ts";
-import { resolveNativeTrade, validateNativeDateEvidence, type NativeEvent, type NativeMoney, type NativeFractionalOrder } from "./native-portfolio-ledger.ts";
+import { resolveStoredNativeTrade, validateNativeDateEvidence, type NativeEvent, type NativeMoney, type NativeFractionalOrder } from "./native-portfolio-ledger.ts";
 
 export const NATIVE_RECORD_LIMIT = 100;
 export const NATIVE_RECORD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -11,6 +12,14 @@ export type NativeLedgerRecord = {
   assetName: string | null; ticker: string | null; quantity: string | null; unitPrice: NativeMoney | null;
   amounts: NativeRecordAmount[]; settlementUnconfirmed: boolean; memo: string | null;
   fractionalOrder?: NativeFractionalOrder;
+  reportedFxRate?: string;
+  legacyFxConflict?: true;
+  netSettlementKrw?: string;
+  grossKrw?: string | null;
+  executionSource?: NativeExecutionSource;
+  realizedPnlKrw?: string | null;
+  disposedCostKrw?: string | null;
+  costEstimated?: boolean;
   income?: NativeIncome;
   direction: "in" | "out" | null; ratio: { n: string; d: string } | null; costLotCount: number | null;
 };
@@ -54,7 +63,17 @@ export function projectNativeLedgerRecord(row: NativeRecordRow, accountId: strin
       if (typeof event.assetId !== "string" || !NATIVE_RECORD_ID.test(event.assetId)) throw new Error("invalid_native_record");
       const trade = event as unknown as Extract<NativeEvent, { type: "buy" | "sell" }>;
       validateNativeDateEvidence(at, trade.dateEvidence);
-      const resolved = resolveNativeTrade(trade);
+      const resolved = resolveStoredNativeTrade(trade);
+      if (resolved.legacyFxConflict) result.legacyFxConflict = true;
+      const { grossKrw, source } = nativeExecution(trade);
+      result.grossKrw = grossKrw?.toExactString() ?? null;
+      result.executionSource = source;
+      if (trade.reportedFxRate) result.reportedFxRate = trade.reportedFxRate;
+      if (trade.netSettlementKrw) result.netSettlementKrw = trade.netSettlementKrw;
+      if (trade.type === "sell") {
+        result.realizedPnlKrw = null;
+        result.disposedCostKrw = null;
+      }
       result.quantity = decimal(trade.quantity);
       if (trade.fractionalOrder) result.fractionalOrder = trade.fractionalOrder;
       result.reportedDate = trade.dateEvidence?.reportedDate ?? null;

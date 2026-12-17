@@ -1,6 +1,7 @@
 import { Decimal } from "./money.ts";
-import { nativeTradeImpactAt, projectNativeInvestmentEvent, resolveNativeTrade, type NativeEvent, type NativePortfolioState } from "./native-portfolio-ledger.ts";
-import { convertMoney, costLotsInReportingCurrency, type FxEvidence } from "./currency-valuation.ts";
+import { nativeTradeImpactAt, projectNativeInvestmentEvent, resolveStoredNativeTrade, type NativeEvent, type NativePortfolioState } from "./native-portfolio-ledger.ts";
+import { costLotsInReportingCurrency, type FxEvidence } from "./currency-valuation.ts";
+import { datedExecution, executionEvidenceAt as evidenceAt, TRADE_REFERENCE_AGE_MS } from "./native-execution.ts";
 
 export type InvestmentEntry = { id: string; accountId: string; recordedAt?: string | Date | null; data: { event: NativeEvent | { type: "opening"; at: string }; state: NativePortfolioState; effect?: unknown } };
 export type InvestmentAccount = { id: string; state: NativePortfolioState | null; revision?: number };
@@ -50,7 +51,15 @@ export function projectInvestmentAccount(account: InvestmentAccount, entries: re
 }
 
 export function investmentEventKey(e: NativeEvent) {
-  return e.type === "buy" || e.type === "sell" ? JSON.stringify([e.type,e.at,e.assetId,e.currency,e.quantity,e.price ?? null,e.executionUnitPrice ?? null,e.executionTotal ?? null,e.settlement ?? null,e.settlementStatus ?? null,e.fee ?? null,e.tax ?? null]) : null;
+  return e.type === "buy" || e.type === "sell" ? JSON.stringify([e.type,e.at,e.assetId,e.currency,e.quantity,e.price ?? null,e.executionUnitPrice ?? null,e.executionTotal ?? null,e.settlement ?? null,e.settlementStatus ?? null,e.fee ?? null,e.tax ?? null,
+    e.executionGrossKrw ?? null, e.reportedFxRate ?? e.fractionalOrder?.reportedFxRate ?? null]) : null;
+}
+
+/** Preserve finite decimals. A recurring lot fraction only reaches a Number
+ * at the legacy reporting boundary, after computing the exact sale result. */
+function reportingAmount(amount: Decimal) {
+  try { return amount.toExactString(); }
+  catch { return amount.toNumber().toString(); }
 }
 
 function sameQuantities(a: NativePortfolioState, b: NativePortfolioState) {
@@ -61,25 +70,36 @@ function sameQuantities(a: NativePortfolioState, b: NativePortfolioState) {
  * KRW is the existing legacy return DTO basis. Native exact evidence stays in
  * the replay; its public number boundary is unchanged. */
 export function investmentKrwEvidence(projected: NonNullable<ReturnType<typeof projectInvestmentAccount>>, fx: readonly FxEvidence[], asOf: string) {
-  const historical = fx.filter(row => row.kind === "daily_reference" || row.kind === "historical_spot");
-  const maxAge = 3 * 86400000;
-  const cost = (lots: Parameters<typeof costLotsInReportingCurrency>[0], at: string) => costLotsInReportingCurrency(lots, "KRW", historical, maxAge, at);
-  const positions = projected.state.positions.map(p => { const c = cost(p.costLots, asOf); return { assetId: p.assetId, currency: p.currency, quantity: p.quantity, costKrw: c.ok ? c.value.toNumber().toString() : null }; });
+  const historical = fx.filter(row => row.kind === "daily_reference" && !row.fixing);
+  const cost = (lots: Parameters<typeof costLotsInReportingCurrency>[0], at: string) => {
+    const admitted = lots?.map(lot => {
+      const observed = evidenceAt(lot.at, !!lot.dateEvidence, at);
+      return observed === lot.at ? lot : { ...lot, at: observed };
+    }) ?? null;
+    return costLotsInReportingCurrency(admitted, "KRW", historical, TRADE_REFERENCE_AGE_MS, at);
+  };
+  const estimated = (lots: Parameters<typeof cost>[0]) =>
+    lots?.some(lot => lot.source === "reviewed_flow_estimate" || lot.currency === "USD");
+  const positions = projected.state.positions.map(p => {
+    const c = cost(p.costLots, asOf);
+    return { assetId: p.assetId, currency: p.currency, quantity: p.quantity, costKrw: c.ok ? reportingAmount(c.value) : null,
+      ...(c.ok && estimated(p.costLots) && { costEstimated: true }) };
+  });
   const trades = projected.entries.flatMap(row => {
     const e = row.data.event;
     if (e.type !== "buy" && e.type !== "sell") return [];
-    const execution = resolveNativeTrade(e), total = execution.settlement ?? execution.calculatedConsideration;
-    const rates = e.dateEvidence ? historical.filter(r => r.kind === "daily_reference") : historical;
-    const gross = total ? convertMoney(total.amount, total.currency, "KRW", e.at, rates, maxAge) : null;
+    const execution = resolveStoredNativeTrade(e), total = execution.legacyFxConflict ? null : execution.settlement ?? execution.calculatedConsideration;
+    const at = evidenceAt(e.at, !!e.dateEvidence, asOf);
+    const { grossKrw, source } = datedExecution(e, historical, asOf);
     const effect = row.data.effect as { realized?: { disposedCostLots: Parameters<typeof cost>[0] } | null };
-    const disposed = effect?.realized ? cost(effect.realized.disposedCostLots, e.at) : null;
+    const disposed = effect?.realized ? cost(effect.realized.disposedCostLots, at) : null;
     const remaining = cost(row.data.state.positions.find(p => p.assetId === e.assetId)?.costLots ?? null, asOf);
-    let net = gross?.ok ? gross.value : null;
-    for (const charge of [e.fee, e.tax]) if (charge) { const v = convertMoney(charge.amount, charge.currency, "KRW", e.at, rates, maxAge); net = net && v.ok ? net.sub(v.value) : null; }
-    return [{ id: row.id, eventKey: investmentEventKey(e), amountKrw: gross?.ok ? gross.value.toNumber().toString() : null,
-      costKrw: disposed?.ok ? disposed.value.toNumber().toString() : null,
-      realizedPnlKrw: disposed?.ok && net ? net.sub(disposed.value).toNumber().toString() : null,
-      remainingCostKrw: remaining.ok ? remaining.value.toNumber().toString() : null,
+    return [{ id: row.id, eventKey: investmentEventKey(e), amountKrw: grossKrw ? reportingAmount(grossKrw) : null,
+      executionSource: source,
+      costKrw: disposed?.ok ? reportingAmount(disposed.value) : null,
+      ...(disposed?.ok && estimated(effect?.realized?.disposedCostLots ?? null) && { costEstimated: true }),
+      realizedPnlKrw: disposed?.ok && grossKrw ? reportingAmount(grossKrw.sub(disposed.value)) : null,
+      remainingCostKrw: remaining.ok ? reportingAmount(remaining.value) : null,
       consideration: total, basis: INVESTMENT_BASIS }];
   });
   return { positions, trades, basis: INVESTMENT_BASIS, sourceSequence: projected.sourceSequence };

@@ -285,6 +285,9 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
     timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
   }).format(new Date(record.at));
   const typeLabel = record.income?.kind === "distribution" ? t("분배금", "Distribution") : nativeRecordTypeLabel(record.type, locale);
+  const fx = record.reportedFxRate ?? record.fractionalOrder?.reportedFxRate;
+  const realized = (value: string | null | undefined, sign = false) => value == null ? t("미산출", "Unavailable")
+    : new Intl.NumberFormat(locale, { maximumFractionDigits: 0, signDisplay: sign ? "exceptZero" : "auto" }).format(value as `${number}`) + " KRW";
   const action = (intent?: "void") => {
     if (!onEdit || (record.type !== "buy" && record.type !== "sell")) return null;
     const label = intent === "void" ? t("기록 삭제","Delete record") : t("기록 수정", "Edit record");
@@ -301,7 +304,18 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
       {record.amounts.map((amount, index) => <span key={`${amount.kind}:${index}`}>{record.income ? t("세후 수령액", "Net received") : record.fractionalOrder && amount.kind === "execution" ? t("계산한 체결금액", "Calculated consideration") : nativeRecordAmountLabel(amount.kind, locale)} <strong>{nativeRecordNumber(amount.amount, record.fractionalOrder && amount.currency === "USD" ? 2 : 0)} {amount.currency}</strong></span>)}
       {record.income && <span>{t("원천징수", "Withholding")} <strong>{record.income.withholding === undefined ? t("미확인","Unknown") : nativeRecordNumber(record.income.withholding) + " " + record.amounts[0].currency}</strong></span>}
       {record.fractionalOrder && <span>{t("원화 주문금액", "KRW order amount")} <strong>{nativeRecordNumber(record.fractionalOrder.amountKrw)} KRW</strong></span>}
-      {record.fractionalOrder?.reportedFxRate && <span>{t("실제 적용환율", "Reported exchange rate")} <strong>{nativeRecordNumber(record.fractionalOrder.reportedFxRate)} KRW/USD</strong></span>}
+      {fx && <span>{t("실제 적용환율", "Reported exchange rate")} <strong>{nativeRecordNumber(fx)} KRW/USD</strong></span>}
+      {record.executionSource && record.executionSource !== "krw" && record.executionSource !== "legacy_gross" &&
+        <span>{t("원화 체결대금 · 비용 제외", "Gross execution in KRW")}
+          {record.executionSource === "daily_reference" && t(" (저장 기준환율로 추정)", " (estimated at reference FX)")}
+          {record.executionSource === "reported_fx" && t(" (적용환율 환산)", " (reported FX)")}
+          {" "}<strong>{record.grossKrw ? nativeRecordNumber(record.grossKrw) + " KRW" : t("미산출","Unavailable")}</strong></span>}
+      {record.legacyFxConflict && <span>{t("기존 적용환율과 정산 기준금액이 달라요. 원본을 확인해 주세요.", "The recorded FX and settlement disagree. Check the original statement.")}</span>}
+      {record.netSettlementKrw && <span>{record.type === "buy" ? t("실제 순출금액", "Net debit") : t("실제 순입금액", "Net credit")} <strong>{nativeRecordNumber(record.netSettlementKrw)} KRW</strong></span>}
+      {record.type === "sell" && <>
+        <span>{record.costEstimated ? t("매도분 추정 원가", "Estimated disposed cost") : t("매도분 취득원가", "Disposed cost basis")} <strong>{realized(record.disposedCostKrw)}</strong></span>
+        <span>{record.costEstimated || record.executionSource === "daily_reference" ? t("추정 실현손익 · 비용 제외", "Estimated gain/loss before costs") : t("매도 실현손익 · 비용 제외", "Realized gain/loss before costs")} <strong>{realized(record.realizedPnlKrw, true)}</strong></span>
+      </>}
       {record.ratio && <span>{t("수량 비율", "Quantity ratio")} {record.ratio.n}:{record.ratio.d}</span>}
       {record.costLotCount !== null && <span>{t(`매입 근거 ${record.costLotCount}건`, `${record.costLotCount} acquisition cost entries`)}</span>}
     </div>

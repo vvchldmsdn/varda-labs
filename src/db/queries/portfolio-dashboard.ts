@@ -265,7 +265,8 @@ async function loadDashboardContextSources({
             desc(dailyPositionSnapshots.createdAt),
           )
           .limit(selectedPositionRowLimit),
-    sourceMode === "valuation" || demand.surface !== "home" || wholeAccountIds.length === 0
+    sourceMode === "valuation" || wholeAccountIds.length === 0 ||
+      (demand.surface !== "home" && !(scope.kind === "account" && assetRows.some(row => row.priceQuoteType === "manual_valuation")))
       ? Promise.resolve([])
       : db
           .select({
@@ -375,8 +376,13 @@ async function loadDashboardContextSources({
       .map(asset => [asset.id, asset.accountId]));
     investmentReturnBasis = { positions: investmentBasis.flatMap(basis => basis.positions
       .filter(position => visibleNativeHoldings.get(position.assetId) === basis.accountId)
-      .map(({ assetId, currency, quantity, costKrw }) => ({ assetId, currency, quantity, costKrw }))) };
+      .map(({ assetId, currency, quantity, costKrw, costEstimated }) => ({ assetId, currency, quantity, costKrw, ...(costEstimated && {costEstimated}) }))) };
   }
+  const visibleSales = new Set(scopedTrades.filter(t => t.eventType === "sell" && t.eventDate <= serviceDate).map(t => t.id));
+  const visibleAssets = new Set(assetRows.map(a => a.id));
+  const estimatedPerformance = investmentBasis.some(basis =>
+    basis.positions?.some(p => visibleAssets.has(p.assetId) && p.costEstimated && Number(p.quantity) > 0) ||
+    basis.trades?.some(t => visibleSales.has(t.id) && (t.costEstimated || t.executionSource === "daily_reference")));
   return {
     accountRows,
     assetGroupRows,
@@ -393,6 +399,7 @@ async function loadDashboardContextSources({
     historyAssetIds,
     recentPortfolioRows,
     nativeHoldingCosts,
+    estimatedPerformance,
     investmentReturnBasis,
     eventRows: scopedTrades.filter(row => row.eventDate <= serviceDate),
     movementEventRows: projectDashboardMovementEvents({ rows: scopedTrades, splits: movementSplits, unverifiedAccounts, assets: assetRows,

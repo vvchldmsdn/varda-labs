@@ -113,7 +113,8 @@ it("reads only owned current state and the effective state before the requested 
     assert.deepEqual(await module.loadNativeHoldingCosts({ ownerUserId: owner }, { asOf: new Date(start) }), [], "pre-opening legacy history is not replaced by a later native state");
     await pg.exec(`alter table accounts add column name text default 'Synthetic', add column sort_order integer default 0;
       alter table assets add column name text default 'Synthetic', add column ticker text default 'SYN', add column legacy_base44_id text;
-      alter table effective_native_ledger_entries add column id uuid default gen_random_uuid(), add column recorded_at timestamptz default '2026-05-03T01:00:00Z';`);
+      alter table effective_native_ledger_entries add column id uuid default gen_random_uuid(), add column recorded_at timestamptz default '2026-05-03T01:00:00Z', add column native_operation_id uuid default gen_random_uuid();
+      create table event_ledger_entries(account_id uuid,canonical_owner_user_id uuid,native_operation_id uuid,native_sequence int,native_data jsonb,is_sample boolean,recorded_at timestamptz);`);
     for (const tradeAt of [at, "2026-05-03T00:00:00Z"]) {
       const event = { type: "buy", at: tradeAt, assetId, currency: "KRW", quantity: "1", price: "100" };
       await pg.query("insert into effective_native_ledger_entries(account_id,canonical_owner_user_id,native_data,native_sequence) values($1,$2,$3,2)", [accountId, owner, JSON.stringify({ state: { ...late, at: tradeAt }, event })]);

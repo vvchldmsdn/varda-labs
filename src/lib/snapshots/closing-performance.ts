@@ -1,4 +1,5 @@
 import "server-only";
+import { readNativeInvestmentFx } from "@/db/queries/native-investment-basis";
 import { readPeriodPerformance } from "../cairn-v2/period-attribution-read";
 import { buildCycleForSnapshotDate } from "./market-calendar";
 import type { SnapshotWork } from "./durable-work";
@@ -12,7 +13,7 @@ export async function readClosingPerformance(work: SnapshotWork) {
   const result = await readPeriodPerformance({
     tenantContext: { ownerUserId: work.ownerUserId, role: work.role },
     scope: { kind: "account", key: `account:${work.accountId}`, label: work.code, accountCode: work.code, accountId: work.accountId },
-    range, includeLive: false,
+    range, includeLive: false, readFx: readNativeInvestmentFx,
     onClosedEvidence: rows => { for (const row of rows) ids.set(row.date, row.snapshotId); },
   });
   const point = result.points.find(row => row.date === range.end);

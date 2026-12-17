@@ -1,4 +1,4 @@
-import { calculateClosedPositionMovementKrw, calculateFxAwareSnapshotMovementKrw, reconciledOpeningUnits, resolveKrwFxRate, toNumber } from "../portfolio-math.ts";
+import { calculateClosedPositionMovementKrw, calculateFxAwareSnapshotMovementKrw, reconciledOpeningUnits, resolveKrwFxRate, toNumber, verifiedSplitRatio } from "../portfolio-math.ts";
 import { instrumentLabel } from "../instrument-display.ts";
 
 export type PeriodAttributionRange = { start: string; end: string };
@@ -12,6 +12,7 @@ export type AttributionAccountObservation = {
   reviewed?: { valueKrw: number | null; estimated: boolean; tradesKnown: boolean; materialized?: true };
 };
 export type AttributionTrade = {
+  splitRatio?: { n: string; d: string };
   date: string; accountId: string; assetId: string | null; quantityDelta: string | number | null;
   price: number | null; fxRate: number | null; flowKrw?: number | null; currency?: string | null;
   name?: string | null; ticker?: string | null; market?: string | null;
@@ -91,6 +92,11 @@ function admittedLegs(trades: AttributionTrade[], currency: string | null) {
 
 export function holdingImpact(before: AttributionPosition | undefined, after: AttributionPosition | undefined,
   trades: AttributionTrade[]): Amounts | PeriodGapReason {
+  if (trades.length === 1 && before && after && trades[0].splitRatio) {
+    const ratio = verifiedSplitRatio(before.quantity, after.quantity, trades[0].splitRatio);
+    if (!ratio || !before.price) return "trade";
+    return holdingImpact({ ...before, quantity:after.quantity, price:before.price / ratio }, after, []);
+  }
   const opening = before ? before.quantity : 0;
   const closing = after ? after.quantity : 0;
   const startQty = toNumber(opening), endQty = toNumber(closing);

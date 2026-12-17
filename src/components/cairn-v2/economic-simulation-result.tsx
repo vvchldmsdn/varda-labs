@@ -59,6 +59,9 @@ export function EconomicSimulationResult({ read, evidence, dirty, inspectPathAct
       {ready ? <InfoDisclosure summary={t("조회 및 계산 기간","Record and simulation periods")}><SimulationPeriodSummary read={read} /></InfoDisclosure>
         : <SimulationPeriodSummary read={read} />}
       <InfoDisclosure className={styles.disclosure} summary={t("경제모형과 데이터", "Economic model and data")}>
+        {ready && economic.source?.priceBasis === "provider_adjusted_close" &&
+          <p>{t(`공급사 조정종가와 날짜별 환율로 계산한 원화 수익률 ${economic.source.returnStepCount}개를 사용해요. 조정종가의 배당 반영 여부는 확인되지 않았어요. 수수료와 세금은 제외해요.`,
+            `The model uses ${economic.source.returnStepCount} KRW returns from provider-adjusted closes and dated exchange rates. Dividend treatment is unverified. Fees and taxes are excluded.`)}</p>}
         {ready && <dl className={styles.methodGrid}>{result.currentFactors.map(factor =>
           <div key={factor.factorKey}>
             <dt>{factor.factorKey === "usdkrw" ? t("원·달러 환율", "USD/KRW")
