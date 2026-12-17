@@ -24,6 +24,7 @@ function overlaps(a: Event, b: Event) {
  * retain their recorded order. Never pick an order by trying balances. */
 function orderMatters(trade: Extract<NativeEvent, { type: "buy" | "sell" }>, other: Event) {
   if (other.type === "opening") return true;
+  if (other.type === "dividend" && other.income && other.cashTracking === "excluded") return false;
   if ("assetId" in other && trade.assetId === other.assetId &&
       (other.type === "split" || other.type === "cost_basis" ||
         (other.type === "buy" || other.type === "sell") && other.type !== trade.type)) return true;

@@ -35,7 +35,8 @@ function useRecordFilters(initialAssetId?: string) {
     month, setMonth, assetId, setAssetId, side, setSide, reset };
 }
 
-export function NativeLedgerRecords({ accountId, accountName, sessionKey, refreshKey = "", locale = "ko", journal = false, entryHref, initialAssetId, onEdit, editingDisabled }: {
+export function NativeLedgerRecords({ accountId, accountName, sessionKey, refreshKey = "", locale = "ko", journal = false, entryHref, initialAssetId, onEdit, editingDisabled, onIdentityChange }: {
+  onIdentityChange?: () => void;
   accountId: string; accountName?: string; sessionKey: string; journal?: boolean; initialAssetId?: string; refreshKey?: string | number; locale?: "ko" | "en"; entryHref?: string; onEdit?: EditRecord; editingDisabled?: boolean;
 }) {
   const [retry, setRetry] = useState(0), [state, setState] = useState<ReadState | null>(null);
@@ -53,11 +54,13 @@ export function NativeLedgerRecords({ accountId, accountName, sessionKey, refres
   const url = "/api/portfolio/ledger/records?" + query.toString();
   const key = JSON.stringify([accountId, sessionKey, refreshKey, retry, url]);
   const visible = state?.key === key ? state : null;
+  const expire = useRef(onIdentityChange);
   const t = (ko: string, en: string) => locale === "en" ? en : ko;
   useEffect(() => {
     // Account data mounts this section after navigation; complete the explicit link's anchor.
     if (window.location.hash === "#native-records") document.getElementById("native-records")?.scrollIntoView({ block: "start" });
   }, []);
+  useEffect(()=>{ expire.current = onIdentityChange; }, [onIdentityChange]);
   useEffect(() => {
     const controller = new AbortController(); let active = true;
     void (async () => {
@@ -65,7 +68,9 @@ export function NativeLedgerRecords({ accountId, accountName, sessionKey, refres
         const response = await fetch(url, {
           cache: "no-store", credentials: "same-origin", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
         });
+        if (active && (response.status === 401 || response.status === 403)) expire.current?.();
         const result = await response.json();
+        if (active && ((response.ok && result.sessionKey !== sessionKey) || result.error === "account_changed")) expire.current?.();
         if (active && response.status === 409) { setState({key,result:null,error:true,changed:true}); return; }
         if (!response.ok || result.sessionKey !== sessionKey || result.state !== "ready" || result.account?.id !== accountId || !Array.isArray(result.records) || result.records.some((row: NativeLedgerRecord) => row.accountId !== accountId)) throw new Error("unavailable");
         if (active) setState({ key, result, error: false });
@@ -279,7 +284,7 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
   const stamp = record.reportedDate ?? new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "ko-KR", {
     timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
   }).format(new Date(record.at));
-  const typeLabel = nativeRecordTypeLabel(record.type, locale);
+  const typeLabel = record.income?.kind === "distribution" ? t("분배금", "Distribution") : nativeRecordTypeLabel(record.type, locale);
   const action = (intent?: "void") => {
     if (!onEdit || (record.type !== "buy" && record.type !== "sell")) return null;
     const label = intent === "void" ? t("기록 삭제","Delete record") : t("기록 수정", "Edit record");
@@ -288,12 +293,13 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
   };
   const evidence = <>
     <div className={styles.identity}><time dateTime={record.reportedDate ?? record.at}>{stamp} · {t(record.reportedDate ? "날짜만 확인" : "한국시간", record.reportedDate ? "Date only" : "Korea time")}</time>
-      <div><strong>{nativeRecordTypeLabel(record.type, locale)}{record.direction ? ` · ${t(record.direction === "in" ? "받음" : "보냄", record.direction === "in" ? "Incoming" : "Outgoing")}` : ""}</strong>
+      <div><strong>{typeLabel}{record.direction ? ` · ${t(record.direction === "in" ? "받음" : "보냄", record.direction === "in" ? "Incoming" : "Outgoing")}` : ""}</strong>
         {(record.assetName || record.ticker) && <span>{record.assetName ?? record.ticker}{record.assetName && record.ticker && (!journal || record.assetName !== record.ticker) ? ` · ${record.ticker}` : ""}</span>}</div></div>
     <div className={styles.values}>
       {record.quantity && <strong>{nativeRecordNumber(record.quantity)} {t("주", "shares")}</strong>}
       {record.unitPrice && <span>{t("체결 단가", "Execution price")} {nativeRecordNumber(record.unitPrice.amount)} {record.unitPrice.currency}</span>}
-      {record.amounts.map((amount, index) => <span key={`${amount.kind}:${index}`}>{record.fractionalOrder && amount.kind === "execution" ? t("계산한 체결금액", "Calculated consideration") : nativeRecordAmountLabel(amount.kind, locale)} <strong>{nativeRecordNumber(amount.amount, record.fractionalOrder && amount.currency === "USD" ? 2 : 0)} {amount.currency}</strong></span>)}
+      {record.amounts.map((amount, index) => <span key={`${amount.kind}:${index}`}>{record.income ? t("세후 수령액", "Net received") : record.fractionalOrder && amount.kind === "execution" ? t("계산한 체결금액", "Calculated consideration") : nativeRecordAmountLabel(amount.kind, locale)} <strong>{nativeRecordNumber(amount.amount, record.fractionalOrder && amount.currency === "USD" ? 2 : 0)} {amount.currency}</strong></span>)}
+      {record.income && <span>{t("원천징수", "Withholding")} <strong>{record.income.withholding === undefined ? t("미확인","Unknown") : nativeRecordNumber(record.income.withholding) + " " + record.amounts[0].currency}</strong></span>}
       {record.fractionalOrder && <span>{t("원화 주문금액", "KRW order amount")} <strong>{nativeRecordNumber(record.fractionalOrder.amountKrw)} KRW</strong></span>}
       {record.fractionalOrder?.reportedFxRate && <span>{t("실제 적용환율", "Reported exchange rate")} <strong>{nativeRecordNumber(record.fractionalOrder.reportedFxRate)} KRW/USD</strong></span>}
       {record.ratio && <span>{t("수량 비율", "Quantity ratio")} {record.ratio.n}:{record.ratio.d}</span>}
@@ -305,7 +311,7 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
     </div>}
   </>;
   if (!journal) return <li className={styles.record}>{evidence}</li>;
-  const time = record.reportedDate ? t("날짜만 확인", "Date only") : new Intl.DateTimeFormat(locale, {
+  const time = record.income ? typeLabel : record.reportedDate ? t("날짜만 확인", "Date only") : new Intl.DateTimeFormat(locale, {
     timeZone:"Asia/Seoul", hour:"2-digit", minute:"2-digit", hourCycle:"h23",
   }).format(new Date(record.at));
   const amounts = record.amounts.filter(({kind}) => ["execution", "amount", "debit", "credit"].includes(kind));

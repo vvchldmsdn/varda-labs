@@ -1,4 +1,5 @@
 import { validPhotoCommands, type PhotoCommand, type ReviewedPhotoTrade } from "./trade-photo-import.ts";
+import { TRADE_BATCH_LIMIT } from "./trade-csv.ts";
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 export const photoDraftKey = (owner: string) => (/^[a-f0-9]{64}$/.test(owner) ? `cairn:trade-photo:v1:${owner}` : null);
 const fields = [
@@ -23,6 +24,10 @@ function clean(row: ReviewedPhotoTrade): ReviewedPhotoTrade {
     ...Object.fromEntries(fields.map((key) => [key, row[key]])),
     ...(row.fractional ? { fractional: true, orderKrw: row.orderKrw ?? "" } : {}),
     ...(row.manual ? { manual: true } : {}),
+    ...(row.source === "manual" ? { source: "manual", manual: true } : {}),
+    ...(row.source === "csv" ? {
+      source: "csv", csvLine: row.csvLine, time: row.time, fee: row.fee, tax: row.tax, chargeCurrency: row.chargeCurrency,
+    } : {}),
   } as ReviewedPhotoTrade;
 }
 export function readPhotoDraft(store: Store | null, owner: string, now = Date.now()): { rows: ReviewedPhotoTrade[]; active: string } | null {
@@ -37,6 +42,10 @@ export function readPhotoDraft(store: Store | null, owner: string, now = Date.no
       fields.every((k) => (k === "verified" ? typeof r[k] === "boolean" : typeof r[k] === "string" && r[k].length <= 200)) &&
       (r.fractional === undefined || (r.fractional === true && typeof r.orderKrw === "string" && r.orderKrw.length <= 24)) &&
       (r.manual === undefined || r.manual === true) &&
+      (r.source === undefined || r.source === "manual" || (r.source === "csv" &&
+        (r.csvLine === undefined || (Number.isSafeInteger(r.csvLine) && r.csvLine > 0)) &&
+        [r.time, r.fee, r.tax].every((v) => v === undefined || (typeof v === "string" && v.length <= 24)) &&
+        (r.chargeCurrency === undefined || ["", "KRW", "USD"].includes(r.chargeCurrency)))) &&
       /^[0-9a-f-]{36}$/i.test(r.operationId) &&
       ["buy", "sell"].includes(r.side) &&
       ["USD", "KRW", ""].includes(r.currency) &&
@@ -48,7 +57,7 @@ export function readPhotoDraft(store: Store | null, owner: string, now = Date.no
       now < d.at ||
       now - d.at >= 86400000 ||
       !Array.isArray(d.rows) ||
-      d.rows.length > 50 ||
+      d.rows.length > TRADE_BATCH_LIMIT ||
       !d.rows.every(validRow) ||
       new Set(d.rows.map((r: ReviewedPhotoTrade) => r.key)).size !== d.rows.length ||
       new Set(d.rows.map((r: ReviewedPhotoTrade) => r.operationId)).size !== d.rows.length
@@ -84,7 +93,7 @@ export function validPhotoOperationIds(ids: unknown): ids is string[] {
   return (
     Array.isArray(ids) &&
     ids.length > 0 &&
-    ids.length <= 50 &&
+    ids.length <= TRADE_BATCH_LIMIT &&
     ids.every((id) => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) &&
     new Set(ids).size === ids.length
   );

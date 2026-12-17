@@ -1,4 +1,5 @@
 import "server-only";
+import { validIncomeEvent } from "@/lib/native-income";
 import { needsWideQuantity, WIDE_ASSET_QUANTITY_SQL } from "@/lib/admin-asset-quantity";
 import { holdingsPortfolioSql } from "@/lib/portfolio-presentation-policy";
 import { randomUUID } from "node:crypto";
@@ -295,8 +296,10 @@ function validNativeMutationChecked(value: unknown): value is NativeMutation {
   }
   if (v.event) {
     const tradeFields = ["assetId", "quantity", "price", "currency", "settlement", "settlementStatus", "executionUnitPrice", "executionTotal", "memo", "orderUnitPrice", "fractionalOrder", "fee", "tax"];
-    const fields: Record<string, string[]> = { deposit: ["amount", "currency"], withdraw: ["amount", "currency"], dividend: ["amount", "currency", "assetId", "cashTracking"], fee: ["amount", "currency", "assetId", "cashTracking"], buy: tradeFields, sell: tradeFields, exchange: ["debit", "credit", "fee"], transfer: ["direction", "amount", "currency", "transferId", "peerAccountId"], split: ["assetId", "ratio"], cost_basis: ["assetId", "costLots"] };
+    const fields: Record<string, string[]> = { deposit: ["amount", "currency"], withdraw: ["amount", "currency"], dividend: ["amount", "currency", "assetId", "cashTracking", "income"], fee: ["amount", "currency", "assetId", "cashTracking"], buy: tradeFields, sell: tradeFields, exchange: ["debit", "credit", "fee"], transfer: ["direction", "amount", "currency", "transferId", "peerAccountId"], split: ["assetId", "ratio"], cost_basis: ["assetId", "costLots"] };
     if ((v.event.type === "dividend" || v.event.type === "fee") && v.event.cashTracking !== undefined && v.event.cashTracking !== "excluded") return false;
+    if (v.event.type === "dividend" && v.event.income !== undefined &&
+        (!validIncomeEvent(v.event) || (v.event.assetId !== undefined && (typeof v.event.assetId !== "string" || !UUID.test(v.event.assetId))))) return false;
     if (!fields[v.event.type] || !strictKeys(v.event, ["type", "at", "dateEvidence", ...fields[v.event.type]]) || v.expectedSequence === null) return false;
     if ((v.event.type === "buy" || v.event.type === "sell") && v.event.fractionalOrder !== undefined) {
       const order = v.event.fractionalOrder;

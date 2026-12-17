@@ -20,9 +20,9 @@ import {
   buildPeriodAttribution, type AttributionAccountObservation, type AttributionPosition, type AttributionTrade,
   type PeriodAttributionRange,
 } from "./period-attribution";
-import { ATTRIBUTION_ACCOUNTS_SQL, ATTRIBUTION_ENDS_SQL, ATTRIBUTION_TRADES_SQL, CANONICAL_CLOSE_SCOPE_SQL,
+import { ATTRIBUTION_ACCOUNTS_SQL, ATTRIBUTION_ENDS_SQL, ATTRIBUTION_TRADES_SQL, CANONICAL_CLOSE_SCOPE_SQL, MONTHLY_ENDS_SQL,
   PERFORMANCE_ACCOUNTS_SQL, PERFORMANCE_CASH_SQL, PERFORMANCE_ENDS_SQL, PERFORMANCE_LIVE_SCOPE_SQL, PERFORMANCE_TRADES_SQL } from "./period-attribution-sql";
-import { buildPeriodPerformance, joinRecoveredPerformance, MAX_PERFORMANCE_DAYS, type PeriodPerformance, type PerformanceFlow, type PerformanceObservation } from "./period-performance";
+import { buildPeriodPerformance, joinRecoveredPerformance, MAX_PERFORMANCE_DAYS, type PeriodPerformance, type PerformanceFlow, type PerformanceObservation, type PerformanceTrade } from "./period-performance";
 import { performanceLiveFrame } from "./period-performance-live";
 import { readPerformanceMarks } from "./period-performance-market-read";
 
@@ -96,9 +96,72 @@ function trade(row: Row): AttributionTrade {
     flowKrw: grossKrw === null ? null : sign * Math.abs(grossKrw) };
 }
 
-export async function readPeriodAttribution({ tenantContext, scope, range }: {
+function tradeMarks(ends: readonly Row[], observations: readonly PerformanceObservation[]) {
+  const executionEnds = new Map<string, {date: string; at: number}>();
+  for (const row of ends) {
+    if (typeof row.execution_end_at !== "string") continue;
+    const at = new Date(row.execution_end_at);
+    if (Number.isFinite(at.getTime())) {
+      executionEnds.set(String(row.account_id) + "/" + resolveSnapshotCycle(at).snapshotDate, { date: String(row.date), at: at.getTime() });
+    }
+  }
+  // Translate only a recorded foreign execution at its own service-day portfolio mark.
+  // This is a reporting convention, not an inferred exchange or settlement.
+  const closeRates = new Map<string, Set<number>>();
+  for (const [index, observation] of observations.entries()) {
+    if (observation.at || observation.expectedPositions !== observation.positions.length) continue;
+    const rates = new Set(observation.positions.flatMap(p => p.currency === "USD" && p.fxRate !== null &&
+      Number.isFinite(p.fxRate) && p.fxRate > 0 ? [p.fxRate] : []));
+    // A final sale can leave no USD position at this close. The same completed
+    // portfolio snapshot retains the FX quote used by its writer.
+    const portfolioRate = toNumber(ends[index].portfolio_usd_krw);
+    if (portfolioRate !== null && portfolioRate > 0) rates.add(portfolioRate);
+    const { frame_at: cutoff, native_fx: evidence } = ends[index];
+    if (typeof cutoff === "string" && Array.isArray(evidence) &&
+        Date.parse(cutoff) === Date.parse(observation.date + "T22:00:00Z")) {
+      const fixes = evidence.filter((row: FxEvidence) => row?.fixing?.serviceDate === resolveSnapshotCycle(new Date(cutoff)).snapshotDate
+        && Date.parse(row.fixing.cutoffAt) === Date.parse(cutoff));
+      if (fixes.length) {
+        const fx = fxFactor("USD","KRW",cutoff,fixes,SNAPSHOT_FX_REFERENCE_MAX_AGE_MS);
+        if (!fx.ok) continue;
+        rates.add(fx.value.toNumber());
+      }
+    }
+    closeRates.set(observation.accountId + "/" + observation.date, rates);
+  }
+  return { executionEnds, closeRates };
+}
+
+function performanceTrades(trades: readonly Row[], range: PeriodAttributionRange,
+  { executionEnds, closeRates }: ReturnType<typeof tradeMarks>, includes?: ReturnType<typeof canonicalBasketIncludes>,
+  byNow?: (row: Row, at: unknown) => boolean): PerformanceTrade[] {
+  return trades.flatMap(row => {
+    // A current holdings writer values through its actual cycle_end_at,
+    // including executions exactly at that instant. A retrospective cutoff
+    // uses the usual exclusive 07:00 boundary regardless of when it was saved.
+    const previousClose = executionEnds.get(String(row.account_id) + "/" + String(row.date));
+    const nativeEvent = row.native_event as {dateEvidence?: unknown} | null;
+    const exact = typeof row.executed_at === "string" && !nativeEvent?.dateEvidence;
+    const date = previousClose && exact && Date.parse(String(row.executed_at)) <= previousClose.at ? previousClose.date : String(row.date);
+    if (date < range.start || date > range.end || byNow && !byNow(row, exact ? row.executed_at : null)) return [];
+    const leg = { ...trade(row), date };
+    if (includes && !includes(leg)) return [];
+    const rates = closeRates.get(leg.accountId + "/" + leg.date);
+    if (leg.currency !== "USD" || leg.flowKrw !== null || leg.fxRate !== null ||
+        !leg.price || !leg.quantityDelta || rates?.size !== 1) return leg;
+    return { ...leg, fxRate: [...rates][0], closingFx: true };
+  });
+}
+
+type AttributionRequest = {
   tenantContext: TenantContext; scope: PortfolioAnalysisScope; range: PeriodAttributionRange;
-}) {
+};
+export async function readPeriodAttribution(request: AttributionRequest) {
+  return buildPeriodAttribution(request.range, await readAttributionEvidence(request));
+}
+
+export async function readAttributionEvidence({ tenantContext, scope, range }: AttributionRequest, mode: "attribution" | "monthly" = "attribution") {
+  const monthly = mode === "monthly";
   if (scope.kind === "portfolio_group") throw new Error("period_attribution_group_unsupported");
   const account = scope.kind === "account" ? scope.accountId : null;
   const period = [account, range.start, range.end];
@@ -106,8 +169,8 @@ export async function readPeriodAttribution({ tenantContext, scope, range }: {
   // Its next-morning cutoff is the valuation range's start date.
   const [accounts, ends, events, reviews, scopes] = await runTenantReadTransaction(tenantContext.ownerUserId, tx => [
     tx.query(ATTRIBUTION_ACCOUNTS_SQL, [account]),
-    tx.query(ATTRIBUTION_ENDS_SQL, period),
-    tx.query(ATTRIBUTION_TRADES_SQL, period),
+    tx.query(monthly ? MONTHLY_ENDS_SQL : ATTRIBUTION_ENDS_SQL, period),
+    tx.query(monthly ? PERFORMANCE_TRADES_SQL : ATTRIBUTION_TRADES_SQL, period),
     ...(account ? [tx.query(ACCOUNT_HISTORY_ATTRIBUTION_SQL, [tenantContext.ownerUserId, account, range.start, cutoffDateForValuation(range.end)]),
       tx.query(CANONICAL_CLOSE_SCOPE_SQL,[account, range.end])] : []),
   ]);
@@ -116,11 +179,20 @@ export async function readPeriodAttribution({ tenantContext, scope, range }: {
   const includes = scopeReceipt && (scopeReceipt.excludedLabels.length || scopeReceipt.excludedTickers.length)
     ? canonicalBasketIncludes(scopeReceipt) : undefined;
   const canonicalDays = new Set<string>();
+  let hasExclusions = !!includes || !!(review && (review.excludedLabels.length || review.excludedTickers?.length));
   const savedTrades: AttributionTrade[] = [];
-  const observations = ends.map(row => {
-    const obs = observation(row, tenantContext.ownerUserId);
+  const observations = ends.map((row): PerformanceObservation => {
+    const base = observation(row, tenantContext.ownerUserId);
+    const exactFrame = !row.frame_at || Date.parse(String(row.frame_at)) === Date.parse(base.date + "T22:00:00Z");
+    const obs = { ...base, source: row.frame_at ? "native_ledger_cutoff" : String(row.source),
+      expectedPositions: !monthly || exactFrame ? base.expectedPositions : null,
+      recoveryOpeningKrw: toNumber(row.recovery_opening_krw) };
     const receipt = parseCanonicalClose(row.canonical_receipt, obs.date);
+    if (monthly && row.canonical_receipt != null && !receipt) {
+      return { ...obs, expectedPositions: null, reviewed: { valueKrw: null, estimated: false, tradesKnown: false } };
+    }
     if (!receipt) return filterClosingBasket(obs, includes);
+    hasExclusions ||= !!(receipt.excludedLabels.length || receipt.excludedTickers.length);
     const raw = (row.canonical_receipt as Row).reviewedTrades;
     const verified = projectReviewedHistoryTrades(raw);
     const known = !!verified && Array.isArray(raw) && raw.every(r => typeof r?.assetId === "string" && r.assetId);
@@ -128,27 +200,31 @@ export async function readPeriodAttribution({ tenantContext, scope, range }: {
     canonicalDays.add(obs.accountId + "/" + obs.date);
     return { ...obs, reviewed: { valueKrw: toNumber(row.close_value), estimated: receipt.reviewEstimated, tradesKnown: known, materialized: true as const } };
   });
-  const trades = [...events.map(trade).filter(row => !canonicalDays.has(row.accountId + "/" + row.date) && (!includes || includes(row))), ...savedTrades];
+  const executions = monthly ? performanceTrades(events, range, tradeMarks(ends, observations), includes)
+    : events.map(trade).filter(row => !includes || includes(row));
+  const trades = [...executions.filter(row => !canonicalDays.has(row.accountId + "/" + row.date)), ...savedTrades];
+  const owned = accounts.map(a => ({ id: String(a.id), name: String(a.name) }));
+  if (monthly && ((reviews?.length && !review) || (scopes?.length && !scopeReceipt))) {
+    // Invalid approved evidence must not silently give authority to the original ledger.
+    return { accounts: [], observations: [], trades: [] };
+  }
   if (review && accounts.some(row => row.id === account)) {
     const matches = (row: {accountId: string; date: string}) => row.accountId === account &&
       withinReviewedValuationDates(review, row.date) && !canonicalDays.has(row.accountId + "/" + row.date);
     const overlay = review.points.filter(p => !canonicalDays.has(account + "/" + valuationDateForCutoff(p.date)));
     const reviewedObservations = overlay.map(point => ({
-      date: valuationDateForCutoff(point.date), accountId: account, expectedPositions: point.positions?.length ?? null,
+      date: valuationDateForCutoff(point.date), source: review.source, accountId: account, expectedPositions: point.positions?.length ?? null,
       positions: point.positions?.map(reviewedAttributionPosition) ?? [],
       reviewed: { valueKrw: point.valueKrw, estimated: point.estimated, tradesKnown: !!point.trades },
-    } satisfies AttributionAccountObservation));
-    return buildPeriodAttribution(range, {
-      accounts: accounts.map(a => ({ id: String(a.id), name: String(a.name) })),
+    } satisfies PerformanceObservation));
+    return {
+      accounts: owned, hasExclusions,
       observations: [...observations.filter(row => !matches(row)), ...reviewedObservations],
       trades: [...trades.filter(row => !matches(row)),
         ...overlay.flatMap(point => (point.trades ?? []).map(row => reviewedAttributionTrade(row, valuationDateForCutoff(point.date), account)))],
-    });
+    };
   }
-  return buildPeriodAttribution(range, {
-    accounts: accounts.map(a => ({ id: String(a.id), name: String(a.name) })),
-    observations, trades,
-  });
+  return { accounts: owned, observations, trades, hasExclusions };
 }
 
 function performanceObservation(row: Row, ownerId: string): PerformanceObservation {
@@ -261,27 +337,8 @@ async function performanceRange({ tenantContext, scope, range, now = new Date(),
     if (opening && !opening.at) opening.recoveryOpeningKrw = recovery.points[0].valueKrw;
   }
   const fxEnds: Row[] = [...ends];
-  const executionEnds = new Map<string, {date: string; at: number}>();
-  for (const row of ends) {
-    if (typeof row.execution_end_at !== "string") continue;
-    const at = new Date(row.execution_end_at);
-    if (Number.isFinite(at.getTime())) {
-      executionEnds.set(String(row.account_id) + "/" + resolveSnapshotCycle(at).snapshotDate, { date: String(row.date), at: at.getTime() });
-    }
-  }
-  // Translate only a recorded foreign execution at its own service-day portfolio mark.
-  // This is a reporting convention, not an inferred exchange or settlement.
-  const closeRates = new Map<string, Set<number>>();
-  for (const [index, observation] of observations.entries()) {
-    if (observation.at || observation.expectedPositions !== observation.positions.length) continue;
-    const rates = new Set(observation.positions.flatMap(p => p.currency === "USD" && p.fxRate !== null &&
-      Number.isFinite(p.fxRate) && p.fxRate > 0 ? [p.fxRate] : []));
-    // A final sale can leave no USD position at this close. The same completed
-    // portfolio snapshot retains the FX quote used by its writer.
-    const portfolioRate = toNumber(ends[index].portfolio_usd_krw);
-    if (portfolioRate !== null && portfolioRate > 0) rates.add(portfolioRate);
-    closeRates.set(observation.accountId + "/" + observation.date, rates);
-  }
+  const marks = tradeMarks(ends, observations);
+  const { executionEnds, closeRates } = marks;
   const holdings = accounts.every(row => row.holdings === true);
   if (open && accounts.length && guards?.length && (holdings || accounts.every(row => row.holdings === false)) &&
       accounts.every(a => guards.some(row => row.account_id === a.id)) &&
@@ -308,22 +365,8 @@ async function performanceRange({ tenantContext, scope, range, now = new Date(),
   const byNow = (row: Row, at: unknown) => !open || row.date !== serviceDay || at == null || Date.parse(String(at)) <= now.getTime();
   const result = buildPeriodPerformance(range, {
     accounts: accounts.map(a => ({ id: String(a.id), holdings: a.holdings === true })),
-    observations, trades: trades.flatMap(row => {
-      // A current holdings writer values through its actual cycle_end_at,
-      // including executions exactly at that instant. A retrospective cutoff
-      // uses the usual exclusive 07:00 boundary regardless of when it was saved.
-      const previousClose = executionEnds.get(String(row.account_id) + "/" + String(row.date));
-      const nativeEvent = row.native_event as {dateEvidence?: unknown} | null;
-      const exact = typeof row.executed_at === "string" && !nativeEvent?.dateEvidence;
-      const date = previousClose && exact && Date.parse(String(row.executed_at)) <= previousClose.at ? previousClose.date : String(row.date);
-      if (date < range.start || date > range.end || !byNow(row, exact ? row.executed_at : null)) return [];
-      const leg = { ...trade(row), date };
-      if (includes && !includes(leg)) return [];
-      const rates = closeRates.get(leg.accountId + "/" + leg.date);
-      if (leg.currency !== "USD" || leg.flowKrw !== null || leg.fxRate !== null ||
-          !leg.price || !leg.quantityDelta || rates?.size !== 1) return leg;
-      return { ...leg, fxRate: [...rates][0], closingFx: true };
-    }), cashFlows: performanceFlows(cash.filter(row => byNow(row, row.at)), fxEnds, accounts),
+    observations, trades: performanceTrades(trades, range, marks, includes, byNow),
+    cashFlows: performanceFlows(cash.filter(row => byNow(row, row.at)), fxEnds, accounts),
   });
   return recovery && account ? joinRecoveredPerformance(result, recovery, account, observations) : result;
 }

@@ -3,7 +3,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { getTenantSqlClient } from "@/db/tenant-client";
 import { readReplayScope, validNativeMutation, type NativeStoredAccount, type NativeStoredEntry } from "./native-portfolio-ledger";
-import { photoImportEntries, preparePhotoTrade, validPhotoCommands, type PhotoCommand, type ReviewedPhotoTrade } from "@/lib/trade-photo-import";
+import { importDay, orderedFillIndices, photoImportEntries, preparePhotoTrade, validPhotoCommands, type PhotoCommand, type ReviewedPhotoTrade } from "@/lib/trade-photo-import";
 import { replayNativeTrade } from "@/lib/native-ledger-replay";
 import { validPhotoOperationIds } from "@/lib/trade-photo-draft";
 import type { TenantContext } from "@/lib/session-resolver-contract";
@@ -16,7 +16,9 @@ const invalid = (reason: string, index?: number) => ({ status: "invalid" as cons
 // The immutable revision marker survives later corrections and deletions.
 function batchReason(commands: PhotoCommand[]) {
   const canonical = commands.map((row) => Object.entries(row).sort(([a], [b]) => a.localeCompare(b)));
-  return "사진으로 확인한 거래 · " + createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
+  // Preserve the original fingerprint for pending requests from older clients.
+  const label = commands.some((command) => command.source) ? "일괄 등록한 거래" : "사진으로 확인한 거래";
+  return label + " · " + createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
 }
 
 export function planPhotoTrades(scope: Scope, commands: PhotoCommand[], now = new Date().toISOString()) {
@@ -25,10 +27,9 @@ export function planPhotoTrades(scope: Scope, commands: PhotoCommand[], now = ne
   const writes: PlannedWrite[] = [];
   let { accounts, entries } = scope;
   let size = 0;
-  // Older fills must be replayed first even when a later screenshot was
-  // selected first. Preserve the user's same-day order and error row IDs.
-  const ordered = [...commands.entries()].sort((a, b) => a[1].date.localeCompare(b[1].date));
-  for (const [index, command] of ordered) {
+  // Preserve original error row IDs when replaying out-of-order broker fills.
+  for (const index of orderedFillIndices(commands)) {
+    const command = commands[index];
     const original = scope.accounts.find((a) => a.id === command.accountId);
     if (
       !original?.state ||
@@ -91,7 +92,7 @@ export function planPhotoTrades(scope: Scope, commands: PhotoCommand[], now = ne
     const ledger = effective.filter((e) => e.accountId === command.accountId);
     const position = ledger.findIndex((e) => e.operationId === command.operationId);
     const previous = ledger[position - 1];
-    if (!previous || (command.afterEventId === "first" ? previous.date >= command.date : previous.id !== command.afterEventId)) {
+    if (!previous || (command.afterEventId === "first" ? previous.date >= importDay(command) : previous.id !== command.afterEventId)) {
       // Point at the later row: only that editor can choose the earlier
       // queued trade as its new predecessor.
       const displacedBy = commands.findIndex((c) => c.operationId === previous?.operationId);
@@ -126,7 +127,7 @@ export async function lookupPhotoOperations(tenant: TenantContext, ids: string[]
   if (!rows.length) return { status: "unconfirmed" as const };
   const reason = expectedReason ?? rows[0].reason;
   return typeof reason === "string" &&
-    /^사진으로 확인한 거래 · [a-f0-9]{64}$/.test(reason) &&
+    /^(?:사진으로 확인한 거래|일괄 등록한 거래) · [a-f0-9]{64}$/.test(reason) &&
     rows.length === ids.length &&
     rows.every((r) => r.reason === reason)
     ? { status: "existing" as const }

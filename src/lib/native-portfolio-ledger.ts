@@ -1,3 +1,4 @@
+import { validIncomeEvent, type NativeIncome } from "./native-income.ts";
 import { SHARE_QUANTITY } from "./share-quantity.ts";
 import { Decimal, isCurrency, moneyMinor, type Currency } from "./money.ts";
 
@@ -16,7 +17,7 @@ type EventBase = { id: string; sequence: number; at: string; source: string; dat
 export type NativeFractionalOrder = { amountKrw: string; reportedFxRate?: string };
 export type NativeTradeInput = { fractionalOrder?: NativeFractionalOrder; type: "buy" | "sell"; assetId: string; quantity: string; currency: Currency; price?: string; executionTotal?: NativeMoney; memo?: string; settlement?: NativeMoney; settlementStatus?: "unconfirmed"; executionUnitPrice?: NativeMoney; orderUnitPrice?: NativeMoney; fee?: NativeMoney | null; tax?: NativeMoney | null };
 export type NativeEvent = EventBase & (
-  | { type: "deposit" | "withdraw" | "dividend" | "fee"; amount: string; currency: Currency; assetId?: string; cashTracking?: "excluded" }
+  | { type: "deposit" | "withdraw" | "dividend" | "fee"; amount: string; currency: Currency; assetId?: string; cashTracking?: "excluded"; income?: NativeIncome }
   | NativeTradeInput
   | { type: "exchange"; debit: NativeMoney; credit: NativeMoney; fee?: NativeMoney }
   | { type: "transfer"; direction: "in" | "out"; amount: string; currency: Currency; transferId: string; peerAccountId: string }
@@ -151,7 +152,10 @@ function reduceNativeEvent(state: NativePortfolioState, event: NativeEvent, inve
     timestamp(event.at, event.dateEvidence);
     if (!Number.isSafeInteger(event.sequence) || event.sequence !== state.sequence + 1) fail("event_sequence_mismatch");
     const earlier = Date.parse(event.at) < Date.parse(state.at);
-    if (earlier && (!(confirmedOrder || investmentOnly) || !(event.dateEvidence || state.dateEvidence)
+    // A payment receipt records no holding or cash change. It can follow
+    // today's date-only trade even before the synthetic 19:00 midpoint.
+    const neutralReceipt = event.type === "dividend" && event.income !== undefined && event.cashTracking === "excluded";
+    if (earlier && (!(confirmedOrder || investmentOnly || neutralReceipt) || !(event.dateEvidence || state.dateEvidence)
       || nativeTradeServiceDate(Date.parse(event.at)) !== nativeTradeServiceDate(Date.parse(state.at)))) fail("event_time_order_invalid");
     const next = structuredClone(state);
     const cashLegs: NativeCashLeg[] = [];
@@ -182,7 +186,11 @@ function reduceNativeEvent(state: NativePortfolioState, event: NativeEvent, inve
     };
     switch (event.type) {
       case "deposit": case "withdraw": case "dividend": case "fee": {
-        if (event.assetId !== undefined) position(event.assetId);
+        // A receipt may arrive after disposal. The writer checks the linked
+        // asset against this account, independently of replayed positions.
+        if (event.income !== undefined) {
+          if (!validIncomeEvent(event)) fail("invalid_income");
+        } else if (event.assetId !== undefined) position(event.assetId);
         const value = money(event.amount, event.currency, true);
         // These are recorded investment facts even when balances are outside the ledger.
         if (event.cashTracking !== undefined && (event.cashTracking !== "excluded" ||

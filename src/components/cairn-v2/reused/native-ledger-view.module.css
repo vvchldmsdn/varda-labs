@@ -14,6 +14,9 @@
 .body :is(input,select,button,a,summary):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .grid,.executionFields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
 .row{display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:16px}
+.incomeDate{display:grid;grid-template-columns:minmax(0,1fr) minmax(172px,1.25fr);gap:12px}
+.incomeDate input[type=date]{width:100%;min-width:0;box-sizing:border-box}
+@media(max-width:420px){.incomeDate{grid-template-columns:1fr}}
 .form fieldset{display:grid;gap:20px;border:0;padding:20px 0;margin:0;border-top:1px solid var(--line);min-width:0}
 .form .entryFields{display:contents;border:0;padding:0;margin:0}
 .form legend{font-size:16px;font-weight:550;padding:0 8px 0 0}

@@ -1,3 +1,4 @@
+import { validIncomeEvent, type NativeIncome } from "./native-income.ts";
 import { Decimal, isCurrency, moneyMinor, type Currency } from "./money.ts";
 import { resolveNativeTrade, validateNativeDateEvidence, type NativeEvent, type NativeMoney, type NativeFractionalOrder } from "./native-portfolio-ledger.ts";
 
@@ -10,6 +11,7 @@ export type NativeLedgerRecord = {
   assetName: string | null; ticker: string | null; quantity: string | null; unitPrice: NativeMoney | null;
   amounts: NativeRecordAmount[]; settlementUnconfirmed: boolean; memo: string | null;
   fractionalOrder?: NativeFractionalOrder;
+  income?: NativeIncome;
   direction: "in" | "out" | null; ratio: { n: string; d: string } | null; costLotCount: number | null;
 };
 export type NativeRecordRow = { id: string; accountId: string; event: unknown; assetName: string | null; ticker: string | null };
@@ -68,6 +70,12 @@ export function projectNativeLedgerRecord(row: NativeRecordRow, accountId: strin
       break;
     }
     case "deposit": case "withdraw": case "dividend": case "fee":
+      if (event.income !== undefined) {
+        if (!validIncomeEvent({ ...event, at, type: event.type, currency: event.currency, amount: event.amount })) throw new Error("invalid_native_record");
+        const { paidOn, kind, withholding } = event.income as NativeIncome;
+        result.reportedDate = paidOn;
+        result.income = { paidOn, kind, withholding };
+      }
       add("amount", { amount: decimal(event.amount), currency: event.currency }); break;
     case "transfer":
       if (event.direction !== "in" && event.direction !== "out") throw new Error("invalid_native_record");

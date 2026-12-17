@@ -198,7 +198,7 @@ it('manual buy waits for an unresolved photo import including expired payloads, 
     localStorage.setItem(key,JSON.stringify({at,commands:[command]}));
     await h.submit();
     assert.equal(h.sent.length,0);
-    assert.match(text(h.render()),/Check photo import/);
+    assert.match(text(h.render()),/Check import/);
     assert.ok(h.render().some(el=>el.props?.href?.startsWith("/portfolio/trades/import?")));
   }
   assert.deepEqual(JSON.parse(localStorage.getItem(key)),{operationIds:[operationId]});
@@ -362,7 +362,7 @@ for(const entry of ['src/components/native-ledger-view.tsx','src/components/cair
   assert.equal(h.sent.length,0);
 });
 for(const entry of ['src/components/native-ledger-view.tsx','src/components/cairn-v2/reused/native-ledger-view.tsx']) {
-  it(`${entry} shows the actual dividend timestamp after switching from a date-only trade`,async t=>{
+  it(`${entry} keeps the payment date independent of a date-only trade and the recording clock`,async t=>{
     const h=await harness(t,0,{entry,compact:false});
     const trade=h.render().find(e=>typeof e.props?.edit==='function');
     trade.props.edit('timePrecision','date_only');trade.props.edit('tradeDate','2026-09-20');
@@ -370,13 +370,15 @@ for(const entry of ['src/components/native-ledger-view.tsx','src/components/cair
     const selectKind=kind=>h.render().find(e=>e.props?.['aria-label']==='Record type').props.onChange({target:{value:kind}});
     for(const kind of ['buy','sell']) {selectKind(kind);assert.match(text(summary()),/2026-09-20.*Korea time/);}
     selectKind('dividend');
-    assert.ok(text(summary()).includes(nativeLedgerLocalTime(serverMs).replace('T',' ').slice(0,16)));
-    assert.match(text(summary()),/Device time/);
-    assert.doesNotMatch(text(summary()),/2026-09-20|Korea time/);
+    assert.equal(summary(),undefined);
+    const paid=h.render().find(e=>e.props?.name==='paidOn');
+    assert.equal(paid.props.value,'2026-09-27');
+    paid.props.onChange({target:{value:'2026-08-31'}});
     h.render().find(e=>typeof e.props?.onValueChange==='function').props.onValueChange('100');
     await h.submit();
     assert.equal(h.sent.length,1);
     assert.equal(h.sent[0].mutation.event.type,'dividend');
+    assert.deepEqual(h.sent[0].mutation.event.income,{kind:'dividend',paidOn:'2026-08-31'});
     assert.equal(h.sent[0].mutation.event.at,SERVER);
     assert.equal(h.sent[0].mutation.event.dateEvidence,undefined);
   });
@@ -427,13 +429,13 @@ for(const entry of ['src/components/native-ledger-view.tsx','src/components/cair
  selectKind('cost_basis');h.render().find(e=>typeof e.props?.onValueChange==='function').props.onValueChange('420');
  selectKind('buy');
  selectKind('dividend');
- amount('Amount USD').props.onValueChange('12.34');
+ amount('Net received USD').props.onValueChange('12.34');
  selectKind('buy');
  const otherId='33333333-3333-4333-8333-333333333333',sessionKey='a'.repeat(64);
  localStorage.setItem('cairn:pending-trade:v1:'+sessionKey,JSON.stringify({sessionKey,mutation:{accountId:otherId,operationId:'77777777-7777-4777-8777-777777777777',expectedSequence:0,event:{type:'deposit',currency:'USD',amount:'1',at:'2026-09-26T07:00:00Z'}},savedAt:Date.now()}));
  await h.submit();selectKind('dividend');
  assert.equal(h.render().find(e=>e.type==='select').props.value,otherId);
- assert.equal(amount('Amount USD').props.value,'');
+ assert.equal(amount('Net received USD').props.value,'');
  selectKind('cost_basis');assert.equal(h.render().find(e=>typeof e.props?.onValueChange==='function').props.value,'');
  assert.ok(h.sent.every(row=>!row.mutation),'recovery may look up a pending request, never create a new transaction');
 });

@@ -50,7 +50,7 @@ export function MobileTradeEntry({origin, context, hint, writable, scopes, onClo
       {selected && <p className={css.entryAccount}>{selected.label}</p>}
       {!writable ? <p role="status">{t("거래 기록은 기록 권한이 있는 실제 계좌에서 사용할 수 있어요.","Trade records are available in an authorized live account.")}</p>
         : selected && !direct ? <div className={css.methods}>
-          <a href={tradePhotoImportHref({accountId:requested},context.currency,true)}>{t("사진으로 기록","Record from photos")}</a>
+          <a href={tradePhotoImportHref({accountId:requested},context.currency,true)}>{t("사진 · CSV 가져오기","Photos · CSV")}</a>
           <Button ref={manual} variant="bare" type="button" onClick={e=>{e.currentTarget.closest("dialog")?.querySelector<HTMLElement>("[data-edit-title]")?.focus();setDirect(true);}}>{t("직접 입력","Enter manually")}</Button>
         </div>
         : selected ? <Suspense fallback={<p role="status">{t("기록 입력을 준비하고 있어요…","Preparing trade entry…")}</p>}>

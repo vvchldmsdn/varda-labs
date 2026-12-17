@@ -62,7 +62,7 @@ const observedManualUnitSql = `snapshot.source='varda_manual_daily_snapshot' and
   and manual.observed_at<to_char(snapshot.cycle_end_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
   and manual.observed_at<=to_char(snapshot.captured_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
-function endsSql(performance: boolean) {
+function endsSql(performance: boolean, includeCash = performance) {
   return `
 with owned as (
   select a.id,a.code,a.canonical_owner_user_id, ${holdingsPortfolioSql("a")} as holdings
@@ -119,7 +119,7 @@ select c.account_id::text as account_id,c.valued_on::text as date,c.source,
     select jsonb_agg(jsonb_build_object('id',p->>'id','accountId',p->>'accountId','ownerId',p->>'ownerId',
         'kind',p->>'kind','name',p->>'name','ticker',p->>'ticker','market',p->>'market',
         'observation',p->'observation','unsupportedReason',p->>'unsupportedReason','evidenceReason',p->>'evidenceReason'))
-    from jsonb_array_elements(c.native_evidence->'frame'->'positions') p ${performance ? "" : "where p->>'kind' is distinct from 'cash'"}
+    from jsonb_array_elements(c.native_evidence->'frame'->'positions') p ${includeCash ? "" : "where p->>'kind' is distinct from 'cash'"}
   ) else (
     select jsonb_agg(jsonb_build_object('assetId',coalesce(snapshot.asset_id,legacy.id),'currency',snapshot.currency,'quantity',
           coalesce(snapshot.quantity,case when coalesce(snapshot.estimated_fractional_quantity,0)=0 then snapshot.total_quantity end)::text,
@@ -155,6 +155,9 @@ order by c.account_id,c.valued_on`;
 
 export const ATTRIBUTION_ENDS_SQL = endsSql(false);
 export const PERFORMANCE_ENDS_SQL = endsSql(true);
+// Use recorded cutoff times, FX and mark provenance, including for an account
+// with a native ledger. Its cash positions are outside the investment report.
+export const MONTHLY_ENDS_SQL = endsSql(true, false);
 
 export const PERFORMANCE_CASH_SQL = `
 with owned as (select a.id,a.canonical_owner_user_id from public.accounts a

@@ -7,7 +7,7 @@ import { normalizeTradeRecordHint, tradePhotoImportHref } from "@/lib/trade-reco
 import styles from "@/components/trade-import/trade-photo-import.module.css";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "사진으로 거래 기록 | CAIRN LABS", robots: { index: false, follow: false } };
+export const metadata = { title: "거래 일괄 등록 | CAIRN LABS", robots: { index: false, follow: false } };
 export default async function TradeImportPage({ searchParams }: { searchParams: Promise<{ preview?: string; accountId?: string | string[]; assetId?: string | string[]; action?: string | string[]; currency?: string | string[]; frontend?: string | string[] }> }) {
   const params = await searchParams;
   const returnToBeta = params.frontend === "beta";

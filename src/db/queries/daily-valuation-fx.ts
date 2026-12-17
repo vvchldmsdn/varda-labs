@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { dailyValuationFx } from "@/db/schema";
 import { Decimal } from "@/lib/money";
@@ -8,6 +8,17 @@ import {
   ECB_VALUATION_SOURCE,
   fetchEcbValuationFx,
 } from "@/lib/market-data/ecb-valuation-fx";
+
+/** Read immutable service-day fixes together. No backfill or provider on a report read. */
+export async function readValuationFixings(days: string[]) {
+  if (!days.length) return [];
+  if (days.length > 31) throw new RangeError("valuation_month_only");
+  return db.select({ day: dailyValuationFx.serviceDate, rate: dailyValuationFx.rate })
+    .from(dailyValuationFx)
+    .where(and(inArray(dailyValuationFx.serviceDate, days),
+      eq(dailyValuationFx.baseCurrency, "USD"), eq(dailyValuationFx.quoteCurrency, "KRW"),
+      eq(dailyValuationFx.source, ECB_VALUATION_SOURCE), eq(dailyValuationFx.policy, ECB_VALUATION_POLICY)));
+}
 
 export async function loadDailyValuationFx(serviceDate: string) {
   const [row] = await db

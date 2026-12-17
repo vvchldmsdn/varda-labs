@@ -1,0 +1,23 @@
+.card {
+  margin: 12px 0 20px;
+  padding: 2px 16px;
+  border-radius: 24px;
+  color: var(--cairn-ui-ink, var(--ink));
+  background: color-mix(in srgb, var(--paper, #fff) 58%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 8%, transparent);
+}
+.summary, .report { display: grid; min-width: 0; gap: 3px; overflow-wrap: anywhere; }
+.summary small, .hero span, .receipts small { font-size: 12px; font-weight: 450; color: var(--cairn-ui-muted, var(--muted)); }
+.actions, .calendar { display: flex; align-items: center; justify-content: space-evenly; gap: 4px; }
+.actions { flex-wrap: wrap; border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
+.actions a, .actions button { display: inline-flex; justify-content: center; align-items: center; font-size: 13px; min-height: 44px; text-decoration: none; font-weight: 550; padding: 0 3px; color: inherit; }
+.calendar button { font-size: 24px; flex: none; width: 44px; height: 44px; }
+.calendar label { min-width: 0; }
+.calendar input { min-height: 44px; font: inherit; font-size: 16px; max-width: 100%; text-align: center; }
+.report { padding: 8px 0; font-variant-numeric: tabular-nums; }
+.hero { display: grid; justify-items: center; gap: 4px; padding: 14px 0 20px; line-height: 1.25; }
+.hero strong { font-family: var(--font-jua, inherit); font-weight: 550; line-height: 1.18; font-size: clamp(24px, 7vw, 34px); letter-spacing: -.035em; color: var(--cairn-ui-ink, var(--ink)); }
+.receipts { list-style: none; padding: 0; margin: 0; }
+.receipts li { display: grid; gap: 3px 10px; grid-template-columns: minmax(0, 1fr) auto; padding: 10px 0; }
+.receipts small { grid-column: 1 / -1; }
+.receipts strong { color: var(--cairn-ui-ink, var(--ink)); }

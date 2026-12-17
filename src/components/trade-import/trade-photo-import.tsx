@@ -1,18 +1,21 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { TradePhotoReview } from "./trade-photo-review";
+import { TradeCsvIntake } from "./trade-csv-intake";
 import { PhotoEvidence, PhotoIntake, useLocalPhotos, focusReviewError, type PhotoPage } from "./photo-intake";
 import { parseTradePhoto, type TradePhotoCandidate } from "@/lib/trade-photo";
 import { exactPhotoInstrument } from "@/lib/photo-instruments";
+import { csvInstrument, TRADE_BATCH_LIMIT, type TradeCsvRow } from "@/lib/trade-csv";
 import Link from "next/link";
 
 import { useI18n } from "@/components/i18n/locale-provider";
-import { Button, PageTitle, Status } from "@/components/cairn-ui";
+import { Button, ChoiceGroup, PageTitle, Status } from "@/components/cairn-ui";
 import { photoRecovery, readPhotoDraft, resolveExpiredPhotoBatch, savePhotoDraft, type ExpiredPhotoBatch } from "@/lib/trade-photo-draft";
 import { tradeEntryStorage } from "@/lib/trade-entry-draft";
 import { pendingTrade } from "@/lib/trade-operation-recovery";
 import {
   importIssue,
+  orderedFillIndices,
   photoCommands,
   type PhotoCommand,
   photoImportMessage,
@@ -52,6 +55,8 @@ export function TradePhotoImport({
 }) {
   const { t } = useI18n();
   const [rows, setRows] = useState<PhotoRow[]>([]);
+  const [method, setMethod] = useState<"csv" | "photo">("csv");
+  const [csvPending, setCsvPending] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [active, setActive] = useState("");
   const [busy, setBusy] = useState(false),
@@ -73,13 +78,14 @@ export function TradePhotoImport({
   const requested = useRef(new Set<string>()),
     loading = useRef(new Set<string>());
   const sessionKey = initial.sessionKey;
-  const photos = useLocalPhotos(busy || revoked || !!uncertain || !!expired);
+  const photos = useLocalPhotos(busy || revoked || !!uncertain || !!expired || csvPending);
   const clearPhotos = photos.clear;
   const revoke = useCallback(() => {
     blocked.current = true;
     setRevoked(true);
     setRestored(false);
     setRows([]);
+    setCsvPending(false);
     setContexts({});
     setUncertain(null);
     setExpired(null);
@@ -132,6 +138,7 @@ export function TradePhotoImport({
           setRows(saved.rows);
           setActive(saved.active);
           setExpanded(new Set([saved.active]));
+          if (saved.rows.some((r) => !r.source && !r.manual)) setMethod("photo");
           setResumed(true);
         }
         try {
@@ -152,6 +159,7 @@ export function TradePhotoImport({
                 gross: "",
                 priceSource: "reported",
                 fractional: !!c.orderKrw,
+                manual: c.source === "manual",
                 status: "review",
                 afterEventId: pending.some((p) => p.operationId === c.afterEventId) ? "queue:" + c.afterEventId : c.afterEventId,
               })),
@@ -177,13 +185,22 @@ export function TradePhotoImport({
     }
   }, [rows, checkHistory, initial]);
   useEffect(() => {
-    if (!busy && !uncertain && !rows.some((r) => r.status === "review")) return;
+    if (!csvPending && !busy && !uncertain && !rows.some((r) => r.status === "review")) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [rows, busy, uncertain]);
+  }, [rows, busy, uncertain, csvPending]);
 
-  const selection = resolveTradeRecordSelection(initial.accounts, initialSelection);
+  function guardCsvNavigation(event: { preventDefault: () => void }) {
+    if (csvPending && !window.confirm(t(
+      "검토 목록에 추가하지 않은 표가 사라져요. 이동할까요?",
+      "The unreviewed table will be lost. Leave this page?",
+    ))) event.preventDefault();
+  }
+
+  const defaults = resolveTradeRecordSelection(initial.accounts, initialSelection);
+  const [accountId, setAccountId] = useState(defaults.accountId || (initial.accounts.length === 1 ? initial.accounts[0].id : ""));
+  const selection = accountId === defaults.accountId ? defaults : resolveTradeRecordSelection(initial.accounts, { accountId });
   const current = rows.find((r) => r.key === active);
   const manualHref = tradeRecordHref(
     current
@@ -195,7 +212,6 @@ export function TradePhotoImport({
   const editable = restored && !busy && !revoked && !uncertain && !expired && !photos.progress;
   const pending = rows.filter((r) => r.status === "review");
   const saved = rows.filter((r) => r.status === "saved");
-  const accountId = selection.accountId || (initial.accounts.length === 1 ? initial.accounts[0].id : "");
   function change(key: string, patch: Partial<PhotoRow>) {
     setActive(key);
     setError("");
@@ -232,6 +248,28 @@ export function TradePhotoImport({
     setRows((prev) => [...prev, ...next]);
     setRowError(undefined);
   }
+  function readTable(input: TradeCsvRow[], target: string) {
+    const assets = contextFor(target).accounts.find((a) => a.id === target)?.assets ?? [];
+    const next = orderedFillIndices(input).map((i): PhotoRow => {
+      const fill = input[i];
+      return {
+        ...fill,
+        accountId: target,
+        assetId: csvInstrument(fill, assets),
+        key: crypto.randomUUID(),
+        operationId: crypto.randomUUID(),
+        verified: false,
+        afterEventId: "",
+        status: "review",
+      };
+    });
+    append(next);
+    setError("");
+    const unmatched = next.filter((r) => !r.assetId).length;
+    setMessage(t(`${next.length}건을 검토 목록에 추가했어요.`, `Added ${next.length} fills to review.`) +
+      (unmatched ? t(` 종목을 확인할 거래가 ${unmatched}건 있어요.`, ` Choose the holding for ${unmatched} fills.`) : ""));
+    requestAnimationFrame(() => document.getElementById("trade-row-" + next[0].key)?.focus());
+  }
   function read(pages: PhotoPage[]) {
     const accepted: string[] = [],
       next: PhotoRow[] = [];
@@ -250,7 +288,7 @@ export function TradePhotoImport({
         );
         continue;
       }
-      if (rows.length + next.length + result.rows.length > 50) {
+      if (rows.length + next.length + result.rows.length > TRADE_BATCH_LIMIT) {
         setError(
           t(
             "50건을 넘어서 이번 사진은 추가하지 않았어요. 사진을 나눠 읽어 주세요.",
@@ -340,7 +378,7 @@ export function TradePhotoImport({
         setMayCancel(false);
         setMessage(
           status === "existing"
-            ? t("사진 거래가 모두 저장된 것을 확인했어요.", "All photo trades were saved.")
+            ? t("거래가 모두 저장된 것을 확인했어요.", "All trades were saved.")
             : t("저장되지 않은 요청을 종료했어요. 새로 입력할 수 있어요.", "The uncommitted request is closed. You can start again."),
         );
       }
@@ -359,7 +397,7 @@ export function TradePhotoImport({
     }
   }
   async function save() {
-    if (blocked.current || saving.current || busy || checking || expired) return;
+    if (blocked.current || saving.current || busy || checking || expired || csvPending) return;
     setError("");
     setMessage("");
     setRowError(undefined);
@@ -442,14 +480,14 @@ export function TradePhotoImport({
   return (
     <div id="varda-main-content" className={styles.content} data-cairn-mobile-form>
       <header className={styles.heading}>
-        <PageTitle>{pending.length ? t("체결 내역 확인", "Review fills") : t("사진으로 거래 기록", "Record trades from photos")}</PageTitle>
-        <Link href={manualHref} prefetch={false}>
+        <PageTitle>{pending.length ? t("체결 내역 확인", "Review fills") : t("거래 일괄 등록", "Import trades")}</PageTitle>
+        <Link href={manualHref} prefetch={false} onNavigate={guardCsvNavigation}>
           {t("직접 입력 ↗", "Enter manually ↗")}
         </Link>
       </header>
       {preview && (
         <Status as="p">
-          {t("예시 계좌입니다. 사진은 기기에서 읽고 저장하지 않아요.", "Example account. Photos are read locally and trades are not saved.")}
+          {t("예시 계좌입니다. 검토까지만 가능하며 저장하지 않아요.", "Example account. You can review fills without saving them.")}
         </Status>
       )}
       {expired && (
@@ -461,7 +499,7 @@ export function TradePhotoImport({
             )}
           </p>
           <Button type="button" variant="primary" disabled={busy} onClick={() => void recoverExpired()}>
-            {t("사진 거래 저장 확인", "Check photo import")}
+            {t("일괄 등록 저장 확인", "Check batch import")}
           </Button>
           {mayCancel && (
             <Button type="button" variant="secondary" disabled={busy} onClick={() => void recoverExpired(true)}>
@@ -470,20 +508,35 @@ export function TradePhotoImport({
           )}
         </Status>
       )}
-      {!revoked && !expired && (!saved.length || !!pending.length) && (
+      {!revoked && !expired && !uncertain && (!saved.length || !!pending.length) && (
         <section className={styles.upload}>
-          <p>
-            {t(
-              "종목별 주문·체결 내역에서 체결일, 수량과 단가가 보이는 화면을 선택해 주세요.",
-              "Choose a screenshot for each instrument showing fill date, quantity and price.",
-            )}
-          </p>
-          <PhotoIntake source={photos} disabled={!restored || busy || !!uncertain || rows.length >= 50} onRead={read} />
+          <ChoiceGroup appearance="segmented" label={t("가져오기 방식", "Import method")}>
+            <Button type="button" aria-pressed={method === "csv"} disabled={!editable} onClick={() => setMethod("csv")}>
+              {t("CSV · 붙여넣기", "CSV · Paste")}
+            </Button>
+            <Button type="button" aria-pressed={method === "photo"} disabled={!editable || csvPending} onClick={() => setMethod("photo")}>
+              {t("사진", "Photos")}
+            </Button>
+          </ChoiceGroup>
+          {method === "csv" ? (
+            <TradeCsvIntake accounts={initial.accounts} accountId={accountId} onAccountChange={setAccountId} remaining={TRADE_BATCH_LIMIT - rows.length}
+              disabled={!editable || rows.length >= TRADE_BATCH_LIMIT} onPending={setCsvPending} onAdd={readTable} />
+          ) : (
+            <>
+              <p>
+                {t(
+                  "종목별 주문·체결 내역에서 체결일, 수량과 단가가 보이는 화면을 선택해 주세요.",
+                  "Choose a screenshot for each instrument showing fill date, quantity and price.",
+                )}
+              </p>
+              <PhotoIntake source={photos} disabled={!restored || busy || rows.length >= TRADE_BATCH_LIMIT} onRead={read} />
+            </>
+          )}
         </section>
       )}
       {resumed && !revoked && !message && (
         <Status as="p" role="status">
-          {t("검토 내용을 복구했어요. 원본은 기기에 있는 사진과 대조해 주세요.", "Review restored. Check against the original on your device.")}
+          {t("검토 내용을 복구했어요. 기기에 있는 원본과 대조해 주세요.", "Review restored. Check against the original on your device.")}
         </Status>
       )}
       {message && (
@@ -510,7 +563,7 @@ export function TradePhotoImport({
               {checking ? t("확인 중…", "Checking…") : t("계좌 이력 다시 확인", "Refresh history")}
             </Button>
           )}
-          <Link href={"/portfolio/holdings/new" + (accountId ? "?accountId=" + encodeURIComponent(accountId) : "")} prefetch={false}>
+          <Link href={"/portfolio/holdings/new" + (accountId ? "?accountId=" + encodeURIComponent(accountId) : "")} prefetch={false} onNavigate={guardCsvNavigation}>
             {t("초기 자산 등록", "Opening holdings")}
           </Link>
         </div>
@@ -531,6 +584,7 @@ export function TradePhotoImport({
               <Button
                 type="button"
                 variant="bare"
+                id={"trade-row-" + row.key}
                 className={styles.choose}
                 aria-expanded={open}
                 aria-controls={"review-" + row.key}
@@ -548,10 +602,12 @@ export function TradePhotoImport({
                   {i + 1}. {asset?.name || row.label || t("종목 선택", "Choose holding")} {open ? "−" : "+"}
                 </strong>
                 <span>
-                  {row.date || t("날짜 확인", "Check date")} · {row.side === "buy" ? t("매수", "Buy") : t("매도", "Sell")} ·{" "}
+                  {row.date || t("날짜 확인", "Check date")} {row.time} · {row.side === "buy" ? t("매수", "Buy") : t("매도", "Sell")} ·{" "}
                   {row.quantity || "—"} × {row.price || "—"} {row.currency}
                 </span>
                 <small>
+                  {row.csvLine && t(`표 ${row.csvLine}행 · `, `Row ${row.csvLine} · `)}
+                  {row.status === "review" && !row.assetId && t("종목 선택 필요 · ", "Choose holding · ")}
                   {row.status === "saved"
                     ? t("저장 완료", "Saved")
                     : row.status === "excluded"
@@ -594,7 +650,7 @@ export function TradePhotoImport({
                   {photo ? (
                     <PhotoEvidence photo={photo} />
                   ) : (
-                    !row.manual && (
+                    !row.manual && !row.source && (
                       <p className={styles.hint}>
                         {t("복구한 내역은 기기에 있는 원본과 대조해 주세요.", "Check restored trades against the original on your device.")}
                       </p>
@@ -608,6 +664,18 @@ export function TradePhotoImport({
                     error={rowError?.key === row.key ? rowError.code : undefined}
                     change={(patch) => change(row.key, patch)}
                   />
+                  {row.verified && pending.some((r) => !r.verified) && (
+                    <Button type="button" disabled={!editable} onClick={() => {
+                      const issue = importIssue(row, context, rows);
+                      if (issue) return failRow(row, issue);
+                      const next = [...rows.slice(i + 1), ...rows.slice(0, i)].find((r) => r.status === "review" && !r.verified)!;
+                      setActive(next.key);
+                      setExpanded(new Set([next.key]));
+                      requestAnimationFrame(() => document.getElementById("trade-row-" + next.key)?.focus());
+                    }}>
+                      {t("다음 미확인 거래", "Next unverified fill")}
+                    </Button>
+                  )}
                 </>
               )}
             </div>
@@ -618,7 +686,7 @@ export function TradePhotoImport({
         <Button
           type="button"
           variant="ghost"
-          disabled={!editable || rows.length >= 50}
+          disabled={!editable || csvPending || rows.length >= TRADE_BATCH_LIMIT}
           onClick={() =>
             append([
               candidate({
@@ -655,7 +723,7 @@ export function TradePhotoImport({
               setExpanded(new Set());
             }}
           >
-            {t("새 사진으로 시작", "Start with new photos")}
+            {t("새 목록으로 시작", "Start a new batch")}
           </Button>
         </div>
       )}
@@ -664,7 +732,8 @@ export function TradePhotoImport({
           <span>
             {t("확인", "Verified")} {pending.filter((r) => r.verified).length}/{pending.length}
           </span>
-          <Button type="button" variant="primary" size="lg" disabled={busy || !!photos.progress || checking} onClick={() => void save()}>
+          {csvPending && <p className={styles.hint}>{t("위에서 입력한 표를 검토 목록에 추가하거나 입력을 지워 주세요.", "Add or clear the pending table above.")}</p>}
+          <Button type="button" variant="primary" size="lg" disabled={busy || !!photos.progress || checking || csvPending} onClick={() => void save()}>
             {busy
               ? t("저장 중…", "Saving…")
               : uncertain

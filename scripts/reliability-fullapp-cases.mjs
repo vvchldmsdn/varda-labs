@@ -630,6 +630,9 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
     await runSavedPlanFeedbackCases({page,check,url});
     await runAutoRefreshUiCases({admin,browser,owner:autoRefreshOwner,identityToken:sessionTokens[3],url,output,report});
     await runOnboardingQaCases({page,check,admin,setIdentity,token:sessionTokens[2],owner:legacyOwner,url,output});
+    const { runLedgerMonthCases } = await import('./reliability-ledger-month.mjs');
+    await runLedgerMonthCases({ page, check, url, output, setIdentity, token:sessionTokens[1],
+      accountId:otherAccount, read:async()=> (await ledger.readNativeLedger({ownerUserId:other, role:'user'},otherAccount)).accounts[0].state });
     await check('fullapp-private-draft-retry-and-session-change', async () => {
       await setIdentity(sessionTokens[0]);
       await page.setViewportSize({width:390,height:844});

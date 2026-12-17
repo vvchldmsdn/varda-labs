@@ -22,7 +22,7 @@ type Evidence = {
   accounts: { id: string; holdings: boolean }[];
   observations: PerformanceObservation[]; trades: PerformanceTrade[]; cashFlows: PerformanceFlow[];
 };
-type PerformanceTrade = AttributionTrade & { closingFx?: boolean };
+export type PerformanceTrade = AttributionTrade & { closingFx?: boolean };
 
 const nonnegative = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 const day = 86_400_000;
@@ -112,22 +112,29 @@ function flow(date: string, sequence: number, amount: number, at?: string): Flow
   return { effectiveServiceDate: date, sequence, direction: amount < 0 ? "outflow" : "inflow", amount: Math.abs(amount), at };
 }
 
+export function holdingTradeAmount(trade: AttributionTrade, currency?: string | null) {
+  const q = toNumber(trade.quantityDelta), units = shareUnits(trade.quantityDelta);
+  if (!trade.assetId || !q || !units) return null;
+  if (trade.currency && currency && trade.currency.toUpperCase() !== currency.toUpperCase()) return null;
+  let amount = trade.flowKrw;
+  if (amount == null) {
+    const factor = resolveKrwFxRate(trade.currency ?? currency, trade.fxRate);
+    if (!factor.ok || !nonnegative(trade.price) || trade.price === 0) return null;
+    amount = q * trade.price * factor.rate;
+  }
+  return Number.isFinite(amount) && Math.sign(amount) === Math.sign(q) ? { amount, units } : null;
+}
+
 function holdingFlows(before: Frame, after: Frame, trades: AttributionTrade[], flows: Flow[]): PerformanceGapReason | null {
   const traded = new Map<string, bigint>();
   for (const trade of trades) {
-    const id = trade.assetId, q = toNumber(trade.quantityDelta), units = shareUnits(trade.quantityDelta);
-    if (!id || !q || !units) return "trade";
+    const id = trade.assetId;
+    if (!id) return "trade";
     const currency = before.positions.get(id)?.currency ?? after.positions.get(id)?.currency;
-    if (trade.currency && currency && trade.currency.toUpperCase() !== currency.toUpperCase()) return "trade";
-    let amount = trade.flowKrw;
-    if (amount == null) {
-      const factor = resolveKrwFxRate(trade.currency ?? currency, trade.fxRate);
-      if (!factor.ok || !nonnegative(trade.price) || trade.price === 0) return "trade";
-      amount = q * trade.price * factor.rate;
-    }
-    if (!Number.isFinite(amount) || Math.sign(amount) !== Math.sign(q)) return "trade";
-    flows.push(flow(trade.date, flows.length, amount));
-    traded.set(id, (traded.get(id) ?? BigInt(0)) + units);
+    const execution = holdingTradeAmount(trade, currency);
+    if (!execution) return "trade";
+    flows.push(flow(trade.date, flows.length, execution.amount));
+    traded.set(id, (traded.get(id) ?? BigInt(0)) + execution.units);
   }
   for (const id of new Set([...before.positions.keys(), ...after.positions.keys(), ...traded.keys()])) {
     const a = before.positions.get(id), b = after.positions.get(id);
@@ -141,6 +148,8 @@ function holdingFlows(before: Frame, after: Frame, trades: AttributionTrade[], f
   }
   return null;
 }
+
+export { frame as performanceFrame, holdingFlows as reconcileHoldingFlows };
 
 const key = (account: string, date: string) => account + "/" + date;
 function indexEvents<T extends { accountId: string; date: string }>(rows: T[]) {
