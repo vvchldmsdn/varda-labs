@@ -57,6 +57,14 @@ test('USD, group and all-account reads ignore a review even if it is supplied ac
   }
 });
 
+test('only a server-confirmed single-account All history can use the matching KRW review', () => {
+  const equivalent = {...history, selectedScope:{kind:'all',key:'all'}, soleAccountEvidence:true};
+  assert.deepEqual(contract.applyBetaHistory(base,equivalent,'KRW').view.history,
+    contract.applyBetaHistory(base,history,'KRW').view.history);
+  assert.equal(contract.applyBetaHistory(base,equivalent,'USD').view.domain.accountHistoryReview,null);
+  assert.equal(contract.applyBetaHistory(base,{...equivalent,selectedScope:{kind:'portfolio_group',key:'portfolio:g'}},'KRW').view.domain.accountHistoryReview,null);
+});
+
 test('account performance overlays only reviewed dates, including holes, and preserves later live return and basis', () => {
   const performance = {range:{start:dates[0],end:dates[4]},basis:'invested_assets_excluding_cash',
     points:dates.map(date => ({date,returnPct:3,dailyReturnPct:1,segment:dates[0],liveAsOf:date===dates[4]?'live':undefined})),

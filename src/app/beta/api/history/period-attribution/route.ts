@@ -6,6 +6,7 @@ import { readPeriodAttribution, readPeriodPerformance } from "@/lib/cairn-v2/per
 import { MAX_PERFORMANCE_DAYS } from "@/lib/cairn-v2/period-performance";
 import { requireBetaFixtureAccess } from "@/lib/cairn-v2/server-access";
 import { currentKstDate } from "@/lib/current-kst-date";
+import { historyEvidenceScope } from "@/lib/cairn-v2/history-scope";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -42,7 +43,7 @@ export async function GET(request: Request) {
     if (request.headers.get(bindingHeader) !== binding) return reply({ error: "session_changed" }, 409);
     if (context.resolution.scope.kind === "portfolio_group") return reply({ error: "select_account" }, 422);
     const read = performance ? readPeriodPerformance : readPeriodAttribution;
-    const result = await read({ tenantContext, scope: context.resolution.scope, range });
+    const result = await read({ tenantContext, scope: historyEvidenceScope(context.resolution.scope, context.catalog.scopes), range });
     return reply(result, 200, binding);
   } catch {
     return reply({ error: "history_unavailable" }, 503);

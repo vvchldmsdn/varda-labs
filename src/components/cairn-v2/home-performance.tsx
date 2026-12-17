@@ -134,7 +134,8 @@ export function HomePerformanceProvider({ view, context, read, showReturn = fals
     });
     return () => { mounted = false; request.cancel(); };
   }, [authorized, binding, end, group, key, rangeUnavailable, readingAll, ready, scope, start]);
-  const review = authorized && context.currency === "KRW" && scope.startsWith("account:") ? domain.accountHistoryReview : null;
+  // applyBetaHistory admits only a single owned account or its verified All equivalent.
+  const review = authorized && context.currency === "KRW" && !group ? domain.accountHistoryReview : null;
   const data = current?.data ? visiblePerformance(review ? reviewedPerformance(current.data, review) : current.data, period) : null;
   let state = current ?? pending;
   if (!authorized || readingAll) state = pending;

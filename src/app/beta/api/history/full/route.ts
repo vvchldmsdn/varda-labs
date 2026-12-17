@@ -7,6 +7,7 @@ import { getBetaHistoryRead } from '@/lib/cairn-v2/history-read';
 import { canonicalBetaReadEpoch } from '@/lib/cairn-v2/read-freshness';
 import { requireBetaFixtureAccess } from '@/lib/cairn-v2/server-access';
 import { HISTORY_BINDING_HEADER } from '@/lib/cairn-v2/home-history-read';
+import { historyEvidenceScope } from '@/lib/cairn-v2/history-scope';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -32,9 +33,10 @@ export async function GET(request: Request) {
     const binding = displayBindingForScopes(tenantContext, context.catalog);
     if (request.headers.get(HISTORY_BINDING_HEADER) !== binding) return reply({ error: 'session_changed' }, 409);
     const selected = context.resolution.scope;
+    const evidence = historyEvidenceScope(selected, context.catalog.scopes);
     const [history, recoveredReturn] = await Promise.all([
       getBetaHistoryRead({ tenantContext, scope: selected, analysisScopes: context.catalog.scopes, currency: currency ?? undefined }),
-      selected.kind === 'account' ? readRecoveredReturnCurve(tenantContext, selected.accountId, true) : Promise.resolve(null),
+      evidence.kind === 'account' ? readRecoveredReturnCurve(tenantContext, evidence.accountId, true) : Promise.resolve(null),
     ]);
     if (history.readStatus === 'unavailable') return reply({ error: 'history_unavailable' }, 503);
     return reply({ scope, currency, displayBinding: binding, readReceipt: randomUUID(), readEpoch: epoch ?? undefined,

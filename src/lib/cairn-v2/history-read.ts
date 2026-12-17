@@ -11,6 +11,7 @@ import { buildPortfolioGroupHistoryRows, type HistoryPositionScopeCandidate, typ
 import type { PortfolioAnalysisScope } from "@/lib/portfolio-analysis-scope";
 import type { TenantContext } from "@/lib/session-resolver-contract";
 import { betaHistoryValuationDate, commonBetaHistoryValuationDate } from "./history-date";
+import { historyEvidenceScope } from "./history-scope";
 import { BETA_HISTORY_PORTFOLIO_ROWS_SQL, BETA_HISTORY_GROUP_POSITION_ROWS_SQL, recentBetaHistorySql, withCanonicalAllHistoryRows } from "./history-read-sql";
 
 type DatedRawRow = PortfolioHistoryRawRow & { valuationDate: string | null };
@@ -23,6 +24,7 @@ export type BetaHistoryRead = Pick<ReadOnlyHistoryBalance, "selectedScope" | "re
   observationPolicy: "production_observed_v1";
   portfolioRows: BetaHistoryReadRow[];
   accountHistoryReview?: AccountHistoryReview | null;
+  soleAccountEvidence?: true;
   reviewUnavailable?: boolean;
 };
 type ReadArgs = {
@@ -42,15 +44,16 @@ type ReadArgs = {
 export async function getBetaHistoryRead(args: ReadArgs): Promise<BetaHistoryRead> {
   try {
     assertResolvedScope(args.scope, args.analysisScopes);
+    const evidence = historyEvidenceScope(args.scope, args.analysisScopes);
     const [rawRows, reviewRead] = await Promise.all([
-      args.scope.kind === "portfolio_group" ? loadGroupRows(args.tenantContext, args.scope, args.historyWindow)
-        : loadAccountRows(args.tenantContext, args.scope, args.historyWindow),
-      args.scope.kind === "account" && args.currency === "KRW"
-        ? readAccountHistoryReview(args.tenantContext, args.scope.accountId, undefined, args.includeReviewedPositions ? "positions" : "values")
+      evidence.kind === "portfolio_group" ? loadGroupRows(args.tenantContext, evidence, args.historyWindow)
+        : loadAccountRows(args.tenantContext, evidence, args.historyWindow),
+      evidence.kind === "account" && args.currency === "KRW"
+        ? readAccountHistoryReview(args.tenantContext, evidence.accountId, undefined, args.includeReviewedPositions ? "positions" : "values")
             .then(review => ({ review, unavailable: false }), () => ({ review: null, unavailable: true }))
         : null,
     ]);
-    const account = args.scope.kind === "account" ? args.scope.accountCode : args.scope.key;
+    const account = evidence.kind === "account" ? evidence.accountCode : evidence.key;
     const expectedAccounts = args.analysisScopes.flatMap(row => row.kind === "account" ? [row.accountCode] : []);
     const displayRows = buildPortfolioHistoryDisplayRows({ rows: rawRows, account, expectedAccounts });
     const safeSources = publicSourceKeys(rawRows.map(row => row.source));
@@ -67,6 +70,7 @@ export async function getBetaHistoryRead(args: ReadArgs): Promise<BetaHistoryRea
       };
     });
     return { observationPolicy: "production_observed_v1", selectedScope: args.scope, readStatus: portfolioRows.some(row => row.valuationDate === null) ? "partial" : "ready", portfolioRows,
+      ...(args.scope.kind === "all" && evidence.kind === "account" && { soleAccountEvidence: true as const }),
       accountHistoryReview: reviewRead?.review, reviewUnavailable: reviewRead?.unavailable || undefined };
   } catch {
     return { observationPolicy: "production_observed_v1", selectedScope: args.scope, readStatus: "unavailable", portfolioRows: [] };

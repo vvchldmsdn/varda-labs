@@ -7,7 +7,7 @@ const tenant = { ownerUserId: "22222222-2222-4222-8222-222222222222", role: "use
 const binding = "b".repeat(64);
 const range = { start: "2025-01-01", end: "2025-01-31" };
 
-async function harness({ authenticated = true, permitted = true, fail = false } = {}) {
+async function harness({ authenticated = true, permitted = true, fail = false, selected = scope, scopes = [selected] } = {}) {
   const reads = [];
   const [{ GET }] = await importWithPorts(["src/app/beta/api/history/period-attribution/route.ts"], {
     "@/lib/cairn-v2/server-access": { requireBetaFixtureAccess: async () => {} },
@@ -15,7 +15,7 @@ async function harness({ authenticated = true, permitted = true, fail = false } 
       authenticated ? { ok: true, tenantContext: tenant } : { ok: false, failure: { httpStatus: 401 } } },
     "@/db/queries/portfolio-analysis-scopes": { getReadOnlyTenantPortfolioAnalysisScopeContext: async args => {
       assert.deepEqual(args.tenantContext, tenant);
-      return { state: "ready", catalog: { scopes: [scope] }, resolution: permitted && args.scope === scope.key ? { state: "resolved", scope } : { state: "blocked" } };
+      return { state: "ready", catalog: { scopes }, resolution: permitted && args.scope === selected.key ? { state: "resolved", scope: selected } : { state: "blocked" } };
     } },
     "@/lib/cairn-v2/display-session": { displayBindingForScopes: () => binding },
     "@/lib/cairn-v2/period-attribution-read": { readPeriodPerformance: async args => {
@@ -33,6 +33,21 @@ async function harness({ authenticated = true, permitted = true, fail = false } 
   }
   return { request, reads };
 }
+
+test("All uses the sole owned account's approved closes and trade evidence only after binding checks", async () => {
+  const all = { kind: "all", key: "all" };
+  const group = { kind: "portfolio_group", key: "portfolio:g" };
+  const peer = { ...scope, key: "account:other", accountId: "other" };
+  for (const [scopes, expected] of [[[all, group, scope],scope], [[all, scope, peer],all], [[all],all], [[scope],all]]) {
+    const { request, reads } = await harness({ selected: all, scopes });
+    for (const metric of [{}, {metric:"return"}]) {
+      const query = new URLSearchParams({ scope: "all", ...range, ...metric });
+      assert.equal((await request(query, "old")).status,409);
+      assert.equal((await request(query)).status,200);
+    }
+    assert.deepEqual(reads, [0,1].map(() => ({tenantContext:tenant,scope:expected,range})));
+  }
+});
 
 test("period reads use the admitted tenant, scope and exact inclusive dates", async () => {
   const { request, reads } = await harness();

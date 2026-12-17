@@ -11,7 +11,7 @@ import type { PortfolioStructureResult } from "../portfolio-structure";
 import type { BetaContext, BetaCurrency } from "./navigation";
 import type { getFixtureView } from "./fixtures";
 import { reviewedValues, type AccountHistoryReview } from "./reviewed-history-series.ts";
-export type BetaHistoryRead = Omit<Pick<ReadOnlyHistoryBalance, "selectedScope" | "readStatus" | "portfolioRows">, "portfolioRows"> & { portfolioRows: HistoryReadRow[]; recoveredReturn?: import('../period-return-recovery').RecoveredReturnCurve | null; accountHistoryReview?: AccountHistoryReview | null; reviewUnavailable?: boolean; observationPolicy?: "production_observed_v1" };
+export type BetaHistoryRead = Omit<Pick<ReadOnlyHistoryBalance, "selectedScope" | "readStatus" | "portfolioRows">, "portfolioRows"> & { portfolioRows: HistoryReadRow[]; soleAccountEvidence?: true; recoveredReturn?: import('../period-return-recovery').RecoveredReturnCurve | null; accountHistoryReview?: AccountHistoryReview | null; reviewUnavailable?: boolean; observationPolicy?: "production_observed_v1" };
 export type DemoView = ReturnType<typeof getFixtureView>;
 export type ReadState = "ready" | "empty" | "partial" | "unavailable" | "unauthorized" | "loading";
 export type BetaView = Omit<DemoView, "rows" | "totalKrw" | "fxRate" | "drift" | "history"> & {
@@ -104,7 +104,8 @@ export function applyBetaHistory(view: BetaView, history: BetaHistoryRead, curre
     valueKrw: supported && !ambiguous ? row.totalMarketValue : null,
     exampleReturnPct: supported && !ambiguous && row.rowKind !== "partial" ? row.totalReturnPct : null,
   })).sort((a, b) => a.date.localeCompare(b.date));
-  const review = supported && history.selectedScope.kind === "account" && history.readStatus !== "unavailable" ? history.accountHistoryReview : null;
+  const single = history.selectedScope.kind === "account" || (history.selectedScope.kind === "all" && history.soleAccountEvidence === true);
+  const review = supported && single && history.readStatus !== "unavailable" ? history.accountHistoryReview : null;
   if (observed && supported) rows = review ? reviewedValues(observed.rows, review) : observed.rows;
   const state: ReadState = !supported || ambiguous || history.readStatus === "unavailable" ? "unavailable" :
     !rows.length ? history.portfolioRows.length ? "unavailable" : "empty" : history.readStatus === "partial" || history.portfolioRows.some(r => r.rowKind === "partial") ? "partial" : "ready";

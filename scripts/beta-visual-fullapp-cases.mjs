@@ -154,11 +154,15 @@ export async function runBetaVisualCases({page,check,url,output}) {
       const movement=mobileHome.locator('[data-mobile-movement]');
       const panels=page.getByRole('dialog');
       const structureTrigger=mobile ? page.getByRole('button',{name:'종목 구성 상세 보기',exact:true}) : page.getByRole('button',{name:'포트 구조 확대',exact:true});
-      const headline=mobile ? today.getByRole('button') : today.getByLabel('오늘 변동률 · KRW 기준',{exact:true});
-      await expect(headline).toContainText('+0.10%');
+      const headline=mobile ? today.getByRole('button') : today.getByRole('button',{name:'오늘 투자손익 소계',exact:true});
+      await expect(headline).toBeVisible();
+      // One holding has no baseline. Preserve the eight comparable amounts
+      // without presenting their percentage as the whole portfolio return.
+      await expect(today.getByLabel('오늘 변동률 · KRW 기준',{exact:true})).toHaveCount(0);
+      await expect(headline).not.toContainText('%');
       await expect(today.locator('[data-impact="price"]')).toHaveText('가격 +39,000원');
       await expect(today.locator('[data-impact="fx"]')).toHaveText('환율 -7,000원');
-      const amount=mobile ? headline.locator('b').first() : today.getByLabel('오늘 변동액 · KRW',{exact:true});
+      const amount=mobile ? headline.locator('b').first() : today.getByLabel('오늘 투자손익 · KRW',{exact:true});
       await expect(amount).toContainText('+32,000');
       assert.ok(await amount.evaluate(el=>parseFloat(getComputedStyle(el).fontSize))>=(mobile ? 14 : 22));
       const contribution=home.locator('[data-beta-card=contribution]');
@@ -428,7 +432,7 @@ export async function runBetaVisualCases({page,check,url,output}) {
       }
       await page.keyboard.press('Escape');
       await expect(mobile ? movement : contributor).toBeFocused();
-      await (mobile ? headline : today.getByRole('button',{name:'오늘의 변동',exact:true})).click();
+      await headline.click();
       const list=dialog.getByLabel('종목별 변동 기여 목록',{exact:true});await expect(list.getByRole('button')).toHaveCount(8);
       const realized = dialog.getByRole('region',{name:'누적 실현손익',exact:true});
       await expect(realized).toContainText('+10,000원');
@@ -521,9 +525,10 @@ export async function runBetaVisualCases({page,check,url,output}) {
   await check('beta-visual-currency-basis',async()=>{
     await page.goto(url+'/qa-beta-visual?mode=domain&scope=all&currency=USD');
     const today=page.locator('[data-beta-card="today"]');
-    await expect(today.getByLabel('오늘 변동액 · USD',{exact:true})).toContainText('+22.86');
-    await expect(today).toContainText('변동률은 KRW 기준');
-    await expect(today.getByLabel('오늘 변동률 · KRW 기준',{exact:true})).toContainText('+0.10%');
+    await expect(today.getByLabel('오늘 투자손익 · USD',{exact:true})).toContainText('+22.86');
+    await expect(today).toContainText('비교 8종목 소계');
+    await expect(today.getByLabel('오늘 변동률 · KRW 기준',{exact:true})).toHaveCount(0);
+    await expect(today).not.toContainText('+0.10%');
     await expect(page.locator('[data-beta-card="heatmap"]')).toContainText('KRW 기준');
   });
   await page.emulateMedia({reducedMotion:'no-preference'});
