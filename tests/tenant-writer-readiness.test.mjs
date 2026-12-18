@@ -65,6 +65,7 @@ const REHEARSAL_ONLY_DML_PATHS = new Set([
   "scripts/reliability-retry-cases.mjs", // Same injected loopback cluster; no remote connection configuration.
   "scripts/reliability-compatibility-cases.mjs", // Separate database in the injected disposable loopback cluster.
   "scripts/reliability-fullapp-cases.mjs", // Actual Next app against the isolated cluster through a loopback-only SQL bridge.
+  "scripts/reliability-fullapp-trade-revisions.mjs", // Synthetic revision fixtures through the same injected disposable cluster.
   "scripts/reliability-auto-refresh-ui-cases.mjs", // Injected disposable cluster only; synthetic automatic-refresh UI fixtures.
   "scripts/reliability-onboarding-qa-cases.mjs", // Same injected disposable cluster; synthetic holdings/FX fixtures, never a product writer.
   "scripts/guided-entry-fullapp-cases.mjs", // Same injected disposable cluster; synthetic catalog/account fixtures for guided registration.

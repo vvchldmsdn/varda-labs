@@ -1,5 +1,6 @@
 "use client";
 
+import { metricStatus } from "@/lib/cairn-v2/metric-status";
 import { useState } from "react";
 import { Button, InfoDisclosure } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
@@ -91,11 +92,11 @@ function PersonalRecords({points}: {points:NonNullable<SimulationRead["personalH
     <table><thead><tr><th>{t("기준일", "Date")}</th><th>{t("평가액", "Value")} (KRW)</th><th>{t("저장 수익률", "Saved return")}</th></tr></thead>
       <tbody>{points.slice(-limit).reverse().map(row =>
         <tr key={row.date}><th scope="row">{row.date}
-          {row.estimated && <small>{t("추정", "Estimated")}</small>}
+          {row.estimated && row.valueKrw!=null && <small>{t("추정", "Estimated")}</small>}
           {row.exclusions.length > 0 && <small>{t("제외", "Excluded")} · {row.exclusions.join(", ")}</small>}
         </th>
-          <td>{row.valueKrw == null ? "—" : formatNumber(row.valueKrw,{maximumFractionDigits:0})}</td>
-          <td>{row.returnPct == null ? "—" : formatPercent(row.returnPct,2,true)}</td>
+          <td title={t(...metricStatus(row.valueKrw,{estimated:row.estimated,partial:row.exclusions.length>0}).label)}>{row.valueKrw == null ? t("확인 필요","Needs verification") : formatNumber(row.valueKrw,{maximumFractionDigits:0})}</td>
+          <td title={t(...metricStatus(row.returnPct,{estimated:row.estimated}).label)}>{row.returnPct == null ? t("확인 필요","Needs verification") : formatPercent(row.returnPct,2,true)}</td>
         </tr>)}</tbody>
     </table>
     {limit < points.length && <Button type="button" variant="bare" onClick={()=>setLimit(n=>n+50)}>

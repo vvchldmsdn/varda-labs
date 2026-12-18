@@ -13,6 +13,7 @@ import { instrumentLabel } from "@/lib/instrument-display";
 import type { ExpansionOrigin } from "./beta-dialog";
 import { movementExclusionLabel } from "./movement-exclusion-label";
 import { HomeFlow } from "./v16-home-flow";
+import { ManualPriceNotes } from "./home-today-manual";
 import { rankedDailyMovements } from "./v16-home-summary";
 import { formatPercent } from "./ui/format";
 import { useMobileCardFlight } from "./use-mobile-card-flight";
@@ -83,7 +84,7 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
   const positive=rising.reduce((sum,row)=>sum+row.changeKrw,0),negative=falling.reduce((sum,row)=>sum+row.changeKrw,0);
   const domain = view.domain;
   const unavailable = domain && ["loading", "unavailable", "unauthorized"].includes(domain.state);
-  const {review, market, changeKrw, returnPct:rate} = investmentDay(view);
+  const {review, market, changeKrw, returnPct:rate, manualMarks} = investmentDay(view);
   const partial = !review && market && (market.partial || market.excludedCount > 0) ? market : null;
   const excluded = market?.exclusions?.filter(row => row.subject !== "aggregate") ?? [];
   const manualNames = review?.manualNames.join(", ");
@@ -105,10 +106,10 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
   const caption=context.mode==="domain"?view.scopeLabel:t("예시","Demo");
   const title = t("종목별 변동", "Holding changes");
   const summary = <div className={css.summary}>
-    <span>{t("오늘 투자손익", "Today’s investment P&L")}</span>
+    <span>{partial ? t("오늘 투자손익 소계", "Today's P&L subtotal") : t("오늘 투자손익", "Today’s investment P&L")}</span>
     <div>
       <strong data-tone={tone(net)}>{amountWithUnit(net)}</strong>
-      {rate != null && <b data-tone={tone(rate)}>{formatPercent(rate, 2, true)}</b>}
+      {rate != null && <b data-tone={tone(rate)}>{manualNames || market?.estimatedFx ? "≈ " : ""}{formatPercent(rate, 2, true)}</b>}
     </div>
     {partial && <p>{t("비교 " + partial.includedCount + "종목 소계 · 제외 " + partial.excludedCount + "종목",
       "Subtotal · " + partial.includedCount + " included, " + partial.excludedCount + " excluded")}</p>}
@@ -125,8 +126,8 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
       {market.estimatedFx && <p>{t("체결 환율 추정","Estimated trade FX")}</p>}
     </InfoDisclosure>}
     {review && <p>{t("오전 7시 마감 평가액 대비", "Compared with the 7 AM closing valuation")}</p>}
-    {manualNames && <p>{t("수동 평가액 유지 · ", "Manual valuations carried forward · ")}{manualNames}
-      {market && t(" · 시세 비교 " + market.includedCount + "종목", " · " + market.includedCount + " holdings with market comparisons")}</p>}
+    {manualNames && <p><ManualPriceNotes marks={manualMarks} context={context} from="movement"/>
+      {market && t("시세 비교 " + market.includedCount + "종목", market.includedCount + " holdings with market comparisons")}</p>}
     {context.currency === "USD" && (rate != null || ranked.some(row => row.returnPct != null)) &&
       <p>{t("변동률은 원화 기준", "Return in KRW")}</p>}
     {context.currency === "USD" && net != null && money(net) === "—" &&

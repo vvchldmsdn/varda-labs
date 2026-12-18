@@ -115,7 +115,7 @@ export function MobileHome({ view, currency, composition, context, amount, unit,
               <Button variant="bare" type="button" className={s.valuation} style={{"--digits":amount.length} as CSSProperties} data-beta-card="value" aria-haspopup="dialog" onClick={e=>open("value",e.currentTarget)}>
                 <strong>{amount}</strong>{balance && <small>{unit}</small>}<V16RefreshStones/></Button>
               {(partial || !balance) && <small className={s.warning}>{partial ? t("확인된 평가 소계","Confirmed subtotal") : state === "empty" ? t("보유 종목 없음","No holdings") : t("평가액 확인 전","Valuation unavailable")}</small>}
-              <HomeToday view={view} currency={currency} onMobileDetail={button=>open("today",button)}/>
+              <HomeToday view={view} currency={currency} context={context} onMobileDetail={button=>open("today",button)}/>
               <div className={s.refresh}><V16WealthRefresh activeOnly/></div>
             </div>
           </section>

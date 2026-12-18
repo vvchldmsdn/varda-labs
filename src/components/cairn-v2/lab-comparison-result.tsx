@@ -1,4 +1,5 @@
 'use client';
+import { metricStatus } from "@/lib/cairn-v2/metric-status";
 import { useState } from 'react';
 import { useMeasuredPlot } from '@/components/use-measured-plot';
 import { useI18n } from '@/components/i18n/locale-provider';
@@ -25,11 +26,12 @@ export function LabComparisonResult({rows,selectedIndex,onSelect,previous,estima
     maximumFractionDigits:0, signDisplay:signed?'exceptZero':'auto',
   }) + t('원',' KRW');
   const selected = row.serviceDate.replaceAll('-','.');
+  const status = metricStatus(row.actualMarketValueKrw,{estimated});
   const actual = money(row.actualMarketValueKrw);
   const benchmark = money(row.scenarioMarketValueKrw);
   const difference = money(-row.differenceKrw,true);
   return <section className={styles.comparison} aria-label={t('KRW 과거 비교 차트','Historical comparison in KRW')}>
-    <div className={research.hero}><small>{t('포트 경로','Portfolio path')}　{selected}{estimated && t(' · 추정',' · Estimated')}</small>
+    <div className={research.hero}><small>{t('포트 경로','Portfolio path')}　{selected} · {t(...status.label)}</small>
       <strong>{(row.actualMarketValueKrw / 10000).toLocaleString(locale,{ maximumFractionDigits:1 })}<small>{t('만원',' × 10,000 KRW')}</small></strong>
       <span className={research.alternative}>KODEX 200　<b>{(row.scenarioMarketValueKrw / 10000).toLocaleString(locale,{ maximumFractionDigits:1 })}</b> {t('만원',' × 10,000 KRW')}</span></div>
     <span className="sr-only">{actual} · KODEX 200 {benchmark} · {t('포트 − KODEX 200','Portfolio − KODEX 200')} {difference}</span>

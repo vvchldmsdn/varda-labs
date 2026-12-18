@@ -127,7 +127,8 @@ function AttributionResult({ data, oneDay }: { data: PeriodAttribution; oneDay: 
   const { locale, t } = useI18n();
   const money = (value: number | null) => formatWon(value, locale);
   const partial = data.state === "partial";
-  const totalLabel = partial ? t("확인 구간 소계", "Confirmed subtotal") : t("합계", "Combined impact");
+  const carried = data.holdings.some(row => row.manualCarry);
+  const totalLabel = partial ? t("확인 구간 소계", "Confirmed subtotal") : carried ? t("추정 합계", "Estimated impact") : t("합계", "Combined impact");
   const priceLabel = t("가격 영향", "Price impact");
   const fxLabel = t("환율 영향", "FX impact");
   return <div data-attribution-result data-state={data.state} className={styles.result}>
@@ -154,7 +155,7 @@ function AttributionResult({ data, oneDay }: { data: PeriodAttribution; oneDay: 
         : t("매매 원금을 제외하고, 전량 매도한 날은 실제 체결가와 체결 환율로 계산해요.", "Trade principal is excluded. On a full sale, the calculation uses the execution price and exchange rate.")}</p>
       {partial && <p>{t("확인된 구간의 금액만 표시합니다.", "Amounts cover confirmed records only.")}</p>}
       <table className={styles.holdings}><thead><tr><th scope="col">{t("종목 · 계좌", "Holding · account")}</th><th scope="col">{priceLabel}</th><th scope="col">{fxLabel}</th></tr></thead>
-        <tbody>{data.holdings.map(row => <tr key={row.key}><th scope="row">{row.name}<small>{row.account}</small></th><td>{money(row.priceKrw)}</td><td>{money(row.fxKrw)}</td></tr>)}</tbody>
+        <tbody>{data.holdings.map(row => <tr key={row.key}><th scope="row">{row.name}<small>{row.account}{row.manualCarry && t(" · 확인가 유지 추정", " · Last mark carried, estimated")}</small></th><td>{money(row.priceKrw)}</td><td>{money(row.fxKrw)}</td></tr>)}</tbody>
       </table>
     </InfoDisclosure>}
   </div>;

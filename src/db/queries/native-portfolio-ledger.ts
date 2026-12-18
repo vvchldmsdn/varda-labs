@@ -414,11 +414,15 @@ export async function writeNativeMutation(tenant: TenantContext, input: NativeMu
   if (input.history || trade && account.state && (frozen || Date.parse(at) < Date.parse(account.state.at)
     || (account.state.dateEvidence || userEvent?.dateEvidence) && nativeTradeServiceDate(Date.parse(account.state.at)) === nativeTradeServiceDate(Date.parse(at)))) return revise();
   if (frozen) return { status: "invalid" as const, reason: "event_precedes_recorded_snapshot" };
+  let rejection = "state_or_event_mismatch";
   function change(a: NativeStoredAccount, event: NativeEvent | null) {
     if (a.state && a.assets.some(asset => !asset.archived && !a.state!.positions.some(p => p.assetId === asset.id && p.currency === asset.currency && Decimal.from(p.quantity).compare(asset.quantity) === 0))) return null;
     if (a.state && a.state.positions.some(p => !a.assets.some(asset => asset.id === p.assetId && asset.currency === p.currency && Decimal.from(asset.quantity).compare(p.quantity) === 0 && asset.archived === (Decimal.from(p.quantity).compare(0) === 0)))) return null;
     const result = event && a.state ? applyNativeEvent(a.state, event) : createNativePortfolioState({ ...input.opening!, accountId: a.id });
-    if (!result.ok) return null;
+    if (!result.ok) {
+      if (event?.type === "sell" && result.reason === "insufficient_quantity") rejection = result.reason;
+      return null;
+    }
     const next = "next" in result ? result.next : result.state;
     if (!a.state && (a.assets.filter(x => !x.archived).some(asset => !next.positions.some(p => p.assetId === asset.id && p.currency === asset.currency && Decimal.from(p.quantity).compare(asset.quantity) === 0)) || next.positions.some(p => !a.assets.some(asset => !asset.archived && asset.id === p.assetId && asset.currency === p.currency && Decimal.from(asset.quantity).compare(p.quantity) === 0)))) return null;
     return { accountId: a.id, expectedState: a.state, expectedAssets: a.assets, next, event: event ?? { type: "opening", at }, effect: "next" in result ? { cashLegs: result.cashLegs, quantityDelta: result.quantityDelta, realized: result.realized, execution: result.execution } : null, entryId: randomUUID(), serviceDate: event?.dateEvidence?.reportedDate ?? resolveSnapshotCycle(new Date(at)).snapshotDate, newAsset: a.id === input.accountId ? newAsset ?? null : null };
@@ -426,7 +430,7 @@ export async function writeNativeMutation(tenant: TenantContext, input: NativeMu
   const event = userEvent ? { ...userEvent, id: input.operationId, sequence: (account.state?.sequence ?? 0) + 1, source: "user_native_ledger" } as NativeEvent : null;
   // New zero-quantity instrument is introduced only as part of its actual first buy.
   const primary = change(account, event);
-  if (!primary) return { status: "invalid" as const, reason: "state_or_event_mismatch" };
+  if (!primary) return { status: "invalid" as const, reason: rejection };
   changes.push(primary);
   if (event?.type === "transfer") {
     const peer = ledger.accounts.find(a => a.id === event.peerAccountId);

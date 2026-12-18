@@ -3,7 +3,7 @@
 import { useActionFormReset } from "@/components/cairn-ui/client";
 
 import { ManagementText } from "@/components/i18n/management-text";
-import { useActionState } from "react";
+import { useActionState, useEffect, useRef } from "react";
 
 import {
   updateManualKrxGoldPrice,
@@ -20,19 +20,28 @@ const INITIAL_STATE: ManualKrxGoldPriceActionState = Object.freeze({
 
 export function ManualKrxGoldPriceForm({
   currentPrice,
+  focusOnOpen = false,
 }: {
   currentPrice: string;
+  focusOnOpen?: boolean;
 }) {
   const [state, action, pending] = useActionState(
     updateManualKrxGoldPrice,
     INITIAL_STATE,
   );
   const {formRef: actionFormRef, onReset: actionFormOnReset} = useActionFormReset(state);
+  const priceInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!focusOnOpen) return;
+    priceInput.current?.form?.scrollIntoView({ block: "center" });
+    priceInput.current?.focus({ preventScroll: true });
+  }, [focusOnOpen]);
 
   return (
     <CairnForm action={action} className="mt-3 min-w-[210px] space-y-2" onReset={actionFormOnReset} ref={actionFormRef}>
       <CairnField className="block text-xs font-semibold text-[var(--ink)]"><ManagementText>{"1g 평가액 (KRW)"}</ManagementText><CairnInput
           aria-describedby="manual-gold-price-message"
+          ref={priceInput}
           className="mt-1 w-full rounded-md border border-[var(--line)] bg-white px-2 py-1.5 text-right text-sm tabular-nums outline-none focus:border-[var(--ink)]"
           defaultValue={Number(currentPrice)}
           inputMode="decimal"

@@ -234,7 +234,7 @@ export function rankedDailyMovements(view: BetaView) {
   return [...rows].sort((a, b) => b.changeKrw - a.changeKrw);
 }
 
-export function DailyCards({ view, currency, open }: { view: BetaView; currency: BetaCurrency; open: Open }) {
+export function DailyCards({ view, currency, context, open }: { view: BetaView; currency: BetaCurrency; context: BetaContext; open: Open }) {
   const { t } = useI18n();
   const ranked = rankedDailyMovements(view);
   const { market, review, changeKrw } = investmentDay(view);
@@ -261,7 +261,7 @@ export function DailyCards({ view, currency, open }: { view: BetaView; currency:
             {subtotal ? t("오늘 투자손익 소계", "Today's P&L subtotal") : t("오늘 투자손익", "Today’s investment P&L")}
           </CairnButton>
         </h2>
-        <HomeToday view={view} currency={currency} />
+        <HomeToday view={view} currency={currency} context={context} />
       </section>
       <section className={s.stat} data-beta-card="today-contributors">
         <div className={s.statTop}>

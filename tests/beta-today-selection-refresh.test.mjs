@@ -5,13 +5,14 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { reconcileManualCarryWithClose } from '../src/lib/portfolio-dashboard-manual-carry.ts';
 
-const [{ HomeToday }] = await importUiWithPorts(['src/components/cairn-v2/home-today.tsx'], {
+const [{ HomeToday }, { investmentDay }] = await importUiWithPorts(['src/components/cairn-v2/home-today.tsx', 'src/lib/cairn-v2/investment-day.ts'], {
   '@/components/cairn-v2/home-impact': { impactTypes: ['price', 'fx'], impactNames: { price: '가격', fx: '환율' } },
 });
 const movementView = (movement, fxRate = 1300, state = 'ready') => ({
   rows: [], domain: { state, currentHoldingMovement: movement, moneyBasis: { dashboard: { usdKrwRate: fxRate } } },
 });
-const homeMarkup = (view, currency = 'KRW') => renderToStaticMarkup(createElement(HomeToday, { view, currency }));
+const domainContext = { mode: 'domain', scope: 'account:qa', currency: 'KRW', cashAmountKrw: '750000' };
+const homeMarkup = (view, currency = 'KRW') => renderToStaticMarkup(createElement(HomeToday, { view, currency, context: {...domainContext, currency} }));
 
 it('shows broker equivalents once and keeps unpriced sales separate from a verified zero', async () => {
   const [{RealizedProfitResult}] = await importUiWithPorts(['src/components/cairn-v2/realized-profit-section.tsx'], {});
@@ -23,56 +24,144 @@ it('shows broker equivalents once and keeps unpriced sales separate from a verif
   assert.match(account,/\+18,000원/); assert.match(account,/\+6\.50 USD/); assert.match(account,/\+8,000원/);
   assert.match(account,/취득원가 미확인 2건/); assert.match(account,/2025-05<\/th><td>—<\/td><td><span[^>]*>0\.00 USD/);
   assert.match(account,/거래 원장 계산분<\/h4><strong>—<\/strong>/);
+  const mixed = markup({...summary,sales:6,valued:1,missingCostSales:3,missingProceedsSales:1,missingFxSales:1,verifiedSubtotal:"0"},"KRW");
+  assert.match(mixed,/취득원가 미확인 3건.*체결대금 미확인 1건.*환율 미확인 1건/);
   assert.match(markup({...summary,total:'0',valued:2,missingCostSales:0,scopeComplete:true}, 'USD'),/거래 원장 계산분<\/h4><strong><span[^>]*>0\.00 USD/);
   const partial = markup({...summary,verifiedSubtotal:'20',valued:1,missingCostSales:1}, 'KRW');
   assert.match(partial,/\+20원/); assert.match(partial,/확인분 소계/);
   assert.match(markup({...summary,sales:0,missingCostSales:0}, 'KRW'),/원장 매도 내역 확인 필요/);
 });
 
-it('includes an unchanged dated manual mark in the verified account value while preserving the quoted subset', () => {
+it('includes an unchanged dated manual mark in the verified account value while preserving the quoted subset', async () => {
   const cutoffDate = '2026-11-25', source = 'varda_manual_daily_snapshot', account = 'brokerage', currency = 'KRW';
   const holdings = [
     {id:'etf',name:'ETF',quantity:1,valueKrw:900,account,currency},
     {id:'gold',name:'금현물',quantity:2,currentPrice:500,valueKrw:1000,priceSource:'manual_entry',priceQuoteType:'manual_valuation',
-      priceStatus:'stored_manual',priceAsOf:'2026-11-23T13:00:00Z',account,currency},
+      priceStatus:'stored_manual',priceAsOf:'2026-11-23T15:00:00Z',account,currency,ticker:null,market:'korea',assetType:'commodity'},
   ];
   const positions = holdings.map(h => ({assetId:h.id,account,currency,source,snapshotDate:cutoffDate,quantity:h.quantity,
     marketValueKrw:1000,unitPrice:h.id==='gold'?500:1000,fxRate:1,priceSource:h.priceSource,priceBasis:h.id==='gold'?'manual_current':'close'}));
   const exclusion = {holdingId:'gold',subject:'holding',reason:'missing_quoted_instrument',assetName:'금현물'};
-  const movement = {excludedCount:1,includedCount:1,exclusions:[exclusion],partial:true,changeKrw:-100,returnPct:-10,
+  const movement = {excludedCount:1,includedCount:1,exclusions:[exclusion],partial:true,changeKrw:-100,returnPct:null,
+    basis:"execution_adjusted_price_fx",quantityChangeKrw:0,
+    rows:[{holdingId:"etf",previousValueKrw:1000,changeKrw:-100,tradeFlowKrw:0}],
     previousValueKrw:1000,priceChangeKrw:-100,fxChangeKrw:0};
-  const input = {holdings,positions,movement,closingRows:[{snapshotDate:cutoffDate,source,totalMarketValue:2000}],
+  const input = {holdings,positions,movement,closingRows:[{account,snapshotDate:cutoffDate,source,totalMarketValue:2000}],
+    accounts:[account],assets:holdings,now:new Date("2026-11-25T01:00:00Z"),tradedAssetIds:[],
     cutoffDate,cycleStart:new Date('2026-11-24T22:00:00Z'),hasCycleEvents:false};
   const view = movementView(movement);
   Object.assign(view.domain, {manualCarryClose:reconcileManualCarryWithClose(input),valueState:'ready',refreshedAt:'2026-11-25T01:00:00Z'});
   view.totalKrw=1900;
+  const estimate = investmentDay(view);
+  assert.equal(estimate.scope, "estimated");
+  assert.equal(estimate.previousValueKrw, 2000);
+  assert.equal(estimate.subtotalReturnPct, -10);
+  assert.equal(estimate.returnPct, -5);
+  assert.deepEqual(estimate.manualMarks, [{holdingId:"gold",name:"금현물",priceAsOf:holdings[1].priceAsOf,
+    previousValueKrw:1000,valueKrw:1000,canEditGoldPrice:true}]);
+  const reviewed = valueKrw => investmentDay({...view,domain:{...view.domain,accountHistoryReview:{points:[{date:cutoffDate,valueKrw}]}}});
+  assert.equal(reviewed(2000).scope, "estimated");
+  assert.equal(reviewed(2100).scope, "partial");
   assert.match(homeMarkup(view),/-5\.00%/);
-  assert.match(homeMarkup(view),/금현물 수동 평가액 유지/);
+  const [{TodayDetail}, {MovementJourney}] = await importUiWithPorts([
+    'src/components/cairn-v2/today-detail.tsx', 'src/components/cairn-v2/v38-movement-journey.tsx',
+  ], {
+    'next/link': { default: () => null },
+    '@/components/cairn-v2/beta-provider': { useBetaReadFreshness: () => null },
+    '@/components/cairn-v2/home-impact': { impactTypes: ['price', 'fx'], impactNames: { price: '가격', fx: '환율' } },
+    '@/components/cairn-v2/use-mobile-card-flight': {useMobileCardFlight:()=>()=>{}},
+    '@/components/cairn-v2/v16-home-flow': {HomeFlow:()=>null},
+    '@/components/cairn-v2/v16-home-summary': {rankedDailyMovements:()=>[]},
+    '@/components/recovery/recovery-return': {RecoveryJourneyLink:()=>null},
+  });
+  const context = {...domainContext,currency:'USD'};
+  const manualView = {...view,domain:{...view.domain,currentHoldingMovement:{...movement,rows:[]}}};
+  for (const [element, fragment] of [
+    [createElement(HomeToday,{view,context,currency:'USD'}),''],
+    [createElement(HomeToday,{view,context,currency:'USD',onMobileDetail:()=>{}}),''],
+    [createElement(TodayDetail,{view:manualView,context}),'#beta-today'],
+    [createElement(TodayDetail,{view:manualView,context,contributorsOnly:true}),'#beta-contributors'],
+    [createElement(MovementJourney,{view:manualView,context}),'#beta-movement'],
+  ]) {
+    const markup = renderToStaticMarkup(element);
+    const href = markup.match(/href="([^"]+)"[^>]*>금현물 11\.24 확인가 적용 · 추정<\/a>/)?.[1];
+    assert.ok(href, fragment);
+    const destination = new URL(href.replaceAll('&amp;','&'), 'https://test.invalid');
+    assert.equal(destination.pathname,'/portfolio/holdings');
+    assert.equal(destination.searchParams.get('action'),'manual-gold');
+    assert.equal(destination.searchParams.get('scope'),context.scope);
+    const back = new URL(decodeURIComponent(destination.hash.split('=')[1]),destination.origin);
+    assert.equal(back.pathname,'/beta');
+    assert.equal(back.hash,fragment);
+    for(const key of ['scope','currency','cashAmountKrw']) assert.equal(back.searchParams.get(key),context[key]);
+  }
+  for (const patch of [{ticker:'GOLD'}, {account:'other'}, {market:'us'}, {assetType:'etf'}]) {
+    const close = reconcileManualCarryWithClose({...input,assets:[holdings[0],{...holdings[1],...patch}]});
+    const markup = homeMarkup({...view,domain:{...view.domain,manualCarryClose:close}});
+    assert.match(markup,/금현물 11\.24 확인가 적용 · 추정/);
+    assert.doesNotMatch(markup,/manual-gold/);
+  }
   assert.match(homeMarkup(view),/-100원/);
   const added = reconcileManualCarryWithClose({...input,hasCycleEvents:true,tradedAssetIds:['etf'],
     holdings:[{...holdings[0],quantity:2,valueKrw:1800},holdings[1]],
     movement:{...movement,basis:"execution_adjusted_price_fx",quantityChangeKrw:900,
-      rows:[{holdingId:"etf",execution:{openingQuantity:1,boughtQuantity:1,soldQuantity:0}}]}});
-  assert.deepEqual(added,{cutoffDate,previousValueKrw:2000,valueKrw:2800,manualNames:["금현물"]});
+      rows:[{...movement.rows[0],tradeFlowKrw:900,execution:{openingQuantity:1,boughtQuantity:1,soldQuantity:0}}]}});
+  assert.deepEqual(added,{cutoffDate,previousValueKrw:2000,valueKrw:2800,manualNames:["금현물"],manualMarks:estimate.manualMarks});
   view.totalKrw=1800;
-  assert.doesNotMatch(homeMarkup(view),/-10\.00%/);
+  const partial = investmentDay(view);
+  assert.equal(partial.scope, "partial");
+  assert.equal(partial.previousValueKrw, 1000);
+  assert.equal(partial.returnPct, -10);
+  const mobile = renderToStaticMarkup(createElement(HomeToday, {view:movementView(movement, null),currency:"USD",onMobileDetail:()=>{}}));
+  for (const label of ["오늘 소계", "비교 1종목 · 제외 1종목", "변동률은 원화 기준", "환산 환율 확인 필요", "-10.00%"]) assert.ok(mobile.includes(label), label);
+  assert.match(homeMarkup(view),/-10\.00%/);
   assert.match(homeMarkup(view),/소계/);
-  assert.doesNotMatch(homeMarkup(view),/수동 평가액 유지/);
-  const second = {...holdings[1], id:'other-manual',name:'기타 실물자산'};
-  const both = {...input, holdings:[...holdings,second], positions:[...positions,{...positions[1],assetId:second.id}],
+  assert.doesNotMatch(homeMarkup(view),/확인가 적용|manual-gold/);
+  const second = {...holdings[1], id:'other-manual',name:'기타 실물자산',priceAsOf:'2026-11-23T14:59:59Z'};
+  const both = {...input, assets:[...holdings,second], holdings:[...holdings,second], positions:[...positions,{...positions[1],assetId:second.id}],
     closingRows:[{...input.closingRows[0],totalMarketValue:3000}],
     movement:{...movement,excludedCount:2,exclusions:[exclusion,{...exclusion,holdingId:second.id}]}};
   view.totalKrw=2900;
   view.domain.manualCarryClose=reconcileManualCarryWithClose(both);
   assert.match(homeMarkup(view),/-3\.33%/);
-  assert.match(homeMarkup(view),/금현물, 기타 실물자산 수동 평가액 유지/);
+  assert.match(homeMarkup(view),/금현물 11\.24 확인가 적용 · 추정<\/a>/);
+  assert.match(homeMarkup(view),/기타 실물자산 11\.23 확인가 적용 · 추정<\/span>/);
+  assert.equal(homeMarkup(view).match(/manual-gold/g)?.length,1);
   assert.equal(reconcileManualCarryWithClose({...both,positions:[...positions,{...both.positions[2],priceSource:null}]}),null);
   for (const patch of [{hasCycleEvents:true},{positions:positions.slice(1)},
+    {hasCycleEvents:true,tradedAssetIds:["gold","gold"]},
+    {hasCycleEvents:true,tradedAssetIds:[null]},
+    {holdings:[holdings[0],{...holdings[1],priceAsOf:input.cycleStart.toISOString()}]},
     {holdings:[holdings[0],{...holdings[1],priceAsOf:'2026-11-25T00:00:00Z'}]},
     {positions:[positions[0],{...positions[1],priceBasis:'close'}]},
     {positions:[positions[0],{...positions[1],quantity:1}]},
     {closingRows:[{...input.closingRows[0],totalMarketValue:1900}]}]) {
     assert.equal(reconcileManualCarryWithClose({...input,...patch}),null);
+  }
+});
+
+it('opens the existing manual price field only for a unique active KRX gold holding', async () => {
+  const [{HoldingsManagementList}] = await importUiWithPorts(['src/components/holdings-management-list.tsx'], {
+    '@/components/native-ledger-notice': {NativeLedgerNotice:()=>null},
+    '@/components/holding-state-correction-form': {HoldingStateCorrectionForm:()=>null},
+    '@/components/holding-lifecycle-forms': {HoldingArchiveForm:()=>null,HoldingRestoreForm:()=>null},
+    '@/components/holding-analysis-data-form': {HoldingAnalysisDataForm:()=>null},
+    '@/app/portfolio/holdings/actions': {updateManualKrxGoldPrice:()=>assert.fail('render must not save')},
+  });
+  const gold = {holdingId:'gold',name:'금현물',accountCode:'brokerage',accountName:'Brokerage',assetType:'commodity',
+    ticker:null,currency:'KRW',market:'korea',quantity:'2',averageCost:null,currentPrice:'500',archivedAt:null,
+    priceStatus:'stored_manual',priceSource:'manual_entry',priceAsOf:'2026-11-23T15:00:00Z'};
+  const other = {...gold,holdingId:'other',accountCode:'other'};
+  const render = (holdings,editGoldPrice=true) => renderToStaticMarkup(createElement(HoldingsManagementList,
+    {holdings,editGoldPrice,analysisDataByHolding:new Map()}));
+  const opened = render([other,gold]).match(/<details open=""[^>]*>(.*?)<\/details>/g);
+  assert.equal(opened?.length,1);
+  assert.match(opened[0],/1g 평가액 .*name="currentPrice".*value="500"/);
+  assert.doesNotMatch(render([gold],false),/<details open/);
+  for(const rows of [[other],[{...gold,archivedAt:gold.priceAsOf}],[gold,{...gold,holdingId:'another-gold'}]]) {
+    const markup = render(rows);
+    assert.doesNotMatch(markup,/<details open/);
+    assert.match(markup,/수정 가능한 금현물 보유 종목을 하나로 확인할 수 없습니다/);
   }
 });
 

@@ -64,8 +64,12 @@ export function RealizedProfitResult({ data, currency }: { data: BetaRealizedPro
           ? t(`등록 매도 ${ledger.sales}건 중 ${ledger.valued}건 계산`, `${ledger.valued} of ${ledger.sales} recorded sales valued`)
           : ledger.scopeComplete ? t("등록된 매도 0건", "No recorded sales") : t("원장 매도 내역 확인 필요", "Sale history needs verification")}
         {ledger.missingCostSales > 0 && " · " + t(`취득원가 미확인 ${ledger.missingCostSales}건`, `Acquisition cost missing for ${ledger.missingCostSales}`)}
-        {ledger.valued > 0 && ledger.total === null && " · " + t("확인분 소계", "Verified subtotal")}
-        {ledger.sales > 0 && !ledger.missingCostSales && ledger.valued < ledger.sales && " · " + t("체결·원가·환율 근거 확인 필요", "Trade, cost or FX evidence needed")}
+        {!!ledger.missingProceedsSales && " · " + t(`체결대금 미확인 ${ledger.missingProceedsSales}건`, `Proceeds missing for ${ledger.missingProceedsSales}`)}
+        {!!ledger.missingFxSales && " · " + t(`환율 미확인 ${ledger.missingFxSales}건`, `FX missing for ${ledger.missingFxSales}`)}
+        {!!ledger.otherSales && " · " + t(`거래 근거 확인 필요 ${ledger.otherSales}건`, `Other evidence needed for ${ledger.otherSales}`)}
+        {!!ledger.estimatedSales && " · " + t(`추정 포함 ${ledger.estimatedSales}건`, `Estimated for ${ledger.estimatedSales}`)}
+        {ledger.valued > 0 && ledger.total === null && " · " + (ledger.estimatedSales ? t("계산분 소계", "Calculated subtotal") : t("확인분 소계", "Verified subtotal"))}
+        {ledger.sales>0 && !ledger.scopeComplete && " · " + t("원장 범위·정산 확인 필요","Check ledger scope and settlement")}
         {ledger.valued > 0 && " · " + t("수수료 별도", "Before fees")}
       </p> : <p>{t("원장을 조회할 수 없습니다.", "Could not load the ledger.")}</p>}
     </div>

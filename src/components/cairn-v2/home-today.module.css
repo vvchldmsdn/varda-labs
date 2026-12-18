@@ -6,6 +6,9 @@
 .body > [data-compact] { justify-content:center; }
 .context { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:0 12px; }
 .context:empty { display:none; }
+.manual { display:block; color:inherit; overflow-wrap:anywhere; }
+a.manual { min-height:32px; align-content:center; text-decoration:underline; text-underline-offset:3px; }
+a.manual:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 .note,.exclusions,.unavailable { margin:0; color:var(--cairn-v2-muted); font-size:12px; line-height:1.5; }
 .unavailable { font-size:13px; }
 .exclusions summary { display:inline-flex; align-items:center; justify-content:center; min-height:44px; cursor:pointer; text-decoration:underline; text-underline-offset:4px; }

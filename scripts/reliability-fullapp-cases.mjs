@@ -19,6 +19,7 @@ import { runUiContextCases } from './ui-convergence-fullapp-cases.mjs';
 import { runAutoRefreshUiCases } from './reliability-auto-refresh-ui-cases.mjs';
 import { runOnboardingQaCases } from './reliability-onboarding-qa-cases.mjs';
 import { runSavedPlanFeedbackCases } from './reliability-saved-plan-feedback-cases.mjs';
+import { runTradeRevisionCases } from './reliability-fullapp-trade-revisions.mjs';
 
 /** Neon wire transport only. The app's SQL, tenant roles, transactions and RLS are unchanged. */
 export function createSqlBridge({ worker, tenant, connectionStrings, token }) {
@@ -66,6 +67,8 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
   const otherAccount = randomUUID(), otherAsset = randomUUID(), legacyOwner = randomUUID(), legacyAccount = randomUUID(), legacyAsset = randomUUID();
   const autoRefreshOwner = randomUUID();
   const identities = { [randomBytes(24).toString('hex')]: owner, [randomBytes(24).toString('hex')]: other, [randomBytes(24).toString('hex')]: legacyOwner, [randomBytes(24).toString('hex')]: autoRefreshOwner };
+  const revisionOwner = randomUUID(), revisionToken = randomBytes(24).toString('hex');
+  identities[revisionToken] = revisionOwner;
   const sessionTokens = Object.keys(identities);
   const context = { ownerUserId: owner, role: 'user' };
   const sql = sqlTransport(worker, new Set()), tenantSql = sqlTransport(tenant, new Set());
@@ -114,7 +117,7 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
   await writeFile(transportFile, JSON.stringify({ bridge: bridgeUrl, connectionStrings, token }), { mode: 0o600 });
   const environment = { ...childEnvironment(process.env, stage, 'browser-journeys', browserCache), NODE_ENV: 'production',
     DATABASE_URL: connectionStrings[0], DATABASE_URL_UNPOOLED: connectionStrings[0], TENANT_DATABASE_URL: connectionStrings[1],
-    CAIRN_FULLAPP_IDENTITIES: JSON.stringify(identities), CAIRN_FULLAPP_TRANSPORT_FILE: transportFile, NATIVE_LEDGER_ROLLOUT: 'qa', NATIVE_LEDGER_QA_OWNERS: `${owner},${other},${legacyOwner}` };
+    CAIRN_FULLAPP_IDENTITIES: JSON.stringify(identities), CAIRN_FULLAPP_TRANSPORT_FILE: transportFile, NATIVE_LEDGER_ROLLOUT: 'qa', NATIVE_LEDGER_QA_OWNERS: `${owner},${other},${legacyOwner},${revisionOwner}` };
   environment.NODE_OPTIONS += ` --import=${pathToFileURL(path.join(stage, 'scripts/reliability-fullapp-preload.mjs')).href}`;
   // Next normalizes loopback Request.url to localhost. Keep browser Origin equal
   // to the actual route origin so the unchanged same-origin guard is exercised.
@@ -546,6 +549,9 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       await expect(editor).toBeVisible();
       await expect(editor).toHaveCount(1);
       await expect(revision).toHaveValue(String(approvedBefore[0].approval_revision));
+      // The streamed form can already display the revision while it is inert.
+      await expect(editor.locator('[inert] form:visible')).toHaveCount(0);
+      await weight(editor,weights[0][0]).click();
       for(const [name,value] of weights)await weight(editor,name).fill(value);
       await expect(editor.getByRole('button',{name:'입력 되돌리기',exact:true})).toBeEnabled();
       const saved=page.waitForResponse(response=>new URL(response.url()).pathname==='/beta/portfolio/targets'&&response.request().method()==='POST');
@@ -659,6 +665,7 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(key =>
         key.startsWith('cairn:draft:') && localStorage.getItem(key).includes('Synthetic draft A')).length),1);
     });
+    await runTradeRevisionCases({page, check, ledger, admin, setIdentity, url, owner:revisionOwner, token:revisionToken});
     report.fullApp = { url, mode: 'Next production build and real App Router; no design preview', data: 'synthetic local PostgreSQL; unchanged app query/writer/RLS',
       authBoundary: 'external verified identity substituted in disposable build only; real email/OAuth and auth provider cookies NOT RUN',
       notCovered: ['Native History has no heatmap UI; tested its available saved-valuation surface separately', 'Provider collection is disabled', 'Real provider logout/login is not represented by test identity removal/return'] };

@@ -23,7 +23,7 @@ const assets = [baseAsset, { ...baseAsset, id: otherAssetId, accountId: otherAcc
 const event = { id: "event-fixture", assetId, accountId, account: "brokerage", ticker: "QQQ", eventDate: "2025-01-02", eventType: "sell", amountKrw: "154000", quantityDelta: "-1", beforeValue: { average_cost: 100, quantity: 11, currency: "USD" }, afterValue: { average_cost: 100, quantity: 10, currency: "USD" }, price: "110", fxRate: "1400", isSample: false };
 const deferred = () => { let resolve; const promise = new Promise((done) => { resolve = done; }); return { promise, resolve }; };
 
-async function fixture({ settingsGate, eventsGate, targets, assetRows = assets, baselineRows = [], liveRows = [], priceRows = [], eventRows = [event], fxRows } = {}) {
+async function fixture({ settingsGate, eventsGate, targets, assetRows = assets, baselineRows = [], closingRows = [], liveRows = [], priceRows = [], eventRows = [event], fxRows } = {}) {
   const trace = [];
   const fxLimits = [];
   const dialect = new PgDialect();
@@ -41,6 +41,7 @@ async function fixture({ settingsGate, eventsGate, targets, assetRows = assets, 
         if (request.table === "accounts") rows = [{ id: accountId, code: "brokerage", name: "Brokerage" }, { id: otherAccountId, code: "isa", name: "ISA" }];
         if (request.table === "assets") rows = assetRows;
         if (request.table === "daily_position_snapshots" && request.projection?.id) rows = baselineRows;
+        if (request.table === "daily_portfolio_snapshots") rows = closingRows;
         if (request.table === "live_price_quotes") rows = liveRows;
         if (request.table === "asset_price_snapshots") rows = priceRows;
         if (request.projection?.count) rows = [{ count: 0 }];
@@ -317,6 +318,38 @@ describe("dashboard query demand and independent market reads", () => {
     assert.equal(cell.fxChangeKrw, 412_000);
     assert.equal(home.holdings[0].dailyReturnPct, 44.2);
     assert.equal(home.totalValueKrw, 1_442_000);
+  });
+
+  it("checks each whole account on Home and Today before carrying a legacy gold mark into the estimated denominator", async (t) => {
+    const now = new Date("2026-09-10T02:00:00Z"), snapshotDate = "2026-09-10";
+    t.mock.timers.enable({ apis: ["Date"], now });
+    const instrument = { ticker:"069500", market:"korea", currency:"KRW" };
+    const source = "varda_manual_daily_snapshot", capturedAt = new Date("2026-09-09T22:00:00Z");
+    const gold = { ...baseAsset, ...instrument, ticker:null, id:otherAssetId, assetType:"commodity", name:"금현물",
+      canonicalOwnerUserId:ownerId, quantity:"2", currentPrice:"500",updatedAt:new Date("2026-09-09T02:00:00Z") };
+    const quoted = { ...baseAsset, ...instrument, accountId:otherAccountId, account:"isa" };
+    const baselineRows = [quoted,gold].map(asset=>({ ...asset, id:"snapshot-"+asset.id, assetId:asset.id, source,
+      snapshotDate, capturedAt, priceBasis:asset===gold?"manual_current":"close", priceSource:asset===gold?"asset_current_price":"close",
+      unitPrice:asset===gold?"500":"100", currentPrice:asset===gold?"500":"100",fxRate:"1",marketValueKrw:"1000",isSample:false }));
+    const closingRows = [quoted,gold].map(asset=>({ account:asset.account, snapshotDate, source, totalMarketValue:"1000" }));
+    const f = await fixture({assetRows:[quoted,gold],eventRows:[],baselineRows,closingRows,
+      liveRows:[{...instrument,price:"110",status:"ok",quoteType:"live",fetchedAt:now,priceAsOf:now}]});
+    const args = {analysisScopes:[scope],scope,tenantContext};
+    for (const demand of [{surface:"home"}, {surface:"today",holdingDetail:emptyDetail}]) {
+      const result = await f.model.getPortfolioDashboard({...args,demand});
+      assert.equal(result.currentHoldingMovement.changeKrw,100);
+      assert.equal(result.currentHoldingMovement.previousValueKrw,1000);
+      assert.equal(result.manualCarryClose?.previousValueKrw,2000);
+      assert.equal(result.manualCarryClose.manualMarks[0].priceAsOf,capturedAt.toISOString());
+      assert.equal(result.todayMovement.returnPct,5);
+    }
+    assert.ok(f.trace.filter(r=>r.table==="daily_portfolio_snapshots").at(-1).predicate.params.includes(snapshotDate));
+    gold.updatedAt = now;
+    assert.equal((await f.model.getPortfolioDashboard(args)).manualCarryClose,null);
+    gold.updatedAt = capturedAt;
+    closingRows[0].totalMarketValue="900";
+    closingRows[1].totalMarketValue="1100";
+    assert.equal((await f.model.getPortfolioDashboard(args)).manualCarryClose,null);
   });
 
   it("keeps comparable amounts without presenting a whole-account return when the manual baseline is missing", async (t) => {

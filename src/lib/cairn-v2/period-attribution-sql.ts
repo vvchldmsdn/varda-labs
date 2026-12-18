@@ -54,13 +54,15 @@ const recoveryOpeningsSql = `, recovery_openings as (
       and later.canonical_owner_user_id=r.canonical_owner_user_id and later.marker_sequence>r.marker_sequence)
 )`;
 
-const observedManualUnitSql = `snapshot.source='varda_manual_daily_snapshot' and snapshot.price_source='${MANUAL_ASSET_PRICE_POLICY.source}' and snapshot.quantity>0
+const datedManualUnitSql = `snapshot.source='varda_manual_daily_snapshot' and snapshot.price_source='${MANUAL_ASSET_PRICE_POLICY.source}' and snapshot.quantity>0
   and snapshot.description ~ '(^|; )price_timestamp_basis=manual_input(;|$)'
   and snapshot.description not like '%manual_carry_snapshot=%'
   and coalesce(snapshot.reference_date,snapshot.price_date)::text=left(manual.observed_at,10)
-  and manual.observed_at>=to_char((snapshot.cycle_end_at-interval '24 hours') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
   and manual.observed_at<to_char(snapshot.cycle_end_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
   and manual.observed_at<=to_char(snapshot.captured_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+
+const observedManualUnitSql = `${datedManualUnitSql}
+  and manual.observed_at>=to_char((snapshot.cycle_end_at-interval '24 hours') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
 function endsSql(performance: boolean, includeCash = performance) {
   return `
@@ -135,6 +137,13 @@ select c.account_id::text as account_id,c.valued_on::text as date,c.source,
             then snapshot.unit_price end
           when snapshot.price_basis in ('confirmed_manual_total','preserved_stored_manual_carry','preserved_manual_observation') or snapshot.price_source='user_confirmed_total_valuation' then null
           else coalesce(snapshot.unit_price,snapshot.current_price,snapshot.close_price) end,
+        'manualMark',case when snapshot.price_basis='manual_current' and ${datedManualUnitSql}
+          and snapshot.currency='KRW' and snapshot.fx_rate=1 and snapshot.unit_price>0
+          and snapshot.description ~ '(^|; )price_quote_type=manual_valuation(;|$)'
+          and snapshot.market_value_krw=snapshot.quantity*snapshot.unit_price
+          and (snapshot.current_price is null or snapshot.current_price=snapshot.unit_price)
+          and coalesce(snapshot.fractional_krw_value,0)=0
+          then jsonb_build_object('at',manual.observed_at,'unit',snapshot.unit_price) end,
         'fxRate',snapshot.fx_rate,`}
         'fixedKrw',snapshot.fractional_krw_value,'marketValueKrw',snapshot.market_value_krw)
       order by snapshot.asset_name,snapshot.id)

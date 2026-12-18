@@ -159,7 +159,7 @@ export async function runBetaVisualCases({page,check,url,output}) {
       // One holding has no baseline. Preserve the eight comparable amounts
       // without presenting their percentage as the whole portfolio return.
       await expect(today.getByLabel('오늘 변동률 · KRW 기준',{exact:true})).toHaveCount(0);
-      await expect(headline).not.toContainText('%');
+      await expect(mobile ? headline : today.getByLabel('소계 수익률 · KRW 기준',{exact:true})).toContainText('+0.10%');
       await expect(today.locator('[data-impact="price"]')).toHaveText('가격 +39,000원');
       await expect(today.locator('[data-impact="fx"]')).toHaveText('환율 -7,000원');
       const amount=mobile ? headline.locator('b').first() : today.getByLabel('오늘 투자손익 · KRW',{exact:true});
@@ -528,7 +528,7 @@ export async function runBetaVisualCases({page,check,url,output}) {
     await expect(today.getByLabel('오늘 투자손익 · USD',{exact:true})).toContainText('+22.86');
     await expect(today).toContainText('비교 8종목 소계');
     await expect(today.getByLabel('오늘 변동률 · KRW 기준',{exact:true})).toHaveCount(0);
-    await expect(today).not.toContainText('+0.10%');
+    await expect(today.getByLabel('소계 수익률 · KRW 기준',{exact:true})).toContainText('+0.10%');
     await expect(page.locator('[data-beta-card="heatmap"]')).toContainText('KRW 기준');
   });
   await page.emulateMedia({reducedMotion:'no-preference'});

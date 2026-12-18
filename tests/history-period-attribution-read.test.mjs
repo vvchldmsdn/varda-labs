@@ -675,5 +675,18 @@ test("an explicitly recorded manual unit price belongs only to its own completed
       const gap = await read(owner,account);
       assert.equal(gap.state,"unavailable"); assert.equal(gap.gaps[0].reason,"price");
     }
+    // Matching unit, date and quantity on both closes can substantiate an
+    // estimated carry without promoting the stale input to a new price.
+    await pg.query(`update daily_position_snapshots set reference_date='2025-05-31',fx_rate=1,
+      unit_price=100,market_value_krw=200,
+      description='price_observed_at=2025-05-31T23:00:00.000Z; price_timestamp_basis=manual_input; price_quote_type=manual_valuation'
+      where account_id=$1`, [account]);
+    const carried = await read(owner,account);
+    assert.equal(carried.state,"complete");
+    assert.equal(carried.days[0].estimated,true);
+    assert.equal(carried.holdings[0].manualCarry,true);
+    assert.equal(carried.totalKrw,0);
+    await pg.query("update daily_position_snapshots set market_value_krw=210 where account_id=$1 and snapshot_date='2025-06-03'",[account]);
+    assert.equal((await read(owner,account)).state,"unavailable");
   } finally { await pg.close(); }
 });

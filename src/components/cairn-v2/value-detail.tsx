@@ -1,4 +1,5 @@
 "use client";
+import { metricStatus } from "@/lib/cairn-v2/metric-status";
 import { isCollectionPriceSource } from "@/lib/quote-time-basis";
 import { T } from "@/components/i18n/localized-text";
 import { valuationFxLabel } from "@/lib/valuation-fx-basis";
@@ -37,15 +38,19 @@ export function ValueDetail({ view, context }: { view: BetaView; context: BetaCo
   const money = (value: number | null) => displayReadMoney(view, value, context.currency, false, "structure");
   const unit = context.currency === "KRW" ? "원" : "USD";
   const amount = partial ? domain.knownSubtotalKrw : view.totalKrw;
+  const manual = view.rows.some(row=>isManualValuationSource(row.priceSource));
+  const valuation = metricStatus(amount,{partial,estimated:manual});
   const investment = domain.investmentReturn;
   const costCoverage = investment?.coverage;
   const partialCost = !!costCoverage && costCoverage.confirmed < costCoverage.total;
+  const holding = metricStatus(partial ? null : partialCost ? costCoverage?.knownReturnPct : investment?.returnPct,
+    {partial:partialCost,estimated:manual || investment?.costEstimated});
   const costReason = (reason: string | null) => reason === "missing_cost_evidence" ? "매입원가 미등록" : reason === "fx_missing" || reason === "fx_stale" ? "매입일 환율 확인 필요" : reason === "quantity_basis_changed" ? "보유 수량 대조 필요" : "원가 근거 확인 필요";
   const reasonLabel = (reason: string) => reason === "missing_price" ? "가격 없음" : reason === "missing_fx" ? "환율 없음" : reason === "unsupported_currency" ? "미지원 통화" : reason;
   return <div className={styles.detail} data-value-detail>
     <div className={styles.hero}>
       <div className={styles.balance}>
-        {partial && <p className={styles.eyebrow}>확인 가능한 투자자산 소계</p>}
+        <p className={styles.eyebrow} data-status={valuation.state}>{valuation.label[0]}{partial ? " · 투자자산 소계" : manual ? " · 수동 확인가 포함" : " · 평가액"}</p>
         <p className={styles.amount} data-value-hero><span>{money(amount)}</span><small>{unit}</small></p>
         {partial && <p className={styles.basis}>전체 합계 확인 전 · 평가 제외 자산 별도</p>}
       </div>
@@ -97,7 +102,7 @@ export function ValueDetail({ view, context }: { view: BetaView; context: BetaCo
     </InfoDisclosure>
 
     {investment && <section className={styles.costSection} aria-label="투자자산 보유 수익률">
-      <SectionHeading title="보유 원가와 손익" actions={costCoverage && <StatusPill tone={partialCost ? "muted" : "positive"}>원가 계산 {costCoverage.confirmed}/{costCoverage.total}종목</StatusPill>} />
+      <SectionHeading title="보유 원가와 손익" actions={costCoverage && <StatusPill tone={holding.state==="confirmed" ? "positive" : "muted"}>{holding.label[0]} · 원가 계산 {costCoverage.confirmed}/{costCoverage.total}종목</StatusPill>} />
       {investment.costEstimated && <p className={styles.costNotice}>과거 거래·환율로 추정한 원가 포함 · 수수료와 세금 제외</p>}
       {partialCost && <p className={styles.costNotice} role="status">{costCoverage!.total - costCoverage!.confirmed}종목의 원가 또는 평가액을 확인할 수 없어 전체 보유 수익률을 계산할 수 없습니다. {costCoverage!.confirmed > 0 ? "계산 가능한 종목만 합산했어요." : "종목별 원가와 평가액을 확인해 주세요."}</p>}
       <dl className={styles.investmentMetrics}>

@@ -34,6 +34,7 @@ type TenantHoldingsPageProps = {
   searchParams: Promise<{
     account?: string | string[];
     scope?: string | string[];
+    action?: string | string[];
   }>;
 };
 
@@ -119,7 +120,7 @@ export default async function TenantHoldingsPage({
         </div>
         {result?.state === "ready" || result?.state === "partial" ? <>
           {result.state === "partial" ? <p className="mb-4 text-sm leading-6 text-[var(--warning)]"><T ko="일부 종목 정보가 불완전해 목록에서 제외했습니다. 이 목록으로 전체 평가액을 합산하지 않습니다." en="Some incomplete holdings are excluded. This list is not a complete portfolio valuation." /></p> : null}
-          <HoldingsManagementList holdings={visibleHoldings} analysisDataByHolding={analysisDataByHolding} nativeAccounts={nativeAccounts} />
+          <HoldingsManagementList holdings={visibleHoldings} analysisDataByHolding={analysisDataByHolding} nativeAccounts={nativeAccounts} editGoldPrice={params.action === "manual-gold"} />
         </> : <p className="border-t border-[var(--line)] py-6 text-sm leading-6 text-[var(--warning)]"><T ko="보유종목을 불러오지 못했습니다. 로그인 상태와 선택한 계좌를 확인한 뒤 다시 시도해 주세요." en="Holdings could not be loaded. Check your sign-in and selected account, then try again." /></p>}
       </section>
     </main>

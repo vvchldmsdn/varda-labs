@@ -1,5 +1,6 @@
 "use client";
 
+import { metricStatus } from "@/lib/cairn-v2/metric-status";
 import { useEffect, useId, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { Button, ChoiceGroup, Field, Input, Status } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
@@ -119,7 +120,8 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
   const unit = currency === "USD" ? "USD" : compact ? t("만원", "×10k KRW") : t("원", "KRW");
   const percent = (amount: number) => amount.toLocaleString(locale, { maximumFractionDigits: 2, signDisplay: "exceptZero" }) + "%";
   const valueText = money(selected.value?.value ?? null);
-  const returnText = selected.return?.value == null ? "—" : (selected.return.estimated ? "≈ " : "") + percent(selected.return.value);
+  const metric = metricStatus(selected.return?.value,{estimated:selected.return?.estimated});
+  const returnText = selected.return?.value == null ? "—" : (metric.estimated ? "≈ " : "") + percent(selected.return.value);
   const partialLabel = series.value && selected.value?.partial
     ? t("일부 평가 소계", "Partial valuation subtotal") : null;
   const chosenIndex = date ? axis.dates.indexOf(date) : -1;
@@ -197,7 +199,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
             {partialLabel && <b className={styles.partialReading}> · {partialLabel}</b>}</span>
           <div className={styles.amounts}>
             {series.value && <strong style={mobileHome ? {"--digits":valueText.length} as CSSProperties : undefined}>{valueText}{valueText !== "—" && <small>{unit}</small>}</strong>}
-            {series.return && <strong data-return-reading>{returnText}</strong>}
+            {series.return && <strong data-return-reading data-status={metric.state} title={t(...metric.label)}>{returnText}</strong>}
           </div>
         </div>
         {mobileDetail ? controls : <PeriodControls />}

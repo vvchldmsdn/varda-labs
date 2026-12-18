@@ -45,6 +45,7 @@ import {
 } from "@/lib/portfolio-dashboard-baseline";
 import { normalizeTicker, uniqueStrings } from "@/lib/portfolio-math";
 import { projectDashboardMovementEvents } from "@/lib/portfolio-dashboard-movement-events";
+import { isKrxGoldManualAssetCandidate } from "@/lib/market-data/manual-asset-price";
 import type { TenantContext } from "@/lib/session-resolver-contract";
 
 const RECENT_PORTFOLIO_DATE_COUNT = 190;
@@ -266,7 +267,9 @@ async function loadDashboardContextSources({
           )
           .limit(selectedPositionRowLimit),
     sourceMode === "valuation" || wholeAccountIds.length === 0 ||
-      (demand.surface !== "home" && !(scope.kind === "account" && assetRows.some(row => row.priceQuoteType === "manual_valuation")))
+      (demand.surface !== "home" && !((scope.kind === "account" || scope.kind === "all") &&
+        assetRows.some(row => row.priceQuoteType === "manual_valuation" ||
+          isKrxGoldManualAssetCandidate({ ...row, accountCode: row.account }))))
       ? Promise.resolve([])
       : db
           .select({
@@ -286,6 +289,8 @@ async function loadDashboardContextSources({
               inArray(accounts.id, wholeAccountIds),
               eq(dailyPortfolioSnapshots.account, accounts.code),
               eq(dailyPortfolioSnapshots.isSample, false),
+              demand.surface === "today" ? and(eq(dailyPortfolioSnapshots.snapshotDate, serviceDate),
+                eq(dailyPortfolioSnapshots.canonicalOwnerUserId, tenantContext.ownerUserId)) : undefined,
               brokerRecoverySnapshotPredicate("daily_portfolio_snapshots", [...visibleAccountIds]),
             ),
           )

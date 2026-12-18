@@ -1,4 +1,5 @@
 import "server-only";
+import { executionEvidenceAt } from "@/lib/native-execution";
 import { sqlClient } from "@/db/client";
 import type { FxEvidence } from "@/lib/currency-valuation";
 import type { TrackedRealizedTrade } from "@/lib/currency-tracked-portfolio";
@@ -11,8 +12,9 @@ export async function readRecordedSaleFx(sales:readonly TrackedRealizedTrade[], 
   for (const sale of sales) {
     if (!sale.proceeds) continue;
     for (const leg of [{at:sale.at,dateEvidence:sale.dateEvidence}, ...(sale.disposedCostLots ?? [])]) {
-      if (!Number.isFinite(Date.parse(leg.at)) || Date.parse(leg.at)>Date.parse(asOf)) continue;
-      dates.add(leg.at);
+      const at = executionEvidenceAt(leg.at,!!leg.dateEvidence,asOf);
+      if (!Number.isFinite(Date.parse(at)) || Date.parse(at)>Date.parse(asOf)) continue;
+      dates.add(at);
       if (!leg.dateEvidence) instants.add(leg.at);
     }
   }

@@ -410,8 +410,10 @@ export async function getPortfolioDashboard(
   // Both services consume the same verified legs, including assets no longer held.
   // Preserve comparison diagnostics but never substitute a valuation delta for a missing leg.
   const day = currentHoldingMovement;
-  const manualCarryClose = scope.kind === "account" && baselineIsCurrent ? reconcileManualCarryWithClose({
-    holdings: holdingsBase, positions: latestPositionRows, movement: day, closingRows: recentPortfolioRows,
+  const manualCarryClose = (scope.kind === "account" || scope.kind === "all") && baselineIsCurrent ? reconcileManualCarryWithClose({
+    holdings: holdingsBase.filter(h => h.quantity !== 0 || h.valueKrw !== 0),
+    positions: latestPositionRows, movement: day, closingRows: recentPortfolioRows,
+    accounts: accountRows.map(row => row.code), assets: investmentAssetRows, now,
     cutoffDate: movementCycle.snapshotDate, cycleStart: movementCycle.liveWindowStartAt, hasCycleEvents: movementEventRows.length > 0,
     tradedAssetIds: movementEventRows.map(row => row.assetId),
   }) : null;

@@ -76,8 +76,8 @@
 .stat [data-available]>div:first-child {align-items:flex-start;flex-direction:column;gap:6px}
 .stat [aria-label^="오늘 변동액"] {font:400 clamp(22px,2vw,31px)/1.17 var(--display);letter-spacing:-.025em}
 .stat [aria-label^="오늘 변동액"] small {font:500 11px SUIT,sans-serif}
-.stat [aria-label^="오늘 변동률"] {padding:3px 8px;border-radius:14px;background:color-mix(in srgb,var(--v16-rise) 9%,transparent);font:500 12px SUIT,sans-serif;color:var(--v16-rise)}
-.stat [aria-label^="오늘 변동률"][data-tone=negative] {background:color-mix(in srgb,var(--v16-fall) 10%,transparent);color:var(--v16-fall)}
+.stat [data-daily-rate] {padding:3px 8px;border-radius:14px;background:color-mix(in srgb,var(--v16-rise) 9%,transparent);font:500 12px SUIT,sans-serif;color:var(--v16-rise)}
+.stat [data-daily-rate][data-tone=negative] {background:color-mix(in srgb,var(--v16-fall) 10%,transparent);color:var(--v16-fall)}
 .stat [data-compact] {margin-top:auto;display:grid;gap:4px;width:100%;justify-content:stretch}
 .stat [data-impact] {display:flex;justify-content:space-between;gap:4px;font-size:12px}
 .stat [data-impact]>span:first-child::before {content:"";display:inline-block;width:5px;height:5px;margin-right:5px;border-radius:50%;background:var(--v16-rise)}
@@ -233,9 +233,9 @@
   .stat [aria-label^="오늘 변동액"] {font:650 16px/1.35 SUIT,sans-serif;color:var(--v16-rise)}
   .stat [aria-label^="오늘 변동액"][data-tone=negative] {color:var(--v16-fall)}
   .stat [aria-label^="오늘 변동액"][data-tone=neutral] {color:var(--v16-ink)}
-  .stat [aria-label^="오늘 변동률"] {font-weight:600;background:none;padding:0;margin-left:auto;white-space:nowrap}
-  .stat [aria-label^="오늘 변동률"][data-tone] {background:none}
-  .stat [aria-label^="오늘 변동률"][data-tone=neutral] {color:var(--v16-muted)}
+  .stat [data-daily-rate] {font-weight:600;background:none;padding:0;margin-left:auto;white-space:nowrap}
+  .stat [data-daily-rate][data-tone] {background:none}
+  .stat [data-daily-rate][data-tone=neutral] {color:var(--v16-muted)}
   .stat [data-compact],.stat [data-available]>div:last-child:not([data-show-mobile]) {display:none}
   .stat [data-available]>div[data-show-mobile] {gap:0 8px}
   .stat [data-available]>div[data-show-mobile] :is(p,summary) {font-size:12px}

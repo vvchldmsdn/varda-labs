@@ -13,6 +13,16 @@ const trade = (quantityDelta, price, fxRate, extra) => ({ date: end.end, account
 const calc = (before, after, trades = []) => buildPeriodAttribution(end, { accounts,
   observations: [snapshot("2026-10-31", before), snapshot(end.end, after)], trades });
 
+test("carried manual marks require identical observations and no intervening trades", () => {
+  const mark = { ...position(2,100,1), currency:"KRW", price:null, manualMark:{at:"2026-10-10T03:00:00.000Z",unit:100} };
+  assert.equal(calc([mark],[mark]).days[0].estimated,true);
+  for (const patch of [{quantity:1},{manualMark:null},{manualMark:{...mark.manualMark,at:"bad"}},
+      {manualMark:{...mark.manualMark,at:"2026-10-11T03:00:00.000Z"}}]) {
+    assert.equal(calc([mark],[{...mark,...patch}]).totalKrw,null);
+  }
+  assert.equal(calc([mark],[mark],[trade(1,100,1),trade(-1,100,1)]).totalKrw,null);
+});
+
 test("return adjusts buys and sales on dated shares and retains losses during net investment", () => {
   const range = {start:"2026-11-01", end:"2026-11-04"};
   const frames = [[1,1,100],[2,2,90],[3,1,99],[4,1,99]].map(([d,q,p]) =>

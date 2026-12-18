@@ -13,14 +13,18 @@ import { SectionTitle as CairnSectionTitle } from "@/components/cairn-ui";
 import styles from "@/components/portfolio/management-forms.module.css";
 
 
-export function HoldingsManagementList({ holdings, analysisDataByHolding, nativeAccounts = [] }: {
+export function HoldingsManagementList({ holdings, analysisDataByHolding, nativeAccounts = [], editGoldPrice = false }: {
   holdings: readonly TenantHoldingDto[];
   analysisDataByHolding: ReadonlyMap<string, HoldingAnalysisDataReadiness>;
   nativeAccounts?: readonly { id: string; code: string }[];
+  editGoldPrice?: boolean;
 }) {
   const active = holdings.filter(holding => holding.archivedAt === null);
   const archived = holdings.filter(holding => holding.archivedAt !== null);
+  const gold = editGoldPrice ? active.filter(holding => holding.currentPrice !== null && isKrxGoldManualAssetCandidate(holding)) : [];
+  const target = gold.length === 1 ? gold[0] : null;
   return <div className={styles.holdingList} data-holdings-management-list>
+    {editGoldPrice && !target && <p role="status"><T ko="수정 가능한 금현물 보유 종목을 하나로 확인할 수 없습니다." en="Could not identify a single editable spot gold holding." /></p>}
     {holdings.some(holding => nativeAccounts.some(account => account.code === holding.accountCode)) ? <div className="mb-4"><NativeLedgerNotice showLink={false} /></div> : null}
     <div className="divide-y divide-[var(--line)] border-y border-[var(--line)]">
       {!active.length ? <p className="py-8 text-sm text-[var(--muted)]"><T ko="이 범위에 현재 보유 중인 종목이 없습니다." en="There are no current holdings in this scope." /></p> : active.map(holding => <article key={holding.holdingId} className="min-w-0 py-6" data-holding-management={holding.holdingId}>
@@ -41,7 +45,7 @@ export function HoldingsManagementList({ holdings, analysisDataByHolding, native
           </div>
         </div>
         <div className="mt-5 grid min-w-0 gap-3 lg:grid-cols-2 lg:gap-10">
-          <details className="min-w-0 text-xs leading-5">
+          <details open={holding === target || undefined} className="min-w-0 text-xs leading-5">
             <summary className="w-fit cursor-pointer py-2 font-medium text-[var(--muted)]"><T ko="저장된 가격·종목 정보" en="Stored price & holding details" /></summary>
             <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
               <dt className="text-[var(--muted)]"><T ko="저장된 가격" en="Stored price" /></dt><dd className="break-words text-right tabular-nums">{holding.currentPrice===null ? <T ko="시세 확인 중" en="Quote pending"/> : formatStoredNumber(holding.currentPrice)} {holding.currency}</dd>
@@ -51,7 +55,7 @@ export function HoldingsManagementList({ holdings, analysisDataByHolding, native
               <dt className="text-[var(--muted)]"><T ko="자산 종류" en="Asset type" /></dt><dd className="break-words text-right"><AssetTypeLabel type={holding.assetType} /></dd>
             </dl>
             <p className="mt-3 text-[var(--muted)]"><T ko="보유종목 기록에 저장된 가격입니다. 최신 시세를 반영한 평가액은 홈에서 확인하세요." en="This price was saved with the holding. Home shows valuation using the latest available quotes." /></p>
-            {holding.currentPrice!==null && isKrxGoldManualAssetCandidate(holding) ? <div className="mt-3"><ManualKrxGoldPriceForm key={holding.currentPrice} currentPrice={holding.currentPrice} /></div> : null}
+            {holding.currentPrice!==null && isKrxGoldManualAssetCandidate(holding) ? <div className="mt-3"><ManualKrxGoldPriceForm key={holding.currentPrice} currentPrice={holding.currentPrice} focusOnOpen={holding === target} /></div> : null}
           </details>
           <details className="min-w-0 text-xs leading-5">
             <summary className="w-fit cursor-pointer py-2 font-medium text-[var(--muted)]"><T ko="분석 데이터 준비 상태" en="Analysis data readiness" /></summary>

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { valueRecordedSales, buildTrackedCurrencyPortfolio } from "../src/lib/currency-tracked-portfolio.ts";
+import { metricStatus } from "../src/lib/cairn-v2/metric-status.ts";
 import { importWithPorts } from "./helpers/import-with-ports.mjs";
-import { buildTrackedCurrencyPortfolio } from "../src/lib/currency-tracked-portfolio.ts";
 import { attachNativeLedgerEvidence } from "../src/lib/native-portfolio-projection.ts";
 import { summarizeRecordedSales } from "../src/lib/cairn-v2/realized-profit.ts";
 
@@ -15,15 +16,57 @@ const lot={at:costAt,amount:"100",currency:"USD",source:"broker",remaining:{n:"1
 const sale=(id,lots)=>({id,accountId:"a",data:{event:{type:"sell",at:saleAt,assetId:"stock",quantity:"1",currency:"USD",source:"broker"},
   state:{sequence:1},effect:{cashLegs:[],realized:{proceeds:{amount:"120",currency:"USD"},disposedCostLots:lots}}}});
 const ledger={accounts:[account],accountsComplete:true,historyComplete:true,entries:[sale("sale1",[lot]),sale("sale2",null)],snapshots:[],captures:[]};
-async function reader(stored=ledger,bank=[]) {
+async function reader(stored=ledger,bank=[],supplement=[],target=scope,reads=[]) {
   const [r]=await importWithPorts(["src/lib/cairn-v2/realized-profit-read.ts"],{
-    "@/db/queries/native-portfolio-ledger":{readNativeSaleLedger:async(tenant,id)=>{assert.equal(tenant.ownerUserId,owner);assert.equal(id,"a");if(stored instanceof Error)throw stored;return stored}},
+    "@/db/queries/native-portfolio-ledger":{readNativeSaleLedger:async(tenant,id)=>{assert.equal(tenant.ownerUserId,owner);assert.equal(id,target.accountId);if(stored instanceof Error)throw stored;return stored}},
+    "@/db/queries/native-investment-basis":{loadNativeInvestmentBasis:async(_tenant,_time,_inclusive,id)=>{reads.push(id);return supplement}},
     "@/db/queries/native-recorded-sale-fx":{readRecordedSaleFx:async()=>fx},
     "@/db/queries/broker-realized-statements":{readBrokerRealizedStatements:async()=>{if(bank instanceof Error)throw bank;return bank}},
     "@/db/queries/tenant-group-reads":{loadTenantPortfolioGroupMemberships:()=>assert.fail("unexpected group read")},
   });
-  return r.readBetaRealizedProfit({ownerUserId:owner,role:"user"},scope,new Date(asOf));
+  return r.readBetaRealizedProfit({ownerUserId:owner,role:"user"},target,new Date(asOf));
 }
+test("All omits archived accounts, retains sold-out accounts and only supplements a matching effective KRW sale",async()=>{
+  const {investmentEventKey}=await import("../src/lib/native-investment-basis.ts");
+  const stored={...ledger,accounts:[account,{...account,id:"closed",active:false}],
+    entries:[...ledger.entries,{...sale("test",[lot]),accountId:"closed"}]};
+  const eventKey=investmentEventKey(stored.entries[1].data.event);
+  const all={key:"all",kind:"all"};
+  const basis={accountId:"a",ledgerSequence:1,sourceSequence:1,trades:["sale1","sale2"].map(id=>({
+    id,eventKey,realizedPnlKrw:"200",costKrw:"167800",amountKrw:"168000",costEstimated:true}))};
+  const reads=[];
+  const {ledger:result}=await reader(stored,[],[basis],all,reads);
+  assert.deepEqual(reads,["a"]);
+  await reader({...ledger,entries:[sale("s",[lot])]},[],[],all,reads);
+  assert.deepEqual(reads,["a"]);
+  assert.equal(result.KRW.sales,2);assert.equal(result.KRW.total,"38200");
+  assert.equal(result.KRW.estimatedSales,1);assert.equal(result.USD.valued,1);
+  for(const invalid of [{sourceSequence:2},{accountId:"closed"},{trades:[{...basis.trades[1],eventKey:"different"}]}]){
+    assert.equal((await reader(stored,[],[{...basis,...invalid}],all)).ledger.KRW.valued,1);
+  }
+});
+test("date-only sales count from the 7 AM service boundary, not the representative 19:00 time",()=>{
+  const at="2026-12-18T10:00:00.000Z";
+  const dateEvidence={precision:"date_only",timeZone:"Asia/Seoul",policy:"service_day_midpoint",reportedDate:"2026-12-18"};
+  const trade={ownerId:owner,accountId:"a",positionId:"x",id:"s",source:"broker",at,dateEvidence,
+    proceeds:{amount:"110",currency:"KRW"},disposedCostLots:[{...lot,currency:"KRW",at,dateEvidence}]};
+  const read=(asOf,s=trade)=>valueRecordedSales({reporting:"KRW",ownerId:owner,asOf,realizedTrades:[s],
+    realizedTradesComplete:true,maxFxAgeMs:86400000},[]);
+  assert.equal(read("2026-12-17T21:59:59Z").total,null);
+  assert.equal(read("2026-12-17T22:00:00Z").total,"10");
+  assert.equal(read("2026-12-18T01:00:00Z",{...trade,dateEvidence:undefined}).total,null);
+  const report=read("2026-12-18T01:00:00Z");
+  report.rows[0]={...report.rows[0],reason:"fx_invalid",pnl:null};report.coverage.valued=0;report.verifiedSubtotal="0";
+  const rejected=summarizeRecordedSales(report,new Map([["s",{pnl:"10",estimated:true}]]));
+  assert.equal(rejected.verifiedSubtotal,null);assert.equal(rejected.missingFxSales,1);
+});
+test("metric status separates missing evidence, partial estimates and confirmed zero",()=>{
+  assert.equal(metricStatus(null,{partial:true}).state,"unknown");
+  assert.equal(metricStatus(0).state,"confirmed");
+  assert.equal(metricStatus(0,{estimated:true}).state,"estimated");
+  const limited=metricStatus(-1,{partial:true,estimated:true});
+  assert.equal(limited.state,"partial");assert.equal(limited.estimated,true);
+});
 test("detail reuses the full report sale policy for closed positions, original FX and incomplete lots",async()=>{
   const result=await reader();
   const base={ownerId:owner,asOf,current:{at:asOf,source:"test",scopeComplete:true,positions:[]},history:[],trades:null,fx,maxFxAgeMs:3*86400000,maxPriceAgeMs:86400000};

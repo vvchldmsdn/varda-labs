@@ -151,6 +151,21 @@ export function BetaHome({
     if (amount !== context.cashAmountKrw) setContext({ ...context, cashAmountKrw: amount }, { replace: true });
   }, [context, setContext]);
   const resumeFragment = useEffectEvent(() => {
+    const fragment = location.hash;
+    if (fragment === "#beta-today" || fragment === "#beta-contributors" || fragment === "#beta-movement") {
+      const today = fragment === "#beta-today";
+      const selector = mobile
+        ? today ? "[data-mobile-daily] > button" : "[data-mobile-movement]"
+        : today ? '[data-beta-card="today"] [data-expand]' : '[data-beta-card="today-contributors"] h2 button';
+      const trigger = document.querySelector<HTMLElement>(selector);
+      if (trigger) {
+        window.history.replaceState(window.history.state, "", location.pathname + location.search);
+        trigger.focus({ preventScroll: true });
+        if (mobile && !today) setMobileOverlay({ kind: "movement", origin: { trigger, rect: trigger.getBoundingClientRect() } });
+        else open(today ? "today" : "contributors", trigger);
+      }
+      return;
+    }
     if (location.hash === '#beta-target-drift') {
       const trigger = Array.from(document.querySelectorAll<HTMLElement>('[data-beta-card="structure"] [data-expand], [data-mobile-structure]')).find(element => element.getClientRects().length);
       if (trigger) {
@@ -180,12 +195,12 @@ export function BetaHome({
   const formattedValue = originalValue
     ? originalValue.amount === null ? "—" : Number(originalValue.amount).toLocaleString("ko-KR", {maximumFractionDigits: context.currency === "USD" ? 2 : 0})
     : displayMoney(view.rows.length ? view.totalKrw : null, context.currency);
-  const {returnPct:todayReturn} = investmentDay(view);
+  const {returnPct:todayReturn, scope:dayScope,market:dayMarket} = investmentDay(view);
   const homeSummary = {
     count: originalValue?.coverage?.positions ?? (view.domain ? null : view.rows.length),
     balance: formattedValue === "—" ? null : `${originalValue && !originalValue.complete ? t("확인 소계 ", "Confirmed subtotal ") : ""}${formattedValue} ${unit}`,
     change: context.currency === "KRW" && todayReturn != null
-      ? `${t("오늘", "Today")} ${todayReturn > 0 ? "+" : ""}${todayReturn.toFixed(2)}%` : null,
+      ? `${dayScope==="partial" ? t("오늘 소계","Today subtotal") : dayScope==="estimated" || dayMarket?.estimatedFx ? t("오늘 추정","Today estimate") : t("오늘", "Today")} ${todayReturn > 0 ? "+" : ""}${todayReturn.toFixed(2)}%` : null,
   };
   const historyChart = (mobileHome: boolean) => <>
       <V28History mobileHome={mobileHome} view={chartView} currency={context.currency} series={series} onToggle={toggleSeries} onExpand={button => open("history", button)} />
@@ -234,7 +249,7 @@ export function BetaHome({
                 : t("예시 · 10.02 07:00", "Sample · Oct 2, 07:00")} · {view.scopeLabel}</p>
             </Card>
           </div>
-          <DailyCards view={view} currency={context.currency} open={open}/>
+          <DailyCards view={view} currency={context.currency} context={context} open={open}/>
           <div className={v16.quote}><V16WealthRefresh/></div>
           <PerformanceStrip view={view} currency={context.currency} context={context}/>
         </section>

@@ -5,6 +5,7 @@ export type PeriodAttributionRange = { start: string; end: string };
 export type PeriodGapReason = "account_history" | "holding_history" | "price" | "fx" | "trade" | "valuation";
 export type AttributionPosition = {
   assetId: string | null; name: string; ticker: string | null; market: string | null; currency: string | null;
+  manualMark?: {at: string; unit: number} | null;
   quantity: string | number | null; price: number | null; fxRate: number | null; fixedKrw: number | null; marketValueKrw: number | null;
 };
 export type AttributionAccountObservation = {
@@ -22,14 +23,14 @@ export type AttributionEvidence = {
   observations: AttributionAccountObservation[];
   trades: AttributionTrade[];
 };
-type Amounts = { priceKrw: number; fxKrw: number };
+type Amounts = { priceKrw: number; fxKrw: number; manualCarry?: boolean };
 type ResultAmounts = { priceKrw: number | null; fxKrw: number | null; totalKrw: number | null };
 export type PeriodAttribution = ResultAmounts & {
   range: PeriodAttributionRange;
   state: "complete" | "partial" | "unavailable";
   days: { date: string; closingValueKrw: number | null; priceKrw: number | null; fxKrw: number | null; complete: boolean;
     reviewed?: boolean; estimated?: boolean }[];
-  holdings: ({ key: string; account: string; name: string } & ResultAmounts)[];
+  holdings: ({ key: string; account: string; name: string; manualCarry?: boolean } & ResultAmounts)[];
   gaps: { start: string; end: string; account: string | null; holding: string | null; reason: PeriodGapReason }[];
 };
 
@@ -92,6 +93,17 @@ function admittedLegs(trades: AttributionTrade[], currency: string | null) {
 
 export function holdingImpact(before: AttributionPosition | undefined, after: AttributionPosition | undefined,
   trades: AttributionTrade[]): Amounts | PeriodGapReason {
+  // An older manual entry is evidence of the retained book value only.
+  // Never promote it to an observed price or use it to price an execution.
+  if (after?.manualMark && after.price === null && before?.manualMark && !trades.length &&
+      before.assetId && before.assetId === after.assetId && before.currency === "KRW" && after.currency === "KRW" &&
+      before.manualMark.at === after.manualMark.at && before.manualMark.unit === after.manualMark.unit &&
+      positive(after.manualMark.unit) && positive(before.marketValueKrw) && before.marketValueKrw === after.marketValueKrw &&
+      toNumber(before.quantity) === toNumber(after.quantity) && positive(toNumber(after.quantity))) {
+    const at = Date.parse(after.manualMark.at);
+    if (Number.isFinite(at) && new Date(at).toISOString() === after.manualMark.at)
+      return { priceKrw: after.marketValueKrw - before.marketValueKrw, fxKrw: 0, manualCarry: true };
+  }
   if (trades.length === 1 && before && after && trades[0].splitRatio) {
     const ratio = verifiedSplitRatio(before.quantity, after.quantity, trades[0].splitRatio);
     if (!ratio || !before.price) return "trade";
@@ -225,6 +237,7 @@ export function buildPeriodAttribution(range: PeriodAttributionRange, evidence: 
         (id, name, effect) => {
           const key = account.id + "/" + id;
           const line = holdings.get(key) ?? { key, name, account: account.name, ...emptyAmounts() };
+          if (effect.manualCarry) { line.manualCarry = true; estimated = true; }
           addAmounts(line, effect); holdings.set(key, line); addAmounts(subtotal, effect);
         }, (reason, id, name) => addGap(reason, account.name, account.id, id, name));
     }
@@ -234,7 +247,7 @@ export function buildPeriodAttribution(range: PeriodAttributionRange, evidence: 
     if (subtotal.priceKrw !== null && subtotal.fxKrw !== null)
       addAmounts(totals, { priceKrw: subtotal.priceKrw, fxKrw: subtotal.fxKrw });
     days.push({ date, closingValueKrw: Number.isFinite(closingValueKrw) ? closingValueKrw : null,
-      priceKrw: subtotal.priceKrw, fxKrw: subtotal.fxKrw, complete, ...(reviewed && { reviewed, estimated }) });
+      priceKrw: subtotal.priceKrw, fxKrw: subtotal.fxKrw, complete, ...(reviewed ? { reviewed, estimated } : estimated ? { estimated } : {}) });
   }
   const rows = [...holdings.values()].sort((a,b) => Math.abs(b.totalKrw ?? 0) - Math.abs(a.totalKrw ?? 0) || a.key.localeCompare(b.key));
   return { range, ...totals, state: totals.totalKrw === null ? "unavailable" : gaps.length ? "partial" : "complete", days, holdings: rows, gaps };

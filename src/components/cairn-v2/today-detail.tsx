@@ -10,6 +10,7 @@ import type { BetaView, BetaMovementRow, DomainRead } from "@/lib/cairn-v2/read-
 import { displayReadMoney } from "@/lib/cairn-v2/read-contract";
 import { eventNumber } from "@/lib/cairn-v2/event-display";
 import { movementDisplay } from "@/lib/cairn-v2/read-display";
+import { metricStatus } from "@/lib/cairn-v2/metric-status";
 import { investmentDay } from "@/lib/cairn-v2/investment-day";
 import { betaHref, betaReadHref, type BetaContext } from "@/lib/cairn-v2/navigation";
 import { useBetaReadFreshness } from "./beta-provider";
@@ -18,6 +19,7 @@ import { Metric, SectionHeading } from "./ui/molecules";
 import { StatusPill } from "./ui/atoms";
 import { movementExclusionLabel } from "./movement-exclusion-label";
 import { MovementBreakdown } from "./movement-breakdown";
+import { ManualPriceNotes } from "./home-today-manual";
 import { TodayPurchaseBreakdown } from "./today-purchase-breakdown";
 import { RealizedProfitSection } from "./realized-profit-section";
 import { formatNumber, formatPercent } from "./ui/format";
@@ -43,7 +45,8 @@ export function TodayDetail({view,context,read,contributorsOnly=false}:{
    <T ko="이 미리보기에는 종목별 가격·환율의 비교 근거가 없어요." en="Holding-level price and FX evidence is unavailable in this preview."/>
  </p>;
  if(!d || ["loading","unauthorized"].includes(d.state)) return <p role="status" className={styles.status}>{movement.message ?? "조회 근거 확인 중"}</p>;
- const {review:reviewChange,market,changeKrw,returnPct}=investmentDay(view);
+ const {review:reviewChange,market,changeKrw,returnPct,scope,subtotalReturnPct,manualMarks,previousValueKrw}=investmentDay(view);
+ const status=metricStatus(returnPct,{partial:scope==="partial",estimated:scope==="estimated"||market?.estimatedFx});
  const manualNames=reviewChange?.manualNames.join(", ");
  const rows=[...(market?.rows ?? [])].sort((a,b)=>Math.abs(b.changeKrw)-Math.abs(a.changeKrw));
  const hasCurrentValue = rows.some(row => row.currentValueKrw !== undefined);
@@ -62,7 +65,7 @@ export function TodayDetail({view,context,read,contributorsOnly=false}:{
  const overview = !contributorsOnly && <>
   <header className={styles.heading}>
    <dl className={styles.primaryMetrics}>
-    <Metric label={"오늘 수익률"} value={formatPercent(returnPct,2,true)} size="hero" tone={tone(returnPct)} note={reviewChange ? "오전 7시 마감 평가액 대비" : adjusted ? "시작 평가액 대비 · KRW" : "KRW 기준"} />
+    <Metric label={scope==="partial"?"소계 수익률":status.estimated?"오늘 추정 수익률":"오늘 수익률"} value={formatPercent(returnPct,2,true)} size="hero" tone={tone(returnPct)} note={status.state==="unknown" ? "확인 필요 · 기준 평가액 또는 거래 근거" : scope==="partial" ? "일부 산출 · 비교 종목 기준" : scope==="estimated" ? "오전 7시 마감 평가액 대비 · 원화 기준" : reviewChange ? "오전 7시 마감 평가액 대비" : adjusted ? "시작 평가액 대비 · KRW" : "KRW 기준"} />
     <Metric label={!reviewChange && (market?.partial || market?.excludedCount) ? "비교 종목 소계" : "오늘 투자손익"} value={money(changeKrw,true)} unit={context.currency} tone={tone(changeKrw)} note={!reviewChange && market?.partial ? "비교 가능한 종목의 소계" : undefined} />
    </dl>
    <div className={styles.basis}>
@@ -79,12 +82,13 @@ export function TodayDetail({view,context,read,contributorsOnly=false}:{
     <MovementBreakdown view={view} currency={context.currency} priceChangeKrw={factors.priceChangeKrw} fxChangeKrw={factors.fxChangeKrw}
       previousValueKrw={reviewChange?.previousValueKrw ?? factors.previousValueKrw} />
   </div>}
-  {market && <div className={styles.coverage}><StatusPill tone={market.partial ? "muted" : "positive"}>비교 {market.includedCount}종목 · 제외 {market.excludedCount}종목</StatusPill></div>}
+  {market && <div className={styles.coverage}><StatusPill tone={status.state==="confirmed" ? "positive" : "muted"}>{manualNames ? `시세 ${market.includedCount}종목` : `비교 ${market.includedCount}종목 · 제외 ${market.excludedCount}종목`}</StatusPill></div>}
   {!reviewChange&&!rows.length&&!localOnly.length&&movement.message&&<p className={styles.notice} role="status">{movement.message}</p>}
   {context.currency==="USD"&&<p className={styles.notice}>총변동액은 현재 환율로 환산하고, 총변동률은 원화로 계산합니다.</p>}
  </>;
  const comparisonNotes = <>
-  {excluded.length>0&&<p className={styles.exclusions}>비교 제외 · {excluded.map(row=>(row.assetName??row.ticker??"종목 확인 전")+" ("+movementExclusionLabel(row.reason)+")").join(" · ")}</p>}
+  {manualNames && <p className={styles.notice}><ManualPriceNotes marks={manualMarks} context={context} from={contributorsOnly ? "contributors" : "today"}/></p>}
+  {!manualNames&&excluded.length>0&&<p className={styles.exclusions}>비교 제외 · {excluded.map(row=>(row.assetName??row.ticker??"종목 확인 전")+" ("+movementExclusionLabel(row.reason)+")").join(" · ")}</p>}
   {localOnly.length>0&&<section className={styles.localOnly} aria-label="원화 합산 제외 종목의 가격손익">
     <SectionHeading title="원화 합산 제외 · 종목별 가격손익"/>
     {localOnly.map(({row,purchase})=><div key={row.holdingId}><strong>{row.ticker || row.assetName || "종목 확인 전"}</strong>
@@ -130,7 +134,9 @@ export function TodayDetail({view,context,read,contributorsOnly=false}:{
   </details>}
   <details className={styles.evidence}><summary>숫자·시세·비교 근거</summary>
    {market?.estimatedFx && <p>체결일 기준환율로 추정한 거래 포함</p>}
-   {manualNames && <p>수동 평가액 유지 · {manualNames}{market && <> · 시세 비교 {market.includedCount}종목 {formatPercent(market.returnPct,2,true)}</>}</p>}
+   {previousValueKrw!=null && returnPct!=null && <p>{scope==="partial"?"비교 종목":"전체"} 기준 평가액 {formatNumber(previousValueKrw)}원</p>}
+   {manualMarks.map(mark=><p key={mark.holdingId}>{mark.name} · {new Date(mark.priceAsOf).toLocaleDateString("ko-KR",{timeZone:"Asia/Seoul"})} 확인가 유지 · {formatNumber(mark.valueKrw)}원</p>)}
+   {manualNames && <p>수동 평가액 유지 · {manualNames}{market && <> · 시세 비교 {market.includedCount}종목 {formatPercent(subtotalReturnPct,2,true)}</>}</p>}
    {rows.length>0&&<>
    <div className={styles.tableScroll} tabIndex={0} aria-label="종목별 변동 원본 숫자 표">
     <table><caption>종목별 변동 근거 · KRW 원본</caption>

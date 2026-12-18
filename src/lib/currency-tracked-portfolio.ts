@@ -1,7 +1,8 @@
 import { Decimal, isCurrency, type Currency } from "./money.ts";
 import { valuePosition, costInReportingCurrency, costLotsInReportingCurrency, convertMoney, selectValuationFxAt, type FxEvidence, type ValuationObservation } from "./currency-valuation.ts";
 import { attributeCurrencyTrades, calculateCurrencyModifiedDietz, type DatedSplit } from "./currency-performance.ts";
-import type { NativeCostLot, NativeDateEvidence } from "./native-portfolio-ledger.ts";
+import { executionEvidenceAt } from "./native-execution.ts";
+import { nativeTradeTimeAllowed, type NativeCostLot, type NativeDateEvidence } from "./native-portfolio-ledger.ts";
 import { resolveSnapshotCycle } from "./snapshots/market-calendar.ts";
 
 export const TRACKED_CURRENCY_VERSION = "owned_native_valuation_v1";
@@ -187,13 +188,15 @@ export function valueRecordedSales(evidence: Pick<TrackedPortfolioEvidence,"owne
   const rows = sales.map(sale => {
     const row = { id: sale.id, positionId: sale.positionId, name: sale.name, at: sale.at, proceeds: null as string | null, cost: null as string | null, pnl: null as string | null, reason: null as string | null };
     try {
-      if (!sale.id || counts.get(sale.id) !== 1 || !sale.accountId || !sale.positionId || !sale.source.trim() || !Number.isFinite(Date.parse(sale.at)) || Date.parse(sale.at) > Date.parse(evidence.asOf)) { row.reason = "invalid_recorded_sale"; return row; }
+      if (!sale.id || counts.get(sale.id) !== 1 || !sale.accountId || !sale.positionId || !sale.source.trim() || !nativeTradeTimeAllowed(sale.at,sale.dateEvidence,Date.parse(evidence.asOf))) { row.reason = "invalid_recorded_sale"; return row; }
       if (!sale.proceeds || !isCurrency(sale.proceeds.currency) || Decimal.from(sale.proceeds.amount).compare(0) <= 0) { row.reason = "sale_proceeds_missing"; return row; }
-      const proceeds = convertMoney(sale.proceeds.amount, sale.proceeds.currency, evidence.reporting, sale.at, sale.dateEvidence ? historicalFx.filter(rate => rate.kind === "daily_reference") : historicalFx, evidence.maxFxAgeMs);
+      const observedAt = executionEvidenceAt(sale.at, !!sale.dateEvidence, evidence.asOf);
+      const proceeds = convertMoney(sale.proceeds.amount, sale.proceeds.currency, evidence.reporting, observedAt, sale.dateEvidence ? historicalFx.filter(rate => rate.kind === "daily_reference") : historicalFx, evidence.maxFxAgeMs);
       if (!proceeds.ok) { row.reason = proceeds.reason; return row; }
       row.proceeds = proceeds.value.toNumber().toString();
       if (!sale.disposedCostLots?.length) { row.reason = "missing_cost_evidence"; return row; }
-      const cost = costLotsInReportingCurrency(sale.disposedCostLots, evidence.reporting, historicalFx, evidence.maxFxAgeMs, sale.at);
+      const lots = sale.disposedCostLots.map(lot => lot.dateEvidence && lot.at === sale.at ? { ...lot, at: observedAt } : lot);
+      const cost = costLotsInReportingCurrency(lots, evidence.reporting, historicalFx, evidence.maxFxAgeMs, observedAt);
       if (!cost.ok) { row.reason = cost.reason; return row; }
       if (cost.value.compare(0) < 0) { row.reason = "invalid_cost_evidence"; return row; }
       row.cost = cost.value.toNumber().toString();
