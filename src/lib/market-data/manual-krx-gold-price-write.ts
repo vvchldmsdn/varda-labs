@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { db } from "@/db/client";
 import { runPortfolioMutation } from "@/lib/portfolio-mutation-transaction";
@@ -44,7 +44,8 @@ export async function writeSessionManualKrxGoldPrice(
         assetId: assets.id,
         assetAccountId: assets.accountId,
         assetScopeId: assets.canonicalOwnerUserId,
-        assetUpdatedAt: assets.updatedAt,
+        // A JS Date drops PostgreSQL microseconds and makes unchanged rows conflict.
+        assetUpdatedAt: sql<string>`${assets.updatedAt}::text`,
         accountScopeId: accounts.canonicalOwnerUserId,
       })
       .from(assets)
@@ -111,7 +112,7 @@ export async function writeSessionManualKrxGoldPrice(
           eq(assets.id, candidate.assetId),
           eq(assets.accountId, candidate.assetAccountId),
           eq(assets.canonicalOwnerUserId, tenantId),
-          eq(assets.updatedAt, candidate.assetUpdatedAt),
+          eq(assets.updatedAt, sql`${candidate.assetUpdatedAt}::timestamptz`),
         ),
       )
       .returning({ id: assets.id });

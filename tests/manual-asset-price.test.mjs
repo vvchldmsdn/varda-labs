@@ -2,6 +2,9 @@ import { currentManualGold } from "../src/lib/market-data/current-manual-gold.ts
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { importWithPorts } from "./helpers/import-with-ports.mjs";
 
 import {
   isKrxGoldManualAssetCandidate,
@@ -13,6 +16,52 @@ import {
 } from "../src/lib/market-data/manual-asset-price.ts";
 
 describe("manual asset price", () => {
+  it("saves a microsecond-stamped holding but rejects a competing write in the same millisecond", async (t) => {
+    const pg = new PGlite();
+    t.after(() => pg.close());
+    const ownerUserId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    await pg.exec(`
+      create table accounts(id uuid primary key, canonical_owner_user_id uuid, code text, is_active boolean);
+      create table assets(id uuid primary key, account_id uuid, canonical_owner_user_id uuid,
+        account text, name text, ticker text, asset_type text, market text, currency text,
+        archived_at timestamptz, updated_at timestamptz, quantity numeric, current_price numeric,
+        price_source text, price_fetched_at timestamptz, price_as_of timestamptz,
+        price_status text, price_quote_type text, price_error text);
+      insert into accounts values(gen_random_uuid(), '${ownerUserId}', 'brokerage', true);
+      insert into assets select gen_random_uuid(),id,canonical_owner_user_id,code,
+        '금현물',null,'commodity','korea','KRW',null,'2026-01-01 08:00:00.123456+09',3,100000
+        from accounts;
+    `);
+    let competing = false;
+    const sqlClient = {
+      async transaction(build) {
+        if (competing) await pg.exec(`update assets set updated_at = updated_at + interval '1 microsecond', current_price = 130000`);
+        return pg.transaction(async (tx) => {
+          const results = [];
+          for (const { text, params } of build({ query: (text, params = []) => ({ text, params }) })) {
+            results.push((await tx.query(text, params)).rows);
+          }
+          return results;
+        });
+      },
+    };
+    const [{ writeSessionManualKrxGoldPrice: save }] = await importWithPorts([
+      "src/lib/market-data/manual-krx-gold-price-write.ts",
+    ], {
+      "@/db/client": { db: drizzle(pg), sqlClient },
+      "@/lib/auth/current-tenant-context": {
+        resolveCurrentTenantContext: async () => ({ ok: true, tenantContext: { ownerUserId } }),
+      },
+    });
+    assert.equal((await save("120000")).status, "success");
+    const read = async () => (await pg.query(`select current_price::int as price,
+      (quantity * current_price)::int as value, price_source, price_as_of = updated_at as stamped from assets`)).rows[0];
+    assert.deepEqual(await read(), { price: 120000, value: 360000, price_source: "manual_entry", stamped: true });
+    competing = true;
+    assert.equal((await save("140000")).status, "conflict");
+    assert.equal((await read()).price, 130000);
+  });
+
   it("records a forward-only manual valuation with explicit provenance", () => {
     const recordedAt = new Date("2026-07-19T02:03:04.000Z");
     const update = buildManualAssetPriceUpdate({
