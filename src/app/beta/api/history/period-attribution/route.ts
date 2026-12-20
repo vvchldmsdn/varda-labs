@@ -43,7 +43,8 @@ export async function GET(request: Request) {
     if (request.headers.get(bindingHeader) !== binding) return reply({ error: "session_changed" }, 409);
     if (context.resolution.scope.kind === "portfolio_group") return reply({ error: "select_account" }, 422);
     const read = performance ? readPeriodPerformance : readPeriodAttribution;
-    const result = await read({ tenantContext, scope: historyEvidenceScope(context.resolution.scope, context.catalog.scopes), range });
+    const result = await read({ tenantContext, scope: historyEvidenceScope(context.resolution.scope, context.catalog.scopes), range,
+      ...(performance ? { includeRecorded: true } : {}) });
     return reply(result, 200, binding);
   } catch {
     return reply({ error: "history_unavailable" }, 503);

@@ -13,6 +13,14 @@ import {
 export async function readValuationFixings(days: string[]) {
   if (!days.length) return [];
   if (days.length > 31) throw new RangeError("valuation_month_only");
+  return readPaymentFixings(days);
+}
+
+// Read immutable references on the shared connection, not the tenant role.
+// The history reader passes only distinct dates with an outstanding USD payment.
+export async function readPaymentFixings(days: string[]) {
+  if (!days.length) return [];
+  if (days.length > 3660) throw new RangeError("payment_window_exceeded");
   return db.select({ day: dailyValuationFx.serviceDate, rate: dailyValuationFx.rate })
     .from(dailyValuationFx)
     .where(and(inArray(dailyValuationFx.serviceDate, days),

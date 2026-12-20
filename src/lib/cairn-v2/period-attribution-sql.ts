@@ -3,6 +3,7 @@ import { MANUAL_ASSET_PRICE_POLICY } from "../market-data/manual-asset-price";
 import { holdingsPortfolioSql } from "../portfolio-presentation-policy";
 import { brokerRecoverySnapshotPredicateText } from "./history-read-sql";
 import { CANONICAL_REVIEW_RULE } from "./canonical-close";
+import { effectiveIncomeSql } from "../../db/queries/native-income-policy";
 
 // All values are bound parameters. The caller sets this transaction-local owner using the existing tenant port.
 const ownedActiveAccount = `a.is_active and a.canonical_owner_user_id=nullif(current_setting('app.current_user_id',true),'')::uuid
@@ -11,6 +12,21 @@ const ownedAccounts = `select a.id,a.name,a.code,a.canonical_owner_user_id
   from public.accounts a where ${ownedActiveAccount}`;
 
 export const ATTRIBUTION_ACCOUNTS_SQL = ownedAccounts + " order by a.sort_order,a.code";
+// Read only owned payments here. Fixings require the separate shared-data reader.
+export const PERFORMANCE_INCOME_SQL = `
+  with records as (
+    select a.id as account_id,ev,linked.name,linked.ticker,
+      coalesce(ev#>>'{income,paidOn}',((ev->>'at')::timestamptz at time zone 'Asia/Seoul')::date::text) as paid
+    from public.accounts a join public.effective_native_ledger_entries e
+      on e.account_id=a.id and e.canonical_owner_user_id=a.canonical_owner_user_id
+    cross join lateral(select e.native_data->'event' as ev) n
+    left join public.assets linked on linked.id::text=ev->>'assetId' and linked.account_id=a.id
+      and linked.canonical_owner_user_id=a.canonical_owner_user_id
+    where ${ownedActiveAccount} and ${holdingsPortfolioSql("a")}
+      and ev->>'type' in ('dividend','fee') and ${effectiveIncomeSql()}
+  )
+  select account_id::text,paid as date,name,ticker,ev-'memo'-'source' as event
+  from records where paid between $2::text and $3::text`;
 export const PERFORMANCE_ACCOUNTS_SQL = `select a.id,${holdingsPortfolioSql("a")} as holdings
   from public.accounts a where ${ownedActiveAccount} order by a.id`;
 
@@ -129,7 +145,8 @@ select c.account_id::text as account_id,c.valued_on::text as date,c.source,
     select jsonb_agg(jsonb_build_object('assetId',coalesce(snapshot.asset_id,legacy.id),'currency',snapshot.currency,'quantity',
           coalesce(snapshot.quantity,case when coalesce(snapshot.estimated_fractional_quantity,0)=0 then snapshot.total_quantity end)::text,
         'name',snapshot.asset_name,'ticker',snapshot.ticker,'market',snapshot.market,
-        ${performance ? `'fxRate',snapshot.fx_rate,'carriedMark', coalesce(snapshot.description like '%manual_carry_snapshot=%' or
+        ${performance ? `'fxRate',snapshot.fx_rate,'adjusted',coalesce(snapshot.price_basis ~* '(^|[^a-z])adjusted([^a-z]|$)',false),
+          'carriedMark', coalesce(snapshot.description like '%manual_carry_snapshot=%' or
            snapshot.price_basis='preserved_stored_manual_carry'
            or (snapshot.price_basis='manual_current' and not coalesce((${observedManualUnitSql}),false)), false),` :
         `'price',case when snapshot.price_basis='manual_current' then

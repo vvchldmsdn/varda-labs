@@ -2,7 +2,7 @@
 import { Field as CairnField, Input as CairnInput, Status as CairnStatus } from "@/components/cairn-ui";
 
 import dynamic from "next/dynamic";
-import { useId, useState, type PointerEvent, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type PointerEvent, type KeyboardEvent } from "react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { displayReadMoney } from "@/lib/cairn-v2/read-contract";
 import { formatLiveValuationTime, valuationDateForCutoff } from "@/lib/cairn-v2/history-date";
@@ -39,6 +39,7 @@ export function HistoryChart({
   currency = "KRW",
   savedOnly = false,
   showScale = false,
+  detailDate,
 }: {
   view: FixtureView;
   compact?: boolean;
@@ -46,6 +47,7 @@ export function HistoryChart({
   currency?: BetaCurrency;
   savedOnly?: boolean;
   showScale?: boolean;
+  detailDate?: string;
 }) {
   const { metric, period, historyDate, setHistoryDate } = useBetaPreferences();
   const i18n = useI18n();
@@ -57,6 +59,7 @@ export function HistoryChart({
   const data = performance?.data;
   const [measured, setPlotElement] = useMeasuredPlot();
   const [inspecting, setInspecting] = useState(false);
+  const touch = useRef<{id:number;x:number;y:number;axis?:"x"|"y"} | null>(null);
   const canExplore = !compact || interactive;
   const historySource = historySourceView(inputView, undefined, historyDate);
   const view =
@@ -165,7 +168,7 @@ export function HistoryChart({
     }
   });
   if (segment) segments.push(segment);
-  const matchedIndex = rows.findIndex((r) => r.date === historyDate);
+  const matchedIndex = rows.findIndex((r) => r.date === (detailDate ?? historyDate));
   const lastVerified = data?.points.findLastIndex(point => point.returnPct !== null && point.segment !== point.date) ?? -1;
   const latestIndex = lastVerified >= 0 ? lastVerified : rows.length - 1;
   const selectedIndex = matchedIndex >= 0 ? matchedIndex : latestIndex;
@@ -285,7 +288,9 @@ export function HistoryChart({
           !canExplore
             ? undefined
             : (event) => {
-                selectPointerDate(event);
+                if (event.pointerType === "touch" && detailDate) {
+                  touch.current={id:event.pointerId,x:event.clientX,y:event.clientY};
+                } else selectPointerDate(event);
                 event.currentTarget.setPointerCapture(event.pointerId);
               }
         }
@@ -293,13 +298,23 @@ export function HistoryChart({
           !canExplore
             ? undefined
             : (event) => {
-                if (event.pointerType === "mouse" || event.buttons) selectPointerDate(event);
+                const start = touch.current;
+                if (start && start.id === event.pointerId) {
+                  const dx=Math.abs(event.clientX-start.x), dy=Math.abs(event.clientY-start.y);
+                  if (!start.axis && Math.max(dx,dy)>=7) start.axis=dx>dy ? "x" : "y";
+                  if (start.axis==="x") selectPointerDate(event);
+                } else if (event.pointerType === "mouse" || event.buttons) selectPointerDate(event);
               }
         }
+        onPointerUp={event=>{
+          const start=touch.current;
+          if (start?.id===event.pointerId && start.axis!=="y") selectPointerDate(event);
+          touch.current=null;
+        }}
         onKeyDown={canExplore ? selectKeyboardDate : undefined}
         onFocus={interactive ? () => setInspecting(true) : undefined}
         onPointerLeave={event => { if (event.pointerType !== "touch") setInspecting(false); }}
-        onPointerCancel={() => setInspecting(false)}
+        onPointerCancel={() => {touch.current=null;setInspecting(false);}}
         onBlur={() => setInspecting(false)}
         onClick={interactive ? event => event.stopPropagation() : undefined}
       >

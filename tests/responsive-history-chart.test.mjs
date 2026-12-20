@@ -14,7 +14,7 @@ it('compares exactly the saved records in the live calendar window, even with a 
     'next/link':{default:({href,children})=>React.createElement('a',{href},children)},
     '@/components/recovery/recovery-notice':{RecoveryNotice:({kind})=>React.createElement("div",{"data-recovery":kind})},
     '@/components/cairn-v2/beta-provider':{useBetaPreferences:()=>prefs,useBetaReadFreshness:()=>null,useBetaExistingCrudAvailable:()=>false},
-    '@/components/cairn-v2/home-performance':{usePeriodPerformance:()=>null,PerformanceStatus:()=>null},
+    '@/components/cairn-v2/home-performance':{usePeriodPerformance:()=>null,PerformanceStatus:()=>null,PerformanceSeries:React.createContext(null).Provider},
     '@/components/cairn-v2/beta-charts':{HistoryChart:()=>null,historyRows:(view,period)=>history.historyRows(view,period)},
   });
   const saved=(date,valueKrw)=>({date,valueKrw,source:'varda_daily_snapshot_v1',rowKind:'complete',account:'retirement'});
@@ -150,6 +150,7 @@ it('keeps linked performance, daily evidence, and separately saved returns disti
     '@/components/recovery/recovery-notice':{RecoveryNotice:()=>null},
     '@/components/cairn-v2/beta-provider':{useBetaPreferences:()=>prefs,useBetaReadFreshness:()=>null,useBetaExistingCrudAvailable:()=>false},
     '@/components/cairn-v2/home-performance':{
+      PerformanceSeries:React.createContext(null).Provider,
       usePeriodPerformance:()=>performance,PerformanceStatus:()=>React.createElement('p',{role:'status'},'다시 조회'),
     },
     '@/components/cairn-v2/beta-charts':{HistoryChart:()=>null,historyRows:(view,period)=>history.historyRows(view,period)},
@@ -211,7 +212,7 @@ it('leaves missing return dates blank even when the next measured close shares t
   ]};
   let selected=null;
   const [ui]=await importUiWithPorts(['src/components/cairn-v2/beta-charts.tsx'],{
-    react:{useContext:()=>null,useId:()=>'period',useState:initial=>[initial,()=>{}]},
+    react:{useContext:()=>null,useId:()=>'period',useRef:current=>({current}),useState:initial=>[initial,()=>{}]},
     '@/components/i18n/locale-provider':{useI18n:()=>({locale:'ko',t:ko=>ko})},
     'next/dynamic':{default:()=>()=>null},
     '@/components/use-measured-plot':{useMeasuredPlot:()=>[{width:330,height:180},()=>{}]},
@@ -247,7 +248,7 @@ it('leaves missing return dates blank even when the next measured close shares t
 it('reprojects history into measured dimensions while retaining null breaks and date navigation',async()=>{
   let size={width:320,height:220}, selected=null;
   const [ui] = await importUiWithPorts(['src/components/cairn-v2/beta-charts.tsx'],{
-    react:{useContext:()=>null,useId:()=> 'chart',useState:initial=>[initial,()=>{}]},'next/dynamic':{default:()=>()=>null},
+    react:{useContext:()=>null,useId:()=> 'chart',useRef:current=>({current}),useState:initial=>[initial,()=>{}]},'next/dynamic':{default:()=>()=>null},
     '@/components/use-measured-plot':{useMeasuredPlot:()=>[size,()=>{}]},
     '@/components/cairn-v2/beta-provider':{useBetaPreferences:()=>({metric:'value',period:'ALL',historyDate:selected,setHistoryDate:date=>{selected=date;}})},
   });
@@ -263,6 +264,16 @@ it('reprojects history into measured dimensions while retaining null breaks and 
     assert.equal(selected,'2026-10-01');
     render().find(e=>e.type==='svg').props.onKeyDown({key:'ArrowRight',preventDefault:()=>{}});
     assert.equal(selected,'2026-10-02');selected=null;
+    const detail=elements(ui.HistoryChart({view,detailDate:'2026-10-04'})).find(e=>e.type==='svg').props;
+    const touch={pointerType:'touch',pointerId:2,clientX:16,clientY:60,
+      currentTarget:{getBoundingClientRect:()=>({left:8,width:size.width}),setPointerCapture(){}}};
+    detail.onPointerDown(touch);
+    detail.onPointerMove({...touch,clientY:20});
+    detail.onPointerUp({...touch,clientY:20});
+    assert.equal(selected,null,'vertical scrolling must not select a different date');
+    detail.onPointerDown(touch);
+    detail.onPointerUp(touch);
+    assert.equal(selected,'2026-10-01','a tap still selects a date');selected=null;
   }
 });
 

@@ -60,6 +60,10 @@
 .gapList {display:grid;gap:12px;margin-block:14px 0;}
 .gapList dt {font-variant-numeric:tabular-nums;color:var(--cairn-v2-ink);}
 .gapList dd {margin:2px 0 0;}
+.profit {min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;}
+.profit dl>div {display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding-block:6px;}
+.profit dd {margin:0 0 0 auto;font-weight:600;}
+.profit dt {color:var(--cairn-v2-muted);}
 .savedDisclosure {border-top:1px solid var(--cairn-v2-line);}
 .savedDisclosure>div {max-width:none;color:var(--cairn-v2-ink);}
 @media(max-width:1100px) {.stage {grid-template-columns:minmax(180px,27%) minmax(0,1fr);gap:26px;}.value {font-size:32px;}.periodValue {font-size:23px;}}

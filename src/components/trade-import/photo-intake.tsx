@@ -13,7 +13,7 @@ export const MAX_BALANCE_PHOTO_ROWS = 50;
 
 type Attachment = { id: string; file: File; url: string; text?: string; read?: boolean };
 export type PhotoPage = { id: string; lines: BalanceTextLine[]; width: number; height: number; text: string };
-export function useLocalPhotos(disabled: boolean) {
+export function useLocalPhotos(disabled: boolean, single = false) {
   const [photos, setPhotos] = useState<Attachment[]>([]);
   const [error, setError] = useState("");
   const [progress, setProgress] = useState("");
@@ -43,6 +43,8 @@ export function useLocalPhotos(disabled: boolean) {
   const { t } = useI18n();
   async function attach(files: File[]) {
     if (task.current || disabled || !files.length) return;
+    if (single && files.length !== 1) return;
+    if (single) clear();
     if (files.length + photos.length > MAX_PHOTOS) {
       setError(t(`사진은 한 번에 최대 ${MAX_PHOTOS}장까지 선택할 수 있어요.`, `Choose up to ${MAX_PHOTOS} photos at a time.`));
       return;
@@ -102,7 +104,7 @@ export function useLocalPhotos(disabled: boolean) {
                   t(`사진 읽는 중 · ${index + 1}/${unread.length} · ${value}%`, `Reading · ${index + 1}/${unread.length} · ${value}%`),
                 );
             },
-            balance ? { holdingsNumbers: true } : { tradeNumbers: true },
+            single ? { payment: true } : balance ? { holdingsNumbers: true } : { tradeNumbers: true },
           );
           if (controller.signal.aborted) return;
           pages.push({ ...page, id: p.id });
@@ -139,7 +141,7 @@ export function useLocalPhotos(disabled: boolean) {
     setPhotos((old) => old.filter((p) => p.id !== photo.id));
     setError("");
   }
-  return { photos, clear, progress, error, attach, recognize, remove, cancel: () => task.current?.abort() };
+  return { photos, clear, progress, error, attach, recognize, remove, single, cancel: () => task.current?.abort() };
 }
 
 export function PhotoEvidence({ photo }: { photo: Attachment }) {
@@ -189,10 +191,10 @@ export function PhotoIntake({
         ref={input}
         type="file"
         hidden
-        multiple
+        multiple={!source.single}
         accept="image/jpeg,image/png,image/webp"
         disabled={busy}
-        aria-label={balance ? t("잔고 사진 파일", "Balance photo files") : t("거래 사진 파일", "Trade photo files")}
+        aria-label={source.single ? t("지급 사진 파일","Payment photo") : balance ? t("잔고 사진 파일", "Balance photo files") : t("거래 사진 파일", "Trade photo files")}
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
           e.target.value = "";
@@ -204,7 +206,7 @@ export function PhotoIntake({
           {source.photos.map((p, index) => (
             <div className={styles.thumb} key={p.id}>
               <Image unoptimized src={p.url} width={96} height={116} alt={t(`선택한 사진 ${index + 1}`, `Selected photo ${index + 1}`)} />
-              {p.read ? (
+              {p.read && !source.single ? (
                 <span>{t("읽음", "Read")}</span>
               ) : (
                 <Button variant="bare"
@@ -238,7 +240,7 @@ export function PhotoIntake({
         >
           <ImagePlus size={19} aria-hidden="true" />
           {source.photos.length
-            ? t("사진 추가", "Add photos")
+            ? source.single ? t("사진 교체","Replace photo") : t("사진 추가", "Add photos")
             : balance
               ? t("잔고 사진 선택", "Choose balance photos")
               : t("사진 선택", "Choose photos")}
@@ -249,7 +251,8 @@ export function PhotoIntake({
           </Button>
         )}
       </div>
-      <p>{balance ? t("사진은 이 기기에서만 읽어요.", "Photos are read only on this device.")
+      <p>{source.single ? t("이 기기에서 지급내역 한 건씩 읽어요.", "Read one payment at a time on this device.")
+        : balance ? t("사진은 이 기기에서만 읽어요.", "Photos are read only on this device.")
         : t(`이 기기에서만 읽어요. 최대 ${MAX_PHOTOS}장 · 50건`, `Read only on this device. Up to ${MAX_PHOTOS} photos and 50 rows.`)}</p>
       {source.progress && (
         <div role="status">

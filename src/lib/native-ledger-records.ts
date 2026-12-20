@@ -91,9 +91,8 @@ export function projectNativeLedgerRecord(row: NativeRecordRow, accountId: strin
     case "deposit": case "withdraw": case "dividend": case "fee":
       if (event.income !== undefined) {
         if (!validIncomeEvent({ ...event, at, type: event.type, currency: event.currency, amount: event.amount })) throw new Error("invalid_native_record");
-        const { paidOn, kind, withholding } = event.income as NativeIncome;
-        result.reportedDate = paidOn;
-        result.income = { paidOn, kind, withholding };
+        result.income = { ...event.income as NativeIncome };
+        result.reportedDate = result.income.paidOn;
       }
       add("amount", { amount: decimal(event.amount), currency: event.currency }); break;
     case "transfer":

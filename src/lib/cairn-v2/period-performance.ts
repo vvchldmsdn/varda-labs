@@ -3,17 +3,19 @@ import { resolveKrwFxRate, shareUnits, toNumber, verifiedSplitRatio } from "../p
 import type { RecoveredReturnCurve } from "../period-return-recovery.ts";
 import type { AttributionAccountObservation, AttributionPosition, AttributionTrade, PeriodAttributionRange } from "./period-attribution.ts";
 import type { CanonicalClose } from "./canonical-close.ts";
+import type { RecordedPoint } from "./recorded-performance.ts";
+import type { NativeTradeInput } from "../native-portfolio-ledger.ts";
 
 export type PerformanceBasis = "invested_assets_excluding_cash" | "portfolio_including_cash" | "mixed";
 export type PerformanceGapReason = "valuation" | "trade" | "cash_flow" | "capital" | "scope";
-export type PerformancePoint = { date: string; returnPct: number | null; dailyReturnPct: number | null; segment: string | null; estimatedFx?: boolean; liveAsOf?: string; recovered?: true; accountReview?: true; reviewEstimated?: boolean; canonicalClose?: true };
+export type PerformancePoint = { date: string; returnPct: number | null; dailyReturnPct: number | null; segment: string | null; estimatedFx?: boolean; liveAsOf?: string; recovered?: true; accountReview?: true; reviewEstimated?: boolean; canonicalClose?: true; recorded?: RecordedPoint };
 export type PeriodPerformance = {
   range: PeriodAttributionRange; basis: PerformanceBasis; currency: "KRW"; includesCarriedMarks: boolean; includesClosingFx: boolean;
   points: PerformancePoint[]; gaps: { start: string; end: string; reason: PerformanceGapReason }[];
 };
 export const MAX_PERFORMANCE_DAYS = 3660;
 
-type Position = AttributionPosition & { carriedMark?: boolean };
+type Position = AttributionPosition & { carriedMark?: boolean; adjusted?: boolean };
 export type PerformanceObservation = Omit<AttributionAccountObservation, "positions"> & {
   source: string; at?: string; liveAsOf?: string; positions: Position[]; recoveryOpeningKrw?: number | null; canonicalClose?: CanonicalClose;
 };
@@ -22,7 +24,7 @@ type Evidence = {
   accounts: { id: string; holdings: boolean }[];
   observations: PerformanceObservation[]; trades: PerformanceTrade[]; cashFlows: PerformanceFlow[];
 };
-export type PerformanceTrade = AttributionTrade & { closingFx?: boolean };
+export type PerformanceTrade = AttributionTrade & { closingFx?: boolean; charges?: Pick<NativeTradeInput,"fee"|"tax"|"reportedFxRate"> };
 
 const nonnegative = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 const day = 86_400_000;

@@ -106,7 +106,7 @@ function MonthRead({ month, accountId, sessionKey, sequence, onIdentityChange, o
     capital: t("수익률 기준 원금", "Return base"), scope: t("계좌 범위", "Account scope"),
   };
   const profit = value?.profitKrw != null && incomeKrw !== null ? value.profitKrw + incomeKrw : null;
-  const converted = income?.items.some(r => r.rate && value?.closingDate && r.paidOn <= value.closingDate);
+  const converted = income?.items.some(r => r.rate && !r.reportedFxRate && value?.closingDate && r.paidOn <= value.closingDate);
   return <div className={styles.report} data-monthly-review={month}>
     {value ? <>
       <div className={styles.hero}>
@@ -145,9 +145,10 @@ function MonthRead({ month, accountId, sessionKey, sequence, onIdentityChange, o
             <strong>{nativeRecordNumber(row.amount)} {row.currency}</strong>
             <small>{row.kind === "legacy" ? t("세후 여부 미확인 · 합계 제외", "Unknown basis · excluded")
               : t("원천징수 ", "Withholding ") + (row.withholding === null ? t("미확인","unknown") : nativeRecordNumber(row.withholding) + " " + row.currency)}
-              {row.rate && " · " + nativeRecordNumber(row.rate) + " KRW/USD"}</small>
+              {row.actualKrw ? " · " + t("실수령 ","Received ") + nativeRecordNumber(row.actualKrw) + " KRW"
+                : row.rate && " · " + (row.reportedFxRate ? t("증빙 ","Reported ") : t("마감 ","Close ")) + nativeRecordNumber(row.rate) + " KRW/USD"}</small>
           </li>)}</ul>
-          {converted && <p>{t("달러 배당은 지급일 다음 날 오전 7시 마감 평가환율로 환산해요.", "USD uses the following 07:00 KST valuation fixing.")}</p>}
+          {converted && <p>{t("원화 수령액·환율 증빙이 없으면 지급일 다음 날 오전 7시 마감 평가환율로 추정해요.", "Without broker evidence, USD is estimated using the next 07:00 KST valuation fixing.")}</p>}
         </InfoDisclosure>
         {income.items.some(row=>row.kind==="legacy") && <p>{t("세후 여부가 불명확한 기존 배당은 별도로 표시해요.","Older amounts with unknown basis are shown separately.")}</p>}
         {income.fxFailed ? <Status tone="warning" role="alert">{t("마감 환율 조회 실패 · 외화 수령액은 그대로예요.", "FX read failed. Payments remain in the original currency.")}</Status>

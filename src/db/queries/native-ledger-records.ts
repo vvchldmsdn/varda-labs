@@ -1,4 +1,5 @@
 import "server-only";
+import { effectiveIncomeSql } from "./native-income-policy";
 import { getTenantSqlClient } from "@/db/tenant-client";
 import type { TenantContext } from "@/lib/session-resolver-contract";
 import type { NativeEvent } from "@/lib/native-portfolio-ledger";
@@ -19,6 +20,7 @@ const RECORDS_QUERY = `with owned as materialized (
   left join assets h on h.id::text=e.native_data->'event'->>'assetId'
     and h.canonical_owner_user_id=$1::uuid and h.account_id=$2::uuid
   where e.canonical_owner_user_id=$1::uuid and e.account_id=$2::uuid and e.native_data is not null
+    and ${effectiveIncomeSql()}
     and ($4::integer is null or e.native_sequence<$4)
     and ($5::date is null or coalesce((e.native_data#>>'{event,income,paidOn}')::date,(e.native_data#>>'{event,dateEvidence,reportedDate}')::date,
       ((e.native_data#>>'{event,at}')::timestamptz at time zone 'Asia/Seoul')::date)>=$5)

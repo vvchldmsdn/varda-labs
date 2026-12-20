@@ -43,7 +43,8 @@ export function reviewedPerformance(original: PeriodPerformance, review: Account
     ...row,date:valuationDateForCutoff(row.date),segment:row.segment && valuationDateForCutoff(row.segment),
   }));
   const reviewed = new Map(rows.map(row => [row.date, row]));
-  const points = original.points.filter(point => !withinReviewedValuationDates(review, point.date));
+  const points = original.points.filter(point => !withinReviewedValuationDates(review, point.date)).map(point =>
+    point.recorded && point.date > end && point.recorded.start <= end ? {...point,recorded:undefined} : point);
   const remaining = original.gaps.flatMap(gap => {
     if (gap.end < start || gap.start > end) return [gap];
     const parts: PeriodPerformance["gaps"] = [];

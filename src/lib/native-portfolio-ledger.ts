@@ -223,7 +223,7 @@ function reduceNativeEvent(state: NativePortfolioState, event: NativeEvent, inve
     const earlier = Date.parse(event.at) < Date.parse(state.at);
     // A payment receipt records no holding or cash change. It can follow
     // today's date-only trade even before the synthetic 19:00 midpoint.
-    const neutralReceipt = event.type === "dividend" && event.income !== undefined && event.cashTracking === "excluded";
+    const neutralReceipt = (event.type === "dividend" || event.type === "fee") && event.income !== undefined && event.cashTracking === "excluded";
     if (earlier && (!(confirmedOrder || investmentOnly || neutralReceipt) || !(event.dateEvidence || state.dateEvidence)
       || nativeTradeServiceDate(Date.parse(event.at)) !== nativeTradeServiceDate(Date.parse(state.at)))) fail("event_time_order_invalid");
     const next = structuredClone(state);

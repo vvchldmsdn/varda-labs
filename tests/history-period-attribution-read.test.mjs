@@ -61,6 +61,56 @@ function reader(pg, metric="attribution", readPerformanceMarks = async () => { t
     scope:selected ? {kind:"account",accountId:selected} : {kind:"all"},range:r,...options}));
 }
 
+test("read-only performance reflects receipt revisions before date filtering, owner, EOD fixing and sale costs",async()=>{
+  const pg = new PGlite();
+  try {
+    await setup(pg);
+    await pg.exec(`create table daily_valuation_fx(service_date date,base_currency text,quote_currency text,rate numeric,source text,policy text);
+      insert into daily_valuation_fx values('2025-06-03','USD','KRW',1400,'ecb_eur_cross','ecb-eur-cross-2dp-prev-market-day-v1')`);
+    const prior="2025-06-01", next="2025-06-03";
+    for (const date of [prior,day,next]) {
+      await pg.query(`insert into daily_portfolio_snapshots(canonical_owner_user_id,account_id,account,snapshot_date,source,num_assets)
+        values ($1,$2,'acct',$3,'varda_daily_snapshot_v1',1)`,[owner,account,date]);
+      await pg.query(`insert into daily_position_snapshots(canonical_owner_user_id,account_id,account,asset_id,snapshot_date,source,
+        asset_name,currency,quantity,unit_price,fx_rate,market_value_krw)
+        values ($1,$2,'acct',$3,$4,'varda_daily_snapshot_v1','Held ETF','KRW',$5,10000,1,$6)`,
+        [owner,account,held,date,date===prior?10:9,date===prior?100000:90000]);
+    }
+    const write = (n,event,who=owner,acct=account)=>pg.query(`insert into event_ledger_entries
+      (id,canonical_owner_user_id,account_id,event_date,native_data) values ($1,$2,$3,$4,$5)`,
+      [id(n),who,acct,day,JSON.stringify({event:{at:next+"T09:00:00Z",cashTracking:"excluded",assetId:held,currency:"KRW",...event}})]);
+    await write(101,{type:"sell",at:day+"T04:00:00Z",quantity:"1",price:"10000",settlement:{amount:"10000",currency:"KRW"},
+      fee:{amount:"30",currency:"KRW"},tax:{amount:"0",currency:"KRW"}});
+    const receipt = (amount,paidOn,changes={})=>({type:"dividend",amount,income:{kind:"distribution",paidOn,...changes}});
+    await write(102,receipt("9999",day),other,foreign);
+    const performance = await reader(pg,"return");
+    const readPaymentFx=async dates=>{
+      assert.deepEqual(dates,["2025-06-03"]);
+      return (await pg.query("select service_date::text as day, rate::text from daily_valuation_fx where service_date=$1",[dates[0]])).rows;
+    };
+    const read = async (end=day,lookup=readPaymentFx)=>(await performance(owner,account,{start:prior,end},
+      {includeLive:false,includeRecorded:true,readPaymentFx:lookup})).points.at(-1);
+    const before=await read();
+    assert.equal(before.recorded.netProfit,-30);
+    await write(103,receipt("850",day));
+    assert.equal((await read()).recorded.netProfit,820);
+    await write(104,receipt("900",day,{replaces:id(103)}));
+    assert.equal((await read()).recorded.netProfit,870);
+    await write(105,receipt("900",next,{replaces:id(104)}));
+    assert.equal((await read()).recorded.income,0);
+    assert.equal((await read(next)).recorded.income,900);
+    await write(106,receipt("900",next,{replaces:id(105),void:true}));
+    assert.equal((await read(next)).recorded.income,0);
+    await write(107,{...receipt("8.50",day,{withholding:"1.50"}),currency:"USD"});
+    assert.equal((await read()).recorded.income,11900);
+    const unavailable=await read(day,async()=>{throw Error("shared reader offline");});
+    assert.equal(unavailable.recorded.netProfit,null);
+    assert.equal(unavailable.returnPct,before.returnPct);
+    assert.equal((await read()).returnPct,before.returnPct);
+    assert.deepEqual(await read(),await read());
+  } finally {await pg.close();}
+});
+
 test("stored closing quantities and native and legacy fills retain every decimal through the period reads", async () => {
   const pg = new PGlite();
   try {

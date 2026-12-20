@@ -1,12 +1,78 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {createHash} from "node:crypto";
-import {validIncomeEvent,incomeMonth,summarizeIncome,closedIncomeKrw} from "../src/lib/native-income.ts";
+import {validIncomeEvent,incomeMonth,summarizeIncome,closedIncomeKrw,incomeKrw} from "../src/lib/native-income.ts";
+import {incomePhotoCandidate} from "../src/lib/native-income-photo.ts";
+import {correctionReceipt,editReceipt,receiptEvent} from "../src/lib/native-income-form.ts";
+import {createNativePortfolioState,applyNativeEvent} from "../src/lib/native-portfolio-ledger.ts";
 import {importWithPorts} from "./helpers/import-with-ports.mjs";
 
 const accountId="11111111-1111-4111-8111-111111111111";
 const event={type:"dividend",at:"2026-09-30T15:00:00Z",currency:"USD",amount:"1.01",cashTracking:"excluded",
   income:{kind:"distribution",paidOn:"2026-10-01",withholding:"0"}};
+
+test("one actual payment is a review-only photo candidate; no trade, estimate, balance or projected asset increase",()=>{
+  const today="2026-10-01", photo="ETF 분배금\n지급일 2026.09.17\n세전금액 1,000원\n원천징수 150원\n실수령액 850원";
+  const draft=incomePhotoCandidate(photo,today);
+  assert.deepEqual(draft,{incomeKind:"distribution",paidOn:"2026-09-17",incomeSource:"photo",gross:"1000",withholding:"150",amount:"850",currency:"KRW"});
+  for (const input of ["매수 체결","잔고","주당","예상","배당락","분할","주식 배당","자본 환급",photo])
+    assert.equal(incomePhotoCandidate(input+"\n"+photo,today),null);
+  for (const input of [photo.replace("850원","850"),photo.replace("850원","851원"),photo.replace("850원","850 USD"),photo.replace("09.17","10.02")])
+    assert.equal(incomePhotoCandidate(input,today),null);
+  assert.throws(()=>receiptEvent(draft,event.at,"KRW","850"),/invalid_income/);
+  const reviewed=editReceipt(draft,"photoConfirmed","yes");
+  const entry=receiptEvent(reviewed,event.at,"KRW","850");
+  assert.equal(entry.income.source,"photo");
+  assert.equal(incomeKrw(entry),"850");
+  assert.equal(editReceipt(reviewed,"amount","900").photoConfirmed,undefined);
+  const row={id:accountId,amounts:[{kind:"amount",amount:"850",currency:"KRW"}],income:entry.income};
+  const voided=receiptEvent(correctionReceipt(row,"void"),event.at,"KRW","850");
+  assert.equal(voided.income.replaces,accountId);
+  assert.equal(incomeKrw(voided),null);
+  assert.equal(incomePhotoCandidate("미국 배당\n입금일 2026-09-15\n세후 수령액 8.50 USD",today).amount,"8.50");
+  for (const amount of ["850", "8350", "8.5"]) {
+    assert.equal(incomePhotoCandidate("미국 배당\n입금일 2026-09-15\n세후 수령액 "+amount+" USD",today),null);
+  }
+});
+
+test("payment evidence distinguishes zero, gross, unknown deductions, original currency, FX and actual won",()=>{
+  const usd={...event,amount:"8.50",income:{...event.income,gross:"10",withholding:"1.50",otherDeduction:"0"}};
+  assert.equal(validIncomeEvent(usd),true);
+  assert.equal(incomeKrw(usd),null);
+  assert.equal(incomeKrw(usd,"1350"),"11475");
+  assert.equal(incomeKrw({...usd,income:{...usd.income,reportedFxRate:"1400"}},"1350"),"11900");
+  assert.equal(incomeKrw({...usd,income:{...usd.income,actualKrw:"11800"}},"1350"),"11800");
+  for (const extra of [{gross:"9.99"},{gross:"10.01"},{actualKrw:"100",reportedFxRate:"1350"},
+    {actualKrw:"0"},{reportedFxRate:"0"},{replaces:"bad"},{reference:"ref"},{void:true},{source:"photo"}])
+    assert.equal(validIncomeEvent({...usd,income:{...usd.income,...extra}}),false);
+  const old={paidOn:"2026-08-01",actualKrw:"1234",reportedFxRate:"1400",reinvestmentId:accountId,separatePayment:"yes"};
+  assert.deepEqual(editReceipt(old,"paidOn","2026-09-01"),{paidOn:"2026-09-01"});
+  const cost={incomeKind:"tax",paidOn:"2026-09-01"};
+  assert.throws(()=>receiptEvent(cost,event.at,"KRW","100"),/invalid_income/);
+  assert.equal(receiptEvent({...cost,separateExpense:"yes"},event.at,"KRW","100").type,"fee");
+});
+
+test("post-sale receipts and standalone expenses leave cash-excluded holdings, cost and shares unchanged",()=>{
+  const started=createNativePortfolioState({accountId,cashTracking:"excluded",at:"2026-01-01T00:00:00Z",positions:[]});
+  assert.ok(started.ok);
+  let state=started.state;
+  for (const entry of [
+    {type:"buy",assetId:accountId,currency:"KRW",quantity:"1",price:"1000"},
+    {type:"sell",assetId:accountId,currency:"KRW",quantity:"1",price:"1100"},
+    {type:"dividend",assetId:accountId,currency:"KRW",amount:"850",cashTracking:"excluded",income:{kind:"dividend",paidOn:"2026-01-04"}},
+    {type:"fee",assetId:accountId,currency:"KRW",amount:"20",cashTracking:"excluded",income:{kind:"fee",paidOn:"2026-01-05",separateExpense:true}},
+  ]) {
+    const result=applyNativeEvent(state,{...entry,sequence:state.sequence+1,id:"op"+state.sequence,
+      at:"2026-01-0"+(state.sequence+2)+"T00:00:00Z",source:"test"});
+    assert.ok(result.ok,result.reason);
+    if (entry.income) {
+      assert.deepEqual(result.next.positions,state.positions);
+      assert.deepEqual(result.cashLegs,[]);
+      assert.deepEqual(result.next.cash,state.cash);
+    }
+    state=result.next;
+  }
+});
 
 test("income evidence requires a real payment day, safe minor units, and no tracked cash",()=>{
   assert.equal(validIncomeEvent(event),true);

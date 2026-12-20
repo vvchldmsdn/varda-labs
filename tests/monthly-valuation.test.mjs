@@ -175,9 +175,10 @@ test("monthly DAL values securities under tenant RLS, excludes cash and a noncas
         return results;
       }),
     };
-    const [{ readMonthlyValuation }, { writeNativeMutation }, {readIncomeMonth}, {readNativeLedgerRecords}] = await importWithPorts([
+    const [{ readMonthlyValuation }, { writeNativeMutation }, {readIncomeMonth}, {readNativeLedgerRecords}, {readPeriodPerformance}] = await importWithPorts([
       "src/lib/cairn-v2/monthly-valuation-read.ts", "src/db/queries/native-portfolio-ledger.ts",
       "src/db/queries/native-income.ts","src/db/queries/native-ledger-records.ts",
+      "src/lib/cairn-v2/period-attribution-read.ts",
     ], {
       "@/db/tenant-client": { getTenantSqlClient: () => client },
       "@/db/queries/daily-valuation-fx": { readValuationFixings: () => assert.fail("unexpected FX for KRW") },
@@ -206,6 +207,12 @@ test("monthly DAL values securities under tenant RLS, excludes cash and a noncas
         [owner,id,day,at,JSON.stringify(evidence)]);
     }
     const receipts = await readIncomeMonth(tenantContext, id, range);
+    // The current tenant role cannot SELECT shared daily_valuation_fx.
+    // A cash-inclusive account must not receive a second dividend series.
+    const cashSeries = await readPeriodPerformance({tenantContext,scope:{kind:"account",accountId:id},range,
+      now:active,includeLive:false,includeRecorded:true});
+    assert.equal(cashSeries.basis,"portfolio_including_cash");
+    assert.ok(cashSeries.points.every(point=>!point.recorded));
     assert.equal(receipts.sequence,3);
     assert.deepEqual(receipts.income.totals,[{currency:"KRW", net:"5"}]);
     assert.equal(await readIncomeMonth({ownerUserId:other},id,range),null);
@@ -246,8 +253,63 @@ test("monthly DAL values securities under tenant RLS, excludes cash and a noncas
     const prior=await state();
     const early={...input,operationId:randomUUID(),expectedSequence:prior.sequence,
       event:{...input.event,at:reportedDate+"T01:00:00.000Z"}};
+    assert.deepEqual(await writeNativeMutation(tenantContext,early),{status:"invalid",reason:"similar_income"});
+    early.event.income={...early.event.income,separatePayment:true};
     assert.equal((await writeNativeMutation(tenantContext,early)).status,"created");
     assert.equal((await writeNativeMutation(tenantContext,early)).status,"existing");
     assert.deepEqual(await state(),{...prior,sequence:prior.sequence+1});
+    assert.deepEqual((await readIncomeMonth(tenantContext,id,range)).income.totals,[{currency:"KRW",net:"35"}]);
+
+    // Immutable receipt history, owner isolation, two tabs and cash-inclusive
+    // state. The linked purchase and base valuation are never booked twice.
+    const first="2025-05-31", second="2025-07-10";
+    const rowsOn=async day=>(await readNativeLedgerRecords(tenantContext,id,{from:day,to:day})).records;
+    const netOn=async day=>(await readIncomeMonth(tenantContext,id,{start:day,end:day})).income.totals[0]?.net ?? "0";
+    const linked=(await rowsOn(reportedDate)).find(row=>row.type==="buy").id;
+    const make=async(amount,paidOn,extra={},type="dividend")=>({
+      accountId:id, operationId:randomUUID(), expectedSequence:(await state()).sequence,
+      event:{type,at:"2025-08-01T03:00:00Z",cashTracking:"excluded",currency:"KRW",amount,assetId:asset,
+        income:{kind:type,paidOn,...extra}},
+    });
+    const save=payload=>writeNativeMutation(tenantContext,payload);
+    const evidence={broker:"TEST",reference:"A/1",reinvestmentId:linked};
+    const create=await make("850",first,{...evidence,source:"photo",photoReviewed:true,gross:"1000",withholding:"150",otherDeduction:"0"});
+    assert.equal((await save({...create,event:{...create.event,income:{...create.event.income,reinvestmentId:randomUUID()}}})).reason,"invalid_reinvestment");
+    assert.equal((await save(create)).status,"created");
+    assert.equal((await save(create)).status,"existing");
+    assert.equal(await netOn(first),"850");
+    assert.equal((await save(await make("150",first,{kind:"tax",separateExpense:true},"fee"))).reason,"similar_income");
+    const target=async day=>(await rowsOn(day)).find(row=>row.income?.reference==="A/1").id;
+    const original=await target(first);
+    const change=await make("900",first,{...evidence,replaces:original});
+    assert.notEqual((await writeNativeMutation({ownerUserId:other},change)).status,"created");
+    assert.equal((await save(change)).status,"created");
+    assert.equal((await save({...change,operationId:randomUUID()})).status,"conflict");
+    assert.equal((await save(await make("999",first,{replaces:original}))).status,"conflict");
+    assert.equal(await netOn(first),"900");
+    const move=await make("900",second,{...evidence,replaces:await target(first)});
+    assert.equal((await save(move)).status,"created");
+    assert.equal(await netOn(first),"0");
+    assert.equal(await netOn(second),"900");
+    assert.equal((await save(await make("850",first,{source:"photo",photoReviewed:true}))).reason,"similar_income");
+    assert.equal((await save(await make("900",second,{source:"photo",photoReviewed:true}))).reason,"similar_income");
+    const reattached=await make("900",second,{source:"photo",photoReviewed:true});
+    delete reattached.event.assetId;
+    assert.equal((await save(reattached)).reason,"similar_income");
+    assert.equal((await save(await make("900",second,{...evidence,broker:"test",separatePayment:true}))).reason,"income_reference_used");
+    const remove=await make("900",second,{...evidence,replaces:await target(second),void:true});
+    assert.equal((await save(remove)).status,"created");
+    assert.equal((await save(remove)).status,"existing");
+    assert.equal(await netOn(second),"0");
+    assert.equal((await rowsOn(second)).some(row=>row.income),false);
+    assert.equal((await save(await make("100",second,{kind:"tax",separateExpense:true},"fee"))).status,"created");
+    const tax=(await rowsOn(second)).find(row=>row.income?.kind==="tax");
+    assert.equal(tax.amounts[0].amount,"100");
+    assert.equal((await save(await make("900",second,{withholding:"100",gross:"1000"}))).reason,"similar_income");
+    assert.equal((await save(await make("100",second,{kind:"tax",separateExpense:true,replaces:tax.id,void:true},"fee"))).status,"created");
+    assert.equal((await rowsOn(second)).some(row=>row.income),false);
+    assert.equal((await pg.query("select count(*)::int as count from event_ledger_entries where native_data#>>'{event,income,reference}'='A/1'")).rows[0].count,4);
+    assert.deepEqual((await state()).positions,prior.positions);
+    assert.deepEqual((await state()).cash,prior.cash);
   } finally { await pg.close(); }
 });

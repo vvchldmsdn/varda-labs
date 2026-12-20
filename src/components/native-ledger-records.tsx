@@ -11,7 +11,7 @@ import styles from "./native-ledger-records.module.css";
 type ReadyRecords = Extract<NativeLedgerRecordsRead, { state: "ready" }>;
 type ReadState = { key: string; result: ReadyRecords | null; error: boolean; changed?: boolean };
 
-type EditRecord = (id: string, accountId: string, retainDraft?: boolean, intent?: "void", trigger?: HTMLElement) => void;
+type EditRecord = (id: string, accountId: string, retainDraft?: boolean, intent?: "void", trigger?: HTMLElement, receipt?: NativeLedgerRecord) => void;
 type Search = { from: string; to: string; q: string };
 type Side = "all" | "buy" | "sell";
 const emptySearch: Search = { from: "", to: "", q: "" };
@@ -85,11 +85,11 @@ export function NativeLedgerRecords({ accountId, accountName, sessionKey, refres
     && (!filters.month || recordMonth(record) === filters.month)
     && (filters.side === "all" || record.type === filters.side)) : pageRecords;
   const returnTo = useRef<{ids:string[];refresh:typeof refreshKey}|null>(null);
-  const edit:EditRecord|undefined = onEdit ? (id,account,retain,intent,trigger)=>{
+  const edit:EditRecord|undefined = onEdit ? (id,account,retain,intent,trigger,receipt)=>{
     const index = records.findIndex(record => record.id === id);
     const nearby = index < 0 ? [] : [...records.slice(index + 1), ...records.slice(0,index).reverse()];
     returnTo.current = {ids:[id, ...nearby.map(record => record.id)], refresh:refreshKey};
-    onEdit(id,account,retain,intent,trigger);
+    onEdit(id,account,retain,intent,trigger,receipt);
   } : undefined;
   useEffect(()=>{
     const previous=returnTo.current;
@@ -284,15 +284,17 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
   const stamp = record.reportedDate ?? new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "ko-KR", {
     timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
   }).format(new Date(record.at));
-  const typeLabel = record.income?.kind === "distribution" ? t("분배금", "Distribution") : nativeRecordTypeLabel(record.type, locale);
+  const editable = !!record.income || record.type==="buy" || record.type==="sell";
+  const typeLabel = record.income?.kind === "distribution" ? t("분배금", "Distribution") : record.income?.kind === "tax"
+    ? t("별도 세금","Separate tax") : record.income?.kind==="fee" ? t("별도 수수료","Separate fee") : nativeRecordTypeLabel(record.type, locale);
   const fx = record.reportedFxRate ?? record.fractionalOrder?.reportedFxRate;
   const realized = (value: string | null | undefined, sign = false) => value == null ? t("미산출", "Unavailable")
     : new Intl.NumberFormat(locale, { maximumFractionDigits: 0, signDisplay: sign ? "exceptZero" : "auto" }).format(value as `${number}`) + " KRW";
   const action = (intent?: "void") => {
-    if (!onEdit || (record.type !== "buy" && record.type !== "sell")) return null;
+    if (!onEdit || !editable) return null;
     const label = intent === "void" ? t("기록 삭제","Delete record") : t("기록 수정", "Edit record");
     return <Button type="button" variant="secondary" size="sm" data-record-edit={intent ? undefined : record.id} className={!intent && journal ? styles.editButton : undefined} disabled={editingDisabled}
-      aria-label={[record.assetName || record.ticker, stamp, typeLabel, label].filter(Boolean).join(" ")} onClick={event => onEdit(record.id, record.accountId,false,intent,event.currentTarget)}>{intent ? label : t("수정","Edit")}</Button>;
+      aria-label={[record.assetName || record.ticker, stamp, typeLabel, label].filter(Boolean).join(" ")} onClick={event => onEdit(record.id, record.accountId,false,intent,event.currentTarget,record.income ? record : undefined)}>{intent ? label : t("수정","Edit")}</Button>;
   };
   const evidence = <>
     <div className={styles.identity}><time dateTime={record.reportedDate ?? record.at}>{stamp} · {t(record.reportedDate ? "날짜만 확인" : "한국시간", record.reportedDate ? "Date only" : "Korea time")}</time>
@@ -301,8 +303,14 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
     <div className={styles.values}>
       {record.quantity && <strong>{nativeRecordNumber(record.quantity)} {t("주", "shares")}</strong>}
       {record.unitPrice && <span>{t("체결 단가", "Execution price")} {nativeRecordNumber(record.unitPrice.amount)} {record.unitPrice.currency}</span>}
-      {record.amounts.map((amount, index) => <span key={`${amount.kind}:${index}`}>{record.income ? t("세후 수령액", "Net received") : record.fractionalOrder && amount.kind === "execution" ? t("계산한 체결금액", "Calculated consideration") : nativeRecordAmountLabel(amount.kind, locale)} <strong>{nativeRecordNumber(amount.amount, record.fractionalOrder && amount.currency === "USD" ? 2 : 0)} {amount.currency}</strong></span>)}
-      {record.income && <span>{t("원천징수", "Withholding")} <strong>{record.income.withholding === undefined ? t("미확인","Unknown") : nativeRecordNumber(record.income.withholding) + " " + record.amounts[0].currency}</strong></span>}
+      {record.amounts.map((amount, index) => <span key={`${amount.kind}:${index}`}>{record.income && record.type==="dividend" ? t("세후 수령액", "Net received") : record.fractionalOrder && amount.kind === "execution" ? t("계산한 체결금액", "Calculated consideration") : nativeRecordAmountLabel(amount.kind, locale)} <strong>{nativeRecordNumber(amount.amount, record.fractionalOrder && amount.currency === "USD" ? 2 : 0)} {amount.currency}</strong></span>)}
+      {record.income && record.type==="dividend" && <span>{t("원천징수", "Withholding")} <strong>{record.income.withholding === undefined ? t("미확인","Unknown") : nativeRecordNumber(record.income.withholding) + " " + record.amounts[0].currency}</strong></span>}
+      {record.income?.gross && <span>{t("세전 지급액","Gross payment")} <strong>{record.income.gross} {record.amounts[0].currency}</strong></span>}
+      {record.income?.otherDeduction && <span>{t("기타 공제","Other deductions")} <strong>{record.income.otherDeduction} {record.amounts[0].currency}</strong></span>}
+      {record.income?.actualKrw && <span>{t("확인 원화 금액","Confirmed KRW")} <strong>{nativeRecordNumber(record.income.actualKrw)} KRW</strong></span>}
+      {record.income?.reportedFxRate && <span>{t("증빙 환율","Reported FX")} <strong>{record.income.reportedFxRate} KRW/USD</strong></span>}
+      {record.income?.reinvestmentId && <span>{t("재투자 매수 참조","Reinvestment reference")}</span>}
+      {record.income?.source==="photo" && <span>{t("사진 확인","Photo reviewed")}</span>}
       {record.fractionalOrder && <span>{t("원화 주문금액", "KRW order amount")} <strong>{nativeRecordNumber(record.fractionalOrder.amountKrw)} KRW</strong></span>}
       {fx && <span>{t("실제 적용환율", "Reported exchange rate")} <strong>{nativeRecordNumber(fx)} KRW/USD</strong></span>}
       {record.executionSource && record.executionSource !== "krw" && record.executionSource !== "legacy_gross" &&
@@ -320,7 +328,7 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
       {record.costLotCount !== null && <span>{t(`매입 근거 ${record.costLotCount}건`, `${record.costLotCount} acquisition cost entries`)}</span>}
     </div>
     {record.memo && <p className={styles.memo}>{record.memo}</p>}
-    {onEdit && (record.type === "buy" || record.type === "sell") && <div className={styles.recordActions}>
+    {onEdit && editable && <div className={styles.recordActions}>
       {!journal && action()}{action("void")}
     </div>}
   </>;
@@ -336,7 +344,7 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
     const approximate = /[1-9]/.test(amount.split(".")[1]?.slice(digits) ?? "");
     return `${approximate ? "≈" : ""}${rounded} ${currency}`;
   });
-  return <li className={styles.journalRow} data-editable={!!onEdit && (record.type === "buy" || record.type === "sell") || undefined}><details>
+  return <li className={styles.journalRow} data-editable={!!onEdit && editable || undefined}><details>
     <summary>
       {(record.type === "buy" || record.type === "sell") && <span aria-hidden="true" className={styles.side} data-side={record.type}>{typeLabel}</span>}
       <span><strong>{record.assetName || record.ticker || typeLabel}</strong>

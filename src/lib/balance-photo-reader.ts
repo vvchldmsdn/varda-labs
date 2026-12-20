@@ -9,7 +9,7 @@ async function abortable<T>(operation: Promise<T>, signal: AbortSignal): Promise
   try { return await Promise.race([operation, aborted]); } finally { signal.removeEventListener("abort", cancel); }
 }
 
-export async function readBrokeragePhotoText(file: File, signal: AbortSignal, progress: (value: number) => void, options: { holdingsNumbers?: boolean; tradeNumbers?: boolean } = {}) {
+export async function readBrokeragePhotoText(file: File, signal: AbortSignal, progress: (value: number) => void, options: { holdingsNumbers?: boolean; tradeNumbers?: boolean; payment?: boolean } = {}) {
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 12 * 1024 * 1024) throw new Error("format");
   const bitmap = await createImageBitmap(file);
   let worker: Worker | undefined;
@@ -37,7 +37,8 @@ export async function readBrokeragePhotoText(file: File, signal: AbortSignal, pr
       errorHandler: () => { /* The operation promise reports a user-facing error; never log OCR text. */ },
     }, { tessedit_load_sublangs: "" } as Partial<import("tesseract.js").InitOptions>).then(created => { worker = created; if (signal.aborted) void created.terminate(); return created; }), signal);
     if (signal.aborted) throw new DOMException("Cancelled", "AbortError");
-    await activeWorker.setParameters({ tessedit_pageseg_mode: "11" as import("tesseract.js").PSM });
+    // Keep each payment label, amount and currency on the same line.
+    await activeWorker.setParameters({ tessedit_pageseg_mode: (options.payment ? "6" : "11") as import("tesseract.js").PSM });
     const { data } = await abortable(activeWorker.recognize(canvas, {}, { text: true, blocks: true }), signal);
     if (signal.aborted) throw new DOMException("Cancelled", "AbortError");
     const flatten = (page: typeof data) => (page.blocks ?? []).flatMap(block => block.paragraphs.flatMap(paragraph => paragraph.lines.map(line => ({ text: line.text.trim(), confidence: line.confidence, bbox: line.bbox }))));

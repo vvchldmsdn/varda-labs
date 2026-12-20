@@ -1,4 +1,6 @@
 import "server-only";
+import { effectiveIncomeSql } from "./native-income-policy";
+export { effectiveIncomeSql } from "./native-income-policy";
 import { getTenantSqlClient } from "@/db/tenant-client";
 import { readValuationFixings } from "@/db/queries/daily-valuation-fx";
 import { cutoffDateForValuation, valuationDateForCutoff } from "@/lib/cairn-v2/history-date";
@@ -24,7 +26,7 @@ export async function readIncomeMonth(tenant: TenantContext, accountId: string, 
         left join assets h on h.id::text=e.native_data#>>'{event,assetId}'
           and h.account_id=$2::uuid and h.canonical_owner_user_id=$1::uuid
         where e.canonical_owner_user_id=$1::uuid and e.account_id=$2::uuid
-          and e.native_data#>>'{event,type}'='dividend' and p.day between $3::date and $4::date
+          and e.native_data#>>'{event,type}'='dividend' and ${effectiveIncomeSql()} and p.day between $3::date and $4::date
         limit $5
       ) cover)` : "'[]'::jsonb"} as receipts
       from accounts a where a.canonical_owner_user_id=$1::uuid and a.id=$2::uuid and a.is_active`,
@@ -41,9 +43,10 @@ export async function readIncomeMonth(tenant: TenantContext, accountId: string, 
     if (record.type !== "dividend" || !payment || !range || item.day < range.start || item.day > range.end)
       throw new Error("invalid_income");
     return { paidOn: item.day, kind: record.income?.kind ?? "legacy", asset: record.ticker || record.assetName,
-      amount: payment.amount, currency: payment.currency, withholding: record.income?.withholding ?? null };
+      amount: payment.amount, currency: payment.currency, withholding: record.income?.withholding ?? null,
+      actualKrw: record.income?.actualKrw, reportedFxRate: record.income?.reportedFxRate };
   });
-  const days = new Set(receipts.filter(r => r.currency === "USD" && r.kind !== "legacy").map(r => cutoffDateForValuation(r.paidOn)));
+  const days = new Set(receipts.filter(r => r.currency === "USD" && r.kind !== "legacy" && !r.actualKrw && !r.reportedFxRate).map(r => cutoffDateForValuation(r.paidOn)));
   const fixes = days.size ? await readValuationFixings([...days]).catch(() => null) : [];
   const rates = new Map((fixes ?? []).map(fix => [valuationDateForCutoff(fix.day), String(fix.rate)]));
   return { sequence, stamp, income: { ...summarizeIncome(receipts, rates), fxFailed: fixes === null } };

@@ -19,6 +19,7 @@ import styles from "./beta.module.css";
 type Read = { status: "ready" | "loading" | "empty" | "error"; data: PeriodPerformance | null; message?: [string, string]; retryable?: boolean; limitedHistory?: boolean; needsAccount?: boolean };
 const Context = createContext<(Read & { retry: () => void }) | null>(null);
 export const usePeriodPerformance = () => useContext(Context);
+export const PerformanceSeries = Context.Provider;
 const pending: Read = { status: "loading", data: null };
 
 /** Keep the server's compounded return, basis date and break markers when zooming. */

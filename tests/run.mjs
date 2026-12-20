@@ -456,6 +456,8 @@ import "./trade-csv.test.mjs";
 import "./native-income.test.mjs";
 import "./signup-webhook.test.mjs";
 import "./signup-approvals.test.mjs";
+import "./recorded-performance.test.mjs";
+import "./xirr-prototype.test.mjs";
 import "./monthly-valuation.test.mjs";
 import "./trade-photo.test.mjs";
 import "./trade-photo-fill.test.mjs";

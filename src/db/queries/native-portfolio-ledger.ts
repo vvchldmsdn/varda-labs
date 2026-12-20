@@ -1,5 +1,6 @@
 import "server-only";
 import { validIncomeEvent } from "@/lib/native-income";
+import { INCOME_GUARDS_SQL } from "./native-income-policy";
 import { needsWideQuantity, WIDE_ASSET_QUANTITY_SQL } from "@/lib/admin-asset-quantity";
 import { holdingsPortfolioSql } from "@/lib/portfolio-presentation-policy";
 import { randomUUID } from "node:crypto";
@@ -256,6 +257,7 @@ async function readNativeMutationContext(tenant: TenantContext, input: NativeMut
   const ids = input.event?.type === "transfer" ? [input.accountId, input.event.peerAccountId] : [input.accountId];
   const wide = (input.event && "quantity" in input.event && needsWideQuantity(input.event.quantity))
     || input.opening?.positions.some(position => needsWideQuantity(position.quantity));
+  const receipt = input.event && "income" in input.event && input.event.income;
   const result = await getTenantSqlClient().transaction(tx => [
     tx.query("select set_config('app.current_user_id',$1,true)", [tenant.ownerUserId]),
     tx.query(NATIVE_ACCOUNTS_QUERY, [tenant.ownerUserId, ids]),
@@ -270,8 +272,10 @@ async function readNativeMutationContext(tenant: TenantContext, input: NativeMut
       and created_by_id ~ '^broker_account_review_close_v1:[0-9a-f]{64}$' limit 2`,
       [tenant.ownerUserId,input.accountId,input.newAsset.ticker,input.newAsset.market,input.newAsset.currency])] : []),
     ...(wide ? [tx.query(WIDE_ASSET_QUANTITY_SQL, [])] : []),
+    ...(receipt ? [tx.query(INCOME_GUARDS_SQL,[tenant.ownerUserId,input.accountId,JSON.stringify(input.event)])] : []),
   ], { isolationLevel: "RepeatableRead", readOnly: true });
   return { accounts: result[1] as NativeStoredAccount[], duplicate: result[2][0], captures: result[3] as { accountId: string; at: string; boundary?: string }[],cancelled:result[4].length>0,
+    incomeGuards: receipt ? result.at(-1)?.[0] : null,
     precisionReady: !wide || result.at(-1)?.length === 1,
     reviewedIdentityId: input.newAsset && result[5]?.length === 1 ? result[5][0].id : null };
 }
@@ -310,9 +314,9 @@ function validNativeMutationChecked(value: unknown): value is NativeMutation {
   }
   if (v.event) {
     const tradeFields = ["assetId", "quantity", "price", "currency", "settlement", "settlementStatus", "executionUnitPrice", "executionTotal", "memo", "orderUnitPrice", "fractionalOrder", "fee", "tax", "executionGrossKrw", "reportedFxRate", "netSettlementKrw"];
-    const fields: Record<string, string[]> = { deposit: ["amount", "currency"], withdraw: ["amount", "currency"], dividend: ["amount", "currency", "assetId", "cashTracking", "income"], fee: ["amount", "currency", "assetId", "cashTracking"], buy: tradeFields, sell: tradeFields, exchange: ["debit", "credit", "fee"], transfer: ["direction", "amount", "currency", "transferId", "peerAccountId"], split: ["assetId", "ratio"], cost_basis: ["assetId", "costLots"] };
+    const fields: Record<string, string[]> = { deposit: ["amount", "currency"], withdraw: ["amount", "currency"], dividend: ["amount", "currency", "assetId", "cashTracking", "income"], fee: ["amount", "currency", "assetId", "cashTracking", "income"], buy: tradeFields, sell: tradeFields, exchange: ["debit", "credit", "fee"], transfer: ["direction", "amount", "currency", "transferId", "peerAccountId"], split: ["assetId", "ratio"], cost_basis: ["assetId", "costLots"] };
     if ((v.event.type === "dividend" || v.event.type === "fee") && v.event.cashTracking !== undefined && v.event.cashTracking !== "excluded") return false;
-    if (v.event.type === "dividend" && v.event.income !== undefined &&
+    if ((v.event.type === "dividend" || v.event.type === "fee") && v.event.income !== undefined &&
         (!validIncomeEvent(v.event) || (v.event.assetId !== undefined && (typeof v.event.assetId !== "string" || !UUID.test(v.event.assetId))))) return false;
     if (!fields[v.event.type] || !strictKeys(v.event, ["type", "at", "dateEvidence", ...fields[v.event.type]]) || v.expectedSequence === null) return false;
     if (v.event.type === "buy" || v.event.type === "sell") {
@@ -355,6 +359,16 @@ export async function writeNativeMutation(tenant: TenantContext, input: NativeMu
   const account = ledger.accounts.find(row => row.id === input.accountId);
   if (account?.active === false) return { status: "inactive" as const };
   if (!account || (account.state?.sequence ?? null) !== input.expectedSequence) return { status: "conflict" as const };
+  if (input.event && "income" in input.event && input.event.income) {
+    const evidence = ledger.incomeGuards;
+    if (!evidence || evidence.target !== true) return { status: "conflict" as const };
+    const receipt = input.event.income;
+    if (!receipt.void) {
+      if (evidence.reinvestment !== true) return { status:"invalid" as const,reason:"invalid_reinvestment" };
+      if (evidence.duplicate !== false) return { status:"invalid" as const,reason:"income_reference_used" };
+      if (evidence.similar !== false && !receipt.separatePayment) return { status:"invalid" as const,reason:"similar_income" };
+    }
+  }
   if (!ledger.precisionReady) return { status: "invalid" as const, reason: "quantity_precision_unavailable" };
   const changes: NonNullable<ReturnType<typeof change>>[] = [];
   let newAsset = input.newAsset;

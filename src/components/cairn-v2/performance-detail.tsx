@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { ActionGroup, ActionContent, InfoDisclosure, StatusPill } from "@/components/cairn-ui";
+import { ActionGroup, ActionContent, InfoDisclosure, StatusPill, Button, ChoiceGroup } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { formatLiveValuationTime } from "@/lib/cairn-v2/history-date";
 import { historyEventHref, validateHistoryReturn } from "@/lib/cairn-v2/history-return";
@@ -13,7 +13,8 @@ import { nativeLedgerRecordsHref } from "@/lib/native-ledger-records";
 import { HistoryDate } from "./history-detail-controls";
 import { HistoryChart } from "./beta-charts";
 import { useBetaPreferences, useBetaReadFreshness } from "./beta-provider";
-import { PerformanceStatus, type usePeriodPerformance } from "./home-performance";
+import { PerformanceSeries, PerformanceStatus, type usePeriodPerformance } from "./home-performance";
+import { RecordedProfit } from "./recorded-profit";
 import styles from "./history-detail.module.css";
 
 const gapReasons: Record<PerformanceGapReason, [string, string]> = {
@@ -38,10 +39,19 @@ export function PerformanceDetail({ performance, view, context, metricControls, 
   const { period, historyDate } = useBetaPreferences();
   const freshness = useBetaReadFreshness();
   const [showSaved, setShowSaved] = useState(false);
-  const data = performance.status === "ready" ? performance.data : null;
+  const [withPayments, setWithPayments] = useState(false);
+  const original = performance.status === "ready" ? performance.data : null;
+  const canCompare = original?.basis === "invested_assets_excluding_cash";
+  const included = canCompare && withPayments;
+  const data = included && original ? {...original, points:original.points.map(p => {
+    const opening = p.segment === p.date && p.returnPct === 0;
+    return {...p,returnPct:p.recorded?.returnPct ?? (opening ? 0 : null),
+      dailyReturnPct:p.recorded?.dailyReturnPct ?? null,
+      segment:p.recorded?.returnPct != null ? p.recorded.start : opening ? p.segment : null};
+  })} : original;
   const points = data?.points ?? [];
   const selected = points.find(point => point.date === historyDate) ??
-    points.findLast(point => point.returnPct !== null && point.date !== point.segment) ?? points.at(-1);
+    points.findLast(point => point.recorded || (point.returnPct !== null && point.date !== point.segment)) ?? points.at(-1);
   const selectedGap = selected && data?.gaps.find(gap => gap.start <= selected.date && selected.date <= gap.end);
   const account = context.scope.startsWith("account:") ? context.scope.slice(8) : undefined;
   const selection = selected && { date: selected.date, metric: "return" as const, period };
@@ -58,6 +68,10 @@ export function PerformanceDetail({ performance, view, context, metricControls, 
       {metricControls}
     </div>
     {data ? <>
+      {canCompare && <ChoiceGroup appearance="segmented" label={t("성과 계산 기준","Performance basis")}>
+        <Button variant="bare" type="button" aria-pressed={!included} onClick={()=>setWithPayments(false)}>{t("기존 기준","Original")}</Button>
+        <Button variant="bare" type="button" aria-pressed={included} onClick={()=>setWithPayments(true)}>{t("배당·비용 포함","With income & costs")}</Button>
+      </ChoiceGroup>}
       <div className={styles.stage}>
         <aside className={styles.hero}>
           <div>
@@ -84,10 +98,13 @@ export function PerformanceDetail({ performance, view, context, metricControls, 
           </div>
         </aside>
         <div className={styles.plot}>
-          <HistoryChart view={view} currency={context.currency} />
+          <PerformanceSeries value={{...performance,data}}>
+            <HistoryChart view={view} currency={context.currency} detailDate={selected?.date} />
+          </PerformanceSeries>
           {periodControls}
         </div>
       </div>
+      {canCompare && selected && <RecordedProfit point={selected} included={included}/>}
       <InfoDisclosure className={styles.performanceEvidence} summary={t("수익률 계산 기준", "Return calculation")}>
         {performance.limitedHistory && <p>{t("최근 10년 안에서 확인한 기록을 기준으로 계산했어요.", "This return uses verified records from the last 10 years.")}</p>}
         <p>{data.basis === "invested_assets_excluding_cash"
@@ -95,7 +112,9 @@ export function PerformanceDetail({ performance, view, context, metricControls, 
           : data.basis === "portfolio_including_cash"
             ? t("현금 포함 계좌 기준 · 입출금 반영", "Portfolio including cash · adjusted for cash flows")
             : t("서로 다른 평가 기준이 포함돼 있어요.", "This selection contains incompatible valuation bases.")}</p>
-        {data.basis === "invested_assets_excluding_cash" && <p>{t(
+        {included && <p>{t("배당락일과 실제 지급일은 달라요. 지급일에 세후 수령액을 한 번 더하고 확인한 비용만 빼요. 투자 랩은 비교 대상과 기준을 맞추기 위해 양쪽 모두 기존 기준을 유지해요.",
+          "Income counts once on payment, not on the ex-date. Only recorded costs are deducted. Lab comparisons keep both sides on the original basis.")}</p>}
+        {!included && data.basis === "invested_assets_excluding_cash" && <p>{t(
           "매매로 늘고 줄어든 원금을 조정해요. 별도 현금 잔액, 현금 배당과 별도 수수료는 계산에서 제외해요.",
           "Buys and sells adjust invested capital. Separate cash balances, cash dividends and separately recorded fees are excluded.",
         )}</p>}
