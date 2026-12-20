@@ -119,7 +119,12 @@ export async function runUiContextCases({ page, check, admin, setIdentity, legac
   await runBetaVisualCases({page,check,url,output});
   await check('ui-public-guest-en-320',async()=>{
     await setIdentity(null);await page.context().addCookies([{name:'varda-locale',value:'en',url}]);await page.setViewportSize({width:320,height:844});
-    await page.goto(url+'/start');await expect(page.getByRole('link',{name:'Sign in',exact:true})).toBeVisible();await expect(page.getByRole('link',{name:'Sign up',exact:true})).toBeVisible();
+    await page.goto(url+'/start');
+    await expect(page.getByRole('link',{name:'Sign in',exact:true})).toBeVisible();
+    const invitation=page.getByRole('link',{name:'Invitation',exact:true});
+    await expect(invitation).toBeVisible();
+    await expect(invitation).toHaveAttribute('href','/auth/sign-up');
+    await expect(page.getByRole('link',{name:'Sign up',exact:true})).toHaveCount(0);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   });
 }
