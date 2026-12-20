@@ -34,6 +34,15 @@ async function fixture(withApi=false) {
   const pg=database??=new PGlite();
   await pg.exec("drop schema public cascade; create schema public; do $$ begin if not exists(select 1 from pg_roles where rolname='varda_tenant_app') then create role varda_tenant_app; end if; end $$;"+ddl);
   await addNativeReliabilityFixtureTables(pg);
+  // The edit API reads statement evidence under the same snapshot validity
+  // guards as history. This compact fixture skips the recovery migrations.
+  await pg.exec(`alter table daily_portfolio_snapshots add column closing_performance jsonb,
+    add column created_at timestamptz default now(), add column updated_at timestamptz default now();
+    create table broker_recovery_batches(canonical_owner_user_id uuid,account_id uuid,manifest jsonb,recorded_at timestamptz);
+    alter table broker_recovery_batches enable row level security;
+    create policy recovery_owner on broker_recovery_batches for select to varda_tenant_app
+      using(canonical_owner_user_id=nullif(current_setting('app.current_user_id',true),'')::uuid);
+    grant select on broker_recovery_batches to varda_tenant_app;`);
   await pg.exec(readFileSync(new URL('../drizzle/0050_native_portfolio_ledger.sql',import.meta.url),'utf8'));
   for (const migration of ['0045_investment_plans','0052_native_legacy_lifecycle_guard','0056_native_tenant_mutation','0057_native_settlement_cutoff','0059_trade_daily_reliability','0060_snapshot_cutoff_observations','0067_daily_valuation_fx']) {
     const sql = readFileSync(new URL(`../drizzle/${migration}.sql`,import.meta.url),'utf8');
