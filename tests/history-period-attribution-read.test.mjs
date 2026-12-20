@@ -189,6 +189,25 @@ test("stored corrected closes supply inception returns, post-close trades and a 
     assert.equal(whole.points.at(-1).recorded.start,opening);
     assert.equal(whole.points.at(-1).recorded.returnPct,whole.points.at(-1).returnPct);
     assert.deepEqual(clipped.points,[whole.points.at(-1)]);
+    // The approved close includes one buy. Its principal replaces the
+    // effective fill, while its fee and explicit zero tax still count once.
+    const fill={key:"USD:IN",assetId:held,market:"us",ticker:"IN",currency:"USD",name:"Held ETF",
+      quantityDelta:1,price:100,fxRate:1,flowKrw:100};
+    await pg.query("update daily_position_snapshots set quantity=9,market_value_krw=900 where account_id=$1 and snapshot_date='2026-11-23'",[account]);
+    await pg.query("update daily_portfolio_snapshots set total_market_value=900 where account_id=$1 and snapshot_date='2026-11-23'",[account]);
+    await pg.query("update daily_portfolio_snapshots set closing_performance=$1 where account_id=$2 and snapshot_date='2026-11-24'",
+      [JSON.stringify({...approved,segment:opening,returnPct:0,dailyReturnPct:0,reviewedTrades:[fill]}),account]);
+    const event={at:"2026-11-23T06:00:00Z",assetId:held,type:"buy",quantity:"1",price:"100",currency:"USD",
+      settlement:{amount:"100",currency:"KRW"},fee:{amount:"5",currency:"KRW"},tax:{amount:"0",currency:"KRW"}};
+    await pg.query("insert into event_ledger_entries(canonical_owner_user_id,account_id,event_date,native_data) values($1,$2,'2026-11-23',$3)",
+      [owner,account,JSON.stringify({event})]);
+    const costs=await read(owner,account,{start:opening,end:approved.date},options);
+    const final=costs.points.at(-1);
+    assert.equal(final.returnPct,0);
+    assert.deepEqual([final.recorded.buys,final.recorded.profit,final.recorded.netProfit,final.recorded.missingCosts],[100,0,-5,0]);
+    const grossOnly=await read(owner,account,{start:opening,end:approved.date},{includeLive:false});
+    assert.equal(grossOnly.points.at(-1).recorded,undefined);
+    assert.equal(grossOnly.points.at(-1).returnPct,final.returnPct);
     await pg.query(`update daily_position_snapshots set quantity=quantity+1 where account_id=$1 and snapshot_date='2026-11-25'`,[account]);
     const broken=await read(owner,account,{start:"2026-11-23",end:"2026-11-24"},{includeLive:false});
     assert.equal(broken.points.at(-1).returnPct,null);
@@ -748,6 +767,19 @@ test("an explicitly recorded manual unit price belongs only to its own completed
     assert.equal(carried.days[0].estimated,true);
     assert.equal(carried.holdings[0].manualCarry,true);
     assert.equal(carried.totalKrw,0);
+    // Unlike consecutive fresh observations, the opening price is older
+    // than the entire previous cycle. Only its retained value is admissible.
+    await pg.query(`update daily_position_snapshots set reference_date='2025-05-20',
+      description='price_observed_at=2025-05-20T04:00:00.000Z; price_timestamp_basis=manual_input; price_quote_type=manual_valuation'
+      where account_id=$1 and snapshot_date='2025-06-02'`,[account]);
+    await pg.query(`update daily_position_snapshots set reference_date='2025-06-02',
+      unit_price=130,market_value_krw=260,
+      description='price_observed_at=2025-06-02T05:00:00.000Z; price_timestamp_basis=manual_input; price_quote_type=manual_valuation'
+      where account_id=$1 and snapshot_date='2025-06-03'`,[account]);
+    const changed=await read(owner,account);
+    assert.deepEqual([changed.state,changed.priceKrw,changed.fxKrw,changed.totalKrw],["complete",60,0,60]);
+    assert.equal(changed.holdings[0].manualRevalued,true);
+    assert.equal(changed.days[0].estimated,true);
     await pg.query("update daily_position_snapshots set market_value_krw=210 where account_id=$1 and snapshot_date='2025-06-03'",[account]);
     assert.equal((await read(owner,account)).state,"unavailable");
   } finally { await pg.close(); }

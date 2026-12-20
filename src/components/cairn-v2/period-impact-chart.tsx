@@ -1,4 +1,4 @@
-import { useMemo, useState, type PointerEvent } from "react";
+import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { formatNumber, Input } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { PeriodAttribution } from "@/lib/cairn-v2/period-attribution";
@@ -17,6 +17,7 @@ export function PeriodImpactChart({ days }: { days: PeriodAttribution["days"] })
   const { t, locale } = useI18n();
   const { unit, buckets, runs, low, high } = useMemo(() => periodChartSeries(days), [days]);
   const [selected, setSelected] = useState(days.length - 1);
+  const gesture = useRef<{ id:number; x:number; y:number; original:number; dragging:boolean } | null>(null);
   if (!days.length) return null;
   const index = Math.min(Math.max(selected, 0), days.length - 1);
   const day = days[index];
@@ -29,7 +30,37 @@ export function PeriodImpactChart({ days }: { days: PeriodAttribution["days"] })
     const bounds = event.currentTarget.getBoundingClientRect();
     if (bounds.width) setSelected(Math.max(0, Math.min(days.length - 1, Math.floor((event.clientX - bounds.left) / bounds.width * days.length))));
   }
-  const touch = { onPointerDown: selectPoint, onPointerMove: selectPoint };
+  // Keep the selected day while the browser decides whether a touch is a
+  // vertical scroll. A cancelled drag must also restore the previous day.
+  const touch = {
+    onPointerDown(event: PointerEvent<HTMLDivElement>) {
+      if (!event.isPrimary) return;
+      if (event.pointerType !== "touch") return selectPoint(event);
+      gesture.current = { id:event.pointerId, x:event.clientX, y:event.clientY, original:index, dragging:false };
+    },
+    onPointerMove(event: PointerEvent<HTMLDivElement>) {
+      if (event.pointerType !== "touch") return selectPoint(event);
+      const start = gesture.current;
+      if (!start || start.id !== event.pointerId) return;
+      const dx = Math.abs(event.clientX-start.x), dy = Math.abs(event.clientY-start.y);
+      if (!start.dragging) {
+        if (Math.max(dx,dy) < 6) return;
+        if (dy >= dx) { gesture.current = null; return; }
+        start.dragging = true;
+      }
+      selectPoint(event);
+    },
+    onPointerUp(event: PointerEvent<HTMLDivElement>) {
+      if (gesture.current?.id !== event.pointerId) return;
+      gesture.current = null;
+      selectPoint(event);
+    },
+    onPointerCancel(event: PointerEvent<HTMLDivElement>) {
+      if (gesture.current?.id !== event.pointerId) return;
+      setSelected(gesture.current.original);
+      gesture.current = null;
+    },
+  };
   const impactTitle = unit === "day" ? t("일별 가격·환율 영향", "Daily price and FX impact") :
     unit === "week" ? t("주별 가격·환율 영향", "Weekly price and FX impact") : t("월별 가격·환율 영향", "Monthly price and FX impact");
   const valuesTitle = t("보유 종목 평가액", "Holdings value");
@@ -41,9 +72,11 @@ export function PeriodImpactChart({ days }: { days: PeriodAttribution["days"] })
   const tick = <i aria-hidden="true" className={styles.cursor} style={{ left: x(index) + "%" }} />;
   const selectedDate = day.date.replaceAll("-", ".");
   const impactStatus = day.priceKrw === null || day.fxKrw === null ? missing : day.complete ? "" : t("일부 종목", "Partial holdings");
-  const provenance = day.reviewed ? day.estimated ? t("복구 평가 · 추정 포함", "Restored valuation · includes estimates") :
-    t("복구 평가", "Restored valuation") : t("당일 기록 · 원화", "Daily record · KRW");
-  const spoken = [selectedDate, valuesTitle + " " + money(day.closingValueKrw, false), price + " " + money(day.priceKrw), fx + " " + money(day.fxKrw), impactStatus].filter(Boolean).join(" · ");
+  const provenance = day.reviewed
+    ? day.estimated ? t("복구 평가 · 추정 포함", "Restored valuation · includes estimates") : t("복구 평가", "Restored valuation")
+    : day.estimated ? t("당일 기록 · 추정 포함", "Daily record · includes estimates") : t("당일 기록 · 원화", "Daily record · KRW");
+  const bucketEstimated = unit !== "day" && days.slice(bucket.from,bucket.from+bucket.count).some(d=>d.estimated && d.priceKrw !== null);
+  const spoken = [selectedDate, provenance, valuesTitle + " " + money(day.closingValueKrw, false), price + " " + money(day.priceKrw), fx + " " + money(day.fxKrw), impactStatus].filter(Boolean).join(" · ");
   return <figure className={styles.chart} data-period-selection data-selected-date={day.date}
     data-selected-period-start={bucket.start} data-selected-period-end={bucket.end}>
     <figcaption className={styles.selection}><time dateTime={day.date}>{selectedDate}</time>
@@ -98,7 +131,8 @@ export function PeriodImpactChart({ days }: { days: PeriodAttribution["days"] })
         {impactStatus && <small>{impactStatus}</small>}
       </div>
       {unit !== "day" && <small className={styles.bucketNote}>{shortDate(bucket.start)} – {shortDate(bucket.end)} · {price} {money(bucket.price)} · {fx} {money(bucket.fx)}
-        {bucket.partial && bucket.price !== null && " · " + t("확인 구간 소계", "Confirmed subtotal")}</small>}
+        {bucketEstimated ? " · " + (bucket.partial ? t("추정 소계", "Estimated subtotal") : t("추정 포함", "Includes estimates"))
+          : bucket.partial && bucket.price !== null && " · " + t("확인 구간 소계", "Confirmed subtotal")}</small>}
     </div>
   </figure>;
 }

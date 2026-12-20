@@ -1,4 +1,5 @@
 import { Decimal, type Currency } from "../money.ts";
+import { shareUnits } from "../portfolio-math.ts";
 import { calculateUnitModifiedDietz } from "../investment-lab-modified-dietz.ts";
 import { incomeKrw, validIncomeEvent, type NativeIncome } from "../native-income.ts";
 import { performanceFrame, reconcileHoldingFlows, type PeriodPerformance,
@@ -18,6 +19,59 @@ type Evidence = {
   accounts: string[]; observations: PerformanceObservation[]; trades: PerformanceTrade[]; receipts: ReceiptRow[];
 };
 const zero = Decimal.from(0);
+
+function fillKeys(t: PerformanceTrade, reviewed: boolean) {
+  const qty = shareUnits(t.quantityDelta);
+  if (!t.assetId || !qty || !t.currency || t.splitRatio || !t.price || t.price <= 0) return [];
+  const key = (price:number) => JSON.stringify([t.accountId,t.date,t.assetId,t.currency,String(qty),price]);
+  const keys = [key(t.price)];
+  if (!reviewed || t.currency !== "USD" || qty % BigInt(100000000) === BigInt(0)) return keys;
+
+  // A reviewed fractional fill can store a cent total divided by shares.
+  // Require a round trip at BOTH the unit quote and gross precision. Matching
+  // only the cent total could even join $500 and $1,000 at 0.00001 shares.
+  const quantity = new Decimal(qty,BigInt(100000000));
+  const quote = new Decimal(Decimal.from(t.price).minor("USD","nearest"),BigInt(100));
+  if (quote.compare(t.price) === 0) return keys;
+  const cents = quantity.mul(quote).minor("USD","nearest");
+  const reconstructed = new Decimal(cents,BigInt(100)).div(quantity).toNumber();
+  if (cents !== BigInt(0) && Math.abs(reconstructed-t.price) <= Number.EPSILON*t.price)
+    keys.push(key(quote.toNumber()));
+  return keys;
+}
+
+function uniqueFills(rows: PerformanceTrade[], reviewed: boolean) {
+  const index = new Map<string,PerformanceTrade | null>();
+  for (const row of rows) {
+    for (const key of fillKeys(row,reviewed)) index.set(key,index.has(key) ? null : row);
+  }
+  return index;
+}
+
+/** Approval replaces principal, not independent cost evidence. Only
+ * uniquely identified fills within the same service day can share costs. */
+export function recordedExecutions(executions: PerformanceTrade[], replaced: Set<string>,
+  approved: PerformanceTrade[], closeRates: Map<string,Set<number>>) {
+  if (!replaced.size) return executions;
+  const retained: PerformanceTrade[] = [], superseded: PerformanceTrade[] = [];
+  for (const t of executions) (replaced.has(t.accountId+"/"+t.date) ? superseded : retained).push(t);
+  const original = uniqueFills(superseded,false), reviewed = uniqueFills(approved,true);
+  for (const t of approved) {
+    const keys = fillKeys(t,true).filter(key => original.has(key));
+    const match = keys.length === 1 && reviewed.get(keys[0]) === t ? original.get(keys[0]) : null;
+    if (!match?.charges || (match.ticker && t.ticker && match.ticker !== t.ticker)) {
+      retained.push(t);
+      continue;
+    }
+    const rates = closeRates.get(t.accountId+"/"+t.date);
+    // t.fxRate can be an implied ratio from the approved principal.
+    // Never use that ratio to convert a separate dollar fee.
+    const referenceFx = rates?.size === 1 ? [...rates][0] : undefined;
+    retained.push({...t, charges:{...match.charges,referenceFx}});
+  }
+  return retained;
+}
+
 function group<T extends {date:string;accountId:string}>(rows: T[]) {
   const map = new Map<string,T[]>();
   for (const row of rows) {
@@ -29,7 +83,28 @@ function group<T extends {date:string;accountId:string}>(rows: T[]) {
   return map;
 }
 
-function adjustments(trades: PerformanceTrade[], receipts: ReceiptRow[]) {
+function chargeKey(accountId:string,date:string,kind:string,cost:{currency:Currency;amount:string}) {
+  return JSON.stringify([accountId,date,kind,cost.currency,Decimal.from(cost.amount).toExactString()]);
+}
+
+// A fee entered separately uses the calendar date. A pre-07:00 fill can
+// belong to the preceding service day, even across valuation intervals.
+function chargeKeys(trades:PerformanceTrade[]) {
+  const keys = new Set<string>();
+  for (const {accountId,date,charges} of trades) {
+    if (!charges) continue;
+    for (const kind of ["fee","tax"] as const) {
+      const cost = charges[kind];
+      if (!cost) continue;
+      keys.add(chargeKey(accountId,date,kind,cost));
+      if (charges.paymentDate && charges.paymentDate !== date)
+        keys.add(chargeKey(accountId,charges.paymentDate,kind,cost));
+    }
+  }
+  return keys;
+}
+
+function adjustments(trades: PerformanceTrade[], receipts: ReceiptRow[], chargesIndex?: Set<string>) {
   let income = zero, costs = zero, missingCosts = 0, knownCosts = 0;
   let uncertain = false, incomeFx = false, costFx = false, estimated = false;
   for (const trade of trades) {
@@ -44,9 +119,13 @@ function adjustments(trades: PerformanceTrade[], receipts: ReceiptRow[]) {
       if (cost.currency === "KRW" || amount.compare(0) === 0) costs = costs.add(amount);
       else {
         // Do not infer a reported FX rate from a gross/settlement ratio.
-        const rate = charges?.reportedFxRate ?? (trade.closingFx ? trade.fxRate : null);
+        const rate = charges?.conflictingFx ? null :
+          charges?.reportedFxRate ?? charges?.referenceFx ?? (trade.closingFx ? trade.fxRate : null);
         if (cost.currency !== "USD" || !rate || Decimal.from(rate).compare(0)<=0) costFx = true;
-        else costs = costs.add(amount.mul(rate));
+        else {
+          estimated ||= !charges?.reportedFxRate;
+          costs = costs.add(amount.mul(rate));
+        }
       }
     }
   }
@@ -61,10 +140,7 @@ function adjustments(trades: PerformanceTrade[], receipts: ReceiptRow[]) {
       // A subsequent execution correction may introduce the same charge.
       // Require an explicit decision on the expense before counting both.
       const kind = event.income.kind === "fee" ? "fee" : "tax";
-      const sameCost = trades.some(t=>{
-        const cost = t.charges?.[kind];
-        return t.accountId===accountId && t.date===date && cost?.currency===event.currency && Decimal.from(cost.amount).compare(event.amount)===0;
-      });
+      const sameCost = chargesIndex?.has(chargeKey(accountId,date,kind,event));
       const sameTax = receipts.some(r=>r.accountId===accountId && r.date===date && r.event.type==="dividend" &&
         !r.event.income?.void && !r.event.income?.separatePayment && r.event.currency===event.currency &&
         [r.event.income?.withholding,r.event.income?.otherDeduction].some(v=>v && Decimal.from(v).compare(event.amount)===0));
@@ -96,6 +172,7 @@ export function withRecordedPerformance(base: PeriodPerformance, evidence: Evide
   if (base.basis !== "invested_assets_excluding_cash" || !accounts.length ||
       new Set(accounts).size !== accounts.length) return base;
   const marks = group(evidence.observations), legs = group(evidence.trades), receipts = group(evidence.receipts);
+  const chargesIndex = evidence.receipts.some(r=>r.event.type==="fee") ? chargeKeys(evidence.trades) : undefined;
   let previous: {date:string; value:Decimal; frames: Map<string,NonNullable<ReturnType<typeof performanceFrame>>>} | undefined;
   let interval: string[] = [];
   let total: ReturnType<typeof anchor> | undefined;
@@ -138,7 +215,7 @@ export function withRecordedPerformance(base: PeriodPerformance, evidence: Evide
       points.push(point);
       continue;
     }
-    const change = adjustments(dayTrades,paid);
+    const change = adjustments(dayTrades,paid,chargesIndex);
     let daily = value.sub(previous.value);
     for (const flow of flows) {
       if (flow.direction === "inflow") {

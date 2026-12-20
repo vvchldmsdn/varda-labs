@@ -1,11 +1,34 @@
 import "server-only";
 import { effectiveIncomeSql } from "./native-income-policy";
+import { statementExecution } from "@/lib/cairn-v2/statement-execution";
+import { CANONICAL_REVIEW_RULE } from "@/lib/cairn-v2/canonical-close";
+import { brokerRecoverySnapshotPredicateText } from "@/lib/cairn-v2/history-read-sql";
 import { getTenantSqlClient } from "@/db/tenant-client";
 import type { TenantContext } from "@/lib/session-resolver-contract";
 import type { NativeEvent } from "@/lib/native-portfolio-ledger";
 import { datedExecution } from "@/lib/native-execution";
 import { investmentEventKey } from "@/lib/native-investment-basis";
 import { NATIVE_RECORD_ID, NATIVE_RECORD_LIMIT, projectNativeLedgerRecord, type NativeLedgerRecordsRead, type NativeRecordRow, type NativeRecordsFilter } from "@/lib/native-ledger-records";
+
+// Inspect only the selected page. A superseding fill no longer carries the
+// verified event identity, so an old quote cannot override a new correction.
+const statementSql = `case when event->>'type'='buy' and event ? 'executionUnitPrice' then
+  (select jsonb_build_object('link',snapshot.closing_performance->'statementLinks'->(event->>'id'),
+    'date',snapshot.closing_performance->>'date','hash',snapshot.closing_performance->>'reviewEvidenceHash')
+   from daily_portfolio_snapshots snapshot join accounts a on a.id=snapshot.account_id
+     and a.canonical_owner_user_id=snapshot.canonical_owner_user_id and a.code=snapshot.account
+   where snapshot.canonical_owner_user_id=$1 and snapshot.account_id=$2 and a.is_active
+     and not snapshot.is_sample and snapshot.source='varda_manual_daily_snapshot' and snapshot.rule_version='${CANONICAL_REVIEW_RULE}'
+     and snapshot.snapshot_date=(((event->>'at')::timestamptz at time zone 'Asia/Seoul')-interval '7 hours')::date
+     and snapshot.closing_performance->>'date'=(snapshot.snapshot_date-1)::text
+     and snapshot.closing_performance->'statementLinks' ? (event->>'id')
+     and ${brokerRecoverySnapshotPredicateText("snapshot")}) end`;
+
+function applyStatement(row: {event: NativeEvent; statement?: {link:unknown; date:string; hash:string}}) {
+  const {event,statement} = row;
+  if (statement && event.type === "buy")
+    row.event = statementExecution(event,statement.link,statement.date,statement.hash) ?? event;
+}
 
 /** Owner + account are applied before the cap. The effective view preserves corrections. */
 const RECORDS_QUERY = `with owned as materialized (
@@ -30,7 +53,7 @@ const RECORDS_QUERY = `with owned as materialized (
   order by e.native_sequence desc,e.id desc limit $3
 ), budget as (select coalesce(sum(octet_length(event::text)),0)<=2097152 as bounded from selected)
 select (select row_to_json(owned) from owned) as account,budget.bounded,
-  case when budget.bounded then (select coalesce(jsonb_agg(to_jsonb(selected) order by native_sequence desc,id desc),'[]'::jsonb) from selected)
+  case when budget.bounded then (select coalesce(jsonb_agg(to_jsonb(selected) || jsonb_build_object('statement',${statementSql}) order by native_sequence desc,id desc),'[]'::jsonb) from selected)
   else '[]'::jsonb end as rows from budget`;
 
 async function readInvestment(tenant: TenantContext, accountId: string) {
@@ -54,6 +77,7 @@ export async function readNativeLedgerRecords(tenant: TenantContext, accountId: 
     let previous = filter.before ?? Infinity;
     if (!Number.isSafeInteger(sequence)) throw new Error("invalid_sequence");
     for (const value of row.rows) {
+      applyStatement(value);
       if (!Number.isSafeInteger(value.native_sequence) || value.native_sequence < 0 || value.native_sequence >= previous) throw new Error("invalid_sequence");
       previous = value.native_sequence;
     }
@@ -128,15 +152,17 @@ export async function readNativeTradeForCorrection(tenant: TenantContext, accoun
   if (![tenant.ownerUserId, accountId, id].every(value => NATIVE_RECORD_ID.test(value))) return null;
   const [, rows] = await getTenantSqlClient().transaction(tx => [
     tx.query("select set_config('app.current_user_id',$1,true)", [tenant.ownerUserId]),
-    tx.query(`select e.id, e.account_id as "accountId", e.native_data->'event' as event
+    tx.query(`select selected.*, ${statementSql} as statement from (
+      select e.id, e.account_id as "accountId", e.native_data->'event' as event
       from effective_native_ledger_entries e
       join accounts a on a.id=e.account_id and a.canonical_owner_user_id=e.canonical_owner_user_id
       where e.canonical_owner_user_id=$1::uuid and e.account_id=$2::uuid and e.id=$3::uuid
-        and e.native_data->'event'->>'type' in ('buy','sell') limit 2`, [tenant.ownerUserId, accountId, id]),
+        and e.native_data->'event'->>'type' in ('buy','sell') limit 2) selected`, [tenant.ownerUserId, accountId, id]),
   ], { isolationLevel: "RepeatableRead", readOnly: true });
   if (!rows.length) return null;
   const row = rows[0];
   if (rows.length !== 1 || row.id !== id || row.accountId !== accountId) throw new Error("invalid_native_record");
+  applyStatement(row as {event: NativeEvent});
   projectNativeLedgerRecord({ id, accountId, event: row.event, assetName: null, ticker: null }, accountId);
   const { type, at, dateEvidence, assetId, quantity, currency, price, executionUnitPrice, executionTotal,
     orderUnitPrice, settlement, settlementStatus, fee, tax, memo, fractionalOrder,

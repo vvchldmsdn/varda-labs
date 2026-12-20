@@ -6,8 +6,10 @@ import { needsRecoverySupplement, ownedRecoveredReturnSql, recoveredCurveAtClose
 import { fxFactor, valuePosition, type FxEvidence } from "../currency-valuation";
 import type { TrackedNativePosition } from "../currency-tracked-portfolio";
 import { isCurrency } from "../money";
+import { currentKstDate } from "../current-kst-date";
 import { datedExecution, executionEvidenceAt } from "../native-execution.ts";
-import type { NativeTradeInput } from "../native-portfolio-ledger";
+import type { NativeTradeInput, NativeEvent } from "../native-portfolio-ledger";
+import { statementExecution } from "./statement-execution";
 import type { PortfolioAnalysisScope } from "../portfolio-analysis-scope";
 import { toNumber } from "../portfolio-math";
 import type { TenantContext } from "../session-resolver-contract";
@@ -26,7 +28,7 @@ import { ATTRIBUTION_ACCOUNTS_SQL, ATTRIBUTION_ENDS_SQL, CANONICAL_CLOSE_SCOPE_S
 import { buildPeriodPerformance, joinRecoveredPerformance, MAX_PERFORMANCE_DAYS, type PeriodPerformance, type PerformanceFlow, type PerformanceObservation, type PerformanceTrade } from "./period-performance";
 import { performanceLiveFrame } from "./period-performance-live";
 import { PERFORMANCE_INCOME_SQL } from "./period-attribution-sql";
-import { withRecordedPerformance, type ReceiptRow } from "./recorded-performance";
+import { recordedExecutions, withRecordedPerformance, type ReceiptRow } from "./recorded-performance";
 import { readPerformanceMarks } from "./period-performance-market-read";
 
 type Row = Readonly<Record<string, unknown>>;
@@ -86,8 +88,11 @@ function trade(row: Row, references: readonly FxEvidence[], observed: string): P
       const grossKrw = execution.grossKrw?.toNumber() ?? null;
       const rate = execution.fxRate?.toNumber() ?? null;
       const quantityDelta = sign < 0 ? "-" + event.quantity : event.quantity;
+      const reported = event.reportedFxRate ?? event.fractionalOrder?.reportedFxRate;
       return { ...base, quantityDelta, price: unit, fxRate: rate, flowKrw: grossKrw === null ? null : sign * grossKrw,
-        charges: { fee:event.fee, tax:event.tax, reportedFxRate:event.reportedFxRate ?? event.fractionalOrder?.reportedFxRate },
+        charges: { fee:event.fee, tax:event.tax, paymentDate:currentKstDate(new Date(event.at)),
+          eventId:(event as NativeEvent).id,
+          ...(reported && rate === null ? { conflictingFx:true } : { reportedFxRate:reported }) },
         ...(execution.source === "daily_reference" ? { closingFx:true } : {}) };
     } catch { return unknown; }
   }
@@ -193,6 +198,44 @@ function reviewedExecutions(row: Row, obs: PerformanceObservation) {
   const verified = projectReviewedHistoryTrades(raw);
   if (!verified || !Array.isArray(raw) || !raw.every(r => typeof r?.assetId === "string" && r.assetId)) return null;
   return verified.map((t,i) => ({ ...reviewedAttributionTrade(t,obs.date,obs.accountId),assetId:raw[i].assetId }));
+}
+
+// A reviewed statement can explicitly identify a fill keyed the next day.
+// Move only its cost lookup. The principal and both original dates remain
+// unchanged. The SQL window includes tomorrow even for a clipped chart.
+function statementCosts(legs: PerformanceTrade[], trades: readonly Row[], ends: readonly Row[],
+  replaced: Set<string>, end: string, observed: string, includes?: ReturnType<typeof canonicalBasketIncludes>) {
+  const links = new Map<string, Row>();
+  const following = new Set<string>();
+  for (const row of ends) {
+    const receipt = row.canonical_receipt as Row | null;
+    if (String(row.date) > end && parseCanonicalClose(receipt,String(row.date)))
+      following.add(row.account_id + "/" + row.date);
+    if (receipt?.statementLinks && replaced.has(row.account_id + "/" + row.date))
+      links.set(row.account_id + "/" + cutoffDateForValuation(String(row.date)),receipt);
+  }
+  if (!links.size) return legs;
+  const inputs = [...legs];
+  for (const row of trades) {
+    const event = row.native_event as NativeEvent | null;
+    if (event?.type !== "buy" || !event.id || event.assetId !== row.asset_id) continue;
+    const key = row.account_id + "/" + row.date;
+    const receipt = links.get(key);
+    if (!receipt || !(replaced.has(key) || following.has(key))) continue;
+    const date = String(receipt.date);
+    const proof = (receipt.statementLinks as Row)[event.id];
+    if (!statementExecution(event,proof,date,String(receipt.reviewEvidenceHash))) continue;
+    // Match against the unmodified approved trade. Its original unit is
+    // part of the reviewed principal, not the later statement quote.
+    const matches = inputs.filter(t => t.accountId === row.account_id && t.charges?.eventId === event.id);
+    if (matches.length === 1 && matches[0].date === row.date) {
+      inputs[inputs.indexOf(matches[0])] = {...matches[0],date};
+    } else if (!matches.length && String(row.date) > end) {
+      const leg = trade(row,[],observed);
+      if (!includes || includes(leg)) inputs.push({...leg,date});
+    }
+  }
+  return inputs;
 }
 export async function readPeriodAttribution(request: AttributionRequest) {
   return buildPeriodAttribution(request.range, await readAttributionEvidence(request));
@@ -347,14 +390,17 @@ async function performanceRange({ tenantContext, scope, range, now = new Date(),
   const readRecovery = includeLive && account !== null;
   // A price-only revision leaves quantities unchanged. Read the validity
   // of the saved closes and their effective fills at one database snapshot.
-  const [accounts, ends, trades, cash, ...extra] = await runTenantReadTransaction(tenantContext.ownerUserId, tx => [
-    tx.query(PERFORMANCE_ACCOUNTS_SQL, [account]), tx.query(PERFORMANCE_ENDS_SQL, params),
+  const closeParams = includeRecorded && account && range.end < serviceDay
+    ? [account,range.start,cutoffDateForValuation(range.end)] : params;
+  const [accounts, allEnds, trades, cash, ...extra] = await runTenantReadTransaction(tenantContext.ownerUserId, tx => [
+    tx.query(PERFORMANCE_ACCOUNTS_SQL, [account]), tx.query(PERFORMANCE_ENDS_SQL, closeParams),
     tx.query(PERFORMANCE_TRADES_SQL, params), tx.query(PERFORMANCE_CASH_SQL, params),
     ...(open ? [tx.query(PERFORMANCE_LIVE_SCOPE_SQL, [account])] : []),
     ...(readRecovery ? [tx.query(ownedRecoveredReturnSql(true, supplements), [tenantContext.ownerUserId, account, range.start, range.end])] : []),
     ...(account ? [tx.query(CANONICAL_CLOSE_SCOPE_SQL, [account, range.end])] : []),
     ...(includeRecorded ? [tx.query(PERFORMANCE_INCOME_SQL, params)] : []),
   ], "RepeatableRead");
+  const ends = allEnds.filter(row => String(row.date) <= range.end);
   const payments = includeRecorded ? extra.pop() ?? [] : [];
   const guards = open ? extra[0] : undefined;
   const recoveryRow = readRecovery ? extra[open ? 1 : 0]?.[0] : undefined;
@@ -447,5 +493,5 @@ async function performanceRange({ tenantContext, scope, range, now = new Date(),
     for (const payment of unpaidFx) payment.fixing = byDate.get(payment.date);
   }
   return withRecordedPerformance(base,{accounts:accounts.map(a=>String(a.id)),observations:reviewed,receipts,
-    trades:[...executions.filter(t=>!replaced.has(t.accountId + "/" + t.date)),...approved]});
+    trades:recordedExecutions(statementCosts(executions,trades,allEnds,replaced,range.end,now.toISOString(),includes), replaced, approved, closeRates)});
 }

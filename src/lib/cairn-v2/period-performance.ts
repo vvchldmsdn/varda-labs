@@ -24,7 +24,15 @@ type Evidence = {
   accounts: { id: string; holdings: boolean }[];
   observations: PerformanceObservation[]; trades: PerformanceTrade[]; cashFlows: PerformanceFlow[];
 };
-export type PerformanceTrade = AttributionTrade & { closingFx?: boolean; charges?: Pick<NativeTradeInput,"fee"|"tax"|"reportedFxRate"> };
+export type PerformanceTrade = AttributionTrade & {
+  closingFx?: boolean;
+  charges?: Pick<NativeTradeInput,"fee"|"tax"|"reportedFxRate"> & {
+    eventId?: string;
+    paymentDate?: string;
+    referenceFx?: number;
+    conflictingFx?: boolean;
+  };
+};
 
 const nonnegative = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 const day = 86_400_000;

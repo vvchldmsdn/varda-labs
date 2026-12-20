@@ -23,6 +23,24 @@ test("carried manual marks require identical observations and no intervening tra
   assert.equal(calc([mark],[mark],[trade(1,100,1),trade(-1,100,1)]).totalKrw,null);
 });
 
+test("a new manual observation changes the retained value once and stays an estimate", () => {
+  const mark=(unit,at,price=null)=>({...position(2,unit,1),currency:"KRW",manualMark:{at,unit},price});
+  const old=mark(110,"2026-10-10T01:00:00.000Z"), fresh=mark(80,"2026-10-31T22:00:00.000Z",80);
+  const result=buildPeriodAttribution({...end,end:"2026-11-02"},{accounts,trades:[],observations:[
+    snapshot("2026-10-31",[old]),snapshot(end.end,[fresh]),snapshot("2026-11-02",[{...fresh,price:null}]),
+  ]});
+  assert.equal(result.state,"complete");
+  assert.deepEqual(result.days.map(row=>[row.priceKrw,row.fxKrw,row.estimated]),[[-60,0,true],[0,0,true]]);
+  assert.equal(result.holdings[0].manualRevalued,true);
+  assert.equal(result.totalKrw,-60);
+  for (const patch of [{quantity:1,marketValueKrw:80},{currency:"USD"},{price:null},{price:81},{fxRate:null},
+      {marketValueKrw:159},{fixedKrw:1},{manualMark:null},{manualMark:{unit:80,at:"2026-11-01T22:00:00.000Z"}},
+      {manualMark:{unit:80,at:"2026-10-31T21:59:59.999Z"}}]) {
+    assert.equal(calc([old],[{...fresh,...patch}]).totalKrw,null);
+  }
+  assert.equal(calc([old],[fresh],[trade(1,80,1),trade(-1,80,1)]).totalKrw,null);
+});
+
 test("return adjusts buys and sales on dated shares and retains losses during net investment", () => {
   const range = {start:"2026-11-01", end:"2026-11-04"};
   const frames = [[1,1,100],[2,2,90],[3,1,99],[4,1,99]].map(([d,q,p]) =>

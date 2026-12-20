@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {buildPeriodPerformance} from "../src/lib/cairn-v2/period-performance.ts";
-import {withRecordedPerformance} from "../src/lib/cairn-v2/recorded-performance.ts";
+import {recordedExecutions,withRecordedPerformance} from "../src/lib/cairn-v2/recorded-performance.ts";
 
 const first="2025-03-02",second="2025-03-03",third="2025-03-04";
 const krw = n => ({amount:String(n),currency:"KRW"});
@@ -41,6 +41,72 @@ test("previous expense becomes ambiguous after the underlying trade acquires a m
   assert.equal(read(rows,[leg(5,50000,100)],[cost]).recorded.netProfit,null);
   cost.event.income.separatePayment=true;
   assert.equal(read(rows,[leg(5,50000,100)],[cost]).recorded.netProfit,-200);
+});
+
+test("approved principal keeps only an unambiguous effective fill's independent costs",()=>{
+  const key="a/"+second, replaced=new Set([key]);
+  const rows=[mark(first,100000),mark(second,150000,"15")];
+  const original={...leg("5.00000000",50000,100),price:10000};
+  const approved={...leg(5,50000),price:10000,charges:undefined};
+  const merge=(source,target=[approved])=>recordedExecutions(source,replaced,target,new Map());
+  const snapshot=structuredClone([original,approved]);
+  const effective=merge([original]);
+  assert.equal(effective.length,1);
+  const {recorded:r}=read(rows,effective);
+  assert.deepEqual([r.profit,r.costs,r.netProfit,r.missingCosts],[0,100,-100,0]);
+  assert.deepEqual([original,approved],snapshot);
+  assert.equal(read(rows,effective,[pay(100,second,"fee")]).recorded.uncertain,true);
+  for (const patch of [{quantityDelta:-5},{quantityDelta:5.00000001},{assetId:"other"},
+      {currency:"USD"},{price:10001},{price:null},{splitRatio:{n:"5",d:"1"}}]) {
+    assert.equal(merge([{...original,...patch}])[0].charges,undefined);
+  }
+  assert.equal(merge([original,{...original,charges:undefined}])[0].charges,undefined);
+  assert.ok(merge([original],[approved,{...approved}]).every(t=>!t.charges));
+  const other={...original,price:11000,charges:{fee:krw(55)}};
+  assert.deepEqual(merge([original,other],[{...approved,price:11000},approved])
+    .map(t=>t.charges.fee.amount),["55","100"]);
+  for (const patch of [{accountId:"other"},{date:third}]) {
+    const unrelated={...original,...patch};
+    assert.deepEqual(merge([unrelated]),[unrelated,approved]);
+    assert.equal(recordedExecutions([unrelated],new Set([key,unrelated.accountId+"/"+unrelated.date]),
+      [approved],new Map())[0].charges,undefined);
+  }
+});
+
+test("a fractional receipt at broker cent precision uses only reported or verified closing FX for costs",()=>{
+  const key="a/"+second;
+  const rows=[mark(first,100000),mark(second,101500,"10.3")];
+  for (const row of rows) row.positions[0].currency="USD";
+  const approved={...leg(.3,1500),currency:"USD",price:1/.3,fxRate:1500,charges:undefined};
+  const charge={fee:{currency:"USD",amount:"0.10"}};
+  function result(charges,rates,price=3.33) {
+    const original={...approved,quantityDelta:"0.300",price,flowKrw:1298.7,fxRate:1300,closingFx:true,charges};
+    const effective=recordedExecutions([original],new Set([key]),[approved],new Map([[key,new Set(rates)]]));
+    return read(rows,effective).recorded;
+  }
+  const r=result(charge,[1400]);
+  assert.deepEqual([r.buys,r.costs,r.missingCosts,r.estimated,r.netProfit],[1500,140,1,true,-140]);
+  assert.equal(result({...charge,reportedFxRate:"1350"},[1400]).costs,135);
+  assert.equal(result({...charge,conflictingFx:true},[1400]).netProfit,null);
+  assert.equal(result(charge,[1400,1390]).missingFx,true);
+  assert.equal(result(charge,[]).netProfit,null);
+  assert.equal(result(charge,[1400],3.35).missingCosts,2);
+  const tiny={...approved,quantityDelta:0.00001,price:1000};
+  assert.equal(recordedExecutions([{...tiny,price:500,charges:charge}],new Set([key]),
+    [tiny],new Map())[0].charges,undefined);
+  const duplicate=[{...approved,charges:charge},{...approved,price:3.33,charges:charge}];
+  assert.equal(recordedExecutions(duplicate,new Set([key]),[approved],new Map())[0].charges,undefined);
+});
+
+test("do not deduct a separately entered calendar-day expense twice for a pre-cutoff fill",()=>{
+  const trade=leg(5,50000,100);
+  trade.charges.paymentDate=third;
+  const rows=[mark(first,100000),mark(second,150000,"15"),mark(third,150000,"15")];
+  const cost=pay(100,third,"fee");
+  assert.equal(read(rows,[trade],[cost]).recorded.uncertain,true);
+  assert.equal(read(rows,[trade],[cost]).recorded.netProfit,null);
+  cost.event.income.separatePayment=true;
+  assert.equal(read(rows,[trade],[cost]).recorded.netProfit,-200);
 });
 
 test("gross fills and independent net settlement match, exclude opening events and withhold once",()=>{

@@ -1,4 +1,5 @@
-import { calculateClosedPositionMovementKrw, calculateFxAwareSnapshotMovementKrw, reconciledOpeningUnits, resolveKrwFxRate, toNumber, verifiedSplitRatio } from "../portfolio-math.ts";
+import { calculateClosedPositionMovementKrw, calculateFxAwareSnapshotMovementKrw, reconciledOpeningUnits, resolveKrwFxRate, shareUnits, toNumber, verifiedSplitRatio } from "../portfolio-math.ts";
+import { Decimal } from "../money.ts";
 import { instrumentLabel } from "../instrument-display.ts";
 
 export type PeriodAttributionRange = { start: string; end: string };
@@ -23,14 +24,15 @@ export type AttributionEvidence = {
   observations: AttributionAccountObservation[];
   trades: AttributionTrade[];
 };
-type Amounts = { priceKrw: number; fxKrw: number; manualCarry?: boolean };
+type ManualBasis = { manualCarry?: boolean; manualRevalued?: boolean };
+type Amounts = { priceKrw: number; fxKrw: number } & ManualBasis;
 type ResultAmounts = { priceKrw: number | null; fxKrw: number | null; totalKrw: number | null };
 export type PeriodAttribution = ResultAmounts & {
   range: PeriodAttributionRange;
   state: "complete" | "partial" | "unavailable";
   days: { date: string; closingValueKrw: number | null; priceKrw: number | null; fxKrw: number | null; complete: boolean;
     reviewed?: boolean; estimated?: boolean }[];
-  holdings: ({ key: string; account: string; name: string; manualCarry?: boolean } & ResultAmounts)[];
+  holdings: ({ key: string; account: string; name: string } & ManualBasis & ResultAmounts)[];
   gaps: { start: string; end: string; account: string | null; holding: string | null; reason: PeriodGapReason }[];
 };
 
@@ -70,7 +72,7 @@ function roster(observation: AttributionAccountObservation) {
     else if (positions.has(row.assetId)) { known = false; positions.set(row.assetId, null); }
     else positions.set(row.assetId, row);
   }
-  return { positions, known, reviewed: observation.reviewed };
+  return { positions, known, reviewed: observation.reviewed, date: observation.date };
 }
 
 type Leg = { quantityDelta: string | number; price: number; fxRate: number };
@@ -91,18 +93,35 @@ function admittedLegs(trades: AttributionTrade[], currency: string | null) {
   return { legs, flow };
 }
 
+function verifiedManualMark(row: AttributionPosition) {
+  const mark = row.manualMark;
+  if (!mark || row.currency !== "KRW" || row.fxRate !== 1 || (row.fixedKrw ?? 0) !== 0 ||
+      !positive(mark.unit) || !positive(row.marketValueKrw) || row.quantity === null ||
+      !positive(toNumber(row.quantity)) || !shareUnits(row.quantity) ||
+      Decimal.from(row.quantity).mul(mark.unit).compare(row.marketValueKrw) !== 0) return null;
+  const at = Date.parse(mark.at);
+  return Number.isFinite(at) && new Date(at).toISOString() === mark.at ? at : null;
+}
+
 export function holdingImpact(before: AttributionPosition | undefined, after: AttributionPosition | undefined,
-  trades: AttributionTrade[]): Amounts | PeriodGapReason {
+  trades: AttributionTrade[], date?: string): Amounts | PeriodGapReason {
   // An older manual entry is evidence of the retained book value only.
   // Never promote it to an observed price or use it to price an execution.
-  if (after?.manualMark && after.price === null && before?.manualMark && !trades.length &&
-      before.assetId && before.assetId === after.assetId && before.currency === "KRW" && after.currency === "KRW" &&
-      before.manualMark.at === after.manualMark.at && before.manualMark.unit === after.manualMark.unit &&
-      positive(after.manualMark.unit) && positive(before.marketValueKrw) && before.marketValueKrw === after.marketValueKrw &&
-      toNumber(before.quantity) === toNumber(after.quantity) && positive(toNumber(after.quantity))) {
-    const at = Date.parse(after.manualMark.at);
-    if (Number.isFinite(at) && new Date(at).toISOString() === after.manualMark.at)
-      return { priceKrw: after.marketValueKrw - before.marketValueKrw, fxKrw: 0, manualCarry: true };
+  if (before?.manualMark && after?.manualMark && (before.price === null || after.price === null)) {
+    if (trades.length || !before.assetId || before.assetId !== after.assetId ||
+        shareUnits(before.quantity) !== shareUnits(after.quantity)) return "trade";
+    const start = verifiedManualMark(before), end = verifiedManualMark(after);
+    const cutoff = date ? Date.parse(date+"T22:00:00Z") : NaN;
+    if (start === null || end === null || start >= cutoff-DAY || end >= cutoff ||
+        !positive(before.marketValueKrw) || !positive(after.marketValueKrw)) return "valuation";
+    if (after.price === null && start === end && before.manualMark.unit === after.manualMark.unit &&
+        (before.price === null || before.price === before.manualMark.unit))
+      return { priceKrw: 0, fxKrw: 0, manualCarry: true };
+    // A fresh input during this cycle replaces the carried opening value.
+    // Attribute the change on that day only, without filling the days in between.
+    if (before.price === null && after.price === after.manualMark.unit && end > start && end >= cutoff-DAY)
+      return { priceKrw: after.marketValueKrw - before.marketValueKrw, fxKrw: 0, manualRevalued: true };
+    return "price";
   }
   if (trades.length === 1 && before && after && trades[0].splitRatio) {
     const ratio = verifiedSplitRatio(before.quantity, after.quantity, trades[0].splitRatio);
@@ -183,7 +202,7 @@ function accountImpact(before: Roster | null | undefined, after: Roster | null |
       gap("holding_history", id, name);
       continue;
     }
-    const effect = holdingImpact(start, end, byAsset.get(id) ?? []);
+    const effect = holdingImpact(start, end, byAsset.get(id) ?? [], after.date);
     if (typeof effect === "string") gap(effect, id, name);
     else record(id, name, effect);
   }
@@ -238,6 +257,7 @@ export function buildPeriodAttribution(range: PeriodAttributionRange, evidence: 
           const key = account.id + "/" + id;
           const line = holdings.get(key) ?? { key, name, account: account.name, ...emptyAmounts() };
           if (effect.manualCarry) { line.manualCarry = true; estimated = true; }
+          if (effect.manualRevalued) { line.manualRevalued = true; estimated = true; }
           addAmounts(line, effect); holdings.set(key, line); addAmounts(subtotal, effect);
         }, (reason, id, name) => addGap(reason, account.name, account.id, id, name));
     }

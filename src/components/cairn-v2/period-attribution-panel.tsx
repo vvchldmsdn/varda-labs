@@ -127,8 +127,10 @@ function AttributionResult({ data, oneDay }: { data: PeriodAttribution; oneDay: 
   const { locale, t } = useI18n();
   const money = (value: number | null) => formatWon(value, locale);
   const partial = data.state === "partial";
-  const carried = data.holdings.some(row => row.manualCarry);
-  const totalLabel = partial ? t("확인 구간 소계", "Confirmed subtotal") : carried ? t("추정 합계", "Estimated impact") : t("합계", "Combined impact");
+  const estimated = data.days.some(day => day.estimated && day.priceKrw !== null);
+  const totalLabel = partial
+    ? estimated ? t("추정 소계", "Estimated subtotal") : t("확인 구간 소계", "Confirmed subtotal")
+    : estimated ? t("추정 합계", "Estimated impact") : t("합계", "Combined impact");
   const priceLabel = t("가격 영향", "Price impact");
   const fxLabel = t("환율 영향", "FX impact");
   return <div data-attribution-result data-state={data.state} className={styles.result}>
@@ -153,9 +155,16 @@ function AttributionResult({ data, oneDay }: { data: PeriodAttribution; oneDay: 
         ? t("복구에 사용한 체결금액을 차감해요. 원화 결제액을 확인할 수 없는 달러 체결분은 해당 마감의 공용환율로 환산합니다.",
           "The calculation removes the trade principal used in recovery. Dollar executions without a documented KRW amount use that close’s shared FX rate.")
         : t("매매 원금을 제외하고, 전량 매도한 날은 실제 체결가와 체결 환율로 계산해요.", "Trade principal is excluded. On a full sale, the calculation uses the execution price and exchange rate.")}</p>
-      {partial && <p>{t("확인된 구간의 금액만 표시합니다.", "Amounts cover confirmed records only.")}</p>}
+      {partial && <p>{estimated
+        ? t("계산 가능한 구간의 추정치를 포함합니다.", "Includes estimates for available records.")
+        : t("확인된 구간의 금액만 표시합니다.", "Amounts cover confirmed records only.")}</p>}
       <table className={styles.holdings}><thead><tr><th scope="col">{t("종목 · 계좌", "Holding · account")}</th><th scope="col">{priceLabel}</th><th scope="col">{fxLabel}</th></tr></thead>
-        <tbody>{data.holdings.map(row => <tr key={row.key}><th scope="row">{row.name}<small>{row.account}{row.manualCarry && t(" · 확인가 유지 추정", " · Last mark carried, estimated")}</small></th><td>{money(row.priceKrw)}</td><td>{money(row.fxKrw)}</td></tr>)}</tbody>
+        <tbody>{data.holdings.map(row => <tr key={row.key}>
+          <th scope="row">{row.name}<small>{row.account}{row.manualRevalued
+            ? t(" · 확인가 변경 추정", " · Updated mark, estimated")
+            : row.manualCarry && t(" · 확인가 유지 추정", " · Last mark carried, estimated")}</small></th>
+          <td>{money(row.priceKrw)}</td><td>{money(row.fxKrw)}</td>
+        </tr>)}</tbody>
       </table>
     </InfoDisclosure>}
   </div>;

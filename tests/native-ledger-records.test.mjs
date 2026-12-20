@@ -53,6 +53,10 @@ it('reads effective corrections under owner RLS and filters the account before t
     await pg.exec(`create role varda_tenant_app; create function investment_plan_tenant_active() returns boolean language sql as 'select true';
       create table app_users(id uuid primary key); create table accounts(id uuid primary key,canonical_owner_user_id uuid,name text);
       create table assets(id uuid primary key,canonical_owner_user_id uuid,account_id uuid,name text,ticker text);
+      create table daily_portfolio_snapshots(canonical_owner_user_id uuid,account_id uuid,is_sample boolean,source text,rule_version text,snapshot_date date,closing_performance jsonb,
+        account text,description text,cycle_end_at timestamptz,captured_at timestamptz,updated_at timestamptz,created_at timestamptz);
+      create table broker_recovery_batches(canonical_owner_user_id uuid, account_id uuid, manifest jsonb, recorded_at timestamptz);
+      grant select on daily_portfolio_snapshots,broker_recovery_batches to varda_tenant_app;
       create table event_ledger_entries(id uuid primary key,canonical_owner_user_id uuid,account_id uuid,native_operation_id uuid,native_sequence integer,native_data jsonb,recorded_at timestamptz default now());
       grant usage on schema public to varda_tenant_app;`);
     for(const name of ['accounts','assets','event_ledger_entries'])await pg.exec(`alter table ${name} enable row level security;alter table ${name} force row level security;create policy owner_read on ${name} for select to varda_tenant_app using(canonical_owner_user_id=nullif(current_setting('app.current_user_id',true),'')::uuid);grant select on ${name} to varda_tenant_app;`);
@@ -60,6 +64,7 @@ it('reads effective corrections under owner RLS and filters the account before t
     await pg.exec(reliability.slice(0,reliability.indexOf('-- An uncertain request')));
     await pg.query('insert into app_users values($1),($2)',[owner,other]);
     await pg.query("insert into accounts values($1,$4,'A'),($2,$4,'B'),($3,$5,'Other')",[account,peer,foreign,owner,other]);
+    await pg.exec("alter table accounts add column code text default 'test', add column is_active boolean default true");
     await pg.query("insert into assets values($1,$2,$3,'VOO','VOO')",[asset,owner,account]);
     await pg.query('insert into event_ledger_entries(id,canonical_owner_user_id,account_id,native_operation_id,native_sequence,native_data) values($1,$2,$3,$1,1,$4)',[recordId,owner,account,JSON.stringify({event:{...event,quantity:'1'},request:{secret:'never public'},state:{sequence:1}})]);
     const openingId='66666666-6666-4666-8666-666666666666';
@@ -89,6 +94,23 @@ it('reads effective corrections under owner RLS and filters the account before t
     assert.equal(await query.readNativeTradeForCorrection(tenant,peer,recordId),null);
     assert.equal(await query.readNativeTradeForCorrection({ownerUserId:other},account,recordId),null);
     assert.equal(await query.readNativeTradeForCorrection(tenant,account,openingId),null);
+    const fillId='12345678-1234-4234-8234-123456789012';
+    const buy={type:'buy',at,id:fillId,assetId:asset,quantity:'0.25',currency:'USD',
+      settlement:{amount:'3500',currency:'KRW'},executionUnitPrice:{amount:'10.001',currency:'USD'}};
+    await pg.query('insert into event_ledger_entries(id,canonical_owner_user_id,account_id,native_operation_id,native_sequence,native_data) values($1,$2,$3,$1,3,$4)',
+      [fillId,owner,account,JSON.stringify({event:buy})]);
+    const date='2026-10-29', proof={source:'broker_statement',at,eventId:fillId,assetId:asset,quantity:buy.quantity,
+      originalUnit:'10.001',correctedUnit:'10.002',reviewedDate:date,evidenceHash:sid};
+    await pg.query(`insert into daily_portfolio_snapshots(canonical_owner_user_id,account_id,account,is_sample,source,rule_version,snapshot_date,closing_performance,captured_at)
+      values($1,$2,'test',false,'varda_manual_daily_snapshot','broker_account_review_close_v1','2026-10-30',$3,now())`,
+      [owner,account,JSON.stringify({date,reviewEvidenceHash:sid,statementLinks:{[fillId]:proof}})]);
+    const quote=async()=> (await query.readNativeLedgerRecords(tenant,account)).records[0].unitPrice.amount;
+    assert.equal(await quote(),'10.002');
+    assert.equal((await query.readNativeTradeForCorrection(tenant,account,fillId)).event.executionUnitPrice.amount,'10.002');
+    await pg.query("insert into broker_recovery_batches values($1,$2,$3,now()+interval '1 hour')",
+      [owner,account,JSON.stringify({trades:[{tradeDate:date}]})]);
+    assert.equal(await quote(),'10.001');
+    assert.equal((await query.readNativeTradeForCorrection(tenant,account,fillId)).event.executionUnitPrice.amount,'10.001');
   } finally {await pg.close();}
 });
 
