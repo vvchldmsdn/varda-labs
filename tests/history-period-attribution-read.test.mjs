@@ -177,6 +177,18 @@ test("stored corrected closes supply inception returns, post-close trades and a 
     const impact=await (await reader(pg))(owner,account,{start:"2026-11-24",end:"2026-11-24"});
     assert.equal(impact.days[0].closingValueKrw,1050);
     assert.equal(impact.days[0].priceKrw,50);
+    // A stored close carries the original return, not the prior income
+    // and expense history. Its segment can start before the requested day.
+    const opening = "2026-11-22";
+    await mark("2026-11-23",10,100,{...approved,date:opening,segment:opening,returnPct:0,dailyReturnPct:null});
+    await pg.query("update daily_portfolio_snapshots set closing_performance=$1 where account_id=$2 and snapshot_date='2026-11-24'",
+      [JSON.stringify({...approved,segment:opening,returnPct:0,dailyReturnPct:0}),account]);
+    const options = {includeLive:false,includeRecorded:true};
+    const whole = await read(owner,account,{start:opening,end:"2026-11-25"},options);
+    const clipped = await read(owner,account,{start:"2026-11-25",end:"2026-11-25"},options);
+    assert.equal(whole.points.at(-1).recorded.start,opening);
+    assert.equal(whole.points.at(-1).recorded.returnPct,whole.points.at(-1).returnPct);
+    assert.deepEqual(clipped.points,[whole.points.at(-1)]);
     await pg.query(`update daily_position_snapshots set quantity=quantity+1 where account_id=$1 and snapshot_date='2026-11-25'`,[account]);
     const broken=await read(owner,account,{start:"2026-11-23",end:"2026-11-24"},{includeLive:false});
     assert.equal(broken.points.at(-1).returnPct,null);

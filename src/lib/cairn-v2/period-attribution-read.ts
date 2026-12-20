@@ -360,10 +360,13 @@ async function performanceRange({ tenantContext, scope, range, now = new Date(),
   const recoveryRow = readRecovery ? extra[open ? 1 : 0]?.[0] : undefined;
   const scopeRow = account ? extra.at(-1)?.[0] : undefined;
   const receipt = parseCanonicalClose(scopeRow?.receipt, String(scopeRow?.date));
-  if (receipt && canExpand && receipt.date < range.start && Date.parse(range.end) - Date.parse(receipt.date) < MAX_PERFORMANCE_DAYS * 86_400_000) {
-    // The storage worker and a clipped chart both use the same corrected
-    // opening and all intervening closed links, even after several new closes.
-    const full = await performanceRange({ tenantContext, scope, range: {start:receipt.date,end:range.end}, now, includeLive, onClosedEvidence, readFx, readPaymentFx, includeRecorded }, false);
+  // Stored returns can resume from a corrected close. Its payment and
+  // expense adjustments must instead be replayed from the same opening.
+  const withinLimit = (date: string) => Date.parse(range.end) - Date.parse(date) < MAX_PERFORMANCE_DAYS * 86_400_000;
+  const opening = includeRecorded && receipt?.segment && withinLimit(receipt.segment)
+    ? receipt.segment : receipt?.date;
+  if (canExpand && opening && opening < range.start && withinLimit(opening)) {
+    const full = await performanceRange({ tenantContext, scope, range: {start:opening,end:range.end}, now, includeLive, onClosedEvidence, readFx, readPaymentFx, includeRecorded }, false);
     return { ...full, range, points: full.points.filter(p => p.date >= range.start),
       gaps: full.gaps.filter(g => g.end >= range.start).map(g => ({ ...g,start: g.start < range.start ? range.start : g.start })) };
   }
