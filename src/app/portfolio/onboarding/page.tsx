@@ -9,6 +9,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { readCurrentSessionSubject } from "@/lib/auth/current-session-subject";
+import { canStartSignup } from "@/lib/auth/signup-approvals";
 import { PLAN_RETURN_COOKIE, PLAN_RETURN_SOURCE_COOKIE, planReturnDestination } from "@/lib/auth/plan-return";
 import { ArrowRight, RotateCcw } from "lucide-react";
 import { AuthHeading, AuthShell } from "@/components/auth/auth-shell";
@@ -54,11 +55,13 @@ export default async function PortfolioOnboardingPage({
   if (!resolution.ok) {
     if (resolution.failure.code === "unauthenticated")
       redirect("/auth/sign-in");
-    if (resolution.failure.code === "identity_unlinked")
+    if (resolution.failure.code === "identity_unlinked") {
+      if (!await canStartSignup()) redirect("/auth/session?view=invitation");
       return params.step==="quick" ? <QuickEntry /> : <Welcome step="portfolio">
         <SelfServiceTenantOnboardingForm/>
         <Link href="/auth/session?view=account">이전 기록 연결</Link>
       </Welcome>;
+    }
     return <OnboardingUnavailable />;
   }
 

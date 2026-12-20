@@ -59,9 +59,10 @@ describe("explicit personal activation intent", () => {
 });
 
 describe("authenticated personal activation route", () => {
-  let route, session, resolution, writes, prepares, result, failure;
+  let route, session, resolution, writes, prepares, result, failure, invited;
   before(async () => {
     [route] = await importWithPorts(["src/app/api/portfolio-activation/route.ts"], {
+      "@/lib/auth/signup-approvals": {canStartSignup: async () => invited},
       "@/lib/auth/current-session-subject": { readCurrentSessionSubject: async () => session },
       "@/lib/auth/current-tenant-context": { resolveCurrentTenantContext: async () => resolution },
       "@/lib/auth/self-service-tenant-onboarding-write": { createCurrentSessionTenant: async form => { prepares++; assert.equal(form.get("confirmation"), "create_empty_portfolio"); return { status: "success" }; } },
@@ -69,9 +70,17 @@ describe("authenticated personal activation route", () => {
     });
   });
   beforeEach(() => {
+    invited = true;
     session = { state: "authenticated", provider: "neon_auth", providerSubject: "test-verified-subject" };
     resolution = { ok: true, tenantContext: { ownerUserId: "owner-a", role: "user" } };
     writes = []; prepares = 0; result = "created"; failure = false;
+  });
+  it("denies activation preparation for an unapproved identity", async () => {
+    resolution = { ok: false, failure: { code: "identity_unlinked" } };
+    invited = false;
+    assert.equal((await route.GET(new Request("https://example.org/api/portfolio-activation"))).status, 403);
+    assert.equal(prepares, 0);
+    assert.equal(writes.length, 0);
   });
   const key = async () => (await (await route.GET(request("GET"))).json()).sessionKey;
   it("blocks guests, unverified and unavailable sessions before any write", async () => {
@@ -104,12 +113,14 @@ describe("authenticated personal activation route", () => {
   });
   it("prepares only an unlinked verified identity, then re-resolves ownership on a fresh request", async () => {
     resolution = { ok: false, failure: { code: "identity_unlinked", httpStatus: 409 } };
-    const response = await route.POST(request("POST", { draft: draft(), sessionKey: await key() }));
+    const sessionKey = await key();
+    const response = await route.POST(request("POST", { draft: draft(), sessionKey }));
     assert.equal(response.status, 202);
     assert.equal(prepares, 1); assert.equal(writes.length, 0);
     for (const code of ["identity_disabled", "app_user_not_active", "identity_collision"]) {
       resolution = { ok: false, failure: { code, httpStatus: 403 } };
-      assert.equal((await route.POST(request("POST", { draft: draft(), sessionKey: await key() }))).status, 403);
+      assert.equal((await route.GET(request("GET"))).status, 403);
+      assert.equal((await route.POST(request("POST", { draft: draft(), sessionKey }))).status, 403);
     }
     assert.equal(prepares, 1);
   });

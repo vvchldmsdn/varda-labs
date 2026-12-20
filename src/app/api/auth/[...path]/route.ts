@@ -81,6 +81,8 @@ async function dispatchAuthRequest(
   const upstreamRequest =
     createAuthTransportUpstreamRequest(forwardedRequest);
 
+  // Enrollment has its own guarded route. Never forward via the general transport.
+  if (path.join("/") === "sign-up/email") return notFoundResponse();
   const response = await runtime.auth.handler()[method](upstreamRequest, context);
   return reviewed?.kind === "sign-out" && response.ok
     ? expireNaverSessionCookies(request, response)

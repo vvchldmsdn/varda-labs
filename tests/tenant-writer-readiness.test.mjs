@@ -22,6 +22,7 @@ const ROOT = process.cwd();
 // Deployed tables outside the historical canonical-owner migration inventory.
 // Audit metadata only: these entries do not grant database or session privileges.
 const RELEASE_WRITER_TABLE_POLICIES = [
+  { table: "cairn_signup.approvals", classification: "identity_system", canonicalOwnerRolloutScope: "not_applicable" },
   ...["jobs", "observations", "series_state", "runs"].map(name => ({
     table: "cairn_forecast." + name, classification: "admin_system", canonicalOwnerRolloutScope: "not_applicable",
   })),
@@ -277,8 +278,8 @@ describe("tenant writer Phase 1D-A readiness", () => {
     ].sort();
 
     assert.deepEqual(registeredPaths, discoveredPaths);
-    assert.equal(TENANT_WRITER_REGISTRY.length, 55);
-    assert.equal(registeredPaths.length, 71);
+    assert.equal(TENANT_WRITER_REGISTRY.length, 56);
+    assert.equal(registeredPaths.length, 72);
     assert.equal(
       new Set(TENANT_WRITER_REGISTRY.map(({ id }) => id)).size,
       TENANT_WRITER_REGISTRY.length,
@@ -351,7 +352,7 @@ describe("tenant writer Phase 1D-A readiness", () => {
     assert.deepEqual(scopeCounts, {
       in_scope: 26,
       intentionally_skipped_legacy: 1,
-      not_applicable: 28,
+      not_applicable: 29,
     });
 
     const legacyWriter = TENANT_WRITER_REGISTRY.find(

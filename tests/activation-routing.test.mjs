@@ -14,7 +14,9 @@ const named = name => Object.defineProperty(() => null, "name", { value: name })
 describe("state-based activation routing", () => {
   it("keeps activation and quick entry, and routes new signups through owned setup", async () => {
     let intent, source, resolution = { ok: false, failure: { code: "identity_unlinked" } }, drafts = [], hasAssetHistory = false;
+    let invited = false;
     const [page] = await importUiWithPorts(["src/app/portfolio/onboarding/page.tsx"], {
+      "@/lib/auth/signup-approvals": {canStartSignup: async () => invited},
       "@/lib/server/draft-owner": { currentDraftOwner: async () => "a".repeat(64) },
       "@/components/first-visit/draft-session-boundary": { DraftSessionBoundary: named("DraftSessionBoundary") },
       "@/components/cairn-v2/welcome": {Welcome:named("Welcome")},
@@ -34,6 +36,8 @@ describe("state-based activation routing", () => {
       "@/components/auth/auth-shell": { AuthShell: named("AuthShell"), AuthHeading: named("AuthHeading") },
     });
     const run = () => page.default({ searchParams: Promise.resolve({}) });
+    await assert.rejects(run(), /redirect:\/auth\/session\?view=invitation$/);
+    invited = true;
     const first = await run();
     assert.equal(first.type.name, "Welcome");
     assert.equal(first.props.step,"portfolio");

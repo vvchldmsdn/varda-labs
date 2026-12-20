@@ -322,14 +322,27 @@ export const TENANT_WRITER_REGISTRY = [
     legacyOwnerEvidence: "not_applicable",
   },
   {
+    id: "operator_signup_approvals",
+    classification: "identity_system",
+    authorization: "server_verified_session",
+    entrypoints: ["src/app/management/members/actions.ts"],
+    implementationPaths: ["src/lib/auth/signup-management.ts"],
+    targets: [identityTarget("cairn_signup.approvals", "insert", "update")],
+    transition: SHARED_TRANSITION,
+    canonicalOwnerRolloutScope: "not_applicable",
+    canonicalOwnerHttpInput: "forbidden",
+    legacyOwnerEvidence: "not_applicable",
+  },
+  {
     id: "self_service_tenant_onboarding",
     classification: "identity_system",
     authorization: "server_verified_session",
-    entrypoints: ["src/app/portfolio/onboarding/actions.ts", "src/app/plans/actions.ts"],
+    entrypoints: ["src/app/portfolio/onboarding/actions.ts", "src/app/plans/actions.ts", "src/app/api/portfolio-activation/route.ts"],
     implementationPaths: [
       "src/lib/auth/self-service-tenant-onboarding-write.ts",
     ],
     targets: [
+      identityTarget("cairn_signup.approvals", "update"),
       identityTarget("app_users", "insert"),
       identityTarget("auth_identities", "insert"),
     ],

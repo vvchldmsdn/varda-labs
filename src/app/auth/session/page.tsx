@@ -45,6 +45,16 @@ export default async function SessionPage({
   if (evidence === "unauthenticated") redirect("/auth/sign-in");
   if (evidence === "unverified") redirect("/auth/verify-email");
   if (evidence === "invalid") redirect("/auth/sign-in");
+  if (evidence === "authenticated" && params.view === "invitation" && !preview) {
+      return <AuthShell compact>
+        <section className={styles.panel}>
+          <AuthHeading eyebrow="CAIRN LABS" title="초대 전용"
+            description={<T ko="현재 초대받은 분만 가입할 수 있어요. 기존 회원은 로그아웃 후 가입한 방법으로 로그인해 주세요."
+              en="Membership is by invitation. Sign out to use your existing sign-in method." />} />
+          <SignOutButton storage={await signOutDraftKeys()} />
+        </section>
+      </AuthShell>;
+  }
   if (evidence === "authenticated" && params.view !== "account" && !preview) {
     const store = await cookies();
     const destination = planReturnDestination(evidence, store.get(PLAN_RETURN_COOKIE)?.value, store.get(PLAN_RETURN_SOURCE_COOKIE)?.value);

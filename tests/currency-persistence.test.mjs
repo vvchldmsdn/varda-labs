@@ -22,6 +22,7 @@ it('applies currency migration locally and preserves owner-bound activation, cen
     let subject='verified-user', authenticated=true;
     const [route,queries,plans]=await importWithPorts(['src/app/api/portfolio-activation/route.ts','src/db/queries/portfolio-drafts.ts','src/db/queries/investment-plans.ts'],{
       '@/db/tenant-client':{getTenantSqlClient:()=>sql},
+      '@/lib/auth/signup-approvals':{canStartSignup:async()=>assert.fail("linked user must bypass the invitation check")},
       '@/lib/auth/current-session-subject':{readCurrentSessionSubject:async()=>authenticated?{state:'authenticated',provider:'neon',providerSubject:subject}:{state:'unauthenticated'}},
       '@/lib/auth/current-tenant-context':{resolveCurrentTenantContext:async()=>({ok:true,tenantContext:{ownerUserId:owner}})},
       '@/lib/auth/self-service-tenant-onboarding-write':{createCurrentSessionTenant:async()=>{throw new Error('must not create account for linked user');}},

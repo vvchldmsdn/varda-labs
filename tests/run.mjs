@@ -454,6 +454,8 @@ import "./balance-photo.test.mjs";
 import "./contribution-comparison.test.mjs";
 import "./trade-csv.test.mjs";
 import "./native-income.test.mjs";
+import "./signup-webhook.test.mjs";
+import "./signup-approvals.test.mjs";
 import "./monthly-valuation.test.mjs";
 import "./trade-photo.test.mjs";
 import "./trade-photo-fill.test.mjs";

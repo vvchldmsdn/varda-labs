@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { sqlClient } from "@/db/client";
 import { readCurrentSessionSubject } from "@/lib/auth/current-session-subject";
-import { readCurrentNeonSession } from "@/lib/auth/current-neon-session";
+import { signupOperatorId, verifiedSignupKeys } from "@/lib/auth/signup-approvals";
 import {
   classifySelfServiceTenantOnboardingWrite,
   parseSelfServiceTenantOnboardingInput,
@@ -42,16 +42,8 @@ export async function createCurrentSessionTenant(
     );
   }
 
-  // The signed session cache can outlive account closure on another device.
-  // Only check the remote session when creating a new Neon identity.
-  if (session.provider === "neon_auth") {
-    const current = await readCurrentNeonSession(true);
-    if (current.state !== "read" || current.data.user.id !== session.providerSubject ||
-        current.data.user.emailVerified !== true || !current.data.session?.id ||
-        current.data.session.userId !== session.providerSubject) {
-      return state("unauthorized", "Sign in again before creating a portfolio.");
-    }
-  }
+  const keys = await verifiedSignupKeys(session).catch(() => null);
+  if (!keys) return state("unauthorized", "Sign in again before creating a portfolio.");
 
   const appUserId = randomUUID();
   const authIdentityId = randomUUID();
@@ -61,6 +53,7 @@ export async function createCurrentSessionTenant(
     const row = await runAtomicOnboarding({
       provider: session.provider,
       providerSubject: session.providerSubject,
+      keys,
       naverSignIn: session.provider === "naver" ? session.signedInAt : undefined,
       appUserId,
       authIdentityId,
@@ -73,10 +66,7 @@ export async function createCurrentSessionTenant(
     if (outcome === "already_ready") {
       return state("already_ready", "Your portfolio is already connected.");
     }
-    return state(
-      "conflict",
-      "An existing identity state prevents empty portfolio creation.",
-    );
+    return state("conflict", "Registration could not be completed.");
   } catch (error) {
     const code = databaseErrorCode(error);
     if (["23503", "23505", "55P03", "57014"].includes(code ?? "")) {
@@ -92,6 +82,7 @@ export async function createCurrentSessionTenant(
 async function runAtomicOnboarding(input: Readonly<{
   provider: string;
   providerSubject: string;
+  keys: NonNullable<Awaited<ReturnType<typeof verifiedSignupKeys>>>;
   naverSignIn?: string;
   appUserId: string;
   authIdentityId: string;
@@ -105,6 +96,10 @@ async function runAtomicOnboarding(input: Readonly<{
       [lockName(input.provider, input.providerSubject)],
     ),
     transaction.query("select set_config('app.naver_signin_at', $1, true)", [input.naverSignIn ?? ""]),
+    transaction.query(CLAIM_SIGNUP_APPROVAL, [
+      input.provider, input.providerSubject, input.keys.subject, input.keys.email,
+      signupOperatorId(), input.appUserId,
+    ]),
     transaction.query(ATOMIC_ONBOARDING_QUERY, [
       input.provider,
       input.providerSubject,
@@ -116,7 +111,7 @@ async function runAtomicOnboarding(input: Readonly<{
       SELF_SERVICE_TENANT_ONBOARDING_POLICY.identityStatus,
     ]),
   ]);
-  return (results[4]?.[0] ?? {}) as WriteRow;
+  return (results.at(-1)?.[0] ?? {}) as WriteRow;
 }
 
 export function lockName(provider: string, providerSubject: string) {
@@ -153,6 +148,36 @@ function state(
   return Object.freeze({ status, message });
 }
 
+// Never consume a second approval on a retry. The identity lock serializes
+// callbacks for one subject. Row locks also serialize different subjects
+// presenting the same verified email against approval cancellation.
+const CLAIM_SIGNUP_APPROVAL = `
+with candidates as materialized (
+  select a.id, a.expires_at from cairn_signup.approvals a
+  join app_users u on u.id=a.operator_id and u.status='active'
+  where a.binding in ($3,$4) and a.operator_id=$5::uuid
+    and exists (select from auth_identities i where i.app_user_id=u.id and i.status='active' and i.provider='neon_auth')
+    and a.used_at is null and a.cancelled_at is null and a.expires_at > clock_timestamp()
+    and not exists (select from auth_identities where provider=$1 and provider_subject=$2)
+  order by a.id for update of a
+), locked as materialized (
+  select count(*) from candidates
+), chosen as (
+  select c.id from locked cross join candidates c
+  where c.expires_at > clock_timestamp() order by c.id limit 1
+), consumed as (
+  update cairn_signup.approvals a set used_at=clock_timestamp(), used_xid=pg_current_xact_id(),
+    member_id=$6::uuid, hint=null from chosen c
+  where a.id=c.id and a.used_at is null and a.cancelled_at is null and a.expires_at>clock_timestamp()
+  returning a.id
+)
+update cairn_signup.approvals a
+set cancelled_at=clock_timestamp(), hint=null
+from consumed c
+where a.id<>c.id and a.id in (select id from candidates) and a.used_at is null
+  and a.cancelled_at is null and a.expires_at > clock_timestamp()
+`;
+
 const ATOMIC_ONBOARDING_QUERY = `
 with existing_identity as materialized (
   select
@@ -177,6 +202,7 @@ with existing_identity as materialized (
   select $3::uuid, $6::varchar, $7::varchar, $5::timestamptz, $5::timestamptz
   from facts
   where facts.existing_identity_count = 0
+    and exists (select from cairn_signup.approvals where member_id=$3::uuid and used_xid=pg_current_xact_id())
   returning id
 ), inserted_identity as (
   insert into auth_identities (

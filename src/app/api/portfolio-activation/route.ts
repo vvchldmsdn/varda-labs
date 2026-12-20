@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readCurrentSessionSubject } from "@/lib/auth/current-session-subject";
 import { resolveCurrentTenantContext } from "@/lib/auth/current-tenant-context";
 import { createCurrentSessionTenant } from "@/lib/auth/self-service-tenant-onboarding-write";
+import { canStartSignup } from "@/lib/auth/signup-approvals";
 import { SELF_SERVICE_TENANT_ONBOARDING_POLICY } from "@/lib/auth/self-service-tenant-onboarding";
 import { isSameOriginAuthRequest, readBoundedAuthBody } from "@/lib/auth/auth-request-validation";
 import { parseQuickDraft } from "@/lib/quick-portfolio";
@@ -24,7 +25,11 @@ export async function GET(request: Request) {
   try {
     if (new URL(request.url).search) return response({ error: "invalid_request" }, 400);
     const sessionKey = await identity(request.headers.get("X-Cairn-Draft-Owner"));
-    return sessionKey instanceof Response ? sessionKey : response({ sessionKey });
+    if (sessionKey instanceof Response) return sessionKey;
+    const access = await resolveCurrentTenantContext();
+    if (!access.ok && (access.failure.code !== "identity_unlinked" || !await canStartSignup()))
+      return response({ error: "account_unavailable" }, 403);
+    return response({ sessionKey });
   } catch { return response({ error: "unavailable" }, 503); }
 }
 export async function POST(request: Request) {

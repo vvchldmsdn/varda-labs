@@ -54,7 +54,7 @@ export async function AuthEntry({
   const availability = getAuthMethodAvailability();
   const signingUp = mode === "sign-up";
   const alternateHref = `${signingUp ? "/auth/sign-in" : "/auth/sign-up"}${designPreview ? "?preview=design" : ""}`;
-  const alternateLabel = signingUp ? "로그인" : "회원가입";
+  const alternateLabel = signingUp ? "로그인" : "초대 회원가입";
   return (
     <AuthShell
       preview={designPreview}
@@ -68,14 +68,8 @@ export async function AuthEntry({
       >
         <AuthHeading
           eyebrow={signingUp ? "YOUR PORTFOLIO STARTS HERE" : "WELCOME BACK"}
-          title={planSource === "quick" ? "이 자산으로 시작하세요" : signingUp ? "회원가입" : "로그인"}
-          description={
-            planSource === "quick" ? "입력한 자산은 가입 후 Home에 그대로 이어집니다." : signingUp ? (
-              <AuthText>{"편한 방법으로 시작하세요."}</AuthText>
-            ) : (
-              <AuthText>{"가입한 방법으로 로그인하세요."}</AuthText>
-            )
-          }
+          title={signingUp ? "초대 회원가입" : planSource === "quick" ? "이 자산으로 시작하세요" : "로그인"}
+          description={<AuthText>{"현재 초대받은 분만 가입할 수 있어요. 기존 회원은 로그인해 주세요."}</AuthText>}
         />
         {planIntent ? <PlanReturnNotice source={planSource} /> : null}
         {sessionState === "invalid" ? (
@@ -117,7 +111,7 @@ export async function AuthEntry({
         )}
         <div className={styles.divider} />
         <p className={styles.switchLine}>
-          <AuthText>{signingUp ? "이미 계정이 있나요?" : "처음 방문하셨나요?"}</AuthText>
+          <AuthText>{signingUp ? "이미 계정이 있나요?" : "초대받으셨나요?"}</AuthText>
           <Link href={alternateHref} className={styles.textLink}>
             <AuthText>{alternateLabel}</AuthText>
           </Link>

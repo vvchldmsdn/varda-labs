@@ -1,6 +1,10 @@
 import { commonEnglish, translationEntry } from "@/lib/i18n/locale";
 
 export const authEnglish: Readonly<Record<string,string>> = {
+  "초대 회원가입": "Sign up by invitation",
+  "초대 전용": "Invitation only",
+  "현재 초대받은 분만 가입할 수 있어요. 기존 회원은 로그인해 주세요.": "New accounts require an invitation. Existing members can sign in.",
+  "초대받으셨나요?": "Have an invitation?",
   "이 자산으로 시작하세요": "Continue with your portfolio",
   "입력한 자산은 가입 후 Home에 그대로 이어집니다.": "Your assets will be ready on Home after sign-up.",
   "내 계정": "My account",

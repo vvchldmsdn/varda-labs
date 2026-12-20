@@ -25,7 +25,7 @@ export function ContinueWithPortfolio({ draftOwner, draft, signedIn = false, pre
       for (const cookie of planReturnIntentCookies("quick", location.protocol === "https:")) document.cookie = cookie;
       router.push("/portfolio/activate");
     } catch { setError("storage"); }
-  }}>{signedIn ? t("저장하고 Home으로", "Save and open Home") : t("가입하고 이 자산으로 시작", "Sign up and keep my portfolio")}</CairnButton>{error ? <CairnStatus as="p" tone="danger" role="alert">{t("입력을 보관할 수 없어요. 브라우저의 사이트 저장 권한을 확인해 주세요.", "Allow site storage in your browser to keep these inputs through sign-in.")}</CairnStatus> : null}</>;
+  }}>{signedIn ? t("저장하고 Home으로", "Save and open Home") : t("로그인하고 이 자산으로 시작", "Sign in and keep my portfolio")}</CairnButton>{error ? <CairnStatus as="p" tone="danger" role="alert">{t("입력을 보관할 수 없어요. 브라우저의 사이트 저장 권한을 확인해 주세요.", "Allow site storage in your browser to keep these inputs through sign-in.")}</CairnStatus> : null}</>;
 }
 
 export function PortfolioActivation({ draftOwner, adoptQuick }: { draftOwner?: string; adoptQuick?: boolean }) {
@@ -41,7 +41,7 @@ export function PortfolioActivation({ draftOwner, adoptQuick }: { draftOwner?: s
       const saved = parseActivationIntent(financialDraftStorage(draftOwner).getItem(ACTIVATION_STORAGE_KEY), financialDraftStorage(draftOwner).getItem(QUICK_STORAGE_KEY));
       if (!saved) { setError("이어갈 입력이 없어요. 내 자산을 확인해 주세요."); return; }
       const status = await fetch("/api/portfolio-activation", { cache: "no-store", headers: { "X-Cairn-Draft-Owner": draftOwner ?? "guest" }, signal: AbortSignal.timeout(15000) });
-      if (status.status === 401) { location.replace("/auth/sign-up"); return; }
+      if (status.status === 401) { location.replace("/auth/sign-in"); return; }
       const identity = await status.json();
       if (identity.error === "account_changed") { location.replace("/try/analyze"); return; }
       if (!status.ok || typeof identity.sessionKey !== "string") throw new Error();

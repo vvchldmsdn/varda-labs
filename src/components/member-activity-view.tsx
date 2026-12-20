@@ -6,11 +6,12 @@ import { FactList, InfoDisclosure, PageTitle as CairnPageTitle, SectionTitle as 
 
 const integer = new Intl.NumberFormat("ko-KR");
 const date = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
-export function MemberActivityView({ report }: { report: MemberActivityReport }) {
+export function MemberActivityView({ report, children }: { report: MemberActivityReport; children?: React.ReactNode }) {
   return <main className={styles.page}>
     <nav className={styles.nav}><Link href="/">CAIRN LABS</Link><Link href="/auth/session?view=account">내 계정</Link></nav>
     <header className={styles.header}><div><p className={styles.eyebrow}>MEMBERS · 관리자</p><CairnPageTitle>회원 활동</CairnPageTitle><p>최근 90일 · 한국시간</p></div><Link className={styles.refresh} href="/management/members">새로 확인 ↻</Link></header>
     <div className={styles.stats}>{[["연결된 회원",report.total],["24시간 내 활동",report.recent],["재방문 · 2회 이상",report.returning]].map(([label,value]) => <div key={label}><span>{label}</span><strong>{integer.format(Number(value))}<small>명</small></strong></div>)}</div>
+    {children}
     <InfoDisclosure className={styles.explanation} summary="집계 기준">
       <FactList rows={[
         {label:"활동 기록",value:"로그인한 회원이 기능 화면을 열거나 돌아온 시점"},
