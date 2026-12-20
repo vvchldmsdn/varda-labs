@@ -26,7 +26,7 @@ async function setup(pg) {
       price_source text,price_basis text,price_date date,reference_date date,unit_price numeric,current_price numeric,close_price numeric,fx_rate numeric,fractional_krw_value numeric,market_value_krw numeric);
     create table event_ledger_entries(id uuid default gen_random_uuid(),canonical_owner_user_id uuid,account_id uuid,asset_id uuid,asset_name text,ticker text,
       legacy_base44_id text,legacy_asset_id text,corrects_event_id uuid,legacy_corrects_event_id text,broker_recovery_data jsonb,native_data jsonb,
-      rule_version text,native_operation_id uuid,native_sequence int,
+      source text,rule_version text,native_operation_id uuid,native_sequence int,
       recorded_at timestamptz,created_at timestamptz default now(),is_sample boolean default false,event_date date,event_type text,quantity_delta numeric,price numeric,fx_rate numeric,amount_krw numeric);
     create view effective_native_ledger_entries as select * from event_ledger_entries where native_data is not null;
     create role varda_tenant_app;`);
@@ -60,6 +60,102 @@ function reader(pg, metric="attribution", readPerformanceMarks = async () => { t
   }).then(([module]) => (who, selected, r=range, options={}) => (metric==="return" ? module.readPeriodPerformance : module.readPeriodAttribution)({tenantContext:{ownerUserId:who},
     scope:selected ? {kind:"account",accountId:selected} : {kind:"all"},range:r,...options}));
 }
+
+test("return GET reads effective scoped trades, settlement, corrections and voids without changing prior metrics",async()=>{
+  const pg = new PGlite();
+  try {
+    await setup(pg);
+    const start="2024-01-01", end="2024-12-31";
+    await pg.query("update assets set currency='KRW' where id=$1",[held]);
+    for(const [date,count] of [[start,1],[end,0]]) {
+      await pg.query(`insert into daily_portfolio_snapshots(canonical_owner_user_id,account_id,account,snapshot_date,source,num_assets)
+        values ($1,$2,'acct',$3,'varda_daily_snapshot_v1',$4)`,[owner,account,date,count]);
+    }
+    await pg.query(`insert into daily_position_snapshots(canonical_owner_user_id,account_id,account,asset_id,snapshot_date,source,
+      asset_name,currency,quantity,unit_price,fx_rate,market_value_krw)
+      values ($1,$2,'acct',$3,$4,'varda_daily_snapshot_v1','Held ETF','KRW',1,10000,1,10000)`,[owner,account,held,start]);
+    const recovery={version:1,quantity:"1",side:"sell",tradeDate:end,
+      quantityResolution:{kind:"user_confirmed_full_liquidation_v1",reportedQuantity:"1",holdingQuantityBefore:"1",
+        confirmedRemainingQuantity:"0",confirmationReference:"private-text"},
+      executionGross:{amount:"11000",currency:"KRW"},cashSettlement:{date:end,currency:"KRW",amount:"10900"}};
+    await pg.query(`insert into event_ledger_entries(canonical_owner_user_id,account_id,asset_id,event_date,event_type,
+      source,rule_version,quantity_delta,amount_krw,broker_recovery_data)
+      values($1,$2,$3,$4,'sell','broker_recovery_v1','broker_recovery_v1',-1,11000,$5)`,
+      [owner,account,held,end,JSON.stringify(recovery)]);
+    const selected={kind:"account",key:"account:"+account,accountId:account};
+    const all={kind:"all",key:"all"};
+    const ports={
+      "@/lib/cairn-v2/server-access":{requireBetaFixtureAccess:async()=>{}},
+      "@/lib/auth/current-tenant-context":{resolveCurrentTenantContext:async()=>({ok:true,tenantContext:{ownerUserId:owner}})},
+      "@/db/queries/portfolio-analysis-scopes":{getReadOnlyTenantPortfolioAnalysisScopeContext:async({scope})=>({
+        state:"ready",catalog:{scopes:[all,selected]},resolution:{state:"resolved",scope:scope==="all"?all:selected},
+      })},
+      "@/lib/cairn-v2/display-session":{displayBindingForScopes:()=>"qa"},
+      "@/db/tenant-transaction-context":tenantReadPort(pg),
+    };
+    const route="src/app/beta/api/history/period-attribution/route.ts";
+    const [{GET},{MONEY_WEIGHTED_TRADES_SQL}]=await importWithPorts([route,"src/lib/cairn-v2/period-attribution-sql.ts"],ports);
+    const [rows]=await tenantReadPort(pg).runTenantReadTransaction(owner,tx=>[tx.query(MONEY_WEIGHTED_TRADES_SQL,[account,start,end])]);
+    assert.equal(rows[0].recovery_payment.cashSettlement.amount,"10900");
+    assert.doesNotMatch(JSON.stringify(rows),/private-text|confirmationReference/);
+    const get=async(scope=selected.key,handler=GET)=>{
+      const query=new URLSearchParams({start,end,scope,metric:"return"});
+      const response=await handler(new Request("https://qa.invalid/beta/api/history/period-attribution?"+query,
+        {headers:{"X-Cairn-Display-Binding":"qa"}}));
+      assert.equal(response.status,200);
+      assert.match(response.headers.get("cache-control"),/no-store/);
+      return response.json();
+    };
+    const {moneyWeighted:m,...existing}=await get();
+    assert.deepEqual(existing,JSON.parse(JSON.stringify(await (await reader(pg,"return"))(owner,account,{start,end},{includeRecorded:true}))));
+    assert.deepEqual((await get("all")).moneyWeighted,m);
+    assert.ok(Math.abs(m.standard.annualizedReturnPct-10)<1e-8);
+    assert.ok(Math.abs(m.withIncomeAndCosts.annualizedReturnPct-9)<1e-8);
+    assert.equal(m.quality.actualSettlements,1);
+    const [fault]=await importWithPorts([route],{...ports,
+      "@/lib/cairn-v2/xirr":{solveXirr(){throw Error("solver failure");},verifiesXirr:()=>false}});
+    const {moneyWeighted:failed,...preserved}=await get(selected.key,fault.GET);
+    assert.deepEqual(preserved,existing);
+    assert.equal(failed.standard.status,"unresolved");
+    assert.equal(failed.withIncomeAndCosts.cumulativeReturnPct,null);
+    assert.doesNotMatch(JSON.stringify(m),/settlementKrw|cashSettlement|quantity|ownerUserId|amountKrw/);
+    const receipt=async(n,amount,correction={},who=owner,acct=account)=>pg.query(
+      "insert into event_ledger_entries(id,canonical_owner_user_id,account_id,event_date,native_data) values($1,$2,$3,$4,$5)",
+      [id(n),who,acct,end,JSON.stringify({event:{type:"dividend",amount,at:end+"T04:00:00Z",
+        assetId:held,currency:"KRW",cashTracking:"excluded",income:{kind:"distribution",paidOn:end,...correction}}})]);
+    await receipt(500,"9999",{},other,foreign);
+    assert.deepEqual((await get()).moneyWeighted,m);
+    await receipt(501,"100");
+    assert.ok(Math.abs((await get()).moneyWeighted.withIncomeAndCosts.annualizedReturnPct-10)<1e-8);
+    await receipt(502,"200",{replaces:id(501)});
+    assert.ok(Math.abs((await get()).moneyWeighted.withIncomeAndCosts.annualizedReturnPct-11)<1e-8);
+    await receipt(503,"200",{replaces:id(502),void:true});
+    assert.deepEqual((await get()).moneyWeighted,m);
+
+    // Exercise the real effective-entry view. An intraday round trip
+    // changes principal without changing the original closing quantity.
+    const ddl=readFileSync(new URL("../drizzle/0059_trade_daily_reliability.sql",import.meta.url),"utf8");
+    await pg.exec("drop view effective_native_ledger_entries; alter table native_ledger_revisions add column id uuid default gen_random_uuid(),add column effective_entries jsonb;"+
+      ddl.slice(ddl.indexOf("CREATE VIEW effective_native_ledger_entries"),ddl.indexOf("GRANT SELECT ON effective_native_ledger_entries")));
+    const trade=(n,type,amount)=>({id:id(n),operationId:id(n),data:{state:{sequence:n},
+      event:{type,at:end+"T06:00:00Z",assetId:held,currency:"KRW",quantity:"1",price:amount,
+        settlement:{currency:"KRW",amount},cashTracking:"excluded"}}});
+    const buy=trade(1,"buy","1000"),sell=trade(2,"sell","1100");
+    for(const t of [buy,sell]) await pg.query(`insert into event_ledger_entries
+      (id,canonical_owner_user_id,account_id,event_date,native_data,native_sequence,native_operation_id)
+      values($1,$2,$3,$4,$5,$6,$1)`,[t.id,owner,account,end,JSON.stringify(t.data),t.data.state.sequence]);
+    const revision=(sequence,events)=>pg.query(`insert into native_ledger_revisions
+      (canonical_owner_user_id,account_id,marker_sequence,effective_entries,recorded_at)
+      values($1,$2,$3,$4,now())`,[owner,account,sequence,JSON.stringify(events)]);
+    assert.ok(Math.abs((await get()).moneyWeighted.standard.annualizedReturnPct-11)<1e-8);
+    await revision(3,[trade(1,"buy","900"),sell]);
+    assert.ok(Math.abs((await get()).moneyWeighted.standard.annualizedReturnPct-12)<1e-8);
+    await revision(4,[sell]);
+    assert.equal((await get()).moneyWeighted.standard.status,"incomplete_history");
+    await revision(5,[]);
+    assert.deepEqual((await get()).moneyWeighted,m);
+  } finally {await pg.close();}
+});
 
 test("read-only performance reflects receipt revisions before date filtering, owner, EOD fixing and sale costs",async()=>{
   const pg = new PGlite();

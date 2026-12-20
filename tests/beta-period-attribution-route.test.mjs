@@ -45,7 +45,7 @@ test("All uses the sole owned account's approved closes and trade evidence only 
       assert.equal((await request(query, "old")).status,409);
       assert.equal((await request(query)).status,200);
     }
-    assert.deepEqual(reads, [{tenantContext:tenant,scope:expected,range},{tenantContext:tenant,scope:expected,range,includeRecorded:true}]);
+    assert.deepEqual(reads, [{tenantContext:tenant,scope:expected,range},{tenantContext:tenant,scope:expected,range,includeRecorded:true,includeMoneyWeighted:true}]);
   }
 });
 

@@ -458,6 +458,8 @@ import "./signup-webhook.test.mjs";
 import "./signup-approvals.test.mjs";
 import "./recorded-performance.test.mjs";
 import "./xirr-prototype.test.mjs";
+import "./xirr.test.mjs";
+import "./money-weighted.test.mjs";
 import "./monthly-valuation.test.mjs";
 import "./trade-photo.test.mjs";
 import "./trade-photo-fill.test.mjs";

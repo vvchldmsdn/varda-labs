@@ -203,7 +203,24 @@ with owned as (select a.id,a.canonical_owner_user_id from public.accounts a
 
 // Native revisions replace raw event rows. Fees, transfers and cash deposits never create holding legs.
 // A split or corrected legacy trade with uncertain economics is retained as an unpriced leg.
-function tradesSql(includeFollowingDay: boolean) {
+function tradesSql(includeFollowingDay: boolean, settlements = false) {
+  const settlement = settlements ? `,case when e.source='broker_recovery_v1'
+    and jsonb_typeof(e.broker_recovery_data->'cashSettlement')='object' then jsonb_build_object(
+      'version',e.broker_recovery_data->'version','tradeDate',e.broker_recovery_data->'tradeDate',
+      'side',e.broker_recovery_data->'side','quantity',e.broker_recovery_data->'quantity',
+      'cashSettlement',jsonb_build_object(
+        'date',e.broker_recovery_data#>'{cashSettlement,date}',
+        'amount',e.broker_recovery_data#>'{cashSettlement,amount}',
+        'currency',e.broker_recovery_data#>'{cashSettlement,currency}'),
+      'source',e.source,'date',e.event_date::text
+    ) || case when e.broker_recovery_data ? 'quantityResolution'
+      then jsonb_build_object('quantityResolution',jsonb_build_object(
+        'kind',e.broker_recovery_data#>'{quantityResolution,kind}',
+        'reportedQuantity',e.broker_recovery_data#>'{quantityResolution,reportedQuantity}',
+        'holdingQuantityBefore',e.broker_recovery_data#>'{quantityResolution,holdingQuantityBefore}',
+        'confirmedRemainingQuantity',e.broker_recovery_data#>'{quantityResolution,confirmedRemainingQuantity}'))
+      else '{}'::jsonb end
+    end as recovery_payment` : "";
 return `
 with owned as (${ownedAccounts}), events as (
   select a.id as account_id,
@@ -217,7 +234,7 @@ with owned as (${ownedAccounts}), events as (
       select 1 from public.event_ledger_entries correction where correction.account_id=a.id
         and correction.canonical_owner_user_id=a.canonical_owner_user_id and not correction.is_sample
         and (correction.corrects_event_id=e.id or correction.legacy_corrects_event_id=e.legacy_base44_id)
-    ) as uncertain,null::jsonb as native_event,coalesce(e.created_at,e.recorded_at) as entered_at,null::integer as original_sequence
+    ) as uncertain,null::jsonb as native_event,coalesce(e.created_at,e.recorded_at) as entered_at,null::integer as original_sequence${settlement}
   from owned a join public.event_ledger_entries e on e.account_id=a.id and e.canonical_owner_user_id=a.canonical_owner_user_id
   left join public.assets h on h.account_id=a.id and h.canonical_owner_user_id=a.canonical_owner_user_id
     and (h.id=e.asset_id or (e.asset_id is null and h.legacy_base44_id=e.legacy_asset_id))
@@ -227,7 +244,7 @@ with owned as (${ownedAccounts}), events as (
   select a.id,case when ev->'dateEvidence'->>'precision'='date_only' then (ev->'dateEvidence'->>'reportedDate')::date
     else (((ev->>'at')::timestamptz at time zone 'Asia/Seoul')-interval '7 hours')::date end,
     ev->>'type',linked.id,null,null,null,null,linked.name,linked.ticker,linked.market,ev->>'currency',
-    null::jsonb,ev->>'at',false,ev-'source'-'memo',coalesce(origin.recorded_at,e.recorded_at),origin.native_sequence
+    null::jsonb,ev->>'at',false,ev-'source'-'memo',coalesce(origin.recorded_at,e.recorded_at),origin.native_sequence${settlements ? ",null::jsonb" : ""}
   from owned a join public.effective_native_ledger_entries e on e.account_id=a.id and e.canonical_owner_user_id=a.canonical_owner_user_id
   left join public.event_ledger_entries origin on origin.canonical_owner_user_id=a.canonical_owner_user_id
     and origin.account_id=a.id and origin.native_operation_id=e.native_operation_id and origin.native_data is not null and not origin.is_sample
@@ -237,8 +254,9 @@ with owned as (${ownedAccounts}), events as (
   where ev->>'type' in ('buy','sell','split')
 )
 select account_id::text,valued_on::text as date,event_type,asset_id::text,quantity_delta::text,price::text,
-  fx_rate::text,amount_krw::text,name,ticker,market,currency,gross,executed_at,uncertain,native_event,entered_at::text,original_sequence from events
+  fx_rate::text,amount_krw::text,name,ticker,market,currency,gross,executed_at,uncertain,native_event,entered_at::text,original_sequence${settlements ? ",recovery_payment" : ""} from events
 where valued_on between $2::date and $3::date${includeFollowingDay ? "+1" : ""} order by account_id,valued_on`;
 }
 export const ATTRIBUTION_TRADES_SQL = tradesSql(false);
 export const PERFORMANCE_TRADES_SQL = tradesSql(true);
+export const MONEY_WEIGHTED_TRADES_SQL = tradesSql(true,true);

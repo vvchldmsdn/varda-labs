@@ -15,7 +15,7 @@ export type ReceiptRow = {
   accountId: string; date: string; fixing?: string; uncertain?: boolean;
   event: { type:string; at:string; cashTracking?:string; amount:string; currency:Currency; income?: NativeIncome };
 };
-type Evidence = {
+export type RecordedEvidence = {
   accounts: string[]; observations: PerformanceObservation[]; trades: PerformanceTrade[]; receipts: ReceiptRow[];
 };
 const zero = Decimal.from(0);
@@ -72,7 +72,7 @@ export function recordedExecutions(executions: PerformanceTrade[], replaced: Set
   return retained;
 }
 
-function group<T extends {date:string;accountId:string}>(rows: T[]) {
+export function groupByAccountDate<T extends {date:string;accountId:string}>(rows: T[]) {
   const map = new Map<string,T[]>();
   for (const row of rows) {
     const key = row.accountId + "/" + row.date;
@@ -89,7 +89,7 @@ function chargeKey(accountId:string,date:string,kind:string,cost:{currency:Curre
 
 // A fee entered separately uses the calendar date. A pre-07:00 fill can
 // belong to the preceding service day, even across valuation intervals.
-function chargeKeys(trades:PerformanceTrade[]) {
+export function chargeKeys(trades:PerformanceTrade[]) {
   const keys = new Set<string>();
   for (const {accountId,date,charges} of trades) {
     if (!charges) continue;
@@ -104,7 +104,7 @@ function chargeKeys(trades:PerformanceTrade[]) {
   return keys;
 }
 
-function adjustments(trades: PerformanceTrade[], receipts: ReceiptRow[], chargesIndex?: Set<string>) {
+export function adjustments(trades: PerformanceTrade[], receipts: ReceiptRow[], chargesIndex?: Set<string>) {
   let income = zero, costs = zero, missingCosts = 0, knownCosts = 0;
   let uncertain = false, incomeFx = false, costFx = false, estimated = false;
   for (const trade of trades) {
@@ -129,6 +129,9 @@ function adjustments(trades: PerformanceTrade[], receipts: ReceiptRow[], charges
       }
     }
   }
+  // A receipt batch can span several days. Index only when a separate
+  // expense needs a duplicate check, once per batch rather than per fee.
+  let deductions: Set<string> | undefined;
   for (const {event,fixing,date,accountId,uncertain: unmatched} of receipts) {
     if (event.income?.void) continue;
     if (unmatched || !validIncomeEvent(event) || event.income?.paidOn !== date ||
@@ -141,9 +144,20 @@ function adjustments(trades: PerformanceTrade[], receipts: ReceiptRow[], charges
       // Require an explicit decision on the expense before counting both.
       const kind = event.income.kind === "fee" ? "fee" : "tax";
       const sameCost = chargesIndex?.has(chargeKey(accountId,date,kind,event));
-      const sameTax = receipts.some(r=>r.accountId===accountId && r.date===date && r.event.type==="dividend" &&
-        !r.event.income?.void && !r.event.income?.separatePayment && r.event.currency===event.currency &&
-        [r.event.income?.withholding,r.event.income?.otherDeduction].some(v=>v && Decimal.from(v).compare(event.amount)===0));
+      if (!deductions) {
+        deductions = new Set();
+        for (const r of receipts) {
+          const income = r.event.income;
+          if (r.event.type!=="dividend" || !income || income.void || income.separatePayment) continue;
+          for (const amount of [income.withholding,income.otherDeduction]) {
+            if (!amount) continue;
+            try {
+              deductions.add(chargeKey(r.accountId,r.date,"deduction",{currency:r.event.currency,amount}));
+            } catch { uncertain = true; }
+          }
+        }
+      }
+      const sameTax = deductions.has(chargeKey(accountId,date,"deduction",event));
       if (sameCost || sameTax) { uncertain=true; continue; }
     }
     const amount = incomeKrw(event,fixing);
@@ -167,11 +181,11 @@ function anchor(date:string,value:Decimal) {
 /** Read-only parallel series. A valid opening already includes all events on
  * its date. Validate units with the original engine before using gross flows.
  * No additional cash balance or hypothetical reinvestment is ever created. */
-export function withRecordedPerformance(base: PeriodPerformance, evidence: Evidence): PeriodPerformance {
+export function withRecordedPerformance(base: PeriodPerformance, evidence: RecordedEvidence): PeriodPerformance {
   const {accounts} = evidence;
   if (base.basis !== "invested_assets_excluding_cash" || !accounts.length ||
       new Set(accounts).size !== accounts.length) return base;
-  const marks = group(evidence.observations), legs = group(evidence.trades), receipts = group(evidence.receipts);
+  const marks = groupByAccountDate(evidence.observations), legs = groupByAccountDate(evidence.trades), receipts = groupByAccountDate(evidence.receipts);
   const chargesIndex = evidence.receipts.some(r=>r.event.type==="fee") ? chargeKeys(evidence.trades) : undefined;
   let previous: {date:string; value:Decimal; frames: Map<string,NonNullable<ReturnType<typeof performanceFrame>>>} | undefined;
   let interval: string[] = [];

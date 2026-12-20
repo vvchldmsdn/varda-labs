@@ -10,6 +10,7 @@ export type PerformanceBasis = "invested_assets_excluding_cash" | "portfolio_inc
 export type PerformanceGapReason = "valuation" | "trade" | "cash_flow" | "capital" | "scope";
 export type PerformancePoint = { date: string; returnPct: number | null; dailyReturnPct: number | null; segment: string | null; estimatedFx?: boolean; liveAsOf?: string; recovered?: true; accountReview?: true; reviewEstimated?: boolean; canonicalClose?: true; recorded?: RecordedPoint };
 export type PeriodPerformance = {
+  moneyWeighted?: import("./money-weighted.ts").MoneyWeighted;
   range: PeriodAttributionRange; basis: PerformanceBasis; currency: "KRW"; includesCarriedMarks: boolean; includesClosingFx: boolean;
   points: PerformancePoint[]; gaps: { start: string; end: string; reason: PerformanceGapReason }[];
 };
@@ -26,8 +27,9 @@ type Evidence = {
 };
 export type PerformanceTrade = AttributionTrade & {
   closingFx?: boolean;
-  charges?: Pick<NativeTradeInput,"fee"|"tax"|"reportedFxRate"> & {
+  charges?: Pick<NativeTradeInput,"fee"|"tax"|"reportedFxRate"|"netSettlementKrw"> & {
     eventId?: string;
+    netSettlementUsd?: string;
     paymentDate?: string;
     referenceFx?: number;
     conflictingFx?: boolean;
