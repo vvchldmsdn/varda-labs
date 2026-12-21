@@ -14,7 +14,7 @@ it('compares exactly the saved records in the live calendar window, even with a 
     'next/link':{default:({href,children})=>React.createElement('a',{href},children)},
     '@/components/recovery/recovery-notice':{RecoveryNotice:({kind})=>React.createElement("div",{"data-recovery":kind})},
     '@/components/cairn-v2/beta-provider':{useBetaPreferences:()=>prefs,useBetaReadFreshness:()=>null,useBetaExistingCrudAvailable:()=>false},
-    '@/components/cairn-v2/home-performance':{usePeriodPerformance:()=>null,PerformanceStatus:()=>null,PerformanceSeries:React.createContext(null).Provider},
+    '@/components/cairn-v2/home-performance':{requestPerformance:assert.fail,usePeriodPerformance:()=>null,PerformanceStatus:()=>null,PerformanceSeries:React.createContext(null).Provider},
     '@/components/cairn-v2/beta-charts':{HistoryChart:()=>null,historyRows:(view,period)=>history.historyRows(view,period)},
   });
   const saved=(date,valueKrw)=>({date,valueKrw,source:'varda_daily_snapshot_v1',rowKind:'complete',account:'retirement'});
@@ -113,6 +113,9 @@ it('zooms the cumulative return without rebasing or joining an unverified interv
   ],gaps:[{start:'2026-09-14',end:'2026-09-14',reason:'trade'},
     {start:'2026-10-19',end:'2026-10-24',reason:'valuation'}]};
   for(const period of ['1M','3M','6M','1Y','ALL']) {
+    const moneyWeighted={standard:{status:'ready',annualizedReturnPct:12}};
+    const scoped=ui.visiblePerformance({...data,moneyWeighted},period);
+    assert.equal(scoped.moneyWeighted,scoped.range.start===start?moneyWeighted:undefined);
     const visible=ui.visiblePerformance(data,period);
     assert.equal(visible.points.at(-1), data.points.at(-1));
     assert.equal(visible.points.at(-1).segment,start);
@@ -150,6 +153,7 @@ it('keeps linked performance, daily evidence, and separately saved returns disti
     '@/components/recovery/recovery-notice':{RecoveryNotice:()=>null},
     '@/components/cairn-v2/beta-provider':{useBetaPreferences:()=>prefs,useBetaReadFreshness:()=>null,useBetaExistingCrudAvailable:()=>false},
     '@/components/cairn-v2/home-performance':{
+      requestPerformance:assert.fail,
       PerformanceSeries:React.createContext(null).Provider,
       usePeriodPerformance:()=>performance,PerformanceStatus:()=>React.createElement('p',{role:'status'},'다시 조회'),
     },
@@ -161,6 +165,12 @@ it('keeps linked performance, daily evidence, and separately saved returns disti
   const render = () => renderToStaticMarkup(React.createElement(ui.HistoryDetail,{context,view}));
   let html = render();
   assert.match(html,/원화 기준/); assert.match(html,/2026-11-15 기준 누적 수익률/);
+  assert.match(html,/금액가중수익률 · XIRR/);
+  const standard={status:'ready',annualizedStatus:'short_period',cumulativeReturnPct:1.234,annualizedReturnPct:null};
+  performance={...performance,data:{...data,moneyWeighted:{standard}}};
+  assert.match(render(),/누적 MWR<\/dt><dd>\+1\.23%/);
+  assert.match(render(),/연환산 XIRR<\/dt><dd>365일부터/);
+  performance={...performance,data};
   assert.match(html,/일간 수익률<\/span><strong>\+2\.50%<\/strong>/); assert.match(html,/이전에 확인한 평가액/);
   assert.match(html,/\/beta\/history\/events\?[^"]*date=2026-11-16/); assert.match(html,/currency=USD/);
   assert.match(html,/기존 저장·복구 수익률 보기/); assert.doesNotMatch(html,/99\.00/);

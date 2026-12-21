@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ActionGroup, ActionContent, InfoDisclosure, StatusPill, Button, ChoiceGroup } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { formatLiveValuationTime } from "@/lib/cairn-v2/history-date";
@@ -13,7 +13,8 @@ import { nativeLedgerRecordsHref } from "@/lib/native-ledger-records";
 import { HistoryDate } from "./history-detail-controls";
 import { HistoryChart } from "./beta-charts";
 import { useBetaPreferences, useBetaReadFreshness } from "./beta-provider";
-import { PerformanceSeries, PerformanceStatus, type usePeriodPerformance } from "./home-performance";
+import { PerformanceSeries, PerformanceStatus, requestPerformance, type usePeriodPerformance } from "./home-performance";
+import type { MoneyWeighted } from "@/lib/cairn-v2/money-weighted";
 import { RecordedProfit } from "./recorded-profit";
 import styles from "./history-detail.module.css";
 
@@ -29,6 +30,63 @@ function percent(value: number | null | undefined, locale: string) {
   return value == null ? "—" : value.toLocaleString(locale, {
     minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero",
   }) + "%";
+}
+
+type PerformanceRead = NonNullable<ReturnType<typeof usePeriodPerformance>>;
+
+function WeightedReturns({ performance, included }: { performance: PerformanceRead; included: boolean }) {
+  const { t, locale } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [loaded, setLoaded] = useState<MoneyWeighted | "account" | "error" | "unavailable">();
+  const { scope, binding } = performance.windowRead ?? {};
+  const { start, end } = performance.data!.range;
+  useEffect(() => {
+    if (!open || !scope || !binding || loaded) return;
+    let active = true;
+    const request = requestPerformance({ scope, binding }, { start, end });
+    void request.promise.then(read => {
+      if (active) setLoaded(read.status === "ready" ? read.data?.moneyWeighted ?? "unavailable" : "account");
+    }, () => { if (active) setLoaded("error"); });
+    return () => { active = false; request.cancel(); };
+  }, [scope, binding, start, end, open, loaded]);
+  const value = scope ? loaded : performance.data?.moneyWeighted ?? "unavailable";
+  const report = typeof value === "object" ? value : undefined;
+  const result = included ? report?.withIncomeAndCosts : report?.standard;
+  const quality = report?.quality;
+  function display(status: MoneyWeighted["standard"]["status"], amount: number | null, annual = false) {
+    switch (status) {
+      case "ready": return percent(amount, locale);
+      case "short_period": return annual ? t("365일부터", "365 days required") : t("30일부터", "30 days required");
+      case "missing_fx": return t("환율 확인 필요", "Missing FX");
+      case "missing_valuation": return t("평가액 확인 필요", "Missing valuation");
+      case "incomplete_history": return t("거래 확인 필요", "Check records");
+      case "insufficient_data": return t("투자 기록 부족", "Insufficient flows");
+      case "multiple_roots": return t("수익률이 여러 개예요", "Multiple solutions");
+      case "no_solution": return t("산출 불가", "No solution");
+      default: return t("계산 보류", "Unresolved");
+    }
+  }
+  const flags = [quality?.provisional && [t("잠정", "Provisional"), report?.asOf && formatLiveValuationTime(report.asOf)].filter(Boolean).join(" "),
+    quality?.estimated && t("추정 자료 있음","Includes estimates"),
+    included && quality?.missingCosts && t("일부 비용 내역 미확인","Some costs unverified")].filter(Boolean);
+  return <InfoDisclosure className={styles.profit} summary={t("금액가중수익률 · XIRR", "Money-weighted return · XIRR")}
+    onToggle={event => setOpen(event.currentTarget.open)}>
+    <div aria-live="polite">
+      {result ? <>
+        <p className={styles.note}>{result.startDate ?? start} – {result.endDate ?? end} · {included ? t("배당·비용 포함","With income & costs") : t("기존 기준","Original")}</p>
+        <dl>
+          <div><dt>{t("누적 MWR","Cumulative MWR")}</dt><dd>{display(result.status,result.cumulativeReturnPct)}</dd></div>
+          <div><dt>{t("연환산 XIRR","Annualized XIRR")}</dt><dd>{display(result.annualizedStatus,result.annualizedReturnPct,true)}</dd></div>
+        </dl>
+        {flags.length > 0 && <p className={styles.note}>{flags.join(" · ")}</p>}
+      </> : value === "error" || value === "account" ? <>
+        <p className={styles.note}>{value === "account" ? t("현재 계좌를 다시 확인해 주세요.", "Please check the selected account.")
+          : t("수익률을 불러오지 못했어요.", "Could not load returns.")}</p>
+        <Button type="button" variant="bare" onClick={() => setLoaded(undefined)}>{t("다시 시도","Retry")}</Button>
+      </>
+        : <p className={styles.note}>{value ? t("현재 제공되지 않아요.","Unavailable") : t("계산 결과를 불러오는 중","Loading returns")}</p>}
+    </div>
+  </InfoDisclosure>;
 }
 
 export function PerformanceDetail({ performance, view, context, metricControls, periodControls, children }: {
@@ -105,6 +163,8 @@ export function PerformanceDetail({ performance, view, context, metricControls, 
         </div>
       </div>
       {canCompare && selected && <RecordedProfit point={selected} included={included}/>}
+      {canCompare && <WeightedReturns key={JSON.stringify([context.scope,data.range.start,data.range.end])}
+        performance={performance} included={included}/>}
       <InfoDisclosure className={styles.performanceEvidence} summary={t("수익률 계산 기준", "Return calculation")}>
         {performance.limitedHistory && <p>{t("최근 10년 안에서 확인한 기록을 기준으로 계산했어요.", "This return uses verified records from the last 10 years.")}</p>}
         <p>{data.basis === "invested_assets_excluding_cash"

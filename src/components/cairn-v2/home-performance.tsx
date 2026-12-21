@@ -17,7 +17,8 @@ import { useBetaPreferences } from "./beta-provider";
 import styles from "./beta.module.css";
 
 type Read = { status: "ready" | "loading" | "empty" | "error"; data: PeriodPerformance | null; message?: [string, string]; retryable?: boolean; limitedHistory?: boolean; needsAccount?: boolean };
-const Context = createContext<(Read & { retry: () => void }) | null>(null);
+type WindowRead = { scope: string; binding: string };
+const Context = createContext<(Read & { retry: () => void; windowRead?: WindowRead }) | null>(null);
 export const usePeriodPerformance = () => useContext(Context);
 export const PerformanceSeries = Context.Provider;
 const pending: Read = { status: "loading", data: null };
@@ -27,11 +28,28 @@ export function visiblePerformance(data: PeriodPerformance, period: HistoryPerio
   if (period === "ALL") return data;
   const windowStart = historyWindowStart(data.range.end, period);
   if (windowStart <= data.range.start) return data;
-  return { ...data, range: { ...data.range, start: windowStart },
+  // A whole-period IRR cannot be clipped like chart points.
+  return { ...data, moneyWeighted: undefined, range: { ...data.range, start: windowStart },
     points: data.points.filter(point => point.date >= windowStart),
     gaps: data.gaps.filter(gap => gap.end >= windowStart).map(gap =>
       gap.start < windowStart ? { ...gap, start: windowStart } : gap),
   };
+}
+
+export function requestPerformance({ scope, binding }: WindowRead, { start, end }: PeriodPerformance["range"]) {
+  return startBoundedRead<Read>(async signal => {
+    const query = new URLSearchParams({ metric: "return", scope, start, end });
+    const response = await fetch("/beta/api/history/period-attribution?" + query, {
+      credentials: "same-origin", cache: "no-store", signal, headers: { [HISTORY_BINDING_HEADER]: binding },
+    });
+    if ([401, 403, 409].includes(response.status) || response.ok && response.headers.get(HISTORY_BINDING_HEADER) !== binding)
+      return { status: "error", data: null, message: ["현재 계좌를 다시 확인해 주세요.", "Please check the selected account."], retryable: true };
+    if (!response.ok) throw new Error("performance_read_failed");
+    const data: PeriodPerformance = await response.json();
+    if (data.currency !== "KRW" || data.range.start !== start || data.range.end !== end ||
+        !Array.isArray(data.points) || !Array.isArray(data.gaps)) throw new Error("performance_range_mismatch");
+    return { status: "ready", data };
+  });
 }
 
 export function nextPerformanceReadAt(now: Date, missingClose: boolean) {
@@ -115,19 +133,7 @@ export function HomePerformanceProvider({ view, context, read, showReturn = fals
   useEffect(() => {
     if (!authorized || !binding || group || !start || readingAll || rangeUnavailable || ready) return;
     let mounted = true;
-    const request = startBoundedRead<Read>(async signal => {
-      const query = new URLSearchParams({ metric: "return", scope, start, end });
-      const response = await fetch("/beta/api/history/period-attribution?" + query, {
-        credentials: "same-origin", cache: "no-store", signal, headers: { [HISTORY_BINDING_HEADER]: binding },
-      });
-      if ([401, 403, 409].includes(response.status) || response.ok && response.headers.get(HISTORY_BINDING_HEADER) !== binding)
-        return { status: "error", data: null, message: ["현재 계좌를 다시 확인해 주세요.", "Please check the selected account."], retryable: true };
-      if (!response.ok) throw new Error("performance_read_failed");
-      const data: PeriodPerformance = await response.json();
-      if (data.currency !== "KRW" || data.range.start !== start || data.range.end !== end ||
-          !Array.isArray(data.points) || !Array.isArray(data.gaps)) throw new Error("performance_range_mismatch");
-      return { status: "ready", data };
-    });
+    const request = requestPerformance({ scope, binding }, { start, end });
     void request.promise.then(value => {
       if (mounted) setResult({ key, value });
     }, () => {
@@ -146,7 +152,9 @@ export function HomePerformanceProvider({ view, context, read, showReturn = fals
   else if (current?.status === "ready") state = { ...current, data, limitedHistory };
   if (domain?.state === "unauthorized") state = { status: "error", data: null, message: ["계좌 조회 권한을 다시 확인해 주세요.", "Please verify access to this account."] };
   const retry = () => setAttempt(previous => previous + 1);
-  return <Context.Provider value={active ? { ...state, retry } : null}>{children}</Context.Provider>;
+  const windowRead = authorized && binding && state.data && state.data.range.start !== start
+    ? { scope, binding } : undefined;
+  return <Context.Provider value={active ? { ...state, retry, windowRead } : null}>{children}</Context.Provider>;
 }
 
 export function PerformanceStatus({ className, empty = false, onSelectAccount }: {
