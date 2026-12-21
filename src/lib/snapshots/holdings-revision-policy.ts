@@ -42,8 +42,28 @@ export function holdingsRevisionInvalidSql(alias: string, revision = "revision")
       or (${alias}.account='all' and ${revision}.recorded_at>coalesce(${alias}.updated_at,${alias}.captured_at,${alias}.created_at)))`;
 }
 
-export function holdingsRevisionValidSql(alias: string, scopeAccountsSql?: string) {
-  const own = `not exists(select 1 from public.native_ledger_revisions revision where ${holdingsRevisionInvalidSql(alias)})`;
+// Only a live movement comparison can use the actual quantities captured before
+// a newly logged service-day fill. Never certify that frame as a revised close.
+function laterMovementFill(alias: string, day: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new TypeError("Invalid movement day");
+  return ` and not exists (select 1 from public.event_ledger_entries marker
+    where marker.canonical_owner_user_id=revision.canonical_owner_user_id
+      and marker.account_id=revision.account_id and marker.native_sequence=revision.marker_sequence
+      and marker.native_operation_id=revision.operation_id and not marker.is_sample
+      and marker.rule_version='native_revision_v1'
+      and marker.native_data#>>'{request,accountId}'=revision.account_id::text
+      and ${alias}.snapshot_date=date '${day}'
+      and revision.affected_at=(date '${day}' + time '07:00') at time zone 'Asia/Seoul'
+      and revision.recorded_at > ${alias}.captured_at and revision.recorded_at > ${alias}.cycle_end_at
+      and marker.native_data#>>'{event,type}'='revision'
+      and marker.native_data#>'{request,history}' is null
+      and marker.native_data#>>'{request,event,type}' in ('buy','sell')
+      and marker.native_data#>'{request,event,dateEvidence}' =
+        jsonb_build_object('reportedDate','${day}','precision','date_only','policy','service_day_midpoint','timeZone','Asia/Seoul'))`;
+}
+
+export function holdingsRevisionValidSql(alias: string, scopeAccountsSql?: string, movementDay?: string) {
+  const own = `not exists(select 1 from public.native_ledger_revisions revision where ${holdingsRevisionInvalidSql(alias)}${movementDay ? laterMovementFill(alias,movementDay) : ""})`;
   if (!scopeAccountsSql) return own;
   // A combined scope cannot quietly drop its invalidated account and look whole.
   return `${own} and not exists(select 1 from public.daily_portfolio_snapshots revision_snapshot

@@ -216,7 +216,7 @@ async function loadDashboardContextSources({
               eq(dailyPositionSnapshots.isSample, false),
               // Each position retains its own recovery validity; account authorization above is unchanged.
               eq(dailyPositionSnapshots.canonicalOwnerUserId, tenantContext.ownerUserId),
-              brokerRecoveryBaselinePredicate(serviceDate),
+              brokerRecoveryBaselinePredicate(serviceDate, undefined, "movement"),
               gte(dailyPositionSnapshots.snapshotDate, baselineWindowStart),
               lte(dailyPositionSnapshots.snapshotDate, serviceDate),
             ),
@@ -273,6 +273,8 @@ async function loadDashboardContextSources({
       ? Promise.resolve([])
       : db
           .select({
+            historyValid: sql<boolean>`case when ${dailyPortfolioSnapshots.snapshotDate} = ${serviceDate}::date
+              then (${brokerRecoverySnapshotPredicate("daily_portfolio_snapshots", [...visibleAccountIds])}) else true end`,
             snapshotDate: dailyPortfolioSnapshots.snapshotDate,
             source: dailyPortfolioSnapshots.source,
             account: dailyPortfolioSnapshots.account,
@@ -291,7 +293,11 @@ async function loadDashboardContextSources({
               eq(dailyPortfolioSnapshots.isSample, false),
               demand.surface === "today" ? and(eq(dailyPortfolioSnapshots.snapshotDate, serviceDate),
                 eq(dailyPortfolioSnapshots.canonicalOwnerUserId, tenantContext.ownerUserId)) : undefined,
-              brokerRecoverySnapshotPredicate("daily_portfolio_snapshots", [...visibleAccountIds]),
+              // The manual carry check requires every account total and position.
+              // A movement-only opening must never enter the historical series.
+              or(brokerRecoverySnapshotPredicate("daily_portfolio_snapshots", [...visibleAccountIds]),
+                and(eq(dailyPortfolioSnapshots.snapshotDate, serviceDate),
+                  brokerRecoverySnapshotPredicate("daily_portfolio_snapshots", undefined, serviceDate))),
             ),
           )
           .orderBy(
@@ -402,7 +408,8 @@ async function loadDashboardContextSources({
     baselineIsCurrent: baselineSelection.isCurrent,
     recentPositionRows,
     historyAssetIds,
-    recentPortfolioRows,
+    recentPortfolioRows: recentPortfolioRows.filter(row => row.historyValid),
+    movementClosingRows: recentPortfolioRows,
     nativeHoldingCosts,
     estimatedPerformance,
     investmentReturnBasis,

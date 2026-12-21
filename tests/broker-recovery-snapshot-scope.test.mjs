@@ -20,6 +20,43 @@ async function revisionFixture(pg) {
 }
 
 describe('broker recovery historical evidence admission', () => {
+  it('uses a captured opening for a later date-only sell only in live movement', async () => {
+    const pg = new PGlite();
+    try {
+      await revisionFixture(pg);
+      await pg.exec(`alter table native_ledger_revisions add operation_id uuid;
+        create table broker_recovery_batches(canonical_owner_user_id uuid,account_id uuid,manifest jsonb,recorded_at timestamptz);
+        create table event_ledger_entries(canonical_owner_user_id uuid, account_id uuid, native_operation_id uuid,
+          native_sequence integer, is_sample boolean, rule_version text, native_data jsonb)`);
+      const day='2026-08-12', op=id(80);
+      await pg.query(`insert into daily_position_snapshots(canonical_owner_user_id,account_id,account,snapshot_date,
+        captured_at,cycle_end_at,source) values($1,$2,'brokerage',$3,'2026-08-12 07:59+09','2026-08-12 07:59+09','varda_manual_daily_snapshot')`,[owner,brokerage,day]);
+      await pg.query(`insert into native_ledger_revisions values($1,$2,'2026-08-12 07:00+09','2026-08-12 14:20+09',5,$3)`,[owner,brokerage,op]);
+      const request={accountId:brokerage,event:{type:'sell',dateEvidence:{precision:'date_only',reportedDate:day,timeZone:'Asia/Seoul',policy:'service_day_midpoint'}}};
+      await pg.query(`insert into event_ledger_entries values($1,$2,$3,5,false,'native_revision_v1',$4)`,
+        [otherOwner,brokerage,op,JSON.stringify({event:{type:'revision'},request})]);
+      const count=async (purpose,date=day)=>{
+        const query=new PgDialect().sqlToQuery(brokerRecoveryBaselinePredicate(date,undefined,purpose));
+        return (await pg.query('select id from daily_position_snapshots where '+query.sql,query.params)).rows.length;
+      };
+      assert.equal(await count('movement'),0);
+      await pg.query('update event_ledger_entries set canonical_owner_user_id=$1',[owner]);
+      assert.equal(await count('movement'),1);
+      assert.equal(await count('close'),0);
+      assert.equal(await count('movement','2026-08-13'),0);
+      const buy={...request,event:{...request.event,type:'buy'}};
+      await pg.query('update event_ledger_entries set native_data=$1',[JSON.stringify({event:{type:'revision'},request:buy})]);
+      assert.equal(await count('movement'),1);
+      assert.equal(await count('close'),0);
+      await pg.exec("update native_ledger_revisions set affected_at='2026-08-11 07:00+09'");
+      assert.equal(await count('movement'),0);
+      await pg.exec("update native_ledger_revisions set affected_at='2026-08-12 07:00+09'");
+      for(const history of [{replaces:id(70)},{void:true,replaces:id(70)}]){
+        await pg.query('update event_ledger_entries set native_data=$1',[JSON.stringify({event:{type:'revision'},request:{...request,history}})]);
+        assert.equal(await count('movement'),0);
+      }
+    } finally { await pg.close(); }
+  });
   it('stamps only revisions applicable to the captured holdings and verifies pre-tag closes independently',async()=>{
     const pg=new PGlite();
     try {

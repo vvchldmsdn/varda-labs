@@ -29,7 +29,7 @@ async function dashboardFixture({ basisRead = async () => [], accountRows = [{ i
         trace.push(request);
         let rows = request.table === 'assets' ? selectedAssets
           : request.table === 'accounts' ? accountRows
-          : request.table === 'daily_portfolio_snapshots' ? [portfolio]
+          : request.table === 'daily_portfolio_snapshots' ? [{...portfolio,historyValid:true},{...portfolio,historyValid:false}]
           : request.table === 'live_price_quotes' ? [{ ticker: 'TEST', price: '100.125', currency: 'USD' }]
           : request.projection?.count ? [{ count: 0 }] : [];
         if (projection) rows = rows.map(row => Object.fromEntries(Object.keys(projection).map(key => [key, row[key]])));
@@ -79,6 +79,8 @@ it('full dashboard excludes native payloads in SQL and its smaller snapshot proj
   assert.ok(events.predicate.params.includes(owner));
   assert.ok(events.predicate.params.includes(accountId));
   assert.equal('nativeEvidence' in result.recentPortfolioRows[0], false);
+  assert.equal(result.movementClosingRows.length, 2);
+  assert.equal(result.recentPortfolioRows.length, 1);
   assert.deepEqual(buildPortfolioDashboardSnapshotTrend(result.recentPortfolioRows), buildPortfolioDashboardSnapshotTrend([portfolio]));
   assert.equal(buildPortfolioDashboardSnapshotTrend(result.recentPortfolioRows)[0].totalPnl, null);
 });

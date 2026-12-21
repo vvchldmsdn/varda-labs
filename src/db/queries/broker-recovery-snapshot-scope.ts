@@ -6,10 +6,11 @@ export function brokerRecoverySnapshotPredicateText(
   alias: "snapshot" | "daily_position_snapshots" | "daily_portfolio_snapshots",
   scopeAccountsSql?: string,
   snapshotTable: "daily_position_snapshots" | "daily_portfolio_snapshots" = alias === "daily_position_snapshots" ? "daily_position_snapshots" : "daily_portfolio_snapshots",
+  movementDay?: string,
 ) {
   // A late trade invalidates the old observation, not the underlying immutable row.
   // Whole-scope exclusion avoids presenting the remaining accounts as a full total.
-  return `${holdingsRevisionValidSql(alias, scopeAccountsSql)} and not exists (
+  return `${holdingsRevisionValidSql(alias, scopeAccountsSql, movementDay)} and not exists (
     select 1 from public.broker_recovery_batches as recovery
     where recovery.canonical_owner_user_id = ${alias}.canonical_owner_user_id
       and (recovery.account_id = ${alias}.account_id or ${alias}.account = 'all'
@@ -44,8 +45,9 @@ export function brokerRecoverySnapshotPredicateText(
 export function brokerRecoverySnapshotPredicate(
   table: "daily_position_snapshots" | "daily_portfolio_snapshots",
   scopeAccountIds?: readonly string[],
+  movementDay?: string,
 ) {
-  return sql.raw(brokerRecoverySnapshotPredicateText(table, recoveryAccountScopeSql(scopeAccountIds)));
+  return sql.raw(brokerRecoverySnapshotPredicateText(table, recoveryAccountScopeSql(scopeAccountIds), table, movementDay));
 }
 
 function recoveryAccountScopeSql(scopeAccountIds?: readonly string[]) {
@@ -58,10 +60,11 @@ function recoveryAccountScopeSql(scopeAccountIds?: readonly string[]) {
 }
 
 /** A new daily change must not bridge a correction using an older pre-trade row. */
-export function brokerRecoveryBaselinePredicate(snapshotDate: string, scopeAccountIds?: readonly string[]) {
+export function brokerRecoveryBaselinePredicate(snapshotDate: string, scopeAccountIds?: readonly string[], purpose: "close" | "movement" = "close") {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(snapshotDate) || !Number.isFinite(Date.parse(`${snapshotDate}T00:00:00Z`))) {
     throw new TypeError("Invalid recovery baseline date");
   }
-  return sql.raw(brokerRecoverySnapshotPredicateText("daily_position_snapshots", recoveryAccountScopeSql(scopeAccountIds))
+  return sql.raw(brokerRecoverySnapshotPredicateText("daily_position_snapshots", recoveryAccountScopeSql(scopeAccountIds), "daily_position_snapshots",
+    purpose === "movement" ? snapshotDate : undefined)
     .replace("daily_position_snapshots.snapshot_date >=", `'${snapshotDate}'::date >=`));
 }

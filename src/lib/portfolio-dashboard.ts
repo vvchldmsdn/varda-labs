@@ -286,6 +286,7 @@ export async function getPortfolioDashboard(
     recentPositionRows,
     historyAssetIds,
     recentPortfolioRows,
+    movementClosingRows,
     eventRows,
     movementEventRows,
     nativeHoldingCosts,
@@ -412,7 +413,7 @@ export async function getPortfolioDashboard(
   const day = currentHoldingMovement;
   const manualCarryClose = (scope.kind === "account" || scope.kind === "all") && baselineIsCurrent ? reconcileManualCarryWithClose({
     holdings: holdingsBase.filter(h => h.quantity !== 0 || h.valueKrw !== 0),
-    positions: latestPositionRows, movement: day, closingRows: recentPortfolioRows,
+    positions: latestPositionRows, movement: day, closingRows: movementClosingRows ?? recentPortfolioRows,
     accounts: accountRows.map(row => row.code), assets: investmentAssetRows, now,
     cutoffDate: movementCycle.snapshotDate, cycleStart: movementCycle.liveWindowStartAt, hasCycleEvents: movementEventRows.length > 0,
     tradedAssetIds: movementEventRows.map(row => row.assetId),

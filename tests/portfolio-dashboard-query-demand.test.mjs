@@ -572,7 +572,9 @@ it("executes Dashboard baseline SQL without bridging a recovered trade while pre
         description text,cycle_end_at timestamptz,updated_at timestamptz);
       create table daily_portfolio_snapshots(canonical_owner_user_id uuid,account_id uuid,account text,snapshot_date date,
         is_sample boolean,source text,captured_at timestamptz,created_at timestamptz,description text,cycle_end_at timestamptz,updated_at timestamptz);
-      create table native_ledger_revisions(canonical_owner_user_id uuid,account_id uuid,affected_at timestamptz,recorded_at timestamptz,marker_sequence integer);
+      create table native_ledger_revisions(canonical_owner_user_id uuid,account_id uuid,affected_at timestamptz,recorded_at timestamptz,marker_sequence integer,operation_id uuid);
+      create table event_ledger_entries(canonical_owner_user_id uuid,account_id uuid,native_sequence integer,
+        native_operation_id uuid,is_sample boolean,rule_version text,native_data jsonb);
       create table broker_recovery_batches(canonical_owner_user_id uuid,account_id uuid,manifest jsonb,recorded_at timestamptz);`);
     await pg.query("insert into accounts values($1,$2,true,'brokerage'),($3,$2,true,'isa')", [accountId,ownerId,otherAccountId]);
     await pg.query("insert into broker_recovery_batches values($1,$2,$3,'2026-09-08T02:00:00Z')", [ownerId,accountId,JSON.stringify({trades:[{tradeDate:"2026-09-08"}]})]);
