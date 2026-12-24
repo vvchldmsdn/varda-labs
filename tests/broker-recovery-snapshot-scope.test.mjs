@@ -55,6 +55,14 @@ describe('broker recovery historical evidence admission', () => {
         await pg.query('update event_ledger_entries set native_data=$1',[JSON.stringify({event:{type:'revision'},request:{...request,history}})]);
         assert.equal(await count('movement'),0);
       }
+      await pg.exec(`update daily_position_snapshots
+        set description='snapshot_status=complete; confirmed_after_cutoff_revision=5@2026-08-11T22:59:00.000000Z'`);
+      assert.equal(await count('close'),1);
+      await pg.exec("update daily_position_snapshots set cycle_end_at=cycle_end_at+interval '1 second'");
+      assert.equal(await count('close'),0);
+      await pg.exec("update daily_position_snapshots set cycle_end_at=cycle_end_at-interval '1 second'");
+      await pg.exec("update native_ledger_revisions set marker_sequence=6");
+      assert.equal(await count('close'),0);
     } finally { await pg.close(); }
   });
   it('stamps only revisions applicable to the captured holdings and verifies pre-tag closes independently',async()=>{

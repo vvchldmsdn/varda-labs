@@ -30,6 +30,19 @@ export function labCloseRevisionSql() {
     else 0 end`;
 }
 
+// Account close writers may record a verified ordering for a single immutable
+// revision in the archived snapshot metadata. Keep the actual captured ledger
+// revision intact, and never admit a later or unrelated revision by this tag.
+function confirmedAfterCloseSql(alias: string, revision: string) {
+  return `(${alias}.account <> 'all'
+    and ${alias}.cycle_end_at is not null
+    and ${revision}.recorded_at > ${alias}.cycle_end_at
+    and ${revision}.affected_at = (${alias}.snapshot_date + time '07:00') at time zone 'Asia/Seoul'
+    and position(('; confirmed_after_cutoff_revision=' || ${revision}.marker_sequence || '@' ||
+      to_char(${alias}.cycle_end_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || ';')
+      in (coalesce(${alias}.description, '') || ';')) > 0)`;
+}
+
 /** Only code-owned identifiers are accepted by callers. A correction affects
  * the original valuation instant, not the delayed repair's wall clock. */
 export function holdingsRevisionInvalidSql(alias: string, revision = "revision") {
@@ -38,6 +51,7 @@ export function holdingsRevisionInvalidSql(alias: string, revision = "revision")
     and (${revision}.account_id=${alias}.account_id or ${alias}.account='all')
     and ${holdingsCutoffAppliesSql(alias, revision+".affected_at")}
     and ${revision}.recorded_at > coalesce(${alias}.captured_at,${alias}.created_at)
+    and not ${confirmedAfterCloseSql(alias, revision)}
     and ((${alias}.account<>'all' and ${revision}.marker_sequence > coalesce(substring(${alias}.description from '(?:^|; )native_revision=([0-9]+)(?:;|$)')::integer,0))
       or (${alias}.account='all' and ${revision}.recorded_at>coalesce(${alias}.updated_at,${alias}.captured_at,${alias}.created_at)))`;
 }

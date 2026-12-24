@@ -1,32 +1,11 @@
-import { holdingsCutoffAppliesSql } from "../snapshots/holdings-revision-policy.ts";
+import { holdingsRevisionInvalidSql, holdingsRevisionValidSql } from "../snapshots/holdings-revision-policy.ts";
 import "server-only";
 
 // Limited read-only port of the verified deployment source copy; no writer imports.
 // src/db/queries/tenant-history-snapshots.ts SHA256 b268d18020284cf4971972893a8ed34ef9152a5aad5ab8a77866527cfd192590
 // src/db/queries/broker-recovery-snapshot-scope.ts SHA256 1522c12199a61a62b5ebe61d02766f55fef4ebae4b5142c406fc29ca6ae56b17
 // src/lib/snapshots/holdings-revision-policy.ts SHA256 82a2696cce60ee2c6f6421f390eaa47cac1f38ceb37c7ccb29cf1021c2266fb6
-/** Only code-owned identifiers are accepted by callers. A correction affects
- * the original valuation instant, not the delayed repair's wall clock. */
-export function holdingsRevisionInvalidSql(alias: string, revision = "revision") {
-  return `${alias}.source='varda_manual_daily_snapshot'
-    and ${revision}.canonical_owner_user_id=${alias}.canonical_owner_user_id
-    and (${revision}.account_id=${alias}.account_id or ${alias}.account='all')
-    and ${holdingsCutoffAppliesSql(alias, revision+".affected_at")}
-    and ${revision}.recorded_at > coalesce(${alias}.captured_at,${alias}.created_at)
-    and ((${alias}.account<>'all' and ${revision}.marker_sequence > coalesce(substring(${alias}.description from '(?:^|; )native_revision=([0-9]+)(?:;|$)')::integer,0))
-      or (${alias}.account='all' and ${revision}.recorded_at>coalesce(${alias}.updated_at,${alias}.captured_at,${alias}.created_at)))`;
-}
-
-export function holdingsRevisionValidSql(alias: string, scopeAccountsSql?: string) {
-  const own = `not exists(select 1 from public.native_ledger_revisions revision where ${holdingsRevisionInvalidSql(alias)})`;
-  if (!scopeAccountsSql) return own;
-  // A combined scope cannot quietly drop its invalidated account and look whole.
-  return `${own} and not exists(select 1 from public.daily_portfolio_snapshots revision_snapshot
-    join public.native_ledger_revisions revision on (${holdingsRevisionInvalidSql("revision_snapshot")})
-    where revision_snapshot.canonical_owner_user_id=${alias}.canonical_owner_user_id
-      and revision_snapshot.snapshot_date=${alias}.snapshot_date and not revision_snapshot.is_sample
-      and (${scopeAccountsSql.replaceAll("recovery.account_id", "revision.account_id")}))`;
-}
+export { holdingsRevisionInvalidSql, holdingsRevisionValidSql } from "../snapshots/holdings-revision-policy.ts";
 
 
 /** Static SQL identifiers only; never pass request text as an alias or scope. */
