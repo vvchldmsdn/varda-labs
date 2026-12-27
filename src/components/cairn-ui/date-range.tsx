@@ -95,7 +95,7 @@ export function DateRange({ dates, value, presets, disabled, onChange, locale = 
         <div className={styles.scale}>
           <div className={styles.fill} style={{ left: position.start, width: `calc(${position.end} - ${position.start})` }} />
           {(["start", "end"] as const).map(side =>
-            <span key={side} className={styles.thumb} style={{ left: position[side] }}>
+            <span key={side} data-period-thumb="" className={styles.thumb} style={{ left: position[side] }}>
               <Input type="range" min={side === "start" ? 0 : start + 1} max={side === "start" ? end - 1 : dates.length - 1}
                 value={side === "start" ? start : end} disabled={disabled || !steps}
                 aria-label={side === "start" ? t("시작일 조절", "Adjust start date") : t("종료일 조절", "Adjust end date")}

@@ -11,6 +11,7 @@ it('compares exactly the saved records in the live calendar window, even with a 
   const [ui,history] = await importUiWithPorts([
     'src/components/cairn-v2/history-detail.tsx','src/lib/cairn-v2/read-presentation.ts',
   ],{
+    '@/components/cairn-v2/v28-history': { V28History: () => assert.fail('Mobile example chart must not replace saved account history') },
     'next/link':{default:({href,children})=>React.createElement('a',{href},children)},
     '@/components/recovery/recovery-notice':{RecoveryNotice:({kind})=>React.createElement("div",{"data-recovery":kind})},
     '@/components/cairn-v2/beta-provider':{useBetaPreferences:()=>prefs,useBetaReadFreshness:()=>null,useBetaExistingCrudAvailable:()=>false},
@@ -149,6 +150,7 @@ it('keeps linked performance, daily evidence, and separately saved returns disti
     'src/components/cairn-v2/history-detail.tsx','src/lib/cairn-v2/read-presentation.ts',
     'src/lib/cairn-v2/fixtures.ts','src/lib/cairn-v2/read-contract.ts',
   ],{
+    '@/components/cairn-v2/v28-history': { V28History: () => assert.fail('Mobile example chart must not replace saved account history') },
     'next/link':{default:({href,children})=>React.createElement('a',{href},children)},
     '@/components/recovery/recovery-notice':{RecoveryNotice:()=>null},
     '@/components/cairn-v2/beta-provider':{useBetaPreferences:()=>prefs,useBetaReadFreshness:()=>null,useBetaExistingCrudAvailable:()=>false},

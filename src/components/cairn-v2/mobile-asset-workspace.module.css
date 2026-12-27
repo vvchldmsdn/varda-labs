@@ -83,3 +83,10 @@ label.search[data-cairn-field]{display:flex;align-items:center;background:var(--
 .rowValue[data-wide] strong{font-size:1rem}
 .overview>strong{font-size:clamp(27px,8.6vw,38px)}
 @media(max-width:365px){.toolbar{gap:5px}.actions{gap:0}.sort select[data-cairn-control]{padding-left:4px}}
+
+:global([data-cairn-v42]) .workspace .rowTitle b{font-size:var(--c-label)}
+:global([data-cairn-v42]) .workspace .rowValue strong{font-size:var(--c-value)}
+:global([data-cairn-v42]) .workspace .row summary{padding-block:var(--c-row);min-height:76px}
+:global([data-cairn-v42]) .workspace .rowTitle,:global([data-cairn-v42]) .workspace .rowValue{gap:var(--c-tight)}
+:global([data-cairn-v42]) .workspace .rowTitle small,:global([data-cairn-v42]) .workspace .rowValue small{font-size:var(--c-meta)}
+:global([data-cairn-v42]) .workspace .row{margin-inline:var(--c-inset)}

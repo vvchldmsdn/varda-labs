@@ -14,6 +14,7 @@ import {domainQueryContext} from '@/lib/cairn-v2/read-service';
 import {blankDomainView} from '@/lib/cairn-v2/read-contract';
 import {remainingWorkspaceHref,remainingWorkspaceQueryKey,type RemainingWorkspaceRead} from '@/lib/cairn-v2/remaining-workspace-contract';
 import {betaHref,betaReadHref} from '@/lib/cairn-v2/navigation';
+import {useV42} from './v42/mobile';
 import {useV38Mobile} from './use-v38-mobile';
 import {NativeLedgerView} from './reused/native-ledger-view';
 import {betaLedgerNavigation} from './reused/native-ledger-navigation';
@@ -55,6 +56,7 @@ export function BetaRemainingWorkspace({read,projection,reason,projectionOwner,u
  const journalLanding = useSyncExternalStore(subscribeToFragment,()=>location.hash==='#choose-record-account',()=>true);
  const selectLedgerAccount = choosingTradeAccount || (journalLanding && read.kind==='ledger' && !read.selection.accountId && !context.scope.startsWith('account:'));
  const entryLink=useSyncExternalStore(subscribeToFragment,()=>location.hash==='#beta-record-entry',()=>false);
+ const tension=useV42();
  const recordsOnly=useV38Mobile()!==false && !entryLink && !read.selection.action;
  const ledgerSelection = read.selection.accountId || !context.scope.startsWith('account:') ? read.selection : {...read.selection,accountId:context.scope.slice(8)};
  const ledgerNavigation=betaLedgerNavigation(context,store?.pendingEpoch(),read.selection);
@@ -85,6 +87,10 @@ export function BetaRemainingWorkspace({read,projection,reason,projectionOwner,u
     </>}/>
    </div>:<div key={generation} hidden={!ready} inert={!ready} aria-hidden={!ready}>
     {ready&&!selectLedgerAccount&&<div onInputCapture={()=>setSaved(null)}><LocaleProvider initialLocale="ko"><NativeLedgerView embedded recordsOnly={recordsOnly} scopedAccountId={context.scope.startsWith("account:") ? context.scope.slice(8) : undefined} onSwitchAccount={accountId => move({...context,scope:"account:"+accountId})} homeHref={home} reportingCurrency={context.currency} {...ledgerNavigation} initialSelection={ledgerSelection} onSaved={()=>{if(current.current!==generation||store?.blocked(read.readReceipt,read.readEpoch))return;const epoch=crypto.randomUUID();setSaved({epoch,queryKey:read.queryKey});store?.begin(epoch);start(()=>router.replace(carryRecoveryFragment(remainingWorkspaceHref('ledger',context,epoch,read.selection),location.hash),{scroll:false}));}}/></LocaleProvider></div>}
+    {tension && ready && !selectLedgerAccount && recordsOnly && !ledgerSelection.action && <Link className="txHistoryLink" prefetch={false}
+     href={betaReadHref(betaHref("/beta/history",ledgerSelection.accountId ? {...context,scope:"account:"+ledgerSelection.accountId} : context),store?.pendingEpoch())}>
+     <T ko="평가액 이력" en="Valuation history"/><span aria-hidden>›</span>
+    </Link>}
    </div>}
 
   </section>

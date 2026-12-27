@@ -8,12 +8,18 @@ import styles from "./lab-comparison-details.module.css";
 
 type Comparison = LabModel["comparison"];
 
+import {useV42} from "./v42/mobile";
+function Schedule({inline, summary, onExpand, children}:{inline:boolean; summary:React.ReactNode; onExpand:(open:boolean)=>void; children:React.ReactNode}) {
+  return inline ? <>{summary}{children}</> : <InfoDisclosure onToggle={event => onExpand(event.currentTarget.open)} summary={summary}>{children}</InfoDisclosure>;
+}
+
 export function LabComparisonDetails({ current, comparison, periodLabel, estimated }: {
   current: Comparison["rows"][number];
   comparison: Comparison;
   periodLabel?: string;
   estimated?: boolean;
 }) {
+  const tension=useV42();
   const { locale, t } = useI18n();
   const { schedule, rows, coverage } = comparison;
   const [expanded, setExpanded] = useState(false);
@@ -44,22 +50,22 @@ export function LabComparisonDetails({ current, comparison, periodLabel, estimat
     { name: scenario, value: current.scenarioMarketValueKrw },
   ];
   const scale = Math.max(...paths.map(row => row.value));
-  return <div className={styles.details}>
-    <ResearchHighlight label={<>{t("선택일 평가","Selected date")} · <time dateTime={current.serviceDate}>{current.serviceDate.replaceAll("-", ".")}</time>{estimated && t(" · 추정"," · Estimated")}</>}
+  return <div className={styles.details+(tension?" pastDetailRows":"")}>
+    {!tension && <ResearchHighlight label={<>{t("선택일 평가","Selected date")} · <time dateTime={current.serviceDate}>{current.serviceDate.replaceAll("-", ".")}</time>{estimated && t(" · 추정"," · Estimated")}</>}
       value={money(difference, true)}
       tone={difference > 0 ? "positive" : difference < 0 ? "negative" : undefined}
-      note={label}/>
+      note={label}/>}
     <section className={card.panel} aria-label={t("선택일 평가","Selected date")}>
-      <dl className={styles.paths}>
+      {!tension && <dl className={styles.paths}>
         {paths.map(({name,value}) => <div key={name}>
           <dt>{name}</dt><dd>{money(value)}</dd>
           {scale > 0 && value >= 0 && <dd aria-hidden="true" className={styles.track}>
             <i style={{width: value / scale * 100 + "%"}}/>
           </dd>}
         </div>)}
-      </dl>
+      </dl>}
       {current.valuationCarryDays > 0 && <p>{t("가격 관측일","Price date")} {current.valuationPriceDate} · {current.valuationCarryDays}{t("일 유지"," days carried")}</p>}
-      <InfoDisclosure summary={t("가격 관측일 · 반올림 전 금액", "Price date and unrounded values")}>
+      <InfoDisclosure summary={t(tension ? "선택일 평가 기준" : "가격 관측일 · 반올림 전 금액", "Price date and unrounded values")}>
         <FactList rows={[
           {label:t("가격 관측일","Price date"),value:current.valuationPriceDate},
           ...(current.valuationCarryDays ? [{label:t("가격 유지 일수","Days carried"),value:current.valuationCarryDays}] : []),
@@ -76,18 +82,18 @@ export function LabComparisonDetails({ current, comparison, periodLabel, estimat
         ...(upcoming ? [{label:t("다음 가상 반영일","Next scenario date"),value:upcoming.executionServiceDate}] : []),
       ]}/>}
       {schedule && buys !== undefined ? schedule.length ?
-        <InfoDisclosure onToggle={event => setExpanded(event.currentTarget.open)} summary={<span className={styles.scheduleSummary}>
+        <Schedule inline={tension} onExpand={setExpanded} summary={<span className={styles.scheduleSummary+(tension?" pastScheduleTitle":"")}>
           <span className="sr-only">{t(`총 ${schedule.length}건 · 매수 ${buys}건 · 매도 ${schedule.length - buys}건`,`${schedule.length} trades · ${buys} buys · ${schedule.length - buys} sells`)}</span>
           <b>{scheduleTitle}</b>
           <span aria-hidden="true">{t(`매수 ${buys}건`, `${buys} buys`)}</span>
           <span aria-hidden="true">{t(`매도 ${schedule.length - buys}건`, `${schedule.length - buys} sells`)}</span>
           {coverage.delayedExecutionRows>0 && <span>{t(`지연 실행 ${coverage.delayedExecutionRows}건`,`${coverage.delayedExecutionRows} delayed`)}</span>}
         </span>}>
-          {expanded && <>
+          {(tension || expanded) && <>
             <small>{periodLabel} · {rows.length}{t("개 관측 기록", " observations")}</small>
             <ol aria-label={t("가상 매매 일정", "Simulated trade schedule")}>
               {(all ? byDate : preview).map((flow, i) =>
-                <li key={i}>
+                <li key={flow.eventDate+i} data-side={tension ? flow.direction : undefined} data-current={tension ? flow.executionServiceDate===current.serviceDate : undefined}>
                   <div>
                     <time dateTime={flow.eventDate}>{flow.eventDate}</time>
                     <b>{flow.direction === "inflow" ? buy : sell}</b>
@@ -105,7 +111,7 @@ export function LabComparisonDetails({ current, comparison, periodLabel, estimat
             <p>{t("시작 평가액에 포함된 거래는 한 번만 반영해요. 매매일과 가상 반영일은 다를 수 있어요.",
               "Trades in the opening valuation are counted once. Trade and scenario dates may differ.")}</p>
           </>}
-        </InfoDisclosure>
+        </Schedule>
         : <p>{t("반영된 가상 매매가 없습니다.", "No simulated trades were applied.")}</p>
         : <p>{t("개별 가상 매매 일정은 확인할 수 없습니다.", "The itemized simulated schedule is unavailable.")}</p>}
       {coverage.pendingAtEndRows > 0 && <p>{t("기간 말 반영 대기", "Pending at period end")} {coverage.pendingAtEndRows}</p>}

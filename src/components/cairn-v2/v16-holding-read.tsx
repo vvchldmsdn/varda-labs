@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/components/i18n/locale-provider";
+import { ringColors } from "@/lib/cairn-v2/fixtures";
 import { instrumentLabel } from "@/lib/instrument-display";
 import { compositionPriceTime, type CurrentInvestmentComposition } from "@/lib/current-investment-composition";
 import { displayReadMoney, type BetaView, type ReadState } from "@/lib/cairn-v2/read-contract";
@@ -61,6 +62,7 @@ function holdings(view: BetaView, currency: BetaCurrency, composition: CurrentIn
     const amount = displayReadMoney(view, row.valueKrw, currency);
     return {
       key: row.key,
+      paletteIndex: view.domain ? undefined : ringColors.indexOf(row.color),
       assetId: null,
       accountId: null,
       name: instrumentLabel(row),

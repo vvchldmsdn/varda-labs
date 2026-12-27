@@ -1,4 +1,7 @@
 "use client";
+import {useV42} from "./v42/mobile";
+import "./v42/tension.css";
+import "./v42/tension-glass.css";
 import { TradeSnapshotStatus } from "@/components/trade-snapshot-status";
 import { Check, Moon, Sun } from "lucide-react";
 import { T } from "@/components/i18n/localized-text";
@@ -163,6 +166,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
   const openScope = (trigger: HTMLButtonElement) => { setSearch(""); setScopeOrigin({ rect: trigger.getBoundingClientRect(), trigger }); };
   const tradeHref = !workspace && context.mode === "domain" && existingCrudAvailable
     ? readHref(remainingWorkspaceHref("ledger", context, undefined, { accountId: ledgerAccount, action: "buy" })) : undefined;
+  const tension = useV42();
   const isMobile = useV38Mobile() === true;
   useEffect(()=>{
     if (!isMobile || !workspace || location.hash || document.activeElement !== document.body) return;
@@ -239,7 +243,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
   }:undefined;
   const mobileHeader = <MobileWorkspaceHeader dark={dark} onTheme={toggle} onMenu={openMobileMenu} expanded={popover?.kind === "menu"} mobile={isMobile}
     screen={mobileWorkspace} detail={detail} demo={context.mode!=="domain"}/>;
-  const shell = <div ref={rootRef} className={`${mobile.root} ${styles.scope} ${tokens.scope} ${v28 || isMobile ? v16.frame : [styles.shell, styles.workspaceShell, homeNavigation.shell, homeDesign.shell, controls.workspaceFrame].join(" ")}`} data-home-theme={dark ? "dark" : "light"} data-mobile-v38="" data-mobile-workspace={mobileWorkspace} data-beta-workspace={workspace} data-home-dashboard={!workspace || undefined} data-v28-research={research || undefined} data-reduced={reduceEffects} data-read-mode={context.mode ?? "demo"} data-beta-root>
+  const shell = <div ref={rootRef} className={`${mobile.root} ${styles.scope} ${tokens.scope} ${v28 || isMobile ? v16.frame : [styles.shell, styles.workspaceShell, homeNavigation.shell, homeDesign.shell, controls.workspaceFrame].join(" ")}`} data-home-theme={dark ? "dark" : "light"} data-cairn-v42={tension ? "" : undefined} data-mobile-v38="" data-mobile-workspace={mobileWorkspace} data-beta-workspace={workspace} data-home-dashboard={!workspace || undefined} data-v28-research={research || undefined} data-reduced={reduceEffects} data-read-mode={context.mode ?? "demo"} data-beta-root>
     {!v28 && <aside className={styles.navigation} data-mobile-replaced="" aria-label="목적별 내비게이션">
       <Link prefetch={context.mode === "domain" ? false : undefined} className={styles.brand} href={readHref(betaHref("/beta", context))}><BrandLogo /></Link>
       <nav aria-label="주요 메뉴">{purposeDestinations.map((item) => <div key={item.label}>

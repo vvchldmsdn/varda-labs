@@ -22,7 +22,7 @@ export function EconomicSimulationResult({ read, evidence, dirty, inspectPathAct
   const { result, coverage, instruments, excludedFount } = economic;
   const ready = result.status === "ready";
   const gold = instruments.some(row => row.executionRole === "omitted_manual_history" && row.currentValueKrw > 0);
-  return <section className={styles.result} data-economic-execution={result.status} data-result-identity={read.resultIdentity}
+  return <section className={styles.result} data-economic-execution={result.status} data-home-simulation-state={read.state} data-result-identity={read.resultIdentity}
     aria-label={t("경제지표 시뮬레이션", "Economic simulation")}>
     {!ready && <p role="status" data-economic-unavailable={result.reason}>
       {t("경제지표 경로를 아직 계산할 수 없습니다.", "Economic paths cannot be calculated yet.")}

@@ -1,4 +1,6 @@
 "use client";
+import {useV42} from "./v42/mobile";
+import {Corner} from "./v42/tension-effects";
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import styles from "./beta.module.css";
 import { handleDialogEscape } from "./dialog-escape";
@@ -84,6 +86,7 @@ export function BetaDialog({
   const finishCloseRef = useRef<(() => void) | null>(null);
   const { reduceEffects } = useBetaPreferences();
   const { t } = useI18n();
+  const corner = useV42() && v16 && mobilePage;
   const graph = v16 && (drawerKind === "history" || drawerKind === "heatmap");
   const cancelAnimations = useCallback(() => {
     for (const animation of animationsRef.current) {
@@ -308,11 +311,12 @@ export function BetaDialog({
     >
       <div ref={scrimRef} className={`${motionStyles.scrim} ${v16 ? drawer.scrim : ""}`} aria-hidden="true" />
       <div
-        ref={panelRef}
+        ref={panelRef} onClick={e=>{if(corner && e.target===e.currentTarget)close()}}
         data-cairn-window={v16 && mobilePage ? "" : undefined}
         className={`${popover ? styles.glassPanel : styles.paperPanel} ${motionStyles.panel}`}
         data-beta-panel
       >
+        {corner && <Corner label={t(label+" 닫기","Close "+label)} action={close}/>}
         <div data-history-sheet={onShowFlow ? "" : undefined} className={`${styles.panelClip} ${v16 ? drawer.clip : ""}`}>
           {v16 && <header className={drawer.header}>
             {onBack ? <DismissButton back data-flow-back="" label={t("이전 화면","Back")} onClick={onBack}/>
@@ -320,8 +324,8 @@ export function BetaDialog({
               : <Layers2 size={17} aria-hidden />}
             {onShowFlow ? <div className={drawer.historyTitle}><h2>{t("자산의 흐름", "Value history")}</h2></div> : <h2>{label}</h2>}
           </header>}
-          <DismissButton className={styles.close} data-dialog-close label={t(label + " 닫기","Close " + label)}
-            mobileBackClass={v16 && mobilePage && !onBack ? drawer.mobileBack : undefined} onClick={onBack ?? close}/>
+          {!corner && <DismissButton className={styles.close} data-dialog-close label={t(label + " 닫기","Close " + label)}
+            mobileBackClass={v16 && mobilePage && !onBack ? drawer.mobileBack : undefined} onClick={onBack ?? close}/>}
           <div data-beta-panel-scroll className={`${styles.panelScroll} ${v16 ? drawer.scroll : ""}`}>{children}</div>
           {onShowFlow && <footer className={drawer.historyActions}><Button variant="bare" type="button" data-show-flow="" onClick={onShowFlow}>{t("종목 흐름 보기", "View holding movements")}</Button></footer>}
         </div>

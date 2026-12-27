@@ -10,6 +10,7 @@ import { useBetaPreferences } from "./beta-provider";
 import { useTransientBack } from "./use-transient-back";
 import styles from "./research-sheet.module.css";
 
+import {useV42} from "./v42/mobile";
 export function ResearchSheet({ title, trigger, onClosed, children, completed, cancel, surface:kind="page" }: {
   surface?: "choice" | "conditions" | "page";
   cancel?: () => void; title: string; completed?: string | null; trigger: HTMLElement; onClosed: () => void; children: ReactNode;
@@ -30,6 +31,7 @@ export function ResearchSheet({ title, trigger, onClosed, children, completed, c
   }, [completed]);
   const { reduceEffects } = useBetaPreferences();
   const { t } = useI18n();
+  const tension=useV42();
   const titleId = useId();
   useLayoutEffect(() => { finish.current = onClosed; discard.current = cancel; }, [onClosed,cancel]);
   useLayoutEffect(() => {
@@ -153,7 +155,7 @@ export function ResearchSheet({ title, trigger, onClosed, children, completed, c
     }}>
     <header><div><small>{t("투자 랩", "Investment lab")}</small><h2 id={titleId}>{title}</h2></div>
       <DismissButton ref={closeButton} onClick={() => requestClose.current(true)} label={t(title + " 닫기", "Close " + title)}
-        mobileBackClass={kind === "page" ? styles.back : undefined}/>
+        mobileBackClass={!tension && kind === "page" ? styles.back : undefined}/>
     </header>
     <div className={styles.body}>{children}</div>
   </dialog>;

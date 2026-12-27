@@ -2,13 +2,14 @@
 import { Button as CairnButton, InfoDisclosure } from "@/components/cairn-ui";
 
 import Link from "next/link";
-import { useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useMemo, useState, type CSSProperties } from "react";
+import { useRouter } from "next/navigation";
 import { Scan } from "lucide-react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { originalCurrentComposition } from "@/lib/cairn-v2/current-value-presentation";
 import { betaHref, betaReadHref, type BetaContext } from "@/lib/cairn-v2/navigation";
 import { researchAllocation, type Listing } from "@/lib/cairn-v2/research-allocation";
-import type { DomainRead } from "@/lib/cairn-v2/read-contract";
+import { blankDomainView, type DomainRead } from "@/lib/cairn-v2/read-contract";
 import { ResearchSheet } from "./research-sheet";
 import { BetaShell } from "./beta-shell";
 import { useBetaReadFreshness } from "./beta-provider";
@@ -16,6 +17,9 @@ import { useBetaContext } from "./use-beta-context";
 import { useBetaView } from "./use-beta-view";
 import { HoldingReadStatus, useHoldingRead } from "./v16-holding-read";
 import { MobileResearchTabs } from "./mobile-research-tabs";
+import { useV42 } from "./v42/mobile";
+import { RiskReport } from "./v42/tension-matrix";
+import type { RiskSessionProblem } from "./v42/risk-read";
 import card from "./research-summary.module.css";
 import styles from "./mobile-research.module.css";
 
@@ -38,9 +42,26 @@ export function MobilePortfolioResearch({ initialContext, read }: { initialConte
   const composition = useMemo(() => source ? originalCurrentComposition(source, context.currency) : null, [source, context.currency]);
   const { rows, state } = useHoldingRead({ view, currency: context.currency, composition });
   const data = useMemo(() => researchAllocation(rows, state === "ready"), [rows, state]);
-  return <BetaShell workspace="lab" context={context} setContext={setContext} readView={view} originalPath="/investment-lab">
+  const v42 = useV42();
+  const epoch = useBetaReadFreshness()?.epoch;
+  const router = useRouter();
+  const { t } = useI18n();
+  // Keep the rejected domain read hidden even if a resize or tab update remounts the chart.
+  const receipt = JSON.stringify([read?.displayBinding, read?.readReceipt]);
+  const [rejected, reject] = useState<{ receipt: string; reason: RiskSessionProblem } | null>(null);
+  const onBlocked = useCallback((reason: RiskSessionProblem) => reject({ receipt, reason }), [receipt]);
+  const blocked = rejected?.receipt === receipt ? rejected.reason : null;
+  const message = blocked === "stale"
+    ? t("기준일 또는 계좌 정보가 바뀌었어요.", "The service date or account has changed.")
+    : t("로그인과 계좌 조회 권한을 확인해 주세요.", "Check your sign-in and account access.");
+  return <BetaShell workspace="lab" context={context} setContext={setContext} readView={blocked ? blankDomainView("unauthorized", message) : view} originalPath="/investment-lab">
     <MobileResearchTabs screen="allocation" context={context} />
-    <AllocationCanvas key={JSON.stringify([context.scope, context.currency, read?.displayBinding, state])} data={data} state={state} context={context}/>
+    {blocked ? <section data-analysis-state="unauthorized"><p role="status">{message}</p>
+      <CairnButton variant="secondary" type="button" onClick={() => router.refresh()}>{t("다시 조회", "Retry")}</CairnButton>
+    </section> : v42 ? <RiskReport key={JSON.stringify([context.mode, context.fixture, context.scope, context.currency, context.window, read?.displayBinding,
+      read?.serviceDate, read?.readEpoch, read?.readReceipt, epoch, view.domain?.state])}
+      context={context} read={read} view={view} rows={rows} state={state} markets={data.markets} onBlocked={onBlocked}/>
+      : <AllocationCanvas key={JSON.stringify([context.scope, context.currency, read?.displayBinding, state])} data={data} state={state} context={context}/>}
   </BetaShell>;
 }
 

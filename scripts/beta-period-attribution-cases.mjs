@@ -61,6 +61,9 @@ export async function runPeriodAttributionCases({ page, check, url, output }) {
         if (modal) await openHistory.click();
         const screen = modal ? page.getByRole("dialog") : page.locator("main");
         if (modal) {
+          // The home dialog renders V28History, not the standalone history page.
+          await expect(screen.getByText("금액가중수익률 · XIRR", {exact:true})).toBeVisible();
+          await expect(screen.getByRole("button", {name:"전체",exact:true})).toBeVisible();
           const date = screen.locator("input[type=date]");
           await date.fill("2026-09-23");
           await screen.getByText("선택 날짜의 근거와 가격·환율 영향",{exact:true}).click();

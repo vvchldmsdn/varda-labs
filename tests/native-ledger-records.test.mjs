@@ -215,6 +215,7 @@ it('keeps dates, count and results together on invalid criteria while side filte
   const [view]=await importUiWithPorts(['src/components/native-ledger-records.tsx'],{react:{
     useState(initial){const i=cursor++;if(!(i in values))values[i]=initial;return[values[i],next=>{values[i]=typeof next==='function'?next(values[i]):next;}];},
     useRef:current=>({current}),
+    useSyncExternalStore:(_subscribe,_read,server)=>server(),
     useEffect(callback,deps){if(deps.includes(sid))read=callback;},
   }});
   const props={accountId:account,sessionKey:sid,locale:'en',journal:true};

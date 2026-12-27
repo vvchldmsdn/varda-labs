@@ -237,6 +237,7 @@ it('common home and currency-valuation links retain a ledger account and the act
 it('unavailable return history retains period and metric controls so the user can return to current valuation', async () => {
   let metric = 'return', period = '1M';
   const [ui] = await importUiWithPorts(['src/components/cairn-v2/history-detail.tsx'], {
+    '@/components/cairn-v2/v28-history': { V28History: () => assert.fail('Mobile example chart must not replace saved account history') },
     'next/link': { default: link },
     '@/components/cairn-v2/beta-provider': { useBetaPreferences: () => ({ metric, period, historyDate: null, setPeriod: value => { period = value; }, setMetric: value => { metric = value; }, setHistoryDate() {} }), useBetaReadFreshness: () => null, useBetaExistingCrudAvailable: () => false },
     '@/components/cairn-v2/beta-charts': { HistoryChart: () => null, historyRows: history.historyRows },

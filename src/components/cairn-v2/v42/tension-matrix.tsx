@@ -1,0 +1,211 @@
+"use client";
+import { Field, Button, Input, Select } from "@/components/cairn-ui";
+
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ChevronDown } from "lucide-react";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { parseBetaRiskWindow } from "@/lib/beta-risk-window";
+import { betaHref, betaReadHref, type BetaContext } from "@/lib/cairn-v2/navigation";
+import type { BetaView, DomainRead, ReadState } from "@/lib/cairn-v2/read-contract";
+import type { Listing } from "@/lib/cairn-v2/research-allocation";
+import type { PortfolioRiskReadModel } from "@/lib/portfolio-risk-read-model";
+import { useBetaPreferences, useBetaReadFreshness } from "../beta-provider";
+import { HoldingReadStatus, type HoldingSummary } from "../v16-holding-read";
+import { AnalysisExclusions } from "../analysis-exclusions";
+import { useRiskRead, type RiskSessionProblem } from "./risk-read";
+import { RiskSummary, Exposure, Targets } from "./risk-summary";
+import styles from "./risk.module.css";
+
+export type RiskProps = {
+  context: BetaContext; read?: DomainRead; view: BetaView; state: ReadState;
+  rows: HoldingSummary[]; markets: { key: Listing; share: number }[];
+};
+
+export function RiskPicker({ label, value, choices, select }: {
+  label: string; value: boolean; choices: [string, string]; select: (next: boolean) => void;
+}) {
+  return <Field presentation="bare" className="plainChoice">
+    <span aria-hidden="true">{choices[Number(value)]}</span><ChevronDown size={14} strokeWidth={1.8} aria-hidden="true"/>
+    <Select presentation="bare" aria-label={label} value={Number(value)} onChange={event => select(event.currentTarget.value === "1")}>
+      {choices.map((choice, index) => <option value={index} key={choice}>{choice}</option>)}
+    </Select>
+  </Field>;
+}
+
+function ObservationRange({ period, select, commit }: Pick<ReturnType<typeof useRiskRead>, "period" | "select" | "commit">) {
+  const { t } = useI18n();
+  const portion = (n: number) => (n - 30) / (252 - 30) * 100 + "%";
+  const label = (n: number) => t(n + "개 관측", n + " observations");
+  return <div className="corrRange">
+    {period !== null && <div className="corrTrack">
+      <div className="corrRail" aria-hidden="true">
+        <i style={{ width: portion(period) }}/>
+        <b style={{ left: portion(period) }}>{period}{t("개", "")}</b>
+      </div>
+      <Input presentation="bare" type="range" min={30} max={252} step={1} value={period}
+        aria-label={t("상관계수 분석 관측 수", "Correlation observations")} aria-valuetext={label(period)}
+        onChange={event => select(event.currentTarget.valueAsNumber)}
+        onPointerUp={commit} onPointerCancel={commit} onBlur={commit} onKeyUp={commit}/>
+    </div>}
+    <div className="corrPresets" role="group" aria-label={t("기간 바로 선택", "Observation presets")}>
+      {[30, 90, 252].map(n => <Button variant="bare" type="button" key={n} style={{ left: portion(n) }}
+        aria-label={label(n)} aria-pressed={period === n} disabled={period === n} onClick={() => select(n, true)}>
+        {period === n ? <i aria-hidden="true"/> : n + t("개", "")}
+      </Button>)}
+    </div>
+  </div>;
+}
+
+const clamp = (n: number, count: number) => Math.min(count - 1, Math.max(0, n));
+function correlation(n: number | null | undefined) {
+  if (n == null || !Number.isFinite(n)) return "—";
+  return (n >= .005 ? "+" : "") + (Math.abs(n) < .005 ? 0 : n).toFixed(2).replace("-", "−");
+}
+
+function Matrix({ model, down, pair, choose }: {
+  model: PortfolioRiskReadModel; down: boolean; pair: string[]; choose: (next: string[]) => void;
+}) {
+  const { t } = useI18n();
+  const root = useRef<HTMLDivElement>(null);
+  const { instruments, portfolio } = model.calculation;
+  const count = instruments.length;
+  if (!portfolio || count < 2) return null;
+  const stats = down ? portfolio.stress : portfolio;
+  const values = stats.correlationMatrix;
+  const names = instruments.map(item => instruments.some(other => other !== item && other.ticker === item.ticker)
+    ? [item.ticker, item.market, item.currency].join(" · ") : item.ticker);
+  const title = (r: number, c: number) => r === c ? names[r] : names[r] + " · " + names[c];
+  const indexes = pair.map(key => instruments.findIndex(item => item.instrumentKey === key));
+  const [r, c] = indexes.length === 2 && !indexes.includes(-1) ? indexes : [0, 1];
+  const pick = (i: number, j: number) => choose([instruments[i].instrumentKey, instruments[j].instrumentKey]);
+  function navigate(event: KeyboardEvent, i: number, j: number) {
+    const directions: Record<string, number[]> = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] };
+    const d = directions[event.key];
+    if (!d) return;
+    event.preventDefault();
+    const row = clamp(i + d[0], count), col = clamp(j + d[1], count);
+    pick(row, col);
+    root.current?.querySelector<HTMLButtonElement>('[data-index="' + (row * count + col) + '"]')?.focus();
+  }
+  const minimum = portfolio.stress.minimumObservations;
+  return <>
+    <div className={styles.scroll}>
+      <div className="corrMap" ref={root} role="group" aria-label={t("종목 간 상관계수", "Pair correlations")}
+        style={{ "--n": count, "--pair-row": (r + .5) / count * 100 + "%", "--pair-col": (c + .5) / count * 100 + "%" } as CSSProperties}>
+        {instruments.map((a, i) => instruments.map((b, j) => {
+          const n = values?.[i]?.[j], selected = r === i && c === j, mirror = r === j && c === i;
+          const strength = n == null || !Number.isFinite(n) ? null : Math.min(Math.abs(n), 1);
+          return <Button variant="bare" key={JSON.stringify([a.instrumentKey, b.instrumentKey])} type="button"
+            data-index={i * count + j} tabIndex={selected ? 0 : -1} aria-pressed={selected || mirror}
+            data-matched={i === r || j === c} data-axis={i === r ? "row" : j === c ? "col" : ""}
+            aria-label={title(i,j) + t(" 상관계수 ", " correlation ") + (strength == null ? t("계산 불가", "Unavailable") : correlation(n))}
+            className={selected ? "chosen" : mirror ? "mirror" : ""} data-diagonal={i === j}
+            onClick={() => pick(i,j)} onKeyDown={event => navigate(event,i,j)}>
+            {i === j ? <span className="corrTicker" data-lit={i === r || i === c}>{a.ticker}</span>
+              : <i data-fall={n != null && n < 0} style={{ "--ink": strength == null ? 0 : .38 + .62 * strength,
+                "--magnitude": strength == null ? 0 : .13 + Math.sqrt(strength) * .64 } as CSSProperties}/>}
+          </Button>;
+        }))}
+      </div>
+    </div>
+    <p className="matrixKey">{t("원이 클수록 두 종목의 상관관계가 강해요.", "Larger circles indicate stronger correlations.")}</p>
+    <div className="corrFoot" aria-live="polite" aria-atomic="true">
+      {values ? <>
+        <div><span>{title(r,c)}</span><strong>{correlation(values[r]?.[c])}</strong></div>
+        <div><span>{t("비중 가중 평균", "Weighted average")}</span><strong>{correlation(stats.weightedAverageCorrelation.value)}</strong></div>
+      </> : <p>{t("하락일 관측이 " + minimum + "개 이상이면 비교할 수 있어요.", "At least " + minimum + " down days are required.")}</p>}
+    </div>
+  </>;
+}
+
+export function RiskReport(props: RiskProps & { onBlocked: (problem: RiskSessionProblem) => void }) {
+  const { context, read, view, rows, state } = props;
+  const { t } = useI18n();
+  const { positions } = useBetaPreferences();
+  const epoch = useBetaReadFreshness()?.store.pendingEpoch();
+  const router = useRouter();
+  const key = JSON.stringify([read?.displayBinding, context.mode, context.scope, context.currency, read?.serviceDate, context.window]);
+  const saved = positions.risk?.key === key ? positions.risk : undefined;
+  const [initial] = useState(() => saved?.period ?? (context.window === undefined ? 90 : parseBetaRiskWindow(context.window)));
+  const [pair, choose] = useState(saved?.pair ?? []);
+  const [down, setDown] = useState(saved?.down ?? false);
+  const [signed, setSigned] = useState(saved?.signed ?? false);
+  const eligible = context.mode === "domain" && read?.view === view && read.context.scope === context.scope &&
+    view.domain?.state !== "loading" && view.domain?.state !== "unauthorized";
+  const query = useRiskRead(eligible ? read : undefined, initial, props.onBlocked);
+  const { data, period, enabled, stale, denied, failed } = query;
+  const requiresRefresh = stale || denied;
+  const model = data?.risk, p = model?.provenance;
+  const usable = p?.usableReturnObservations, downCount = model?.inputHealth.downDayObservations;
+  useEffect(() => {
+    if (enabled && period !== null) positions.saveRisk({ key, pair, period, down, signed });
+  }, [enabled, positions, key, pair, period, down, signed]);
+  const message = !enabled ? null
+    : period === null ? t("30~252개 사이로 관측 수를 선택해 주세요.", "Choose 30 to 252 observations.")
+    : stale ? t("기준일 또는 계좌 정보가 바뀌었어요.", "The service date or account has changed.")
+    : denied ? t("로그인과 계좌 조회 권한을 확인해 주세요.", "Check your sign-in and account access.")
+    : failed ? t("위험 분석을 불러오지 못했어요.", "Risk analysis could not be loaded.")
+    : !data ? t(period + "개 관측을 조회하고 있어요.", "Loading " + period + " observations…")
+    : data.state === "empty" ? t("분석할 현재 보유가 없어요.", "No holdings in this scope.")
+    : model?.calculation.calculationStatus === "standalone_only" ? t("상관계수는 분석 가능한 종목이 2개 이상일 때 계산해요.", "Correlations require at least two eligible holdings.")
+    : data.state === "partial" ? t("분석 가능한 종목과 관측만 포함했어요.", "Only eligible holdings and observations are included.")
+    : data.state !== "ready" ? t("공통 수익률 자료가 부족하거나 확인할 수 없어요.", "Shared returns are insufficient or unavailable.") : null;
+  const detail = { ...context, window: period === null ? undefined : String(period) };
+  const [size, setSize] = useState<number | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = panel.current;
+    if (!node || !model?.calculation.portfolio) return;
+    const observer = new ResizeObserver(() => setSize(node.offsetHeight));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [model]);
+  return <div className="riskHome" data-analysis-state={data?.state ?? (failed ? "unavailable" : enabled ? "loading" : state)}>
+    <section className="matrixArea matrixSeries" data-stress={down}>
+      <header>
+        <h2>{t("상관계수 행렬", "Correlation matrix")}</h2>
+        {enabled && !requiresRefresh && <RiskPicker label={t("상관계수 관측 대상", "Correlation sample")}
+          choices={[t("전체", "All"), t("하락일", "Down days")]} value={down} select={setDown}/>}
+      </header>
+      {!enabled ? context.mode === "domain" ? <HoldingReadStatus state={state} className="riskNote"/> :
+        <p>{t("예시에는 분석에 필요한 종목별 수익률 관측이 부족해요.", "The example has too few return observations.")}</p> : <>
+        {!requiresRefresh && <div className="corrLegend">
+          <span>{down ? t("포트 하락 ", "Down days ") + (downCount ?? "—") + " / " + (usable ?? "—")
+            : t("원화 수익률 ", "KRW returns ") + (usable ?? "—") + " / " + (period ?? "—")}</span>
+          <span><i/>{t("반대 방향", "Opposite")}<i/>{t("같은 방향", "Together")}</span>
+        </div>}
+        <div ref={panel} style={{ minHeight: !data && !failed && size ? size : undefined }}>
+          {message && <p role="status">{message}</p>}
+          {failed && <Button variant="bare" type="button" className={styles.retry} onClick={() => {
+            if (requiresRefresh) router.refresh();
+            else if (period !== null) query.select(period, true);
+          }}>{t("다시 조회", "Retry")}</Button>}
+          {model && <Matrix model={model} down={down} pair={pair} choose={choose}/>}
+        </div>
+        {!requiresRefresh && <ObservationRange {...query}/>}
+      </>}
+    </section>
+    {model && <RiskSummary model={model} signed={signed} setSigned={setSigned} picker={RiskPicker}/>}
+    {!requiresRefresh && <>
+      <Exposure {...props}/>
+      <Targets {...props}/>
+    </>}
+    {p && model && <details className="riskMore">
+      <summary>{t("관측과 제외 근거", "Observations and exclusions")}</summary>
+      <p>{p.firstServiceDate ?? "—"} – {p.lastServiceDate ?? "—"} · {t("유효 관측 ", "Usable returns ")}{usable} / {p.requestedReturnObservations}</p>
+      <p>{t("비중 기준일 ", "Weights as of ")}{p.weightAsOfServiceDate ?? "—"} · KRW</p>
+      <p>{t("포함 종목 ", "Included instruments ")}{p.includedInstrumentCount} · {t("제외 보유 ", "Excluded positions ")}{p.excludedHoldingCount}</p>
+      <AnalysisExclusions rows={model.inputHealth.exclusions}/>
+    </details>}
+    {!requiresRefresh && <nav className={styles.links} aria-label={t("추가 분석", "More analysis")}>
+      {context.mode === "domain" && period !== null && <>
+        <Link prefetch={false} href={betaReadHref(betaHref("/beta/analysis", { ...detail, analysis: "risk" }), epoch)}>{t("위험·산출 근거", "Risk details")}</Link>
+        <Link prefetch={false} href={betaReadHref(betaHref("/beta/analysis", { ...detail, analysis: "holdings" }), epoch)}>{t("집중·통화", "Concentration")}</Link>
+        <Link prefetch={false} href={betaReadHref("/beta/etfs?" + new URLSearchParams({ mode: "domain", scope: context.scope, currency: context.currency }), epoch)}>{t("ETF 구성", "ETF holdings")}</Link>
+      </>}
+      <Link prefetch={false} href={betaReadHref(betaHref("/beta/portfolio/structure", context), epoch) + (rows.length ? "#targets" : "")}>{rows.length ? t("목표 비중 보기", "View targets") : t("자산 보기", "View assets")}</Link>
+    </nav>}
+  </div>;
+}

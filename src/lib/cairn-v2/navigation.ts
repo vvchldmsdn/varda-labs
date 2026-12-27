@@ -26,13 +26,22 @@ export function normalizeBetaQuery(query: string): BetaContext {
   return normalizeBetaContext(params);
 }
 
+export const legacyRiskWindowMessage = "기존 위험 분석은 30·90·252개 관측만 지원합니다. 전환하려면 이 중 하나를 선택해 주세요.";
+export function isLegacyRiskWindow(value: unknown): value is "30" | "90" | "252" {
+  return value === "30" || value === "90" || value === "252";
+}
+
 // The fixture catalog has no authority over real account/group UUIDs.
 // Only 'all' is transferable; original pages still perform owner admission.
 export function originalHref(path: string, context: Pick<BetaContext, "currency" | "scope" | "mode" | "cashAmountKrw" | "excludeSell" | "window" | "model" | "horizon" | "end">) {
   if (!originalPaths.has(path)) throw new Error("Unknown original destination");
   const query = new URLSearchParams({ scope: context.mode === "domain" ? context.scope : "all", currency: context.currency === "USD" ? "USD" : "KRW" });
   if (path === "/simulation" && context.mode === "domain") for (const key of ["horizon", "end", "model"] as const) { const raw=key === "model" ? context.model ?? "bootstrap" : context[key]; if(raw !== undefined) for(const value of Array.isArray(raw)?raw:[raw]) query.append(key,value); }
-  if (path === "/portfolio/risk" && typeof context.window === "string" && ["30","90","252"].includes(context.window)) query.set("window", context.window);
+  if (path === "/portfolio/risk" && context.window !== undefined) {
+    // Omitting a non-preset would silently open a different analysis (90).
+    if (!isLegacyRiskWindow(context.window)) throw new RangeError(legacyRiskWindowMessage);
+    query.set("window", context.window);
+  }
   if (path === "/additional-contribution" && context.mode === "domain" && typeof context.cashAmountKrw === "string" && /^(?:0|[1-9][0-9]*)$/.test(context.cashAmountKrw) && Number(context.cashAmountKrw) <= 100_000_000_000) query.set("amount", context.cashAmountKrw);
   if(path==="/additional-contribution"&&context.mode==="domain"&&context.currency==="KRW"&&context.excludeSell!==undefined)for(const key of Array.isArray(context.excludeSell)?context.excludeSell:[context.excludeSell])query.append("excludeSell",key);
   return `${path}?${query}`;

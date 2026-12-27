@@ -42,7 +42,7 @@ export function MobileResearchTabs({ context, screen }: {
     { id: "future", label: t("미래 경로", "Future paths"), href: future },
   ];
   return <header className={styles.heading}>
-    <nav ref={nav} className={`${tabs.strip} ${styles.tabs}`} style={{ "--research-index":order.indexOf(screen) } as CSSProperties} aria-label={t("투자 랩 화면", "Investment lab views")}
+    <nav data-research-tabs="" ref={nav} className={`${tabs.strip} ${styles.tabs}`} style={{ "--research-index":order.indexOf(screen) } as CSSProperties} aria-label={t("투자 랩 화면", "Investment lab views")}
       onKeyDown={event => {
         const links = Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>("a"));
         const index = links.indexOf(event.target as HTMLAnchorElement);

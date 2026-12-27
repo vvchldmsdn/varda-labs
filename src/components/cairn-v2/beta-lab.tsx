@@ -1,4 +1,5 @@
 'use client';
+import {useV42} from "./v42/mobile";
 import { DraftPreservationNotice } from '@/components/recovery/draft-preservation-notice';
 import { useNavigationDraft } from '@/components/recovery/use-navigation-draft';
 import { readLabPeriodDraft, type LabPeriodDraft } from '@/lib/lab-period-draft';
@@ -33,7 +34,13 @@ function useObservedDates(model: LabModel | null, ready: boolean) {
  return useMemo(()=>labPeriodDates(model,ready),[model,ready]);
 }
 
+function ComparisonBody({inline, children}:{inline:boolean; children:React.ReactNode}) {
+ const {t} = useI18n();
+ return inline ? <section className="pastInline" aria-label={t("비교 상세","Comparison details")}>{children}</section> : <>{children}</>;
+}
+
 export function BetaLab({read}:{read:LabRead}){
+ const tension = useV42();
  const crudAvailable=useBetaExistingCrudAvailable();
  const {t}=useI18n();
  const {positions}=useBetaPreferences();
@@ -75,6 +82,11 @@ export function BetaLab({read}:{read:LabRead}){
  const restored=savedDate ? c?.rows.findIndex(row=>row.serviceDate===savedDate) ?? -1 : -1;
  const index = ready && c ? (selection && selection.rows===c.rows ? Math.min(selection.at,c.rows.length-1) : restored>=0 ? restored : c.rows.length-1) : -1;
  const current = c?.rows[index];
+ const chooseDay=(at:number)=>{
+   if(at===index || !c?.rows[at])return;
+   positions?.savePast({key:viewKey,date:c.rows[at].serviceDate});
+   setSelection({rows:c.rows,at});
+ };
  const estimated = !!current && model?.personalHistory?.points.some(point =>
    point.date === current.serviceDate && point.components.some(component => component.estimated));
  const percent = (ratio: number | null | undefined) => ratio == null ? "—" :
@@ -88,10 +100,10 @@ export function BetaLab({read}:{read:LabRead}){
  <section className={styles.workspace} id="lab-comparison" data-lab-state={dirty?'dirty':visible.state} data-inline-period={inlinePeriod || undefined}><ResearchDock replayDisabled={dirty || !ready}>
   {!ready && <header className={styles.heading}><h2>{t("KODEX 200을 샀다면?","What if I bought KODEX 200?")}</h2><p>{t("같은 기간 · 같은 매매 금액 · KRW","Same period and trade amounts · KRW")}</p></header>}
   <DraftPreservationNotice visible={draftNotPreserved} />
-  <ResearchDisclosure slot="main" completed={ready ? read.readReceipt : visible.state === "loading" ? undefined : null}
+  <ResearchDisclosure slot="main" cancel={tension ? ()=>setDraft(initial) : undefined} completed={ready ? read.readReceipt : visible.state === "loading" ? undefined : null}
     title={t("비교 기간 변경","Edit comparison period")} buttonLabel={inlinePeriod ? t("날짜 직접 입력","Exact dates") : periodLabel ?? (initial.start && initial.end ? initial.start+" — "+initial.end : t("기간 선택","Choose dates"))}
     caption={inlinePeriod ? undefined : t("비교 기간","Comparison period")}>
-  <CairnForm className={styles.conditions} onSubmit={e=>{
+  <CairnForm className={styles.conditions+(tension?" pastExact":"")} onSubmit={e=>{
     e.preventDefault();
     const reset = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value")==="reset";
     if (ready && (reset ? !initial.start && !initial.end : !dirty)) {
@@ -139,12 +151,17 @@ export function BetaLab({read}:{read:LabRead}){
        "Raw and adjusted KODEX 200 closes differ. The adjustment may include distributions, so only values are shown and return comparison is unavailable.")}</p>}
    {c?.returns?.blockers.some(reason => reason === "price_basis_unavailable") &&
      <p role="note" className={styles.caution}>{t("비교 기간의 종가 기준을 확인할 수 없어 수익률 비교를 보류했어요.", "Return comparison is unavailable because the closing price basis could not be verified.")}</p>}
-   {ready&&c?.rows.length?<LabComparisonResult key={key} rows={c.rows} estimated={estimated} selectedIndex={index} previous={dirty} onSelect={at=>{if(at!==index && c.rows[at]){positions?.savePast({key:viewKey,date:c.rows[at].serviceDate});setSelection({rows:c.rows,at});}}} />:model.observedHistory.segments.length>0?<div className={`${styles.chart} ${styles.observedChart}`} tabIndex={0} role="region" aria-label="분절된 저장 관측 이력"><ObservedHistoryChart segments={model.observedHistory.segments}/></div>:<p className={styles.empty}>전략 비교에 사용할 평가 기록이 부족해요.</p>}
+   {ready&&c?.rows.length?<LabComparisonResult example={context.mode!=="domain"} key={key} rows={c.rows} estimated={estimated} selectedIndex={index} previous={dirty} onSelect={chooseDay} />:model.observedHistory.segments.length>0?<div className={`${styles.chart} ${styles.observedChart}`} tabIndex={0} role="region" aria-label="분절된 저장 관측 이력"><ObservedHistoryChart segments={model.observedHistory.segments}/></div>:<p className={styles.empty}>전략 비교에 사용할 평가 기록이 부족해요.</p>}
    {inlinePeriod && <LabPeriodBar key={viewKey} dates={dates} observedDates={observedDates}
-     initial={initial} draft={values} dirty={dirty} ready={ready} pending={pending}
-     setDraft={setDraft} apply={applyDates} reset={resetDates} />}
+     initial={initial} draft={tension ? initial : values} dirty={!tension && dirty} ready={ready} pending={pending}
+     immediate={tension}
+     setDraft={tension ? next=>{
+       if(next.start && next.end) nav({...p,start:next.start,end:next.end,run:"1"});
+       else resetDates();
+     } : setDraft} apply={applyDates} reset={resetDates} />}
 
-   <ResearchDisclosure enabled={ready} title={t("차이와 매매 일정","Difference and trades")} buttonLabel={t("포트 − KODEX 200","Portfolio − KODEX 200")} caption={current ? compactMoney(-current.differenceKrw,true) : undefined}>
+   <ResearchDisclosure enabled={ready && !tension} title={t("차이와 매매 일정","Difference and trades")} buttonLabel={t("포트 − KODEX 200","Portfolio − KODEX 200")} caption={current ? compactMoney(-current.differenceKrw,true) : undefined}>
+   <ComparisonBody inline={tension}>
    {dirty && ready && <p role="status">이전 기간의 결과 · {periodLabel}</p>}
    {ready && c && current && <LabComparisonDetails key={key} estimated={estimated} current={current} comparison={c} periodLabel={periodLabel} />}
    {ready && model.defaultContext && <LabDefaultNote context={model.defaultContext} period={model.period} />}
@@ -180,7 +197,7 @@ export function BetaLab({read}:{read:LabRead}){
     {ready && c?.returns?.blockers.some(reason => reason === 'cash_evidence_unavailable') &&
       <LabCashNote />}
     {!!model.tradeEvidence?.valued.recorded_krw && <p>원화 거래금액이 기록된 매매 {model.tradeEvidence.valued.recorded_krw}건</p>}
-    {ready && c && current && <LabObservations key={key + current.serviceDate} rows={c.rows} selected={index}/>}
+    {ready && c && current && <LabObservations key={tension ? key : key + current.serviceDate} rows={c.rows} selected={index} onSelect={tension ? chooseDay : undefined}/>}
     {ready && c?.returns?.status === "ready" && <FactList rows={[
       {label:"내 포트 추정 수익률",value:percent(c.returns.actualReturn)},
       {label:"KODEX 200 추정 수익률",value:percent(c.returns.scenarioReturn)}
@@ -190,6 +207,7 @@ export function BetaLab({read}:{read:LabRead}){
     </LabDetails>
    </>}</LabDetails>
   <ActionGroup label="다른 관점으로 살펴보기"><Link prefetch={false} href={betaReadHref(researchNav.future,freshness?.store.pendingEpoch())} onClick={researchNav.rememberInputs}><ActionContent title="여러 시장 경로도 살펴볼까요?" description="현재 구성의 가상 시뮬레이션" /></Link></ActionGroup>
+   </ComparisonBody>
    </ResearchDisclosure>
   </>}
  </ResearchDock></section></BetaShell>;

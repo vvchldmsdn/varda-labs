@@ -4,6 +4,8 @@ import { InfoDisclosure } from "@/components/cairn-ui";
 import { type DomainRead } from "@/lib/cairn-v2/read-contract";
 import type { BetaContext } from "@/lib/cairn-v2/navigation";
 import { useI18n } from "@/components/i18n/locale-provider";
+import {useV42} from "./v42/mobile";
+import {revealSection} from "./v42/tension-asset-visual";
 import { FixtureRecordJournal } from "../native-ledger-records";
 import { BetaDetail } from "./beta-details";
 import { BetaShell } from "./beta-shell";
@@ -26,13 +28,14 @@ export function BetaWorkspace({ kind, initialContext, read }: { kind: "history" 
       <BetaDetail kind={kind} view={view} context={context} historyRead={read} onAllHistoryAccounts={() => setContext({ ...context, scope: "all" })} workspace/>
     </HistoryReturnBoundary>
   </HomePerformanceProvider> : <BetaDetail kind={kind} view={view} context={context} workspace visualOnly={mobile}/>;
+  const tension = useV42();
   const fixtureJournal = mobile && kind === "history" && context.mode !== "domain";
   return <BetaShell context={context} setContext={setContext} readView={view} workspace={kind} originalPath={kind === "history" ? "/history" : "/portfolio/structure"}>
     <div className={styles.workspacePaper}>{fixtureJournal ? <><FixtureRecordJournal/>
-      <details className={assets.more}><summary>{t("평가액 이력","Valuation history")}</summary>{detail}</details></>
+      <details className={assets.more} data-tx-history={tension?"":undefined} onToggle={tension?revealSection:undefined}><summary>{t("평가액 이력","Valuation history")}</summary>{detail}</details></>
       : mobile && kind === "structure" ? <><MobileAssetWorkspace key={JSON.stringify([context.mode,context.scope,context.fixture,read?.displayBinding])} view={view} context={context} displayBinding={read?.displayBinding}
           onCurrency={currency=>setContext({...context,currency})}/>
-        <InfoDisclosure className={assets.more} summary={t("포트 구조 상세","Portfolio structure details")}>{detail}</InfoDisclosure></>
+        {(!tension || context.mode === "domain") && <InfoDisclosure className={assets.more} summary={t("포트 구조 상세","Portfolio structure details")}>{detail}</InfoDisclosure>}</>
       : detail}</div>
   </BetaShell>;
 }

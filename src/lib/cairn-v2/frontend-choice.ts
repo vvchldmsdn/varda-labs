@@ -1,5 +1,6 @@
 import type { BetaContext } from './navigation';
-import { betaReadHref } from './navigation';
+import { betaReadHref, isLegacyRiskWindow, legacyRiskWindowMessage } from './navigation';
+import { parseBetaRiskWindow } from '../beta-risk-window.ts';
 import { canonicalBetaReadEpoch } from './read-freshness';
 import { canonicalEtfMasterId, validEtfParams } from './etf-contract';
 
@@ -74,7 +75,10 @@ export function resolveFrontendChoice(input: FrontendChoiceRequest): FrontendCho
   if (input.feature==='accounts'||input.feature==='groups') notes.push('기존 관리 화면은 본인 전체 계좌·그룹을 표시하며 상단 선택 범위로 목록을 제한하지 않습니다.');
   if (input.feature==='onboarding') notes.push('기존 신규 보유 화면은 소유 계좌 목록을 다시 읽습니다. 미제출 입력은 화면 전환에 전달하지 않습니다.');
   if (input.feature==='risk') {
-    if (context.window!==undefined && (typeof context.window!=='string'||!['30','90','252'].includes(context.window))) return unavailable('invalid','지원되는 위험 분석 기간을 확인해 주세요');
+    if (context.window !== undefined && !isLegacyRiskWindow(context.window)) {
+      if (parseBetaRiskWindow(context.window) === null) return unavailable('invalid','베타 위험 분석은 30~252개 사이의 정수 관측 수를 하나만 선택해 주세요.');
+      return unavailable('selection-required', legacyRiskWindowMessage);
+    }
     if (typeof context.window==='string') {oldQuery.set('window',context.window);betaQuery.set('window',context.window)}
     betaQuery.set('analysis','risk');
   }

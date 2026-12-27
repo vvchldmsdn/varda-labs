@@ -21,6 +21,7 @@ import styles from './analysis.module.css';
 import {preciseNumber as number} from './reused/display-format';
 import {RiskCorrelationMatrix} from './reused/risk-correlation-matrix';
 import {CairnSelect} from './reused/cairn-select';
+import {parseBetaRiskWindow} from '@/lib/beta-risk-window';
 
 const percent=(value:number|null|undefined)=>value==null?'—':number(value*100)+'%';
 const instrumentName=(row:{ticker:string;market?:string;names:readonly string[]})=>instrumentLabel({...row,name:row.names.filter(name=>name.trim()).join(' / ')});
@@ -34,6 +35,7 @@ export function BetaAnalysis({read}:{read:AnalysisRead}) {
  const shell=blankDomainView(visible.state,visible.message);shell.domain!.scopes=visible.scopes;
  const [down,setDown]=useState(false),[selected,setSelected]=useState('');
  const model=visible.risk,c=model?.calculation,p=c?.portfolio;
+ const period=context.window===undefined?90:parseBetaRiskWindow(context.window);
  const matrix=down?p?.stress.correlationMatrix:p?.correlationMatrix;
  const active=c?.instruments.find(r=>r.instrumentKey===selected)??c?.instruments[0];
  const direct=visible.direct,m=direct?.metrics;
@@ -47,7 +49,7 @@ export function BetaAnalysis({read}:{read:AnalysisRead}) {
   <p className={styles.intro}>{context.analysis==='holdings'?'직접 보유 기준 · ETF 내부 구성 미포함':'현재 보유 비중 · KRW 기준'}</p>
   <div className={styles.readState} data-read-state={visible.state}>{visible.state!=="ready"&&!hasResult&&<CairnStatus as="p" role="status">{visible.message}{context.currency==='USD'?' · 표시 통화 USD와 별개로 분석 기준 KRW':''}</CairnStatus>}{!showRecovery&&visible.state==='unavailable'&&<CairnButton variant="secondary" type="button" onClick={()=>router.refresh()}>분석 다시 조회</CairnButton>}</div>
   {!hasResult&&showRecovery&&<RecoveryNotice kind={recoveryKind!} scope={context.scope} beta onRetry={()=>router.refresh()} reasons={model?[model.calculation.reason,...model.inputHealth.blockers.map(row=>row.reason)].filter((reason):reason is NonNullable<typeof reason>=>reason!==null):[visible.state]} />}
-  {context.analysis!=='holdings'&&<div className={styles.toolbar}><CairnField>분석 기간<CairnNativeSelect aria-label="분석 관측 수" value={typeof context.window==='string'?context.window:'90'} onChange={e=>setContext({...context,window:e.target.value})}>{[30,90,252].map(w=><option key={w} value={w}>{w}개 관측</option>)}</CairnNativeSelect></CairnField></div>}
+  {context.analysis!=='holdings'&&<div className={styles.toolbar}><CairnField>분석 기간<CairnNativeSelect aria-label="분석 관측 수" value={period??''} onChange={e=>setContext({...context,window:e.target.value})}>{period===null?<option value="" disabled>30~252개 관측 선택</option>:![30,90,252].includes(period)&&<option value={period}>{period}개 관측</option>}{[30,90,252].map(w=><option key={w} value={w}>{w}개 관측</option>)}</CairnNativeSelect></CairnField></div>}
   {model&&<>
    <RiskUniverseNote model={model}/>
    {p&&<dl className={styles.summary} aria-label="위험 핵심 지표"><div><dt>연환산 변동성</dt><dd>{percent(p.volatilityAnnualized)}</dd></div><div><dt>위험 분산 종목 수</dt><dd>{number(p.riskContributionEnb.value)}</dd></div><div><dt>위험 대비 수익 (샤프)</dt><dd>{number(p.sharpe.value)}</dd><small>{p.sharpe.reason?metricReasonLabel(p.sharpe.reason):'무위험금리 '+percent(model.provenance.annualRiskFreeRate)+' 기준'}</small></div><div><dt>분산 효과</dt><dd title={p.diversificationBenefitPct.value==null?undefined:String(p.diversificationBenefitPct.value)+"% · 원본 정밀도"}>{p.diversificationBenefitPct.value==null?'—':number(p.diversificationBenefitPct.value)+'%'}</dd></div></dl>}

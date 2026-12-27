@@ -1,5 +1,7 @@
 "use client";
 
+import { useV42 } from "./v42/mobile";
+import { Corner } from "./v42/tension-effects";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { DismissButton } from "@/components/cairn-ui";
@@ -15,6 +17,7 @@ import s from "./v38-investment-sheet.module.css";
 type Props = ComponentProps<typeof ContributionDetail> & {origin: ExpansionOrigin; backStepRef: BackStepRef; onClosed: () => void; calculateOnOpen?: boolean};
 
 export function MobileInvestmentSheet({origin, onClosed, calculateOnOpen, backStepRef, ...detail}: Props) {
+  const tension=useV42();
   const dialog = useRef<HTMLDialogElement>(null);
   const { t } = useI18n();
   const [footer, setFooter] = useState<HTMLElement | null>(null);
@@ -39,10 +42,12 @@ export function MobileInvestmentSheet({origin, onClosed, calculateOnOpen, backSt
     else close();
   }
   return <dialog data-cairn-window="" ref={dialog} className={css.investDialog} aria-label={t("추가 투자", "Additional investment")}
+    onClick={event=>{if(tension && event.target===event.currentTarget)goBack();}}
     onCancel={event => {event.preventDefault(); goBack();}}>
+    {tension && <Corner label={t("이전 화면으로 돌아가기","Back to previous screen")} action={goBack}/>}
     <section className={css.card} data-flight-card data-beta-panel>
       <header className={css.header}>
-        <DismissButton back data-dialog-close onClick={goBack} label={t("이전 화면으로 돌아가기","Back to previous screen")}/>
+        {!tension && <DismissButton back data-dialog-close onClick={goBack} label={t("이전 화면으로 돌아가기","Back to previous screen")}/>}
         <h2>{t("추가 투자", "Additional investment")}</h2>
         {detail.context.mode !== "domain" && <span>{t("예시","Demo")}</span>}
       </header>

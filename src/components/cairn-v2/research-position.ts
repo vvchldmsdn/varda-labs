@@ -15,6 +15,8 @@ type List = "records" | "assets";
 type PastPosition = { key:string; date:string };
 type AssetFilters = {key:string; tab:"holdings"|"targets"; searching:boolean; query:string; sort:string; expanded:string|null};
 export class ResearchPosition {
+  risk?: { key: string; period: number; pair: string[]; down: boolean; signed: boolean };
+  saveRisk(value: NonNullable<ResearchPosition["risk"]>) { this.risk = value; }
   future?: PathPosition;
   past?: PastPosition;
   private assets?: AssetFilters;

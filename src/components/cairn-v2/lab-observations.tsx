@@ -7,12 +7,15 @@ import styles from "./lab-observations.module.css";
 const PAGE = 7;
 type Rows = LabModel["comparison"]["rows"];
 
-export function LabObservations({ rows, selected }: { rows: Rows; selected: number }) {
+export function LabObservations({ rows, selected, onSelect }: { rows: Rows; selected: number; onSelect?:(day:number)=>void }) {
   const { locale, t } = useI18n();
   const last = Math.max(0, rows.length - PAGE);
   const center = (index: number) => Math.max(0, Math.min(last, index - Math.floor(PAGE / 2)));
-  const [active, setActive] = useState(selected);
-  const [start, setStart] = useState(() => center(selected));
+  const [local, setLocal] = useState(selected);
+  const active = onSelect ? selected : local;
+  const setActive = onSelect ?? setLocal;
+  const [anchor, setStart] = useState(() => center(selected));
+  const start = active<anchor || active>=anchor+PAGE ? center(active) : anchor;
   if (!rows.length) return null;
   const amount = (n: number) => n.toLocaleString(locale, { maximumFractionDigits: 0 });
   const current = rows[active];
@@ -23,15 +26,15 @@ export function LabObservations({ rows, selected }: { rows: Rows; selected: numb
     setStart(next);
     setActive(offset < 0 ? next : Math.min(next + PAGE - 1, rows.length - 1));
   };
-  return <section aria-label={t("비교일별 근거 표","Daily evidence")} className={styles.log}>
-    <div className={styles.step}>
+  return <section aria-label={t("비교일별 근거 표","Daily evidence")} className={styles.log+" pastDays"}>
+    <div className={styles.step+" pastDayStep"}>
       <Button type="button" variant="bare" disabled={!start} onClick={() => page(-PAGE)}>{t("이전","Prev")}</Button>
       <Select aria-label={t("비교일","Comparison date")} value={active} onChange={e => jump(Number(e.target.value))}>
         {rows.map((r,i) => <option value={i} key={r.serviceDate}>{r.serviceDate}</option>)}
       </Select>
       <Button type="button" variant="bare" disabled={end >= rows.length} onClick={() => page(PAGE)}>{t("다음","Next")}</Button>
     </div>
-    <div className={styles.scroll} tabIndex={0}>
+    <div className={styles.scroll+" pastDayRows"} tabIndex={0}>
       <table aria-label={t("비교 평가액 · 원","Comparison values · KRW")}>
         <thead><tr><th>{t("날짜","Date")}</th><th>{t("내 포트","Portfolio")}</th><th>KODEX 200</th></tr></thead>
         <tbody>{rows.slice(start,end).map((row,i) => (

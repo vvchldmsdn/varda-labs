@@ -9,12 +9,13 @@ export function Button({ variant = "secondary", size = "md", className, ...props
   return <button {...props} data-cairn-button data-variant={variant} data-size={size} className={join(variant === "bare" ? undefined : styles.button, className)} />;
 }
 
-export type InputProps = ComponentProps<"input"> & { presentation?: "default" | "amount" };
+/** Bare presentation keeps native behavior for chart, slider and switch layouts. */
+export type InputProps = ComponentProps<"input"> & { presentation?: "default" | "amount" | "bare" };
 export function Input({ className, presentation = "default", ...props }: InputProps) {
-  return <input {...props} data-cairn-control data-presentation={presentation} className={join(styles.control, className)} />;
+  return <input {...props} data-cairn-control data-presentation={presentation} className={join(presentation === "bare" ? undefined : styles.control, className)} />;
 }
-export function Select({ className, ...props }: ComponentProps<"select">) {
-  return <select {...props} data-cairn-control className={join(styles.control, styles.select, className)} />;
+export function Select({ className, presentation, ...props }: ComponentProps<"select"> & { presentation?: "bare" }) {
+  return <select {...props} data-cairn-control className={presentation === "bare" ? className : join(styles.control, styles.select, className)} />;
 }
 export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
   return <textarea {...props} data-cairn-control className={join(styles.control, styles.textarea, className)} />;
@@ -24,8 +25,8 @@ export function Radio(props: Omit<ComponentProps<"input">, "type">) { return <In
 
 /** Wrap a single control for implicit labeling, or supply htmlFor for a separate control.
  * Existing hint/error IDs stay explicit so server and client markup never invent different IDs. */
-export function Field({ label, hint, error, children, className, ...props }: ComponentProps<"label"> & { label?: ReactNode; hint?: ReactNode; error?: ReactNode }) {
-  return <label {...props} data-cairn-field className={join(styles.field, className)}>
+export function Field({ label, hint, error, children, className, presentation, ...props }: ComponentProps<"label"> & { presentation?: "bare"; label?: ReactNode; hint?: ReactNode; error?: ReactNode }) {
+  return <label {...props} data-cairn-field className={presentation === "bare" ? className : join(styles.field, className)}>
     {label && <span className={styles.label}>{label}</span>}{children}
     {hint && <span className={styles.hint}>{hint}</span>}
     {error && <span className={styles.fieldError}>{error}</span>}

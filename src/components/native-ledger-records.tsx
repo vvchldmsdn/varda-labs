@@ -1,5 +1,6 @@
 "use client";
 
+import {useV42} from "./cairn-v2/v42/mobile";
 import { useEffect, useRef, useState } from "react";
 import { Button, Field, Form, Input, Select, SectionTitle, Status } from "@/components/cairn-ui";
 import { nativeRecordAmountLabel, nativeRecordNumber, nativeRecordTypeLabel, type NativeLedgerRecord, type NativeLedgerRecordsRead } from "@/lib/native-ledger-records";
@@ -152,6 +153,7 @@ function RecordFilters({ filters, journal, records, locale, firstPage, reset }: 
   locale: "ko" | "en"; firstPage: () => void; reset: () => void;
 }) {
   const t = (ko: string, en: string) => locale === "ko" ? ko : en;
+  const tension = useV42() && journal;
   const { draft, applied, pending, error, setError, month, side, assetId } = filters;
   // The API applies dates and text before pagination. Side, month and a linked
   // holding narrow the current page without issuing another account read.
@@ -184,7 +186,7 @@ function RecordFilters({ filters, journal, records, locale, firstPage, reset }: 
         </Select>
       </div>}
     </aside></div>}
-    <details className={styles.search}>
+    <details data-tx-filter="" className={styles.search}>
       <summary>{t("날짜·종목으로 기록 찾기","Search by date or holding")}{(pending || error) && t(" · 변경 중 · 미적용"," · Unapplied")}</summary>
       <Form noValidate onSubmit={event => {
         event.preventDefault();
@@ -215,11 +217,11 @@ function RecordFilters({ filters, journal, records, locale, firstPage, reset }: 
         filters.setDraft(next); filters.setApplied(next); filters.setMonth("");
         if (q) filters.setAssetId(undefined);
         firstPage();
-      }} onReset={reset}><div className={styles.searchGrid}>
+      }} onReset={reset}><div data-tx-fields="" className={styles.searchGrid}>
         <Field label={t("종목명·티커","Holding or ticker")}><Input {...fieldProps("q")} maxLength={100} type="search" /></Field>
-        <Field label={t("시작일","From")}><Input {...fieldProps("from")} type="date" /></Field>
-        <Field label={t("종료일","To")}><Input {...fieldProps("to")} type="date" /></Field>
-        <div className={styles.filterActions}>
+        <Field label={t("시작일","From")}>{tension ? <span className="txDate"><Input {...fieldProps("from")} type="date" /><span aria-hidden="true">{draft.from?.replaceAll("-",".") || t("날짜 선택","Select date")}</span></span> : <Input {...fieldProps("from")} type="date" />}</Field>
+        <Field label={t("종료일","To")}>{tension ? <span className="txDate"><Input {...fieldProps("to")} type="date" /><span aria-hidden="true">{draft.to?.replaceAll("-",".") || t("날짜 선택","Select date")}</span></span> : <Input {...fieldProps("to")} type="date" />}</Field>
+        <div data-tx-buttons="" className={styles.filterActions}>
           <Button variant="secondary" type="submit">{t("조건 적용","Apply filters")}</Button>
           <Button variant="ghost" type="reset">{t("초기화","Reset")}</Button>
         </div>
@@ -227,7 +229,7 @@ function RecordFilters({ filters, journal, records, locale, firstPage, reset }: 
         {error && <p role="alert" id="record-search-error">{error.message}</p>}
       </div></Form>
     </details>
-    {conditions.length > 0 && <div className={styles.applied}>
+    {conditions.length > 0 && <div data-tx-applied="" className={styles.applied}>
       <p>{t("적용 중","Applied")} · {conditions.join(" · ")}</p>
       <Button type="button" variant="ghost" size="sm" onClick={reset}>{t("조건 모두 해제","Clear all filters")}</Button>
     </div>}
@@ -240,15 +242,16 @@ function JournalHeading({locale,count,action}:{locale:"ko"|"en";count?:number;ac
 }
 
 export function FixtureRecordJournal() {
+  const tension = useV42();
   const { locale,t } = useI18n();
   const filters = useRecordFilters();
   const open = useMobileTradeEntry();
   const action = (icon:boolean) => open ? <Button variant="bare" type="button" className={icon ? styles.add : styles.emptyAction} aria-label={t("매수·매도 기록","Record a trade")} onClick={event=>open(event.currentTarget)}>{icon ? <Plus size={20} aria-hidden="true"/> : t("매수·매도 기록","Record a trade")}</Button> : null;
   return <section className={styles.section} data-mobile-journal aria-label={t("예시 거래 기록","Example transaction journal")}>
-    <JournalHeading locale={locale} count={0} action={action(true)}/>
-    <p className={styles.exampleSource}>{t("예시 화면 · 실제 계좌와 연결되지 않아요","Example journal · no account is linked")}</p>
+    <JournalHeading locale={locale} count={tension ? undefined : 0} action={action(true)}/>
+    {!tension && <p className={styles.exampleSource}>{t("예시 화면 · 실제 계좌와 연결되지 않아요","Example journal · no account is linked")}</p>}
     <RecordFilters filters={filters} journal records={[]} locale={locale} firstPage={()=>{}} reset={filters.reset}/>
-    <RecordJournal locale={locale} records={[]} createAction={action(false)} limited={false} reset={filters.searching || filters.side !== "all" ? filters.reset : undefined}/>
+    <RecordJournal example={tension} locale={locale} records={[]} createAction={action(false)} limited={false} reset={filters.searching || filters.side !== "all" ? filters.reset : undefined}/>
   </section>;
 }
 
@@ -360,7 +363,7 @@ export function NativeRecordItem({ record, locale, journal = false, onEdit, edit
   </details>{action()}</li>;
 }
 
-function RecordJournal({records,locale,limited,createAction,onEdit,editingDisabled,reset}:{createAction:React.ReactNode;onEdit?:EditRecord;editingDisabled?:boolean;records:NativeLedgerRecord[];locale:"ko"|"en";limited:boolean;reset?:()=>void}) {
+function RecordJournal({records,locale,limited,createAction,onEdit,editingDisabled,reset,example}:{example?:boolean;createAction:React.ReactNode;onEdit?:EditRecord;editingDisabled?:boolean;records:NativeLedgerRecord[];locale:"ko"|"en";limited:boolean;reset?:()=>void}) {
   const t = (ko:string,en:string) => locale === "ko" ? ko : en;
   const groups=new Map<string,NativeLedgerRecord[]>();
   for(const record of records) {
@@ -371,13 +374,13 @@ function RecordJournal({records,locale,limited,createAction,onEdit,editingDisabl
   return <div className={styles.journal}>
     <div className={styles.days}>{[...groups.keys()].sort().reverse().map(group=><section key={group}><h3><time dateTime={group}>{locale==="ko" ? group.slice(0,4)+"년 "+Number(group.slice(5))+"월" : group}</time> <small>{groups.get(group)!.length}{t("건"," records")}</small></h3>
       <ol className={styles.list}>{groups.get(group)!.map(record=><NativeRecordItem key={record.id} record={record} journal locale={locale} onEdit={onEdit} editingDisabled={editingDisabled}/>)}</ol>
-    </section>)}{groups.size===0&&<div className={styles.journalEmpty}>
+    </section>)}{groups.size===0&&<div data-tx-empty="" className={styles.journalEmpty}>
       <svg className={styles.emptyStone} viewBox="0 0 90 80" fill="currentColor" aria-hidden="true">
         <path d="M13 49C16 31 29 22 47 23C68 23 80 34 79 49C78 65 62 69 43 67C24 65 10 61 13 49Z" opacity=".22"/>
         <path d="M26 23C29 11 39 6 49 9C60 10 68 18 64 27C60 35 43 37 31 32C26 30 24 27 26 23Z" opacity=".65"/>
       </svg>
-      <h3 role="status">{!reset ? t("첫 거래를 남겨보세요","Record your first trade") : t("이 조건의 기록이 없어요","No matching records")}</h3>
-      <p>{limited ? t("다음 페이지에서 더 이전 기록을 확인하세요.","See earlier records on the next page.") : !reset ? t("매수와 매도를 날짜별로 모아볼 수 있어요.","See your trades by date.") : t("선택한 기간이나 거래 종류를 바꾸면 다시 볼 수 있어요.", "Change the date range or transaction type to see more records.")}</p>
+      <h3 role="status">{example && !reset ? t("기록된 거래가 없어요","No trades yet") : !reset ? t("첫 거래를 남겨보세요","Record your first trade") : t("이 조건의 기록이 없어요","No matching records")}</h3>
+      <p>{limited ? t("다음 페이지에서 더 이전 기록을 확인하세요.","See earlier records on the next page.") : example && !reset ? t("예시 공간은 실제 계좌와 연결되지 않아요.","The example is not linked to an account.") : !reset ? t("매수와 매도를 날짜별로 모아볼 수 있어요.","See your trades by date.") : t("선택한 기간이나 거래 종류를 바꾸면 다시 볼 수 있어요.", "Change the date range or transaction type to see more records.")}</p>
       {reset ? <Button variant="bare" type="button" className={styles.emptyAction}
         onClick={reset}>{t("필터 초기화", "Reset filters")}</Button> : createAction}
     </div>}</div>

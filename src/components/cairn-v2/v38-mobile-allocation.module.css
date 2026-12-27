@@ -85,3 +85,6 @@
 .hero { container-type:inline-size; margin-bottom:16px }
 .hero .center .totalReading { display:flex; align-items:baseline; justify-content:center; flex-wrap:wrap; gap:3px; font-size:clamp(13px,8.3cqw,22px); max-width:68%; line-height:1.25; overflow-wrap:anywhere; text-align:center }
 .hero .center .totalReading small { margin:0 }
+
+:global([data-cairn-v42]) .list .row{padding-block:var(--c-row)}
+:global([data-cairn-v42]) .list .row>span>small{font-size:var(--c-meta)}

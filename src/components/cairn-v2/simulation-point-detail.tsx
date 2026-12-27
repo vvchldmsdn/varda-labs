@@ -5,11 +5,15 @@ import { Button, InfoDisclosure } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { SimulationPathDetail, SimulationPathDetailNotice, SimulationPathHandle } from "@/lib/simulation-path-detail";
 import { inspectSimulationStep, readSelectedSimulationPath } from "@/lib/simulation-point-inspection";
+import { stepDelta } from "@/lib/mobile-v42";
+import { FutureEconomy, FutureStep } from "./v42/tension-future-step";
 import { compareSimulationAssets, type SimulationAssetComparison } from "@/lib/cairn-v2/simulation-asset-comparison";
 import { formatNumber, formatPercent } from "./ui/format";
 import styles from "./simulation-point-detail.module.css";
 
 type PointProps = {
+  horizon?: number;
+  onStep?: (step: number) => void;
   openAssets?: ReadonlySet<string>; toggleAsset?:(key:string,open:boolean)=>void;
   handle?: SimulationPathHandle; notice?: SimulationPathDetailNotice;
   reader?: import("@/lib/cairn-v2/page-path-reader").PagePathReader;
@@ -46,7 +50,7 @@ export function SimulationPointDetail(props: PointProps) {
   return <SelectedPoint key={key} {...props} pathIndex={props.pathIndex} />;
 }
 
-function SelectedPoint({ openAssets,toggleAsset,handle, notice, pathIndex, step, indexValue, reader, modeledCurrentValueKrw, fixedHolding, assetComparison }: PointProps & { pathIndex: number }) {
+function SelectedPoint({ onStep, horizon, openAssets,toggleAsset,handle, notice, pathIndex, step, indexValue, reader, modeledCurrentValueKrw, fixedHolding, assetComparison }: PointProps & { pathIndex: number }) {
   const {t} = useI18n();
   const won = (value: number) => formatNumber(value, {maximumFractionDigits: 0}) + t("원", " KRW");
   const [detail, setDetail] = useState<SimulationPathDetail | null>(null);
@@ -71,19 +75,28 @@ function SelectedPoint({ openAssets,toggleAsset,handle, notice, pathIndex, step,
   }, [pathIndex, attempt, reader]);
 
   const point = detail && inspectSimulationStep(detail, step, modeledCurrentValueKrw);
+  const previous = onStep && detail && step > 0 ? inspectSimulationStep(detail, step - 1, modeledCurrentValueKrw) : null;
+  const priorAssets = new Map(previous?.assets.map(asset => [asset.key, asset.valueKrw]));
+  function change(current?: number | null, prior?: number | null) {
+    const delta = stepDelta(current, prior);
+    return delta === null ? "—" : <span data-tone={tone(delta)}>{delta > 0 ? "+" : delta < 0 ? "−" : ""}{won(Math.abs(delta))}</span>;
+  }
   const comparisons = detail && compareSimulationAssets(assetComparison, detail, step);
   const index = point?.portfolioIndex ?? indexValue;
   // The public chart already uses a portfolio index with starting value 100.
   const portfolioReturn = point ? point.returnPct : index === null ? null : index - 100;
   const failureText = Object.hasOwn(failures, failure) ? failures[failure] : undefined;
   const retryable = failure === "execution_preparing" || !failureText;
-  return <section className={styles.point} aria-label={t("선택 경로의 시점 상세", "Selected path and step")}>
+  return <>
+    {onStep && horizon != null && <FutureStep step={step} horizon={horizon} path={pathIndex} select={onStep}/>}
+    <section className={styles.point} aria-label={t("선택 경로의 시점 상세", "Selected path and step")}>
     <header ref={heading} className={styles.heading}>
-      <span className={toggleAsset ? "sr-only" : undefined}>{t(`경로 ${pathIndex+1} · ${step}단계`, `Path ${pathIndex+1} · Step ${step}`)}</span>
+      <span className={onStep ? "futureMoment" : toggleAsset ? "sr-only" : undefined}>{t(`경로 ${pathIndex+1} · ${step}단계`, `Path ${pathIndex+1} · Step ${step}`)}</span>
       {point?.valueKrw != null
         ? <div><strong>{won(point.valueKrw)}</strong><small>{t("변동 종목 가상 평가액", "Simulated variable holdings")}</small></div>
         : <div><strong>{formatNumber(index, { maximumFractionDigits: 2, minimumFractionDigits: 2 })}</strong><small>{t("모형 지수", "model index")}</small></div>}
       <p>{t("시작 대비", "Since start")} <b data-tone={tone(portfolioReturn)}>{formatPercent(portfolioReturn, 2, true)}</b></p>
+      {onStep && point?.valueKrw != null && <p>{t("직전 대비", "Since prior step")} {change(point.valueKrw, previous?.valueKrw)}</p>}
     </header>
     {reader && (notice==="storage" || notice==="limit") && <p className={styles.status} role="status">
       {notice==="limit" ? t("저장 한도에 도달해 이 화면에서만 상세를 조회해요.","Storage is full. Details are available on this page only.")
@@ -94,6 +107,7 @@ function SelectedPoint({ openAssets,toggleAsset,handle, notice, pathIndex, step,
         {retryable && <Button variant="bare" type="button" onClick={() => { setFailure(""); setAttempt(value => value + 1); }}>{t("다시 시도", "Retry")}</Button>}</div> :
       !detail ? <p role="status" className={styles.status}>{t("종목별 평가액을 불러오는 중…", "Loading asset values…")}</p> :
       !point ? <p role="status" className={styles.status}>{t("이 시점의 상세를 제공하지 않아요.", "No details are available for this step.")}</p> : <>
+        {onStep && <FutureEconomy factors={point.factors} step={step}/>}
         <section className={styles.assets}><header><h4>{point.valueKrw != null ? t("종목별 가상 평가액", "Simulated asset values") : t("종목별 지수 기여분", "Index contributions")}</h4><span>{t(`${point.assets.length}개`, `${point.assets.length} assets`)}</span></header>
           <p>{detail.currency === "KRW" ? t("시작 대비 원화 수익률", "KRW return since start") : t("시뮬레이션 시작 대비 수익률", "Return since simulation start")}</p>
           {point.assets.map((asset, i) => <details key={asset.key} className={styles.asset}
@@ -101,7 +115,8 @@ function SelectedPoint({ openAssets,toggleAsset,handle, notice, pathIndex, step,
             <summary><span>{asset.label}</span><span className={styles.numbers}><b>{asset.valueKrw == null ? formatNumber(asset.contribution) : won(asset.valueKrw)}</b>
               <small data-tone={tone(asset.returnPct)}>{formatPercent(asset.returnPct, 2, true)}</small></span><i aria-hidden="true" /></summary>
             <dl>{asset.startValueKrw != null && <div><dt>{t("모형 시작 평가액", "Modeled starting value")}</dt><dd>{won(asset.startValueKrw)}</dd></div>}
-              <div><dt>{t("해당 단계 수익률", "Step return")}</dt><dd>{formatPercent(asset.stepReturnPct, 2, true)}</dd></div>
+              <div><dt>{onStep ? t("직전 대비 수익률", "Return vs previous step") : t("해당 단계 수익률", "Step return")}</dt><dd>{onStep && step === 0 ? "—" : formatPercent(asset.stepReturnPct, 2, true)}</dd></div>
+              {onStep && asset.valueKrw != null && <div><dt>{t("직전 대비 증감", "Change vs previous step")}</dt><dd>{change(asset.valueKrw, priorAssets.get(asset.key))}</dd></div>}
               <div><dt>{t("변동 종목 내 비중", "Weight in variable holdings")}</dt><dd>{formatPercent(asset.weightPct, 2)}</dd></div>
               <div><dt>{t("지수 기여분", "Index contribution")}</dt><dd>{formatNumber(asset.startContribution)} → {formatNumber(asset.contribution)}</dd></div></dl>
             {comparisons?.[i] ? <AssetComparison row={comparisons[i]} step={step} selected={asset.returnPct} />
@@ -109,12 +124,13 @@ function SelectedPoint({ openAssets,toggleAsset,handle, notice, pathIndex, step,
           </details>)}
           {fixedHolding && <p>{fixedHolding.label} · {won(fixedHolding.valueKrw)} {t("고정 · 위 합계와 비중에서 제외", "fixed · outside the total and weights above")}</p>}
         </section>
-        {(detail.model === "economic" || point.factors.length>0) && <InfoDisclosure className={styles.environment} summary={t("경제 상태", "Economic state")}>
+        {!onStep && (detail.model === "economic" || point.factors.length>0) && <InfoDisclosure className={styles.environment} summary={t("경제 상태", "Economic state")}>
           {point.factors.length ? <><p>{step === 0 ? t("출발 시점의 관측값", "Starting observations") : t("선택한 경로의 모형 값", "Simulated values on this path")}</p><dl>
             {point.factors.map(factor => <div key={factor.key}><dt>{factor.key==="usRate"?t("미국 목표금리 중간값","US target midpoint"):factor.key==="krRate"?t("한국 기준금리","BOK base rate"):factor.key==="fx"?t("참고 원·달러 환율","Reference USD/KRW"):factor.key==="inflation"?t("미국 소비자물가 전년비","US CPI YoY"):factor.key==="production"?t("미국 산업생산 전년비","US industrial production YoY"):factor.key === "us_10y_yield" ? t("미국 10년 국채 금리", "US 10-year Treasury yield") : factor.key === "us_10y2y_curve" ? t("미국 10년–2년 금리차", "US 10Y–2Y spread") : factor.label}</dt><dd>{formatNumber(factor.value)} <small>{factor.unit === "pp" ? t("%p", "pp") : factor.unit === "KRW / USD" ? t("원/달러", "KRW/USD") : factor.unit}</small></dd></div>)}
           </dl>{detail.model==="bootstrap" && <p>{t("참고환율은 경제 상태를 나타냅니다. 종목 평가에는 추출된 날의 원화 환산 수익률을 사용합니다.", "Reference FX describes economic conditions. Asset returns already include their historical FX movement.")}</p>}</> : <p>{t("이 실행은 경제 상태를 제공하지 않아요.", "Economic states are unavailable for this run.")}</p>}
         </InfoDisclosure>}
         <InfoDisclosure className={styles.basis} summary={t("계산 기준", "Calculation basis")}>
+          {onStep && detail.model === "bootstrap" && point.factors.length > 0 && <p>{t("참고환율은 경제 상태를 나타냅니다. 종목 평가에는 추출된 날의 원화 환산 수익률을 사용합니다.", "Reference FX describes economic conditions. Asset returns already include their historical FX movement.")}</p>}
           {detail.model === "bootstrap" && <p>{t("추출한 과거 구간", "Historical draw")} · {point.draw ? `${point.draw.from} → ${point.draw.to} · ${point.draw.blockStart ? t("새 블록", "new block") : t("이어진 블록", "continuing block")}` : t("시작 시점에는 추출한 구간이 없어요.", "No interval was drawn at the starting step.")}</p>}
           <p>
           {t(`분석 후보 평가액 중 ${formatPercent(detail.coveragePct, 1)}를 반영한 ${detail.currency} 경로입니다. 시작 지수는 100입니다.`, `This ${detail.currency} path includes ${formatPercent(detail.coveragePct, 1)} of candidate value. The index starts at 100.`)}
@@ -125,7 +141,7 @@ function SelectedPoint({ openAssets,toggleAsset,handle, notice, pathIndex, step,
           <p>{t("미래 생성", "Generated horizon")} · {detail.horizon} {t("단계", "steps")} · {detail.modelVersion} · seed {detail.seed}</p>
           {point.factors.map(factor => <p key={factor.key}>{factor.label} · {factor.observationDate} · {factor.source}</p>)}</InfoDisclosure>
       </>}
-  </section>;
+  </section></>;
 }
 
 type ComparisonRow = NonNullable<ReturnType<typeof compareSimulationAssets>>[number];

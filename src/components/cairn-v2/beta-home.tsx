@@ -8,6 +8,7 @@ import { Button as CairnButton, Status as CairnStatus } from "@/components/cairn
 import { ChevronRight, Grid2X2, Wallet } from "lucide-react";
 import { formatQuoteTime, V16RefreshStones, V16WealthRefresh } from "./v16-refresh";
 import { V16InvestmentDraftProvider } from "./v16-investment-draft";
+import {useV42} from "./v42/mobile";
 import { DailyCards, PerformanceStrip, StructureCard } from "./v16-home-summary";
 import { HomeHoldings, MobileHomeHoldings, MobileHoldingsDialog } from "./v16-home-holdings";
 import v16 from "./v16-home.module.css";
@@ -63,8 +64,9 @@ export function BetaHome({
   const mobile = useV38Mobile();
   const { selected, setSelected, period, metric } = useBetaPreferences();
   const [series, setSeries] = useState<HistorySeries>(() => metric === "return" ? { value:false, return:true } : initialHistorySeries);
-  const toggleSeries = (name: keyof HistorySeries) => setSeries(current => toggleHistorySeries(current, name));
-  const [expanded, setExpanded] = useState<{ kind: CardKind; fromStructure?:boolean; entry?: "settings"; investmentAmount?: string; origin: ExpansionOrigin } | null>(null);
+  const tension = useV42();
+  const toggleSeries = (name: keyof HistorySeries) => setSeries(current => tension ? {value:name==="value",return:name==="return"} : toggleHistorySeries(current, name));
+  const [expanded, setExpanded] = useState<{ kind: CardKind; weighted?: boolean; fromStructure?:boolean; entry?: "settings"; investmentAmount?: string; origin: ExpansionOrigin } | null>(null);
   const [mobileOverlay, setMobileOverlay] = useState<MobileOverlay | null>(null);
   const [investment, setInvestment] = useState<{origin: ExpansionOrigin; entry?: "settings" | "calculate"; amount?: string} | null>(null);
   const [holdingsOrigin, setHoldingsOrigin] = useState<ExpansionOrigin | null>(null);
@@ -106,7 +108,7 @@ export function BetaHome({
       setExpanded({...expanded, kind:parentCard});
       return false;
     }
-    const trigger = (mobileOverlay?.origin ?? expanded?.origin ?? holdingsOrigin ?? investment?.origin)?.trigger;
+    const trigger = mobileOverlay?.origin.focusBack ?? (mobileOverlay?.origin ?? expanded?.origin ?? holdingsOrigin ?? investment?.origin)?.trigger;
     setInvestment(null);
     setMobileOverlay(null);
     setExpanded(null);
@@ -218,7 +220,7 @@ export function BetaHome({
         result={view.domain?.planning?.contribution?.result}
         options={view.domain?.planning?.contribution?.orderOptions} basis={view.domain?.planning?.contribution?.orderBasis}>
       <HomeImpactProvider read={view.domain?.heatmap} review={view.domain?.accountHistoryReview} reviewed={view.domain?.reviewedDailyImpact}>
-      <HomePerformanceProvider view={view} context={context} read={read} showReturn={series.return}>
+      <HomePerformanceProvider view={view} context={context} read={read} showReturn={series.return || (expanded?.kind === "history" && expanded.weighted)}>
 
       <V16InvestmentDraftProvider key={context.scope + ":" + context.currency} committed={context.cashAmountKrw ?? (mobile && context.mode !== "domain" ? "1000000" : undefined)}>
       {mobile !== false && <MobileHome key={context.mode+":"+context.scope+":"+context.currency} view={view} currency={context.currency} composition={composition} context={context} read={read}
@@ -290,13 +292,14 @@ export function BetaHome({
             if (!dismissHome()) setExpanded(null);
           }}
         >
-          {mobile && expanded.kind==="value" && <PerformanceStrip view={view} currency={context.currency} context={context}/>}
+          {mobile && expanded.kind==="value" && (!tension || view.domain) && <PerformanceStrip view={view} currency={context.currency} context={context}/>}
           {expanded.kind === "history" && history.error ? <CairnStatus as="div" role="status">
             <p>{history.error === 'session' ? t("계좌 연결이 바뀌었어요. 화면을 새로고침해 주세요.", "Account connection changed. Refresh to continue.") : t("전체 이력을 불러오지 못했어요.", "Could not load the full history.")}</p>
             <CairnButton type="button" variant="secondary" onClick={() => history.error === 'session' ? window.location.reload() : history.retry()}>{history.error === 'session' ? t("새로고침", "Refresh") : t("다시 조회", "Try again")}</CairnButton>
           </CairnStatus> : null}
           {expanded.kind === "history" ? <V28History view={chartView} currency={context.currency} series={series}
-            onToggle={toggleSeries} detail evidence={{ context, read }} /> : (
+            onToggle={toggleSeries} detail evidence={{ context, read }}
+            onRequestWeighted={() => setExpanded(current => current?.kind === "history" && !current.weighted ? {...current, weighted:true} : current)} /> : (
             <BetaDetail v16 initialInvestmentSettings={expanded.entry === "settings"} investmentAmount={expanded.investmentAmount}
               onTargetDrift={() =>
                 setExpanded((current) => (current ? { ...current, kind: "drift", fromStructure:true } : null))

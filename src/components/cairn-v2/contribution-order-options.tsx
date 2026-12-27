@@ -31,7 +31,8 @@ function NumericField({label, value, onChange}: {label: string; value: string; o
   </Field>;
 }
 
-export function ContributionOrderOptions({options, settings, excluded, onSettings, onExclude}: {
+export function ContributionOrderOptions({options, settings, excluded, onSettings, onExclude, tension=false}: {
+  tension?: boolean;
   options: readonly ContributionOrderOption[]; settings: ContributionOrderSettings; excluded: readonly string[];
   onSettings: (settings: ContributionOrderSettings) => void; onExclude: (keys: string[]) => void;
 }) {
@@ -52,22 +53,65 @@ export function ContributionOrderOptions({options, settings, excluded, onSetting
     onSettings({ ...settings, rules: { ...settings.rules, [key]: { ...(settings.rules[key] ?? defaultContributionOrderRule), ...patch } } });
   }
 
-  return <div className={styles.options}>
-    <details className={styles.picker}>
+  const searchField = options.length >= 8 && <Field className={styles.search}><Search size={15} aria-hidden="true" />
+          <Input aria-label={t("종목·계좌 검색", "Search holdings or accounts")} type="search" value={search}
+            placeholder={t("종목·계좌 검색", "Search holdings or accounts")} onChange={event => setSearch(event.target.value)}
+            onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} /></Field>;
+  const hint = <p className={styles.hint}>{t(
+          "증권사에서 소수점 거래가 가능한 종목을 체크하세요. 매수와 매도에 함께 적용되며, 배분을 계산하면 이 기기에 저장돼요.",
+          "Select holdings your broker supports for fractional trading. Each selection applies to buys and sells and is saved on this device when you calculate."
+        )}</p>;
+  const clear = <>
+        {excludedKeys.size >= SALE_EXCLUSION_LIMIT && <p role="status">{t(`매도 제외는 최대 ${SALE_EXCLUSION_LIMIT}종목까지 선택할 수 있어요.`, `You can exclude up to ${SALE_EXCLUSION_LIMIT} holdings.`)}</p>}
+        {excludedKeys.size > 0 && <Button variant="bare" type="button" className={styles.clearExclusions} onClick={() => onExclude([])}>
+          {t("매도 제외 모두 해제", "Clear sale exclusions")}
+        </Button>}
+  </>;
+  const names = new Set<string>(), duplicates = new Set<string>();
+  if(tension)for(const option of options){
+    const label=nameOf(option);
+    if(names.has(label))duplicates.add(label);
+    names.add(label);
+  }
+  return <div className={tension?undefined:styles.options}>
+    {tension ? <>
+      <section className="tiGlass tiList" aria-label={t("종목별 거래 설정","Trading by holding")}>
+        <header className="tiRow"><h3>{t("보유 종목","Holdings")}</h3><span>{t("소수점 거래","Fractional")}</span><span>{t("매도 제외","No sales")}</span></header>
+        {visible.map(option=>{
+          const {key}=option;
+          const rule=settings.rules[key]??defaultContributionOrderRule;
+          const label=nameOf(option);
+          const identity=label+" · "+option.accountName;
+          const skip=excludedKeys.has(key);
+          return <div className="tiRow" key={key}>
+            <b title={identity} style={{overflowWrap:"anywhere"}}>{label}{option.unit==="gram"&&" · 1g"}{duplicates.has(label)&&<small style={{display:"block"}}>{option.accountName}</small>}</b>
+            {canUseFractionalOrders(option)?<Field presentation="bare" className="tiSwitch">
+              <Input presentation="bare" type="checkbox" role="switch" aria-label={identity+" "+t("소수점 거래","fractional trading")}
+                checked={rule.kind!=="whole"} onChange={event=>updateRule(key,withFractionalOrders(rule,event.target.checked))}/>
+              <span aria-hidden="true"/>
+            </Field>:<span style={{textAlign:"center"}}>—</span>}
+            {option.canSell?<Field presentation="bare" className="tiSwitch" data-locked>
+              <Input presentation="bare" type="checkbox" role="switch" name="excludeSell" value={key} aria-label={identity+" "+t("매도 제외","exclude from sales")} checked={skip}
+                disabled={!skip&&excludedKeys.size>=SALE_EXCLUSION_LIMIT}
+                onChange={event=>onExclude(event.target.checked?[...excluded,key].sort():excluded.filter(selected=>selected!==key))}/>
+              <span aria-hidden="true"/>
+            </Field>:<span style={{textAlign:"center"}}>—</span>}
+          </div>;
+        })}
+        {!visible.length&&<p role="status">{options.length?t("검색 결과가 없어요.","No matches."):t("설정할 종목이 없어요.","No holdings available to configure.")}</p>}
+        {clear}
+        {searchField}
+      </section>
+      {hint}
+    </> : <details className={styles.picker}>
       <summary>
         <span className={styles.summaryBody}><strong>{t("종목별 거래 설정", "Trading by holding")}</strong>
           <small>{t(`소수점 가능 ${fractionalCount} · 매도 제외 ${excludedKeys.size}`, `Fractional trading ${fractionalCount} · excluded from sales ${excludedKeys.size}`)}</small></span>
         <ChevronDown size={17} aria-hidden="true" />
       </summary>
       <div className={styles.content}>
-        <p className={styles.hint}>{t(
-          "증권사에서 소수점 거래가 가능한 종목을 체크하세요. 매수와 매도에 함께 적용되며, 배분을 계산하면 이 기기에 저장돼요.",
-          "Select holdings your broker supports for fractional trading. Each selection applies to buys and sells and is saved on this device when you calculate."
-        )}</p>
-        {options.length >= 8 && <Field className={styles.search}><Search size={15} aria-hidden="true" />
-          <Input aria-label={t("종목·계좌 검색", "Search holdings or accounts")} type="search" value={search}
-            placeholder={t("종목·계좌 검색", "Search holdings or accounts")} onChange={event => setSearch(event.target.value)}
-            onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} /></Field>}
+        {hint}
+        {searchField}
         {visible.length ? <table className={styles.table}>
           <thead><tr><th scope="col">{t("종목", "Holding")}</th><th scope="col">{t("소수점 가능", "Fractional trading")}</th><th scope="col">{t("매도 제외", "Exclude sales")}</th></tr></thead>
           <tbody>{visible.map(option => {
@@ -85,12 +129,9 @@ export function ContributionOrderOptions({options, settings, excluded, onSetting
             </tr>;
           })}</tbody>
         </table> : <p role="status">{options.length ? t("검색 결과가 없어요.", "No matches.") : t("설정할 종목이 없어요.", "No holdings available to configure.")}</p>}
-        {excludedKeys.size >= SALE_EXCLUSION_LIMIT && <p role="status">{t(`매도 제외는 최대 ${SALE_EXCLUSION_LIMIT}종목까지 선택할 수 있어요.`, `You can exclude up to ${SALE_EXCLUSION_LIMIT} holdings.`)}</p>}
-        {excludedKeys.size > 0 && <Button variant="bare" type="button" className={styles.clearExclusions} onClick={() => onExclude([])}>
-          {t("매도 제외 모두 해제", "Clear sale exclusions")}
-        </Button>}
+        {clear}
       </div>
-    </details>
+    </details>}
     {editable.length > 0 && <details className={styles.advanced}>
       <summary><SlidersHorizontal size={15} aria-hidden="true" /><span>{t("주문 단위·수수료", "Order increments and fees")}</span><ChevronDown size={16} aria-hidden="true" /></summary>
       <div className={styles.content}>

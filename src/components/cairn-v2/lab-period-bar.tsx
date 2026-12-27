@@ -16,13 +16,14 @@ type Props = {
   draft: LabPeriodDraft;
   dirty: boolean;
   ready: boolean;
+  immediate?: boolean;
   pending: boolean;
   setDraft: (draft: LabPeriodDraft) => void;
   apply: () => void;
   reset: () => void;
 };
 
-export function LabPeriodBar({ dates, observedDates, initial, draft, dirty, ready, pending, setDraft, apply, reset }: Props) {
+export function LabPeriodBar({ dates, observedDates, initial, draft, dirty, ready, immediate, pending, setDraft, apply, reset }: Props) {
   const { t, locale } = useI18n();
   const bar = useRef<HTMLDivElement>(null);
   const presets = labPeriodPresets(dates).map(({ days, start, end }) => ({
@@ -53,7 +54,7 @@ export function LabPeriodBar({ dates, observedDates, initial, draft, dirty, read
         const original = ready && !explicit && next.start === current.start && next.end === current.end;
         setDraft(original ? initial : { ...draft, ...next });
       }}
-      actions={dirty ? <div className={styles.actions}>
+      actions={immediate ? null : dirty ? <div className={styles.actions}>
         <Button variant="bare" type="button" disabled={pending} onClick={discard}>{t("취소", "Undo")}</Button>
         <Button variant="primary" type="button" disabled={pending || (!blank && !valid)}
           onClick={blank ? reset : apply}>{blank ? t("기본 적용", "Default") : t("적용", "Apply")}</Button>

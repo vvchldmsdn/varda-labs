@@ -1,0 +1,220 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { parseBetaRiskWindow } from "../src/lib/beta-risk-window.ts";
+import { riskController } from "../src/lib/mobile-v42.ts";
+import { loadPreselectedPortfolioRiskReadModel, normalizePortfolioRiskWindow } from "../src/lib/portfolio-risk-read-loader.ts";
+import { resolveSnapshotCycle } from "../src/lib/snapshots/market-calendar.ts";
+import { portfolioRiskReadModelFixture } from "./fixtures/portfolio-risk-read-model.mjs";
+import { importWithPorts } from "./helpers/import-with-ports.mjs";
+
+const scope = { kind: "account", key: "account:11111111-1111-4111-8111-111111111111", label: "A" };
+const tenantContext = { ownerUserId: "test-owner", role: "member" };
+const catalog = { scopes: [scope] };
+const resolved = { state: "ready", catalog, resolution: { state: "resolved", scope } };
+const context = { mode: "domain", scope: scope.key, analysis: "risk", currency: "USD", fixture: "standard" };
+const query = { mode: "domain", scope: scope.key, analysis: "risk", currency: "USD" };
+const now = new Date("2026-07-10T01:00:00Z");
+const session = async () => ({ ok: true, tenantContext });
+
+function repository(observations) {
+  const data = portfolioRiskReadModelFixture({ observationCount: observations });
+  return {
+    loadAssets: async () => data.assetRows,
+    loadPrices: async () => data.priceRows,
+    loadFxRates: async () => data.fxRows,
+  };
+}
+
+test("beta risk parses all 223 return windows and never drops a non-preset into the legacy 90 default", async () => {
+  const [{ resolveFrontendChoice }, { originalHref, betaHref }] = await importWithPorts([
+    "src/lib/cairn-v2/frontend-choice.ts", "src/lib/cairn-v2/navigation.ts",
+  ], {});
+  const choice = window => resolveFrontendChoice({ feature: "risk", current: "beta",
+    context: { ...context, window }, admittedScopeKeys: [scope.key] });
+  for (let n = 30; n <= 252; n++) {
+    const window = String(n);
+    assert.equal(parseBetaRiskWindow(window), n);
+    assert.equal(new URL(betaHref("/beta/analysis", { ...context, window }), "https://test.invalid").searchParams.get("window"), window);
+    if ([30, 90, 252].includes(n)) {
+      assert.equal(choice(window).state, "ready");
+      assert.ok(originalHref("/portfolio/risk", { ...context, window }).includes("window=" + window));
+    } else {
+      assert.equal(normalizePortfolioRiskWindow(n), 90);
+      assert.equal(choice(window).state, "selection-required");
+      assert.equal(choice(window).originalHref, null);
+      assert.throws(() => originalHref("/portfolio/risk", { ...context, window }), /30·90·252/);
+    }
+  }
+  for (const window of ["29", "253", "117.0", " 117", "0117", "1e2", "117\n", ["117"], ["30", "90"], 117]) {
+    assert.equal(parseBetaRiskWindow(window), null);
+    assert.equal(choice(window).state, "invalid");
+  }
+});
+
+test("beta analysis requests actual scope-specific returns plus their prior price and preserves partial, empty and insufficient evidence", async () => {
+  const [{ readBetaAnalysis }] = await importWithPorts(["src/lib/cairn-v2/analysis-service.ts"], {});
+  let reads = 0;
+  const ports = {
+    now: () => now, session, scopes: async () => resolved,
+    risk: args => {
+      reads++;
+      assert.equal(args.scope, scope);
+      assert.equal(args.tenantContext, tenantContext);
+      return loadPreselectedPortfolioRiskReadModel(repository(args.window), args);
+    },
+  };
+  for (const n of [30, 31, 90, 117, 251, 252]) {
+    const value = await readBetaAnalysis({ ...query, window: String(n) }, ports);
+    assert.equal(value.state, "ready");
+    assert.equal(value.context.window, String(n));
+    assert.equal(value.risk.selection.window, n);
+    assert.equal(value.risk.provenance.requestedReturnObservations, n);
+    assert.equal(value.risk.provenance.usableReturnObservations, n);
+    assert.equal(value.risk.calculation.portfolio.observationCount, n);
+    assert.equal(value.risk.calculation.portfolio.stress.correlationMatrix, null);
+    assert.equal(value.risk.calculation.portfolio.stress.weightedAverageCorrelation.value, null);
+  }
+  for (const window of ["29", "253", ["117", "90"], "031"]) {
+    const value = await readBetaAnalysis({ ...query, window }, ports);
+    assert.equal(value.state, "unauthorized");
+  }
+  assert.equal(reads, 6);
+  const request = repo => readBetaAnalysis({ ...query, window: "117" }, {
+    ...ports, risk: args => loadPreselectedPortfolioRiskReadModel(repo, args),
+  });
+  const partial = await request(repository(100));
+  assert.equal(partial.state, "partial");
+  assert.equal(partial.risk.provenance.usableReturnObservations, 100);
+  assert.equal(partial.risk.provenance.requestedReturnObservations, 117);
+  assert.equal((await request(repository(40))).state, "unavailable");
+  assert.equal((await request({ loadAssets: async () => [] })).state, "empty");
+
+  // The same 118 prices supply 117 returns, 49 of which are negative in KRW.
+  const scenario = repository(117);
+  const prices = await scenario.loadPrices();
+  for (const [i, row] of prices.entries()) row.closePrice = 100 + Math.abs(Math.floor(i / 2) - 49);
+  const value = await request(scenario);
+  assert.equal(value.risk.inputHealth.downDayObservations, 49);
+  assert.equal(value.risk.provenance.usableReturnObservations, 117);
+  assert.equal(value.risk.calculation.portfolio.stress.correlationMatrix.length, 2);
+});
+
+test("mobile risk endpoint validates binding, scope, cycle and input before reading, and returns domain state independently of transport", async () => {
+  const calls = [];
+  const [{ GET }, { displayBindingForScopes }, { HISTORY_BINDING_HEADER }] = await importWithPorts([
+    "src/app/beta/api/analysis/route.ts", "src/lib/cairn-v2/display-session.ts", "src/lib/cairn-v2/home-history-read.ts",
+  ], {
+    "@/lib/cairn-v2/server-access": { requireBetaFixtureAccess: async () => {} },
+    "@/lib/auth/current-tenant-context": { resolveCurrentTenantContext: session },
+    "@/db/queries/portfolio-analysis-scopes": { getReadOnlyTenantPortfolioAnalysisScopeContext: async () => resolved },
+    "@/db/queries/portfolio-structure": { getReadOnlyTenantPortfolioStructureForScope: () => assert.fail("Unexpected holdings request") },
+    "@/db/queries/portfolio-risk": { getReadOnlyTenantPortfolioRiskForScope: args => {
+      calls.push(args);
+      return loadPreselectedPortfolioRiskReadModel({ loadAssets: async () => [] }, args);
+    } },
+  });
+  const marker = displayBindingForScopes(tenantContext, catalog);
+  const epoch = "22222222-2222-4222-8222-222222222222";
+  const serviceDate = resolveSnapshotCycle(new Date()).snapshotDate;
+  const get = (changes = {}, binding = marker, suffix = "") => GET(new Request("https://test.invalid/beta/api/analysis?" +
+    new URLSearchParams({ scope: scope.key, window: "117", serviceDate, _betaRead: epoch, ...changes }) + suffix,
+    { headers: { [HISTORY_BINDING_HEADER]: binding } }));
+  assert.equal((await get({ window: "117.5" })).status, 400);
+  assert.equal((await get({}, marker, "&window=31")).status, 400);
+  assert.equal((await get({ ownerUserId: "other" })).status, 400);
+  assert.equal((await get({ _betaRead: "bad" })).status, 400);
+  assert.equal((await get({ scope: "all" })).status, 403);
+  assert.equal((await get({}, "old")).status, 409);
+  assert.equal((await get({ serviceDate: "2000-01-01" })).status, 409);
+  assert.equal(calls.length, 0);
+  const response = await get();
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get(HISTORY_BINDING_HEADER), marker);
+  assert.match(response.headers.get("cache-control"), /private, no-store/);
+  const result = await response.json();
+  assert.equal(result.state, "empty");
+  assert.equal(result.scope, scope.key);
+  assert.equal(result.readEpoch, epoch);
+  assert.equal(result.serviceDate, serviceDate);
+  assert.equal(result.risk.provenance.requestedReturnObservations, 117);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].tenantContext, tenantContext);
+  assert.equal(calls[0].scope, scope);
+});
+
+test("risk slider delays reads 120 ms, commits immediately and ignores cancelled and reversed responses", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pending = new Map(), messages = [];
+  const controller = riskController((count, signal) => new Promise(resolve => pending.set(count, { signal, resolve })),
+    result => messages.push(result));
+  controller.request(31);
+  t.mock.timers.tick(119);
+  assert.equal(pending.size, 0);
+  t.mock.timers.tick(1);
+  controller.request(117);
+  assert.ok(pending.get(31).signal.aborted);
+  controller.request(117, true);
+  t.mock.timers.tick(0);
+  pending.get(117).resolve({ state: "partial" });
+  pending.get(31).resolve({ state: "ready" });
+  await Promise.resolve();
+  assert.deepEqual(messages.filter(m => m.status === "ready"), [{ status: "ready", days: 117, data: { state: "partial" } }]);
+  controller.request(251);
+  controller.cancel();
+  t.mock.timers.tick(120);
+  assert.equal(pending.has(251), false);
+});
+
+test("a rejected mobile risk read cannot be reopened by selecting another period before a new domain read", async t => {
+  const [{ createRiskReadController }, { HISTORY_BINDING_HEADER }] = await importWithPorts([
+    "src/components/cairn-v2/v42/risk-read.ts", "src/lib/cairn-v2/home-history-read.ts",
+  ], {});
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const request = { scope: scope.key, displayBinding: "current", serviceDate: "2026-07-10", readEpoch: "new" };
+  const risk = await loadPreselectedPortfolioRiskReadModel(repository(100), { now, window: 117 });
+  const reply = (changes = {}, binding = "current") => Response.json({ risk, ...request, state: "partial", ...changes },
+    { headers: { [HISTORY_BINDING_HEADER]: binding } });
+  async function ask(response) {
+    const calls = [], events = [];
+    const { promise, resolve } = Promise.withResolvers();
+    const controller = createRiskReadController(request, event => {
+      events.push(event);
+      if (event.status !== "loading") resolve(event);
+    }, async (url, init) => {
+      calls.push({ url, init });
+      return response;
+    });
+    controller.request(117, false);
+    controller.commit();
+    t.mock.timers.tick(0);
+    const result = await promise;
+    controller.commit();
+    t.mock.timers.tick(120);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].init.headers[HISTORY_BINDING_HEADER], "current");
+    assert.equal(new URL(calls[0].url, "https://test.invalid").searchParams.get("window"), "117");
+    return { result, events, controller };
+  }
+  for (const response of [
+    ...[401, 403, 409].map(status => new Response(null, { status })),
+    reply({}, "old"), reply({ readEpoch: "old" }), reply({ scope: "all" }), reply({ serviceDate: "2026-07-09" }),
+    reply({ risk: { ...risk, selection: { window: 90 } } }),
+    reply({ risk: { ...risk, provenance: { ...risk.provenance, requestedReturnObservations: 90 } } }),
+  ]) {
+    const { result, controller, events } = await ask(response);
+    assert.equal(result.status, "error");
+    const count = events.length;
+    assert.equal(controller.request(251, true), false);
+    controller.commit();
+    t.mock.timers.tick(120);
+    assert.equal(events.length, count);
+    assert.equal(events.at(-1), result);
+  }
+  const retry = await ask(new Response(null, { status: 503 }));
+  assert.equal(retry.controller.request(117, true), true);
+  retry.controller.cancel();
+  const fresh = await ask(reply());
+  assert.equal(fresh.result.status, "ready");
+  assert.equal(fresh.result.data.state, "partial");
+  assert.equal(fresh.result.data.risk.provenance.usableReturnObservations, 100);
+});

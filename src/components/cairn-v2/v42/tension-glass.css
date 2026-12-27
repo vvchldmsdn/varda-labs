@@ -1,0 +1,208 @@
+/* Cairn · mobile palette. Keep the reading surfaces quieter than the controls. */
+[data-cairn-v42][data-beta-root][data-mobile-v38] {
+  color-scheme:only light;
+  --base:#eaf1f6;
+  --sky:#a9bfd9;
+  --iris:#c8c8db;
+  --sun:#ebd3be;
+  --mobile-ink:#263442;
+  --secondary:#526373;
+  --mobile-muted:#45596a;
+  --mobile-up:#a46548;
+  --mobile-down:#426d80;
+  --gain-text:#884b33;
+  --loss-text:#345c70;
+  --mobile-solid:#e9f0f6;
+  --mobile-line:#44566c25;
+  --mobile-border:#faffff70;
+  --mobile-control:#f7fbff5c;
+  --mobile-selected:#fbfdff8f;
+  --mobile-canvas:
+    radial-gradient(ellipse 84% 29% at 98% 48%,var(--sun),#f0d7c164 45%,#f0d7c100 92%),
+    radial-gradient(ellipse 94% 39% at 2% 71%,var(--sky),#b2c6ddc2 38%,#bacfe300 90%),
+    radial-gradient(ellipse 76% 31% at 94% 79%,var(--iris),#cbcaddb5 42%,#d5d5e800 93%),
+    linear-gradient(179deg,var(--base) 1%,#e6eef2 25%,#e8ebea 44%,#dce2ec 69%,#dce4ed);
+  --face:#f3f8fced;
+  --back:#edf2f9e6;
+  --tint:#f7fbff99;
+  --dim:#2c435854;
+  --pearl:#fbfdff9e;
+  --ctrl:#26394b;
+  --on-ctrl:#fbfdff;
+  --tray:#eff6fba3;
+  --rim:#ffffffcf;
+  --edge-color:#ffffffed;
+  --sheen:#ffffff87;
+  --low-edge:#556c881f;
+  --shadow-color:#3c54771c;
+  --halo:#ffffff80;
+  --shade:#becfe424;
+  --glass-fill:linear-gradient(124deg,#fbfdff80,#f2f7ff59 57%,#fdfaf95e);
+  --slab:linear-gradient(145deg,#fbfdffa6,#f7faff79);
+  --mobile-detail:linear-gradient(153deg,#f3f8fceb,#ecf1f8e0);
+  --button-shine:#ffffff5e;
+  --nav-wash:linear-gradient(120deg,#f9fcffa3,#eef6fd62 60%,#fbf9ff66);
+  --nav-ink:#384c60;
+  --lens-fill:linear-gradient(135deg,#ffffffc5,#f6faff7d 52%,#ffffff8f);
+  --grip:#f5f9ffeb;
+  --ring-0:#58779c; --ring-1:#899fc5; --ring-2:#aa98ba; --ring-3:#c19e8b;
+  --ring-4:#7285a6; --ring-5:#7398a6; --ring-6:#657a8f; --ring-7:#9cadc1;
+  --ring-8:#b88973; --ring-9:#8994ac;
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38][data-home-theme=dark] {
+  color-scheme:dark;
+  --base:#171d25;
+  --sky:#192942;
+  --iris:#25283d;
+  --sun:#382823;
+  --mobile-ink:#dfe7f2;
+  --secondary:#a7b5c8;
+  --mobile-muted:var(--secondary);
+  --mobile-up:#e6a17d;
+  --mobile-down:#8ebbcc;
+  --gain-text:#efae8c;
+  --loss-text:#a0cbdc;
+  --mobile-solid:#19212b;
+  --mobile-line:#c3d5f121;
+  --mobile-border:#e2edff23;
+  --mobile-control:#cbdbed0e;
+  --mobile-selected:#dbecff1c;
+  --mobile-canvas:
+    radial-gradient(ellipse 81% 29% at 19% 1%,#26354889,#17233500 96%),
+    radial-gradient(ellipse 76% 28% at 103% 47%,var(--sun),#362621a3 40%,#35242100 95%),
+    radial-gradient(ellipse 94% 42% at 4% 74%,#172d4c,var(--sky) 43%,#19294300 96%),
+    radial-gradient(ellipse 78% 34% at 94% 78%,#2a2a43,var(--iris) 49%,#25283d00 96%),
+    linear-gradient(176deg,var(--base),#161d24 28%,#1e2026 49%,#182132 83%,#151c2a);
+  --face:#242e3ced;
+  --back:#1b2330ed;
+  --tint:#171f2ba6;
+  --dim:#04091391;
+  --pearl:#c5d6ef1b;
+  --ctrl:#e0eaf4;
+  --on-ctrl:#1b2837;
+  --tray:#202b3aab;
+  --rim:#dceaff54;
+  --edge-color:#d6e5ff67;
+  --sheen:#ebf3ff1c;
+  --low-edge:#090e1f59;
+  --shadow-color:#060a1740;
+  --halo:#c8dfff24;
+  --shade:#050c181f;
+  --glass-fill:linear-gradient(129deg,#47586e57,#34405b50 53%,#3b3f5559);
+  --slab:linear-gradient(145deg,#3a47615c,#2e354c73);
+  --mobile-detail:linear-gradient(155deg,#242e3cf2,#1d2535ed);
+  --button-shine:#ffffff24;
+  --nav-wash:linear-gradient(119deg,#44567260,#252e483b 50%,#50557140);
+  --nav-ink:#c2cfe0;
+  --lens-fill:linear-gradient(135deg,#d9eaff30,#bcd6ff17 56%,#f1f2ff29);
+  --grip:#2c384cec;
+  --ring-0:#789ac1; --ring-1:#91a4c9; --ring-2:#ab98b9; --ring-3:#c89f8b;
+  --ring-4:#8492b5; --ring-5:#7fa7b2; --ring-6:#748ca5; --ring-7:#a0afc2;
+  --ring-8:#c38f79; --ring-9:#8896b2;
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] {
+  --v16-ink:var(--mobile-ink);--ink:var(--mobile-ink);--cairn-ui-ink:var(--ink);--cairn-v2-ink:var(--ink);
+  --v16-muted:var(--mobile-muted);--muted:var(--mobile-muted);--cairn-ui-muted:var(--muted);--cairn-v2-muted:var(--muted);
+  --v16-rise:var(--mobile-up);--v16-fall:var(--mobile-down);--cairn-v2-positive:var(--gain-text);--cairn-v2-negative:var(--loss-text);
+  --home-chart-line:var(--mobile-up);--up:var(--mobile-up);--down:var(--mobile-down);
+  --cairn-v2-line:var(--mobile-line);--cairn-ui-line:var(--mobile-line);--rule:var(--mobile-line);
+  --v16-canvas:var(--base);--paper:var(--mobile-solid);--cairn-ui-paper:var(--paper);--cairn-v2-paper:var(--paper);
+  --mobile-glass:var(--slab);
+  --mobile-shadow:inset 0 1px 0 var(--sheen),0 4px 16px color-mix(in srgb,var(--shadow-color) 48%,transparent);
+  --lift-shadow:inset 1px 1px 1px -1px var(--rim),inset -1px -1px 1px -1px var(--low-edge),0 4px 13px color-mix(in srgb,var(--shadow-color) 45%,transparent);
+  --foam:radial-gradient(ellipse 86% 75% at 7% 0%,color-mix(in srgb,var(--sheen) 54%,transparent),transparent 90%),var(--glass-fill);
+  --optics:inset 1px 1px 1px var(--rim),inset -1px -1px 1.3px var(--sheen),inset 0 -3px 5px var(--shade),0 2px 5px var(--shadow-color);
+  --lens:radial-gradient(ellipse 75% 35% at 30% 0%,var(--halo),transparent),var(--lens-fill);
+  --frosted:var(--mobile-detail),var(--mobile-canvas);
+  color:var(--mobile-ink);
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .riskHome{--lake:var(--mobile-down);--clay:var(--mobile-up);--risk-quiet:var(--mobile-muted)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] :is(b,span,strong,small,td,dd,div):is([data-tone=positive],[data-tone=up],[data-sign="1"]){color:var(--gain-text)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] :is(b,span,strong,small,td,dd,div):is([data-tone=negative],[data-tone=down],[data-sign="-1"]){color:var(--loss-text)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .firstScreen .quote[data-trend=up] b{color:var(--mobile-up)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .firstScreen .quote[data-trend=down] b{color:var(--mobile-down)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .firstScreen :is([data-beta-card=value] small,h1){color:var(--secondary)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] :is([data-mobile-structure],[data-allocation-hero]) svg,[data-cairn-v42][data-beta-root][data-mobile-v38] svg[data-allocation-ring]{filter:none}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .fused .morph,
+[data-cairn-v42][data-beta-root][data-mobile-v38] .firstScreen #beta-mobile-contribution{
+  background:var(--foam); -webkit-backdrop-filter:blur(15px) saturate(1.1);backdrop-filter:blur(15px) saturate(1.1)
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .firstScreen #beta-mobile-contribution{
+  box-shadow:inset 1px 1px 1px -0.5px var(--rim),inset -1px -1px 1px -0.6px var(--low-edge),0 3px 10px var(--shadow-color)
+}
+/* Highlights follow the single liquid outline, including its flight to the sheet. */
+[data-cairn-v42][data-beta-root][data-mobile-v38] .edge{
+  -webkit-mask-image:linear-gradient(142deg,#000 12%,#000c 33%,#0002 65%,#0005 92%);
+  mask-image:linear-gradient(142deg,#000 12%,#000c 33%,#0002 65%,#0005 92%)
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] button:focus-visible .edge{mask-image:none;-webkit-mask-image:none}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .firstScreen .runCalc{
+  background:linear-gradient(145deg,var(--button-shine),transparent 46%),var(--ctrl);
+  color:var(--on-ctrl);box-shadow:inset 0 1px 1px var(--button-shine),0 3px 9px var(--shadow-color)
+}
+/* Floating controls get a polished rim. The glass never changes the label's shape. */
+[data-cairn-v42][data-beta-root][data-mobile-v38] nav[aria-label="주요 화면"]{
+  background:radial-gradient(ellipse 75% 120% at 13% -32%,var(--halo),transparent 86%),var(--nav-wash);
+  border:1px solid transparent;border-top-color:var(--sheen);border-left-color:var(--sheen);
+  box-shadow:inset .7px .7px 1px var(--rim),inset -.5px -1px 1px var(--low-edge),inset 0 -3px 4px var(--shade),0 6px 18px var(--shadow-color);
+  -webkit-backdrop-filter:blur(16px) saturate(1.24);backdrop-filter:blur(16px) saturate(1.24)
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] nav[data-elastic]::before{
+  box-shadow:var(--optics);background:var(--lens);
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] nav[data-elastic] a:not([aria-current=page]){color:var(--nav-ink)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] nav[data-elastic]>button>span:first-child{
+  background:linear-gradient(149deg,#526379,#25384b 68%);color:#f5f9fd;
+  box-shadow:inset .5px 1px 1px #e2f1ff68,inset -.5px -1px 1px #17253a47,0 4px 10px var(--shadow-color)
+}
+[data-cairn-v42][data-beta-root][data-home-theme=dark] nav[data-elastic]>button>span:first-child{
+  background:linear-gradient(150deg,#f0f6fc,#bbcce0);color:#17283b
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .corrRail b,
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-period-thumb]:has(>input[type=range])::before,
+[data-cairn-v42][data-beta-root][data-mobile-v38] :is(.cornerX[data-dialog-close],.outsideX){
+  background:radial-gradient(ellipse 90% 55% at 18% 0%,var(--halo),transparent),var(--grip);
+  box-shadow:var(--optics);color:var(--mobile-ink)
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .futureScrub{
+  background:linear-gradient(145deg,var(--pearl),transparent 84%),color-mix(in srgb,var(--mobile-solid) 82%,transparent);
+  border:1px solid var(--mobile-border);box-shadow:var(--lift-shadow);color:var(--mobile-ink)
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-cairn-window]>.cornerX+*,
+[data-cairn-v42][data-beta-root][data-mobile-v38] dialog[data-v38-movement] [data-flight-card],
+[data-cairn-v42][data-beta-root][data-mobile-v38] dialog[data-v38-movement] .inFlight,
+[data-cairn-v42][data-beta-root][data-mobile-v38] dialog[data-mobile-surface=page]:not(:has([data-beta-panel])){
+  background:var(--frosted)!important;color:var(--mobile-ink)
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] :is(.tiSurface .tiGlass,.explore:not([data-count="0"]) .positions,.pastInline,.riskHome>section:not(.matrixArea),.futureInline>section){
+  background:var(--slab);box-shadow:var(--mobile-shadow)
+}
+
+
+/* Respect the workspace switch and the system setting independently. */
+[data-cairn-v42][data-beta-root][data-mobile-v38][data-reduced=true]{
+ --mobile-glass:var(--mobile-solid);--foam:var(--mobile-solid);--slab:var(--mobile-solid);
+ --frosted:var(--mobile-solid);--mobile-detail:var(--mobile-solid);--tray:var(--mobile-solid);
+ --lens:color-mix(in srgb,var(--mobile-solid),var(--mobile-ink) 13%);--grip:var(--mobile-solid);
+ --mobile-shadow:none;--lift-shadow:none;--optics:inset 0 0 0 1px var(--mobile-line)
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38][data-reduced=true] :is(nav[aria-label="주요 화면"],.futureScrub,.morph,.firstScreen #beta-mobile-contribution,.cornerX,.outsideX,.corrRail b){
+ background:var(--mobile-solid)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;box-shadow:inset 0 0 0 1px var(--mobile-line)!important
+}
+
+[data-cairn-v42][data-beta-root][data-mobile-v38][data-reduced=true] dialog[open]::backdrop{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+[data-cairn-v42][data-beta-root][data-mobile-v38][data-reduced=true] dialog[data-v38-movement]::before{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+@media(prefers-reduced-transparency:reduce){
+[data-cairn-v42][data-beta-root][data-mobile-v38]{
+ --mobile-glass:var(--mobile-solid);--foam:var(--mobile-solid);--slab:var(--mobile-solid);
+ --frosted:var(--mobile-solid);--mobile-detail:var(--mobile-solid);--tray:var(--mobile-solid);
+ --lens:color-mix(in srgb,var(--mobile-solid),var(--mobile-ink) 13%);--grip:var(--mobile-solid);
+ --mobile-shadow:none;--lift-shadow:none;--optics:inset 0 0 0 1px var(--mobile-line)
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] :is(nav[aria-label="주요 화면"],.futureScrub,.morph,.firstScreen #beta-mobile-contribution,.cornerX,.outsideX,.corrRail b){
+ background:var(--mobile-solid)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;box-shadow:inset 0 0 0 1px var(--mobile-line)!important
+}
+
+[data-cairn-v42][data-beta-root][data-mobile-v38] dialog[open]::backdrop{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+[data-cairn-v42][data-beta-root][data-mobile-v38] dialog[data-v38-movement]::before{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+}

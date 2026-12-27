@@ -929,6 +929,26 @@ export const TENANT_WRITER_REGISTRY = [
     legacyOwnerEvidence: "not_applicable",
   },
   {
+    id: "operator_trade_after_close_confirmation",
+    classification: "user_owned",
+    authorization: "migration_cli",
+    entrypoints: ["scripts/confirm-trade-after-close.mjs"],
+    implementationPaths: ["scripts/confirm-trade-after-close.mjs"],
+    targets: [
+      userTarget("holdings_snapshot_repair_archive", "insert"),
+      userTarget("daily_position_snapshots", "update"),
+      userTarget("daily_portfolio_snapshots", "update"),
+    ],
+    transition: {
+      prepare: "dry_run_only",
+      activate: "owner_aware_repository_or_freeze",
+      freeze: "freeze_without_verified_owner",
+    },
+    canonicalOwnerRolloutScope: "in_scope",
+    canonicalOwnerHttpInput: "forbidden",
+    legacyOwnerEvidence: "not_applicable",
+  },
+  {
     id: "isolated_snapshot_work_operator",
     classification: "mixed",
     authorization: "migration_cli",

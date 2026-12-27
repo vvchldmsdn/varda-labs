@@ -2,9 +2,11 @@
 
 import { Button, FactList, Field, Input, Select, StatusPill } from "@/components/cairn-ui";
 
+import {useV42} from "./v42/mobile";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, Search } from "lucide-react";
+import { AssetVisual } from "@/components/cairn-v2/v42/tension-asset-visual"
+import { ChevronDown, Search, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useId, useRef, useState, type CSSProperties } from "react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { originalCurrentComposition } from "@/lib/cairn-v2/current-value-presentation";
@@ -31,11 +33,12 @@ function Price({amount, unit}: {amount: string; unit: string}) {
 
 export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding }: Props) {
   const { t } = useI18n();
+  const tension = useV42();
   const canManage = useBetaExistingCrudAvailable(), freshness = useBetaReadFreshness();
   const openTrade = useMobileTradeEntry();
   const panelId = useId();
   const searchInput = useRef<HTMLInputElement>(null);
-  const { positions } = useBetaPreferences();
+  const { positions,setSelected } = useBetaPreferences();
   const pathname = usePathname();
   const filterKey = context.mode==="domain" && !displayBinding ? null :
     JSON.stringify([context.mode,context.scope,context.fixture,displayBinding]);
@@ -106,17 +109,22 @@ export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding
     : source || !hasValues ? "—" : displayReadMoney(view, partial ? view.domain?.knownSubtotalKrw ?? null : view.totalKrw, context.currency);
   const weightLabel = partial ? t("확인된 소계 내 비중", "Weight in confirmed subtotal") : t("현재 비중", "Current weight");
   const term = query.trim().toLocaleLowerCase();
-  const colors = new Map(rows.map((row,index) => [row.key,mobileAllocationColor(index)]));
+  const colors = new Map(rows.map((row,index) => [row.key,mobileAllocationColor(index, tension ? row.key : undefined, "paletteIndex" in row ? row.paletteIndex : undefined)]));
   const visible = rows.filter(row => [row.name, row.fullName, row.ticker, row.account].some(value=>value?.toLocaleLowerCase().includes(term)));
   if (sort === "name") visible.sort((a,b)=>a.name.localeCompare(b.name,"ko") || a.key.localeCompare(b.key));
   const targetTab = tab === "targets";
+  const gaps=rows.map(r=>r.weight == null || r.target == null ? 0 : Math.abs(r.weight-r.target));
+  const bound=Math.max(1,...gaps);
+  const searchMode=searching || !!query;
+  const findButton=useRef<HTMLButtonElement>(null);
+  const closeSearch=()=>{setSearching(false);setQuery("");requestAnimationFrame(()=>findButton.current?.focus({preventScroll:true}))};
   const targetMissing = view.domain?.planning?.targets.state === "missing";
   const targetStatus = targetMissing ? t("목표 미설정","No target set") : t("목표 확인 전","Target unconfirmed");
   const allTargetsUnknown = rows.length > 0 && rows.every(row => row.target == null);
   const scopeTrade = (accountId: string, assetId: string, action?: string) =>
     remainingWorkspaceHref("ledger", { ...context, scope: "account:" + accountId }, freshness?.store.pendingEpoch(), { accountId, assetId, action });
 
-  return <section className={css.workspace} aria-label={t("자산", "Assets")}>
+  return <section data-tx-assets="" className={css.workspace} aria-label={t("자산", "Assets")}>
     <section className={css.overview} aria-label={t("보유 자산 요약", "Asset summary")}>
       <div className={css.valueTitle}>
         <span>{partial ? t("확인 가능한 소계", "Confirmed subtotal") : t("전체 평가액", "Total value")}</span>
@@ -139,7 +147,7 @@ export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding
     {usdMissing ? <div className={css.empty} role="status"><p>{t("달러 평가 자료가 없어요.","USD valuations are unavailable.")}</p>
       <Button type="button" variant="bare" onClick={()=>onCurrency("KRW")}>{t("원화로 보기","Show KRW")}</Button></div>
     : !hasValues ? <HoldingReadStatus state={state} className={css.status}/> : <>
-      <div className={css.toolbar}>
+      <div data-tx-bar="" className={css.toolbar}>
         <div role="tablist" aria-label={t("자산 보기","Asset view")} className={`${viewTabs.strip} ${css.tabs}`} onKeyDown={e=>{
           const next = e.key === "Home" ? "holdings" : e.key === "End" ? "targets" : ["ArrowLeft","ArrowRight"].includes(e.key) ? (targetTab ? "holdings" : "targets") : null;
           if (next) { e.preventDefault(); setTab(next); document.getElementById(panelId + "-" + next)?.focus(); }
@@ -148,20 +156,23 @@ export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding
             {value === "holdings" ? t("보유","Holdings") : t("목표","Targets")}
           </Button>)}
         </div>
-        <div className={css.actions}>
-        <Button type="button" variant="bare" className={css.searchButton} aria-label={t("종목 검색","Search holdings")} aria-expanded={searching || !!query}
-          onClick={()=>{if(searching && !query){setSearching(false);return;}setSearching(true);requestAnimationFrame(()=>searchInput.current?.focus());}}><Search size={18} aria-hidden/></Button>
+        <div data-tx-tools="" className={css.actions}>
+        {tension && searchMode ? <Field presentation="bare" className="txFind"><Search size={16} aria-hidden/><Input ref={searchInput} type="search" inputMode="search" autoComplete="off" aria-label={t("종목 검색","Search holdings")} placeholder={t("종목 검색","Search holdings")} value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Escape"&&!e.nativeEvent.isComposing){e.preventDefault();closeSearch()}}}/></Field> : null}
+        <Button ref={findButton} type="button" variant="bare" className={css.searchButton} aria-label={searchMode?t("검색 닫기","Close search"):t("종목 검색","Search holdings")} aria-expanded={searchMode}
+           onClick={()=>{if(searchMode){closeSearch();return}setSearching(true);requestAnimationFrame(()=>searchInput.current?.focus({preventScroll:true}))}}>
+           {searchMode ? <X size={18} aria-hidden/> : <Search size={18} aria-hidden/>}</Button>
+        {(!tension || !searchMode) && <>
         <Field className={css.sort}><Select aria-label={t("종목 정렬","Sort holdings")} value={sort} onChange={e=>setSort(e.target.value)}>
-          <option value="value">{t("평가액순","By value")}</option><option value="name">{t("이름순","By name")}</option></Select><ChevronDown aria-hidden="true" size={17}/></Field></div>
+          <option value="value">{t("평가액순","By value")}</option><option value="name">{t("이름순","By name")}</option></Select><ChevronDown aria-hidden="true" size={17}/></Field></>}</div>
       </div>
-      {(searching || !!query) && <Field className={css.search}><Search aria-hidden="true" size={18}/><Input ref={searchInput} type="search" inputMode="search" autoComplete="off" aria-label={t("종목 검색","Search holdings")} placeholder={t("종목 검색","Search holdings")} value={query} onChange={e=>setQuery(e.target.value)}/></Field>}
+      {!tension && (searching || !!query) && <Field className={css.search}><Search aria-hidden="true" size={18}/><Input ref={searchInput} type="search" inputMode="search" autoComplete="off" aria-label={t("종목 검색","Search holdings")} placeholder={t("종목 검색","Search holdings")} value={query} onChange={e=>setQuery(e.target.value)}/></Field>}
       {noAccounts && <p className={css.status}>{t("계좌 정보 미제공","Account information unavailable")}</p>}
       {partial && context.currency==="USD" && <p role="status">{t("달러 평가액이 확인된 종목만 합산했어요.","Only confirmed USD amounts are included.")}</p>}
       <section id={panelId} role="tabpanel" aria-labelledby={panelId + "-" + tab}>
         {targetTab && allTargetsUnknown && <StatusPill>{targetStatus}</StatusPill>}
-        <div className={css.columns}><span aria-live="polite">{term ? t(`검색 결과 ${visible.length}건`, `${visible.length} matches`) : count === null ? t("확인된 보유", "Confirmed holdings") : t(`${count}개 보유`, `${count} holdings`)}</span>
-          {targetTab ? allTargetsUnknown ? <span>{weightLabel}</span> : <span className={css.targetColumns}><span>{t("현재","Current")}</span><span>{t("목표","Target")}</span></span> : <span>{partial ? weightLabel : t("평가액 · 비중","Value · weight")}</span>}</div>
-        <div className={css.list}>{visible.map(row=>{
+        <div className={css.columns} data-tx-head=""><span aria-live="polite">{term ? t(`검색 결과 ${visible.length}건`, `${visible.length} matches`) : count === null ? t("확인된 보유", "Confirmed holdings") : t(`${count}개 보유`, `${count} holdings`)}</span>
+          {targetTab ? allTargetsUnknown ? <span>{weightLabel}</span> : <span className={css.targetColumns} data-tx-pair=""><span>{t("현재","Current")}</span><span>{t("목표","Target")}</span></span> : <span>{partial ? weightLabel : t("평가액 · 비중","Value · weight")}</span>}</div>
+        <div data-tx-rows="" className={css.list}>{visible.map(row=>{
           const target = row.target;
           const identity = normalizeTradeRecordHint({assetId:row.assetId,accountId:row.accountId});
           const recordable = context.mode === "domain" && canManage && !!identity.assetId && !!identity.accountId;
@@ -175,16 +186,20 @@ export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding
               event.preventDefault();
               const el=event.currentTarget;
               if(expanded && row.key!==expanded) anchor.current={row:el,top:el.getBoundingClientRect().top};
+              if(tension && row.key!==expanded) setSelected(row.key);
               setExpanded(row.key===expanded ? null : row.key);
-            }} aria-controls={panelId + "-asset-" + row.key}><i aria-hidden="true" className={css.stone}/><span className={css.rowTitle}><b>{row.name}</b>
+            }} aria-controls={panelId + "-asset-" + row.key}><i aria-hidden="true" className={css.stone}/><span className={css.rowTitle} data-tx-name=""><b>{row.name}{tension && !noAccounts && row.account && <span className="txAccount" aria-label={t("계좌 ","Account ")+row.account}> · {row.account}</span>}</b>
               {targetTab ? target == null ? !allTargetsUnknown && <small>{targetStatus}</small> : <small>{gap}</small> : row.fullName!==row.name ? <small>{row.fullName}</small> : row.ticker && row.ticker!==row.name ? <small>{row.ticker}</small> : null}
-              {!noAccounts && <small>{row.account || t("계좌 정보 미제공","Account unavailable")}</small>}</span>
-              {targetTab ? allTargetsUnknown ? <span>{percent(row.weight)}</span> : <span className={css.targetValues}><span>{percent(row.weight)}</span><b>{percent(target)}</b></span> : <span className={css.rowValue} data-wide={row.amount.length>12 || undefined}><strong><Price amount={row.amount} unit={row.unit}/></strong><small>{percent(row.weight)}</small></span>}
+              {(!tension || !row.account) && !noAccounts && <small>{row.account || t("계좌 정보 미제공","Account unavailable")}</small>}</span>
+              {targetTab ? allTargetsUnknown ? <span>{percent(row.weight)}</span> : <span className={css.targetValues} data-tx-pair=""><span>{percent(row.weight)}</span><b>{percent(target)}</b></span> : <span className={css.rowValue} data-wide={row.amount.length>12 || undefined}><strong><Price amount={row.amount} unit={row.unit}/></strong><small>{percent(row.weight)}</small></span>}
               <ChevronDown size={14} aria-hidden="true" className={css.caret}/>
-              {targetTab && !allTargetsUnknown && <span className={css.track} aria-hidden="true">{row.weight !== null && <i style={{width:row.weight + "%"}}/>}{target !== null && <em style={{left:`clamp(1px, ${target}%, calc(100% - 1px))`}}/>}</span>}
+              {!tension && targetTab && !allTargetsUnknown && <span className={css.track} aria-hidden="true">{row.weight !== null && <i style={{width:row.weight + "%"}}/>}{target !== null && <em style={{left:`clamp(1px, ${target}%, calc(100% - 1px))`}}/>}</span>}
+              {tension && targetTab && diff!=null && <span className="txDeviation" aria-hidden="true"><i style={{background:colors.get(row.key),left:(diff<0?50+50*diff/bound:50)+"%",width:(50*Math.abs(diff)/bound)+"%"}}/></span>}
             </summary>
-            <div id={panelId + "-asset-" + row.key} className={css.detail}>
+            <div id={panelId + "-asset-" + row.key} className={css.detail} data-tx-sub="">
+              {row.fullName && row.fullName!==row.name && <p>{row.fullName}</p>}
               <FactList rows={[
+                {label:t("계좌","Account"),value:row.account || "—"},
                 {label:t("종목 통화","Holding currency"),value:row.nativeCurrency ?? t("미제공","Unavailable")},
                 {label:row.timeLabel ?? t("가격 기준","Price basis"),value:row.time ?? t("미제공","Unavailable")},
                 ...(targetTab ? [{label:t("평가액","Value"),value:<Price amount={row.amount} unit={row.unit}/>}] :
@@ -200,8 +215,10 @@ export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding
             </div>
           </details>;
         })}{!visible.length && <div className={css.empty}><i aria-hidden="true"/><p>{term ? t("찾는 종목이 없어요", "No matching holdings") : t("표시할 보유 종목이 없어요.", "No holdings to display.")}</p>{term && <Button variant="bare" type="button" onClick={()=>{setQuery("");searchInput.current?.focus();}}>{t("검색 지우기","Clear search")}</Button>}</div>}</div>
-        {targetTab && !allTargetsUnknown && <p className={css.key}><i/>{weightLabel}<span/>{t("목표 비중","Target weight")}</p>}
+        {!tension && targetTab && !allTargetsUnknown && <p className={css.key}><i/>{weightLabel}<span/>{t("목표 비중","Target weight")}</p>}
+        {tension && targetTab && !allTargetsUnknown && !partial && <div className="txKey"><span>{t("부족","Under")}</span><span>{t("목표 대비 차이","Target deviation")}</span><span>{t("초과","Over")}</span></div>}
       </section>
+      {tension && rows.length>0 && !term && <AssetVisual rows={rows} partial={partial}/>}
     </>}
   </section>;
 }

@@ -323,7 +323,7 @@ export async function readBetaDomain(params: Params, ports: BetaReadPorts): Prom
         ({date, valueKrw, dailyReturnPct, returnPct, segment, estimated})),
     };
     // Identity never goes to the client. Scope/currency/input are request-local; no cross-user cache.
-    return { context: acceptedContext, view };
+    return { context: acceptedContext, view, serviceDate };
   } catch {
     return failed("unavailable", "읽기 조회 실패 · 예시로 대체하지 않음");
   }

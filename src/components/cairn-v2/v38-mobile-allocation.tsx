@@ -1,5 +1,7 @@
 "use client";
 
+import { useV42 } from "./v42/mobile";
+import { Corner } from "./v42/tension-effects";
 import Link from "next/link";
 import { betaHref, betaReadHref, type BetaContext } from "@/lib/cairn-v2/navigation";
 import { Button, DismissButton } from "@/components/cairn-ui";
@@ -31,8 +33,8 @@ function pebble(start: number, end: number) {
   ].join(" ");
 }
 
-function ringShapes(rows: HoldingSummary[]) {
-  const parts = rows.map((row,index)=>({row,color:mobileAllocationColor(index)})).filter(({row})=>row.weight!==null && row.weight>0);
+export function ringShapes(rows: HoldingSummary[], tension = true) {
+  const parts = rows.map((row,index)=>({row,color:mobileAllocationColor(index, tension ? row.key : undefined, "paletteIndex" in row ? row.paletteIndex : undefined)})).filter(({row})=>row.weight!==null && row.weight>0);
   const sum = parts.reduce((total, {row}) => total + row.weight!, 0);
   const gap = Math.min(.05, Math.PI / Math.max(parts.length,1)), available = turn - parts.length * gap;
   let cursor = -Math.PI / 2 + gap / 2;
@@ -53,7 +55,7 @@ const valueText = (value: number|null, fixed = false) => value == null ? "—" :
 
 function Ring({parts,count,selected,summary}: {summary?: {label:string; value:string; unit:string};parts: ReturnType<typeof ringShapes>;count: number|null;selected?: HoldingSummary}) {
   const {t} = useI18n();
-  return <><svg viewBox="0 0 160 160" className={s.ring} aria-hidden="true">
+  return <><svg data-allocation-ring="" viewBox="0 0 160 160" className={s.ring} aria-hidden="true">
     {!parts.length && <circle cx="80" cy="80" r="63" fill="none" stroke="currentColor" opacity=".12" strokeWidth="18"/>}
     {parts.map(part=><path key={part.key} d={part.d} fill={part.color} data-highlight={selected?(part.key===selected.key?"selected":"muted"):undefined}/>)}
   </svg><span className={s.center}><span>{selected?.name ?? summary?.label ?? t("포트 구성","Allocation")}</span>
@@ -68,7 +70,8 @@ export function MobileAllocationControl({opening, onOpening, ...props}: Props & 
   const {t} = useI18n();
   const press = useV38Press();
   const id = useId();
-  const parts = useMemo(()=>ringShapes(props.rows),[props.rows]);
+  const tension = useV42();
+  const parts = useMemo(()=>ringShapes(props.rows,tension),[props.rows,tension]);
   return <>
     <Button variant="bare" type="button" className={s.trigger} {...press.pressProps} data-mobile-structure=""
       aria-haspopup="dialog" aria-controls={id} aria-label={t("종목 구성 상세 보기","View portfolio allocation")}
@@ -84,6 +87,7 @@ function AllocationSheet({context,rows,count,state,balance,scopeLabel,unit,onDri
   id: string; parts: ReturnType<typeof ringShapes>; trigger: HTMLElement; origin: DOMRect; onClosed: () => void;
 }) {
   const {t}=useI18n(), {reduceEffects}=useBetaPreferences();
+  const tension=useV42();
   const epoch=useBetaReadFreshness()?.store.pendingEpoch();
   const sheet=useRef<HTMLDialogElement>(null), hero=useRef<HTMLDivElement>(null), flight=useRef<HTMLDivElement>(null), detail=useRef<HTMLDivElement>(null);
   const motion=useRef<ReturnType<typeof startAllocationMotion>|null>(null);
@@ -100,17 +104,18 @@ function AllocationSheet({context,rows,count,state,balance,scopeLabel,unit,onDri
   const summary = { label: state==="partial" ? t("확인된 평가 소계","Confirmed subtotal") : t("전체 평가액","Total value"), value: total ?? "—", unit: total ? unit : "" };
   return <dialog data-cairn-window="" id={id} ref={sheet} className={s.sheet} aria-labelledby={id+"-title"} tabIndex={-1}
     onCancel={e=>{e.preventDefault();motion.current?.close();}}
-    onClick={e=>{if(e.target!==e.currentTarget)return; const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)motion.current?.close();}}>
+    onClick={e=>{if(e.target!==e.currentTarget)return; const r=e.currentTarget.getBoundingClientRect();if(tension||e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)motion.current?.close();}}>
+    {tension && <Corner label={t("포트 구성 닫기","Close allocation")} action={()=>motion.current?.close()}/>}
     <div ref={detail} className={s.detail} data-beta-panel="">
       <header className={s.heading}><div><h2 id={id+"-title"}>{t("포트 구성","Allocation")}</h2><span>{count??"—"}{t("종목"," holdings")} · {scopeLabel}</span></div>
-        <DismissButton back className={s.close} label={t("포트 구성 닫기","Close allocation")} onClick={()=>motion.current?.close()}/>
+        {!tension && <DismissButton back className={s.close} label={t("포트 구성 닫기","Close allocation")} onClick={()=>motion.current?.close()}/>}
       </header>
       <div className={s.content} data-beta-panel-scroll="">
       <div ref={hero} className={s.hero} data-allocation-hero=""><Ring parts={parts} count={count} selected={selected} summary={summary}/></div>
       <div className={s.columns}><span>{t("종목 · 평가액","Holding · Value")}</span><span className={s.pair}><span>{t("현재","Current")}</span><span>{t("목표","Target")}</span></span></div>
       <div className={s.list}>
         {rows.map((row,index)=><Button key={row.key} variant="bare" type="button" className={s.row} aria-pressed={row.key===selectedKey} onClick={()=>select(row.key===selectedKey?null:row.key)}>
-          <i aria-hidden="true" style={{background:mobileAllocationColor(index)}}/>
+          <i aria-hidden="true" style={{background:mobileAllocationColor(index, tension ? row.key : undefined, "paletteIndex" in row ? row.paletteIndex : undefined)}}/>
           <span><b>{row.name}</b><small>{row.amount}</small>{row.account && <small className={s.account}>{row.account}</small>}</span>
           <span className={s.pair}><strong>{valueText(row.weight,true)}{row.weight!==null && <small>%</small>}</strong><span>{valueText(row.target)}{row.target!==null && <small>%</small>}</span></span>
         </Button>)}

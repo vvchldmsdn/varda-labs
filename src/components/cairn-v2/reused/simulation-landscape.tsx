@@ -80,6 +80,14 @@ export function SimulationLandscape({ children, inspector, reading, stepLabel, o
       root.style.scrollbarGutter = scrollbarGutter;
       window.scrollTo({ left: x, top: y, behavior: "instant" });
       if (origin.isConnected) origin.focus({ preventScroll: true });
+      // React restores the mobile chart and point panel after this dialog cleanup.
+      // A shorter intermediate document can clamp the synchronous scroll above.
+      if (origin.closest("[data-cairn-v42]")) requestAnimationFrame(() => {
+        if (origin.isConnected && origin.getAttribute("aria-expanded") === "false" &&
+            document.activeElement === origin && window.scrollY !== y) {
+          window.scrollTo({ left: x, top: y, behavior: "instant" });
+        }
+      });
     };
   }, [origin, onClose]);
 

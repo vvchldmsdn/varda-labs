@@ -1,3 +1,4 @@
+import { isBetaRiskCount } from "./beta-risk-window.ts";
 import { normalizeCurrencyCode, normalizeTicker, uniqueStrings } from "./portfolio-math.ts";
 import { shiftRiskDate } from "./portfolio-risk-calendar.ts";
 import {
@@ -50,7 +51,7 @@ export async function loadPreselectedPortfolioRiskReadModel(
     repository,
     selection: {
       account: "all",
-      window: normalizePortfolioRiskWindow(options.window),
+      window: isBetaRiskCount(options.window) ? options.window : normalizePortfolioRiskWindow(options.window),
     },
     now: options.now,
   });
@@ -138,10 +139,8 @@ export function normalizePortfolioRiskAccount(
 
 export function normalizePortfolioRiskWindow(
   value: string | string[] | number | null | undefined,
-): PortfolioRiskWindow {
+): (typeof SUPPORTED_WINDOWS)[number] {
   const raw = Array.isArray(value) ? value[0] : value;
   const parsed = typeof raw === "number" ? raw : Number(raw);
-  return SUPPORTED_WINDOWS.includes(parsed as PortfolioRiskWindow)
-    ? (parsed as PortfolioRiskWindow)
-    : 90;
+  return SUPPORTED_WINDOWS.find((window) => window === parsed) ?? 90;
 }

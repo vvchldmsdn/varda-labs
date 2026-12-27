@@ -183,6 +183,38 @@ describe("tenant writer Phase 1D-A readiness", () => {
     assert.doesNotMatch(source,/process\.env|DATABASE_URL|fetch\(/);
     assert.equal(REHEARSAL_ONLY_DML_PATHS.has(operator.implementationPaths[0]),false);
   });
+  it("limits after-close confirmation to an offline archive and snapshot evidence updates", () => {
+    const path = "scripts/confirm-trade-after-close.mjs";
+    const writer = TENANT_WRITER_REGISTRY.find(({ id }) => id === "operator_trade_after_close_confirmation");
+    assert.equal(writer.authorization, "migration_cli");
+    assert.equal(writer.classification, "user_owned");
+    assert.equal(writer.canonicalOwnerHttpInput, "forbidden");
+    assert.equal(writer.transition.prepare, "dry_run_only");
+    assert.equal(writer.transition.freeze, "freeze_without_verified_owner");
+    assert.deepEqual(writer.entrypoints, [path]);
+    assert.deepEqual(writer.implementationPaths, [path]);
+    assert.equal(REHEARSAL_ONLY_DML_PATHS.has(path), false);
+    assert.deepEqual(writer.targets.map(({ table, operations }) => ({ table, operations })), [
+      { table: "holdings_snapshot_repair_archive", operations: ["insert"] },
+      { table: "daily_position_snapshots", operations: ["update"] },
+      { table: "daily_portfolio_snapshots", operations: ["update"] },
+    ]);
+    const source = readFileSync(join(ROOT, path), "utf8");
+    assert.match(source, /const apply = process\.argv\.includes\('--apply'\)/);
+    assert.match(source, /readOnly:\s*!apply/);
+    assert.match(source, /pg_advisory_xact_lock/);
+    assert.match(source, /where s\.canonical_owner_user_id=\$1::uuid and s\.account_id=\$2::uuid and s\.snapshot_date=\$3::date/);
+    assert.match(source, /s\.cycle_end_at=\$5::timestamptz/);
+    assert.match(source, /join daily_position_snapshots p on p\.canonical_owner_user_id=s\.canonical_owner_user_id\s+and p\.account_id=s\.account_id and p\.snapshot_date=s\.snapshot_date/);
+    assert.deepEqual([...source.matchAll(/\b(?:insert\s+into|update|delete\s+from|truncate)\s+\w+/gi)].map(([operation]) => operation), [
+      "insert into holdings_snapshot_repair_archive",
+      "update daily_position_snapshots",
+      "update daily_portfolio_snapshots",
+    ]);
+    for (const table of ["daily_position_snapshots", "daily_portfolio_snapshots"]) {
+      assert.match(source, new RegExp("update " + table + " p set description=p\\.description\\|\\|s\\.evidence_tag\\s+from eligible s join archived"));
+    }
+  });
   it("registers broker evidence recovery only as a guarded offline operator", () => {
     const writer = TENANT_WRITER_REGISTRY.find(({ id }) => id === "approved_broker_evidence_recovery");
     assert.equal(writer.authorization, "migration_cli");
@@ -278,8 +310,8 @@ describe("tenant writer Phase 1D-A readiness", () => {
     ].sort();
 
     assert.deepEqual(registeredPaths, discoveredPaths);
-    assert.equal(TENANT_WRITER_REGISTRY.length, 56);
-    assert.equal(registeredPaths.length, 72);
+    assert.equal(TENANT_WRITER_REGISTRY.length, 57);
+    assert.equal(registeredPaths.length, 73);
     assert.equal(
       new Set(TENANT_WRITER_REGISTRY.map(({ id }) => id)).size,
       TENANT_WRITER_REGISTRY.length,
@@ -350,7 +382,7 @@ describe("tenant writer Phase 1D-A readiness", () => {
     }
 
     assert.deepEqual(scopeCounts, {
-      in_scope: 26,
+      in_scope: 27,
       intentionally_skipped_legacy: 1,
       not_applicable: 29,
     });
@@ -520,6 +552,9 @@ describe("tenant writer Phase 1D-A readiness", () => {
           hasRawCanonicalOwnerDml
         ) {
           canonicalOwnerWriters.push(writer.id);
+        } else if (writer.id === "operator_trade_after_close_confirmation" && path === "scripts/confirm-trade-after-close.mjs" && hasRawCanonicalOwnerDml) {
+          assert.match(source, /insert into holdings_snapshot_repair_archive\(canonical_owner_user_id,account_id,[^)]*\)\s+select s\.canonical_owner_user_id,s\.account_id,[\s\S]*?from eligible s returning portfolio_id/);
+          canonicalOwnerWriters.push(writer.id);
         } else if (["admin_daily_snapshot","cron_market_cycle_controller","cron_snapshot_retry"].includes(writer.id) && path === "src/lib/snapshots/holdings-revision-repair.ts" && hasRawCanonicalOwnerDml) {
           assert.match(source, /where s\.id=\$2::uuid and s\.canonical_owner_user_id=\$1::uuid/);
           assert.match(source, /varda\.portfolio_mutation\.v1:/);
@@ -559,6 +594,7 @@ describe("tenant writer Phase 1D-A readiness", () => {
       "cron_snapshot_retry",
       "cron_snapshot_retry",
       "cron_snapshot_retry",
+      "operator_trade_after_close_confirmation",
       "cron_market_cycle_controller",
       "cron_market_cycle_controller",
     ]);

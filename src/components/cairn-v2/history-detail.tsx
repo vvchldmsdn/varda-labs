@@ -87,11 +87,14 @@ export function HistoryDetail({
   }}>{renderMetric()}</V16JoinedTabs>;
 }
 
+import {useV42} from "./v42/mobile";
+import {V28History} from "./v28-history";
 function SavedHistoryDetail({ view: inputView, context, source, setSource, periodControls, metricControls, embedded = false }: {
   view: FixtureView; context: BetaContext; source?: string; setSource: (source: string) => void;
   periodControls?: ReactNode; metricControls?: ReactNode; embedded?: boolean;
 }) {
-  const { period, metric, historyDate, setHistoryDate } = useBetaPreferences();
+  const tension=useV42();
+  const { period, metric, setMetric, historyDate, setHistoryDate } = useBetaPreferences();
   const { t } = useI18n();
   const historySource = historySourceView(inputView, source, historyDate);
   const view =
@@ -198,7 +201,11 @@ function SavedHistoryDetail({ view: inputView, context, source, setSource, perio
   const sourceKinds = [...new Set(families)];
   return (
     <div className={styles.surface}>
-      {(sourceControl || metricControls) && <div className={styles.toolbar}>{metricControls}{sourceControl}</div>}
+      {tension && !view.domain && !embedded ? <div className="txChart" style={{"--tx-date":JSON.stringify(selectedDate?.replaceAll("-",".") || "날짜 선택")} as React.CSSProperties}>
+        <V28History view={inputView} currency={context.currency} detail series={{value:metric==="value",return:metric==="return"}} onToggle={setMetric}/>
+        <div className="txPeriod"><span>{t("가상 데이터","Example data")}</span><CairnButton variant="bare" type="button" disabled={!latestDate||latestDate===selectedDate} onClick={()=>setHistoryDate(latestDate ?? null)}>{t("최신으로","Latest")}</CairnButton></div>
+        <InfoDisclosure summary={t("그래프 읽는 법","How to read the chart")} className={styles.plotNote}><p>{t("선을 누르거나 좌우로 움직여 날짜별 값을 확인하세요. 기록이 없는 구간은 연결하지 않아요.","Drag along the line to see daily values. Gaps are left open.")}</p></InfoDisclosure>
+      </div> : <>      {(sourceControl || metricControls) && <div className={styles.toolbar}>{metricControls}{sourceControl}</div>}
       <div className={styles.stage}>
         <aside className={styles.hero} aria-label={t("선택 날짜와 기간 요약", "Selection and period summary")}>
           <div>
@@ -259,7 +266,8 @@ function SavedHistoryDetail({ view: inputView, context, source, setSource, perio
           </p></InfoDisclosure>
         </div>
       </div>
-      <div className={styles.comparison}>
+      </>}
+      <div data-tx-change={tension?"":undefined} className={styles.comparison}>
           <div className={styles.periodSummary}>
             <p className={styles.eyebrow}>{t("저장 기간 평가액 변화", "Change in saved value")}</p>
             <p className={styles.periodValue} data-tone={change === "—" ? "neutral" : tone(comparison.value)} data-history-period-change>

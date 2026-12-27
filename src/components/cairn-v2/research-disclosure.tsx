@@ -1,5 +1,6 @@
 "use client";
 
+import {useV42} from "./v42/mobile";
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight, RotateCcw, SlidersHorizontal } from "lucide-react";
@@ -33,6 +34,7 @@ export function ResearchDock({ children, future = false, replayDisabled=false, p
   const [settings, setSettings] = useState<HTMLDivElement | null>(null);
   const [results, setResults] = useState<HTMLDivElement | null>(null);
   const [point, setPoint] = useState<HTMLDivElement | null>(null);
+  const tension = useV42();
   const dock = useRef<HTMLDivElement>(null);
   const { t } = useI18n();
   const { reduceEffects, positions } = useBetaPreferences();
@@ -60,7 +62,7 @@ export function ResearchDock({ children, future = false, replayDisabled=false, p
     for(const event of ["pointerup","pointercancel","keyup","blur","scroll","pagehide"]) window.addEventListener(event,clear,opts);
     document.addEventListener("visibilitychange",clear,opts);
     return ()=>{controller.abort();clear();};
-  },[]);
+  },[tension,future]);
   function replay() {
     const chart = dock.current?.parentElement?.querySelector<HTMLElement>("[data-research-plot], [data-fan-plot]");
     if (!chart || reduceEffects || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -75,6 +77,12 @@ export function ResearchDock({ children, future = false, replayDisabled=false, p
     markers?.animate([{ opacity:0 }, { opacity:1 }],
       { id:"research-sweep", delay:future ? 860 : 700, duration:320, fill:"backwards" });
   }
+  if (tension && future) return <DockContext.Provider value={{desktop,main,settings,point,results,future}}>
+    <div ref={dock} className="futureTools" role="group" aria-label={t("경로 모형과 조건","Path model and settings")}>
+      <div ref={setMain}/><div ref={setSettings}/><div ref={setResults}/>
+    </div>
+    <PositionContext.Provider value={{memory:positions,key:positionKey}}><div className={card.content}>{children}</div></PositionContext.Provider>
+  </DockContext.Provider>;
   return <DockContext.Provider value={{desktop,main,settings,point,results,future}}>
     <PositionContext.Provider value={{memory:positions,key:positionKey}}><div className={card.content}>{children}</div></PositionContext.Provider>
     <div ref={dock} className={card.dock} data-panel={desktop || undefined} data-research-dock={future?"future":"past"} data-motion-off={reduceEffects || undefined}>
@@ -109,18 +117,23 @@ export function ResearchPending({ message }: { message: string }) {
 export function ResearchDisclosure({ tools, title, caption, buttonLabel = title, sheetTitle = title, completed, children, slot = "results", enabled = true, cancel }: {
   tools?: ReactNode; title: string; caption?: string; buttonLabel?: string; sheetTitle?: string; completed?: string | null; children: ReactNode; slot?: Slot; enabled?: boolean; cancel?: () => void;
 }) {
+  const tension = useV42();
+  const {t}=useI18n();
   const targets = useContext(DockContext);
   const [origin, setOrigin] = useState<HTMLElement | null>(null);
   if (!targets || !enabled) return <>{children}</>;
   const target = targets[slot];
   const {future} = targets;
+  if(tension && future && slot==="results"){title=buttonLabel=t("전체 결과","Results");sheetTitle=t("전체 경로의 종료 결과","All path outcomes")}
   if (targets.desktop && !origin && !future && slot==="main" && target)
     return createPortal(<section className={card.period} aria-label={title}><h2>{title}</h2>{children}</section>,target);
   const edit = <span className={card.edit}><SlidersHorizontal size={21} strokeWidth={1.4}/></span>;
   const button = <Button variant="bare" type="button" className={slot==="results" ? (future ? card.info : card.result) : card[slot]} aria-haspopup="dialog"
     aria-label={[title,buttonLabel!==title && buttonLabel,caption].filter(Boolean).join(" · ")}
     aria-expanded={!!origin} onClick={event => setOrigin(event.currentTarget)}>
-    {slot==="main" ? <><span className={card.copy}><small>{caption}</small><b>{buttonLabel}</b></span>{future ? <ChevronRight size={14}/> : edit}</>
+    {tension && future && slot==="main" ? <><span><b>{buttonLabel}</b><small>{caption}</small></span><ChevronRight size={14} aria-hidden="true"/></>
+      : tension && future && slot==="settings" ? <><SlidersHorizontal size={16} strokeWidth={1.6} aria-hidden="true"/>{buttonLabel}</>
+      : slot==="main" ? <><span className={card.copy}><small>{caption}</small><b>{buttonLabel}</b></span>{future ? <ChevronRight size={14}/> : edit}</>
       : slot==="settings" ? <>{edit}<span>{buttonLabel}</span></>
       : slot==="results" && future ? buttonLabel
       : <><span>{buttonLabel}</span>{caption && <b>{caption}</b>}<ChevronRight size={14}/></>}

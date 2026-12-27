@@ -1,5 +1,5 @@
 export type PortfolioRiskAccount = "brokerage" | "isa" | "irp" | "all";
-export type PortfolioRiskWindow = 30 | 90 | 252;
+export type PortfolioRiskWindow = 30 | 90 | 252 | import("./beta-risk-window.ts").BetaRiskWindow;
 export type PortfolioRiskAssetSelection =
   | "legacy_account_filter"
   | "preselected";

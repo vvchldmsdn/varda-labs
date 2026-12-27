@@ -225,13 +225,17 @@ export function PerformanceStrip({ view, currency, context }: { view: BetaView; 
   );
 }
 
-export function rankedDailyMovements(view: BetaView) {
+export function dailyMovements(view: BetaView) {
   if (view.domain && ["loading","unauthorized","unavailable"].includes(view.domain.state)) return [];
   const { market } = investmentDay(view);
   const rows = view.domain
     ? (market?.rows ?? [])
     : view.rows.map((row) => ({ ...row, changeKrw: row.priceMove + row.fxMove, returnPct: percentOrNull(row.priceMove + row.fxMove, row.valueKrw - row.priceMove - row.fxMove) }));
-  return [...rows].sort((a, b) => b.changeKrw - a.changeKrw);
+  return [...rows];
+}
+
+export function rankedDailyMovements(view: BetaView) {
+  return dailyMovements(view).sort((a, b) => b.changeKrw - a.changeKrw);
 }
 
 export function DailyCards({ view, currency, context, open }: { view: BetaView; currency: BetaCurrency; context: BetaContext; open: Open }) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { useV42 } from "./v42/mobile";
 import { Button } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { displayReadMoney, type BetaView } from "@/lib/cairn-v2/read-contract";
@@ -14,6 +15,7 @@ import styles from "./home-today.module.css";
 
 export function HomeToday({ view, currency, context, onMobileDetail }: { view: BetaView; currency: BetaCurrency; context: BetaContext; onMobileDetail?: (button: HTMLButtonElement) => void }) {
   const { t } = useI18n();
+  const tension = useV42();
   const domain = view.domain;
   const { market, review:reviewChange, changeKrw, returnPct:rate, scope, manualMarks } = investmentDay(view);
   const manualNotes = manualMarks.length > 0 && <ManualPriceNotes marks={manualMarks} context={context}/>;
@@ -45,7 +47,7 @@ export function HomeToday({ view, currency, context, onMobileDetail }: { view: B
       priceChangeKrw={domain ? factors?.priceChangeKrw ?? null : view.priceMoveKrw}
       fxChangeKrw={domain ? factors?.fxChangeKrw ?? null : view.fxMoveKrw}
 />}
-    {unavailable && <small>{change != null && currency === "USD" ? t("환산 환율 확인 필요","Conversion rate needed") : t("비교 근거 확인 전","Comparison unavailable")}</small>}
+    {unavailable && <small>{change != null && currency === "USD" ? t("환산 환율 확인 필요","Conversion rate needed") : tension && market?.rows.length ? t("전체 손익 미확인 · 종목별 변동만 표시","Total P&L unavailable · holding changes only") : t("비교 근거 확인 전","Comparison unavailable")}</small>}
     {scope === "partial" && market ? <small>{t("비교 " + market.includedCount + "종목 · 제외 " + market.excludedCount + "종목","Subtotal · " + market.includedCount + " included, " + market.excludedCount + " excluded")}</small> : null}
     {manualNotes && <small>{manualNotes}</small>}
     {market?.estimatedFx && <small>{t("체결 환율 추정","Estimated trade FX")}</small>}

@@ -48,6 +48,7 @@ export type BetaView = Omit<DemoView, "rows" | "totalKrw" | "fxRate" | "drift" |
   };
 };
 export type BetaMovementRow = Readonly<{
+  holdingKey?: string;
   key: string; name: string | null; ticker: string | null; account: string | null; accountLabel: string | null; market: string | null; currency: string | null;
   changeKrw: number; returnPct: number | null; previousValueKrw: number; tradeFlowKrw: number;
   priceChangeKrw: number | null; fxChangeKrw: number | null;
@@ -68,7 +69,7 @@ export function movementEvidenceRows(dashboard: DashboardData) {
     const identity = JSON.stringify([holding?.account ?? null, holding?.market ?? null, holding?.currency ?? null, holding?.ticker ?? null, holding?.name ?? null]);
     const occurrence = occurrences.get(identity) ?? 0;
     occurrences.set(identity, occurrence + 1);
-    return { key: JSON.stringify([identity, occurrence]), name: holding?.name ?? null, ticker: holding?.ticker ?? null, account: holding?.account ?? null, accountLabel: holding ? labels.get(holding.account) ?? holding.account : null, market: holding?.market ?? null, currency: holding?.currency ?? null,
+    return { ...(!row.closed && held?.accountId && held.id ? { holdingKey: JSON.stringify([held.accountId, held.id]) } : {}), key: JSON.stringify([identity, occurrence]), name: holding?.name ?? null, ticker: holding?.ticker ?? null, account: holding?.account ?? null, accountLabel: holding ? labels.get(holding.account) ?? holding.account : null, market: holding?.market ?? null, currency: holding?.currency ?? null,
       changeKrw: row.changeKrw, priceChangeKrw: row.priceChangeKrw, fxChangeKrw: row.fxChangeKrw,
       ...(row.execution && row.currentPrice !== null ? { currentPrice: row.currentPrice, execution: row.execution } : {}),
       currentValueKrw: row.closed ? 0 : held ? availableHoldingValueKrw(held, dashboard.usdKrwRate) : null,
@@ -77,7 +78,7 @@ export function movementEvidenceRows(dashboard: DashboardData) {
   const exclusions: BetaMovementExclusion[] = dashboard.todayMovement.exclusions.map(row => ({subject:row.subject,reason:row.reason,source:row.source,ticker:row.ticker,assetName:row.assetName,account:row.account,currency:row.currency,valueKrw:row.valueKrw}));
   return { rows, exclusions };
 }
-export type DomainRead = { context: BetaContext; view: BetaView; readReceipt?: string; readEpoch?: string; displayBinding?: string; orderOwner?: string; historyWindow?: "recent" };
+export type DomainRead = { context: BetaContext; view: BetaView; serviceDate?: string; readReceipt?: string; readEpoch?: string; displayBinding?: string; orderOwner?: string; historyWindow?: "recent" };
 export const requestKey = (context: BetaContext) => JSON.stringify([context.mode, context.scope, context.currency, context.cashAmountKrw, ...(context.excludeSell!==undefined?[context.excludeSell]:[]), ...(context.pnl ? [{ pnl: context.pnl }] : []), ...(context.minBuyPct !== undefined ? [{minBuyPct:context.minBuyPct}] : [])]);
 export function blankDomainView(state: ReadState, message: string): BetaView {
   return { rows: [], totalKrw: null, history: [], priceMoveKrw: 0, fxMoveKrw: 0, todayMoveKrw: null,

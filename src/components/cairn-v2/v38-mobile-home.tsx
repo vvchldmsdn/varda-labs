@@ -1,5 +1,8 @@
 "use client";
 
+import { useV42 } from "./v42/mobile";
+import { Invest, LiquidButton } from "./v42/tension-parts";
+import { Positions } from "./v42/positions";
 import { Button } from "@/components/cairn-ui";
 import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { Maximize } from "lucide-react";
@@ -9,7 +12,7 @@ import type { BetaContext } from "@/lib/cairn-v2/navigation";
 import { displayReadMoney } from "@/lib/cairn-v2/read-contract";
 import type { CardKind } from "./card-definition";
 import { type ExpansionOrigin } from "./beta-dialog";
-import { rankedDailyMovements } from "./v16-home-summary";
+import { dailyMovements, rankedDailyMovements } from "./v16-home-summary";
 import { useHoldingRead, type HoldingReadProps } from "./v16-holding-read";
 import { useV16InvestmentDraft } from "./v16-investment-draft";
 import { MovementJourney } from "./v38-movement-journey";
@@ -21,7 +24,7 @@ import { formatPercent } from "./ui/format";
 import { MobileAllocationControl } from "./v38-mobile-allocation";
 import s from "./v38-mobile-home.module.css";
 
-export type MobileOverlay = {kind: "allocation" | "movement"; origin: ExpansionOrigin};
+export type MobileOverlay = {kind: "allocation" | "movement"; origin: ExpansionOrigin & {focusBack?:HTMLElement}};
 
 type Props = HoldingReadProps & {
   context: BetaContext; read?: DomainRead; amount: string; unit: string; balance: string | null; partial: boolean;
@@ -33,7 +36,8 @@ type Props = HoldingReadProps & {
 export function MobileHome({ view, currency, composition, context, amount, unit, balance, partial, history, open, onAllHoldings, overlay, onOverlay }: Props) {
   const { t } = useI18n();
   const { rows, count, state } = useHoldingRead({view,currency,composition});
-  const ranked = rankedDailyMovements(view);
+  const tension=useV42();
+  const ranked = tension ? dailyMovements(view) : rankedDailyMovements(view);
   const preview = ranked.length > 1 ? [ranked[0], ranked[ranked.length-1]] : ranked;
   const money = (n: number) => displayReadMoney(view,n,currency,true,"dashboard");
   const draft = useV16InvestmentDraft();
@@ -99,7 +103,12 @@ export function MobileHome({ view, currency, composition, context, amount, unit,
     open("contribution",button,"calculate",draft.won,rect);
   }
   const tone = (change:number) => change === 0 ? "neutral" : change < 0 ? "negative" : "positive";
-  return <section data-v38-mobile-home className={s.home} aria-label={t("모바일 투자 홈","Mobile portfolio home")}>
+  function openToday(button: HTMLButtonElement) {
+    const trigger=tension && button.closest("[data-v38-mobile-home]")?.querySelector<HTMLElement>("[data-mobile-movement]");
+    if(trigger) onOverlay({kind:"movement",origin:{trigger,focusBack:button,rect:trigger.getBoundingClientRect()}});
+    else open("today",button);
+  }
+  const firstScreen = <>
     <section className={s.stage} aria-label={t("평가액과 자산 흐름","Value and history")}>
       <div className={s.window} tabIndex={0} aria-roledescription={t("캐러셀","carousel")} aria-label={t("자산 요약. 좌우로 넘겨 보세요.","Asset summary. Swipe to switch pages.")}
         onPointerDown={start} onPointerMove={move} onPointerUp={e=>finish(e,false)} onPointerCancel={e=>finish(e,true)}
@@ -115,7 +124,7 @@ export function MobileHome({ view, currency, composition, context, amount, unit,
               <Button variant="bare" type="button" className={s.valuation} style={{"--digits":amount.length} as CSSProperties} data-beta-card="value" aria-haspopup="dialog" onClick={e=>open("value",e.currentTarget)}>
                 <strong>{amount}</strong>{balance && <small>{unit}</small>}<V16RefreshStones/></Button>
               {(partial || !balance) && <small className={s.warning}>{partial ? t("확인된 평가 소계","Confirmed subtotal") : state === "empty" ? t("보유 종목 없음","No holdings") : t("평가액 확인 전","Valuation unavailable")}</small>}
-              <HomeToday view={view} currency={currency} context={context} onMobileDetail={button=>open("today",button)}/>
+              {(!tension || rows.length>0 || ranked.length>0 || state!=="empty") && <HomeToday view={view} currency={currency} context={context} onMobileDetail={openToday}/>}
               <div className={s.refresh}><V16WealthRefresh activeOnly/></div>
             </div>
           </section>
@@ -128,6 +137,7 @@ export function MobileHome({ view, currency, composition, context, amount, unit,
       </nav>
     </section>
     <section className={s.dock} aria-label={t("내 포트폴리오","My portfolio")}>
+      {tension ? <LiquidButton rows={ranked} unit={unit} money={money} onOpen={trigger=>onOverlay({kind:"movement",origin:{trigger,rect:trigger.getBoundingClientRect()}})}/> :
       <Button variant="bare" type="button" className={s.movement} data-mobile-movement aria-haspopup="dialog" {...movementPress.pressProps} onClick={e=>onOverlay({kind:"movement",origin:{trigger:e.currentTarget,rect:movementPress.releaseRect(e.currentTarget)}})}>
         <span className={s.heading}>{t("종목별 변동","Holding changes")}<small>{ranked.length || (count===0 ? "0" : "—")} <Maximize size={14}/></small></span>
         <span className={s.previews}>{preview.map(row => {
@@ -139,8 +149,9 @@ export function MobileHome({ view, currency, composition, context, amount, unit,
           </span>;
         })}
           {!preview.length && <span className={s.empty}>{t("비교 근거 확인 전","No comparable holdings")}</span>}</span>
-      </Button>
+      </Button>}
       <div className={s.actions}>
+        {tension ? <Invest draft={draft} onEdit={button=>open("contribution",button,"settings")} onCalculate={calculate}/> :
         <article className={s.invest} data-beta-card="contribution" id="beta-mobile-contribution"
           onClick={event => {if (event.target === event.currentTarget) settings.current?.click();}}>
           <Button ref={settings} variant="bare" className={s.setting} {...investPress.pressProps} aria-haspopup="dialog" type="button"
@@ -150,13 +161,19 @@ export function MobileHome({ view, currency, composition, context, amount, unit,
             <strong style={{"--digits":investmentText.length} as CSSProperties}>{investmentText}{draft?.won != null && !separateUnit && <small>{investmentUnit}</small>}</strong>
           </Button>
           <Button variant="bare" className={s.calculate} {...investPress.pressProps} type="button" data-mobile-calculate aria-haspopup="dialog" onClick={e=>calculate(e.currentTarget)}>{t("계산","Calculate")}</Button>
-        </article>
+        </article>}
         <MobileAllocationControl context={context} rows={rows} count={count} state={state} balance={balance} scopeLabel={view.scopeLabel} unit={unit}
           opening={overlay?.kind==="allocation" ? overlay.origin : null}
           onOpening={origin=>onOverlay(origin ? {kind:"allocation",origin} : null)}
           onInvest={button=>open("contribution",button,"settings")} onDrift={button=>open("drift",button)} onHoldings={onAllHoldings}/>
       </div>
     </section>
+  </>;
+  return <section data-v38-mobile-home className={s.home} aria-label={t("모바일 투자 홈","Mobile portfolio home")}>
+    {tension ? <>
+      <div className="firstScreen" data-blank={state==="empty"&&!ranked.length}>{firstScreen}</div>
+      <Positions rows={rows} movements={ranked} money={money} amount={amount} unit={unit} state={state} partial={partial}/>
+    </> : firstScreen}
     {overlay?.kind==="movement" && <MovementJourney view={view} context={context} origin={overlay.origin} onClosed={()=>onOverlay(null)}/>}
   </section>;
 }

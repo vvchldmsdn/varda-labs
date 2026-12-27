@@ -46,3 +46,7 @@
 @container (max-width: 28rem) {
   .viewport tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+@container(max-width:64rem){:global([data-cairn-v42]) .viewport tbody tr{gap:var(--c-row) var(--c-inset);padding-block:var(--c-row)}
+:global([data-cairn-v42]) .viewport tbody tr .fieldLabel{font-size:var(--c-meta)}
+}

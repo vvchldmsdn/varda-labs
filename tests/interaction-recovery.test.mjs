@@ -35,7 +35,7 @@ const text=node=>node==null?'':typeof node!=='object'?String(node):Array.isArray
 const i18n={'@/components/i18n/locale-provider':{useI18n:()=>({locale:'ko',t:(ko)=>ko})}};
 function hooks(seed=[]) {
   const state=[...seed],refs=[];let i=0,r=0;
-  return {begin(){i=0;r=0;},react:{useId:()=> 'test-id',useEffect(){},useMemo:fn=>fn(),useCallback:fn=>fn,
+  return {begin(){i=0;r=0;},react:{useSyncExternalStore:(_subscribe,_read,server)=>server(),useId:()=> 'test-id',useEffect(){},useMemo:fn=>fn(),useCallback:fn=>fn,
     useState:initial=>{const at=i++;if(!(at in state))state[at]=typeof initial==='function'?initial():initial;return [state[at],next=>state[at]=typeof next==='function'?next(state[at]):next];},
     useRef:initial=>refs[r++]??(refs[r-1]={current:initial})}};
 }

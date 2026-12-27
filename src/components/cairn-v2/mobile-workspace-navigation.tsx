@@ -1,4 +1,5 @@
 "use client";
+import {useElasticTab} from "./v42/tension-effects";
 
 import { Button } from "@/components/cairn-ui";
 
@@ -53,6 +54,7 @@ export function MobileWorkspaceNavigation({ active, hrefs, tradeOpen, onTrade, o
 }) {
   const {t} = useI18n();
   const {nav,grip,gestures,edge,settle}=useSlidingNavigation();
+  useElasticTab(nav,active);
   const links = places.map(([key, ko, en]) =>
     <Link key={key} prefetch={false} href={hrefs[key]} onNavigate={()=>onNavigate?.(key)} aria-current={key === active ? "page" : undefined}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{destinationGlyph[key]}</svg><span>{t(ko,en)}</span>

@@ -14,6 +14,7 @@ import { historyCurve, historyPlotRuns, type HistorySeries, type PlotReading } f
 import { buildReturnTimeline } from "@/lib/return-timeline";
 import type { BetaContext, BetaCurrency } from "@/lib/cairn-v2/navigation";
 import type { DomainRead } from "@/lib/cairn-v2/read-contract";
+import {useV42} from "./v42/mobile";
 import { useV38Mobile } from "./use-v38-mobile";
 import { ArrowUpRight, Maximize } from "lucide-react";
 import { useBetaPreferences } from "./beta-provider";
@@ -21,12 +22,14 @@ import { HistoryDate, PeriodControls } from "./history-detail-controls";
 import { PerformanceCaption, PerformanceStatus, usePeriodPerformance } from "./home-performance";
 import { useBetaScopePicker } from "./beta-shell";
 import { HistoryDateEvidence } from "./history-date-evidence";
+import { WeightedReturns } from "./weighted-returns";
 import styles from "./v28-history.module.css";
 
 type Metric = keyof HistorySeries;
 const metrics = ["value", "return"] as const;
 
-export function V28History({ view, currency, series, onToggle, detail = false, mobileHome = false, onExpand, evidence }: {
+export function V28History({ view, currency, series, onToggle, detail = false, mobileHome = false, onExpand, evidence, onRequestWeighted }: {
+  onRequestWeighted?: () => void;
   view: BetaView;
   currency: BetaCurrency;
   series: HistorySeries;
@@ -38,8 +41,10 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
 }) {
   const { t, locale } = useI18n();
   const { period, historyDate, setHistoryDate, reduceEffects } = useBetaPreferences();
+  const tension=useV42();
   const mobile = useV38Mobile();
   const mobileDetail = Boolean(mobile && detail);
+  const weighted = detail && evidence?.context.mode === "domain" && !!evidence.read?.displayBinding && !evidence.context.scope.startsWith("portfolio:");
   const mobileChart = mobileHome || mobileDetail;
   const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(hold.current), []);
@@ -202,8 +207,8 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
             {series.return && <strong data-return-reading data-status={metric.state} title={t(...metric.label)}>{returnText}</strong>}
           </div>
         </div>
-        {mobileDetail ? controls : <PeriodControls />}
-        {detail && hasPlot && <Field className={styles.dateInput}><span className={mobileDetail ? styles.help : undefined}>{t("날짜 선택", "Select date")}</span><Input type="date" min={axis.dates[0]} max={axis.dates.at(-1)} value={date ?? ""} onChange={event => selectDate(event.currentTarget.value)} /></Field>}
+        {mobileDetail ? controls : <PeriodControls allPeriods={weighted} />}
+        {detail && hasPlot && <Field style={tension ? {"--tx-date":JSON.stringify(date?.replaceAll("-",".")||t("날짜 선택","Select date"))} as CSSProperties : undefined} className={styles.dateInput}><span className={mobileDetail ? styles.help : undefined}>{t("날짜 선택", "Select date")}</span><Input type="date" min={axis.dates[0]} max={axis.dates.at(-1)} value={date ?? ""} onChange={event => selectDate(event.currentTarget.value)} /></Field>}
       </div>
       <span id={descriptionId} className={styles.help}>{t("평가액은 실선, 수익률은 점선입니다. 방향키로 날짜를 선택할 수 있어요.", "Solid line for value, dashed line for return. Use the arrow keys to choose a date.")}</span>
       <div ref={measurePlot} className={styles.plot} data-history-plot>
@@ -227,6 +232,12 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
             const amounts = (comparable.length ? comparable : rows).flatMap(row => row.value === null ? [] : [row.value]);
             const min = Math.min(...amounts), max = Math.max(...amounts);
             const pad = (max - min || Math.max(Math.abs(min), 1) * .1) * .1;
+            const peak=Math.max(Math.abs(min),Math.abs(max));
+            const bigUsd=currency==="USD"&&rate&&peak/rate>=1e6;
+            const bigKrw=currency==="KRW"&&peak>=1e8;
+            const big=tension&&metric==="value"&&mobileDetail&&(bigUsd||bigKrw);
+            const factor=bigUsd&&rate?(peak/rate>=1e9?rate*1e9:rate*1e6):(peak>=1e12?1e12:1e8);
+            const axisTitle=bigUsd&&rate?(peak/rate>=1e9?"USD B":"USD M"):(peak>=1e12?"조원":"억원");
             const wonTicks = metric === "value" && currency === "KRW" && Math.max(Math.abs(min), Math.abs(max)) < 100000;
             const spread = Math.max(max - min, Math.abs(max) * .025, metric === "value" ? Math.max(1, Math.min(Math.abs(max), 120000)) : .12);
             const low = min - (mobileChart ? spread * .12 : pad), high = max + (mobileChart ? spread * .18 : pad);
@@ -239,13 +250,13 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
             return <g key={metric} data-history-series={metric} data-plot-top={margin.top} data-plot-bottom={margin.bottom} className={metric === "return" ? styles.returnLine : styles.valueLine}>
               {mobileDetail && <>
                 <text className={styles.axisUnit} x={metric === "value" ? 0 : width} y={margin.top - 13} textAnchor={metric === "value" ? "start" : "end"}>
-                  {metric === "return" ? t("수익률 · %", "Return · %") : currency === "USD" ? t("평가액 · USD", "Value · USD") : wonTicks ? t("평가액 · 원", "Value · KRW") : t("평가액 · 만원", "Value · ×10k KRW")}
+                  {metric === "return" ? t("수익률 · %", "Return · %") : big ? t("평가액 · ","Value · ")+axisTitle : currency === "USD" ? t("평가액 · USD", "Value · USD") : wonTicks ? t("평가액 · 원", "Value · KRW") : t("평가액 · 만원", "Value · ×10k KRW")}
                 </text>
                 {metric === (series.value && available.value ? "value" : "return") && ticks.map(amount => <line key={amount} className={styles.grid} x1={margin.left} x2={margin.right} y1={y(amount)} y2={y(amount)} />)}
               </>}
               {!mobileHome && ticks.map(amount => <text className={styles.axis} key={amount} x={metric === "value" ? margin.left - 7 : margin.right + 7} textAnchor={metric === "value" ? "end" : "start"} y={y(amount)} dy=".3em">
                 {metric === "return" ? amount.toLocaleString(locale, { maximumFractionDigits: returnDigits,
-                  signDisplay: Math.abs(amount) < .5 * 10 ** -returnDigits ? "never" : "auto" }) + "%" : currency === "USD"
+                  signDisplay: Math.abs(amount) < .5 * 10 ** -returnDigits ? "never" : "auto" }) + "%" : big ? (amount/factor).toLocaleString(locale,{maximumFractionDigits:2,useGrouping:false}) : currency === "USD"
                   ? (rate && amount / rate >= 1000 ? (amount / rate / 1000).toLocaleString(locale, { maximumFractionDigits: 1 }) + "k" : displayReadMoney(valuation, amount, currency))
                   : wonTicks ? amount.toLocaleString(locale, { maximumFractionDigits: 0 })
                   : (amount / 10000).toLocaleString(locale, { maximumFractionDigits: high - low < 20000 ? 2 : 0 }) + (mobileDetail ? "" : t("만", "×10k"))}
@@ -292,9 +303,10 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
       <div className={styles.dates} aria-hidden="true">
         {(mobileHome && axis.dates.length ? [...new Set([axis.dates[0], axis.dates.at(-1)!])] : mobileDetail && axis.dates.length ? [...new Set([axis.dates[0], axis.dates[Math.floor((axis.dates.length - 1) / 2)], axis.dates.at(-1)!])] : axis.labels).map(day => <span key={day} style={{ left: 100 * x(day) / width + "%" }}>{day.slice(5).replace("-", ".")}</span>)}
       </div>
-      {mobileDetail && <div className={styles.detailPeriods}><PeriodControls /></div>}
+      {mobileDetail && <div className={styles.detailPeriods}><PeriodControls allPeriods={weighted} /></div>}
       {detail && series.return && available.return && (data ? <PerformanceCaption data={data} /> : <p className={styles.note}>{t("저장·복구 수익률은 기준이 다른 구간을 이어 그리지 않아요.", "Saved and reconstructed returns with different bases are shown separately.")}</p>)}
     </div>
+    {weighted && <WeightedReturns key={evidence.context.scope} performance={performance} onRequest={onRequestWeighted}/>}
     {detail && evidence && <HistoryDateEvidence date={date} row={valueRows.find(row => row.date === date)}
       live={selected.value?.live || selected.return?.live} basisDate={series.return ? selected.return?.basisDate : undefined}
       period={period} metric={series.value ? "value" : "return"} scopeLabel={view.scopeLabel} {...evidence} />}

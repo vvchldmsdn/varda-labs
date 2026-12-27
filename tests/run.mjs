@@ -124,6 +124,8 @@ import "./portfolio-risk-input.test.mjs";
 import "./portfolio-risk.test.mjs";
 import "./portfolio-risk-path-analytics.test.mjs";
 import "./portfolio-risk-read-model.test.mjs";
+import "./beta-risk-window.test.mjs";
+import "./mobile-v42.test.mjs";
 import "./provider-adjusted-history-readiness.test.mjs";
 import "./provider-instrument-evidence-matrix.test.mjs";
 import "./provider-history-shortlist.test.mjs";
