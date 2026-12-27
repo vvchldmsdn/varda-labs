@@ -11,7 +11,8 @@ import { useTransientBack } from "./use-transient-back";
 import styles from "./research-sheet.module.css";
 
 import {useV42} from "./v42/mobile";
-export function ResearchSheet({ title, trigger, onClosed, children, completed, cancel, surface:kind="page" }: {
+export function ResearchSheet({ title, trigger, focusLauncher, onClosed, children, completed, cancel, surface:kind="page" }: {
+  focusLauncher?: () => void;
   surface?: "choice" | "conditions" | "page";
   cancel?: () => void; title: string; completed?: string | null; trigger: HTMLElement; onClosed: () => void; children: ReactNode;
 }) {
@@ -125,9 +126,12 @@ export function ResearchSheet({ title, trigger, onClosed, children, completed, c
       if (trigger.isConnected) {
         trigger.focus({ preventScroll:true });
         if(window.scrollX!==x || window.scrollY!==y) window.scrollTo({left:x,top:y,behavior:"instant"});
+      } else {
+        // The toolbar moved to a different portal. Reveal its new button in the resized layout.
+        focusLauncher?.();
       }
     };
-  }, [trigger, reduceEffects]);
+  }, [trigger, focusLauncher, reduceEffects]);
 
   return <dialog ref={dialog} aria-labelledby={titleId} className={styles.sheet} data-mobile-surface={kind}
     onClickCapture={event => {

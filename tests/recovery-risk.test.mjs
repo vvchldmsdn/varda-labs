@@ -111,6 +111,7 @@ const providerPort = {
   useBetaPreferences: () => preferences,
 };
 const [betaHistory, { parseHistoryReturn, parseHistoryDisplayReturn, historyDisplayReturnHref, validateHistoryDisplayReturn, validateHistoryReturn }] = await importUiWithPorts(["src/components/cairn-v2/history-detail.tsx", "src/lib/cairn-v2/history-return.ts"], {
+  "@/components/cairn-v2/v28-history": { V28History: () => assert.fail("Mobile example chart must not replace saved account history") },
   "next/link": { default: ({ href, children }) => React.createElement("a", { href }, children) },
   "@/components/recovery/recovery-notice": noticePort,
   "@/components/cairn-v2/beta-provider": providerPort,

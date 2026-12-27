@@ -1,7 +1,7 @@
 "use client";
 
 import {useV42} from "./v42/mobile";
-import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight, RotateCcw, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
@@ -77,22 +77,21 @@ export function ResearchDock({ children, future = false, replayDisabled=false, p
     markers?.animate([{ opacity:0 }, { opacity:1 }],
       { id:"research-sweep", delay:future ? 860 : 700, duration:320, fill:"backwards" });
   }
-  if (tension && future) return <DockContext.Provider value={{desktop,main,settings,point,results,future}}>
-    <div ref={dock} className="futureTools" role="group" aria-label={t("경로 모형과 조건","Path model and settings")}>
-      <div ref={setMain}/><div ref={setSettings}/><div ref={setResults}/>
-    </div>
-    <PositionContext.Provider value={{memory:positions,key:positionKey}}><div className={card.content}>{children}</div></PositionContext.Provider>
-  </DockContext.Provider>;
+  // Only move the tools. Keep the same content subtree (open details and loaded evidence) across breakpoints.
+  const toolsFirst = tension && future;
   return <DockContext.Provider value={{desktop,main,settings,point,results,future}}>
+    {toolsFirst && <div ref={dock} className="futureTools" role="group" aria-label={t("경로 모형과 조건","Path model and settings")}>
+      <div ref={setMain}/><div ref={setSettings}/><div ref={setResults}/>
+    </div>}
     <PositionContext.Provider value={{memory:positions,key:positionKey}}><div className={card.content}>{children}</div></PositionContext.Provider>
-    <div ref={dock} className={card.dock} data-panel={desktop || undefined} data-research-dock={future?"future":"past"} data-motion-off={reduceEffects || undefined}>
+    {!toolsFirst && <div ref={dock} className={card.dock} data-panel={desktop || undefined} data-research-dock={future?"future":"past"} data-motion-off={reduceEffects || undefined}>
       <div className={card.top}><div ref={setMain}/>{future && <div ref={setSettings}/>}</div>
       <div className={card.bottom}>
         {future && <div ref={setPoint}/>}
         <div ref={setResults}/>
         {!future && <Button variant="bare" type="button" className={card.replay} disabled={replayDisabled || reduceEffects} aria-label={t("그래프 다시 그리기","Replay chart")} onClick={replay}><RotateCcw size={19}/></Button>}
       </div>
-    </div>
+    </div>}
   </DockContext.Provider>;
 }
 
@@ -121,6 +120,8 @@ export function ResearchDisclosure({ tools, title, caption, buttonLabel = title,
   const {t}=useI18n();
   const targets = useContext(DockContext);
   const [origin, setOrigin] = useState<HTMLElement | null>(null);
+  const launcher = useRef<HTMLButtonElement>(null);
+  const focusLauncher = useCallback(() => launcher.current?.focus(), []);
   if (!targets || !enabled) return <>{children}</>;
   const target = targets[slot];
   const {future} = targets;
@@ -128,7 +129,7 @@ export function ResearchDisclosure({ tools, title, caption, buttonLabel = title,
   if (targets.desktop && !origin && !future && slot==="main" && target)
     return createPortal(<section className={card.period} aria-label={title}><h2>{title}</h2>{children}</section>,target);
   const edit = <span className={card.edit}><SlidersHorizontal size={21} strokeWidth={1.4}/></span>;
-  const button = <Button variant="bare" type="button" className={slot==="results" ? (future ? card.info : card.result) : card[slot]} aria-haspopup="dialog"
+  const button = <Button ref={launcher} variant="bare" type="button" className={slot==="results" ? (future ? card.info : card.result) : card[slot]} aria-haspopup="dialog"
     aria-label={[title,buttonLabel!==title && buttonLabel,caption].filter(Boolean).join(" · ")}
     aria-expanded={!!origin} onClick={event => setOrigin(event.currentTarget)}>
     {tension && future && slot==="main" ? <><span><b>{buttonLabel}</b><small>{caption}</small></span><ChevronRight size={14} aria-hidden="true"/></>
@@ -139,7 +140,7 @@ export function ResearchDisclosure({ tools, title, caption, buttonLabel = title,
       : <><span>{buttonLabel}</span>{caption && <b>{caption}</b>}<ChevronRight size={14}/></>}
   </Button>;
   return <>{target && createPortal(<>{targets.desktop && !origin && tools}{button}</>, target)}
-    {origin && <ResearchSheet completed={completed} title={sheetTitle} trigger={origin} onClosed={() => setOrigin(null)} cancel={cancel}
+    {origin && <ResearchSheet completed={completed} title={sheetTitle} trigger={origin} focusLauncher={focusLauncher} onClosed={() => setOrigin(null)} cancel={cancel}
       surface={slot==="main" && future ? "choice" : slot==="settings" || slot==="main" ? "conditions" : "page"}>
       <div className={styles.sheetContent}>{tools}{children}</div>
     </ResearchSheet>}

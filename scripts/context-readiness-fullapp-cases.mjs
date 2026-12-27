@@ -79,6 +79,18 @@ export async function runContextReadinessCases({ page, check, admin, setIdentity
     await capture('readiness-empty-account', recovery);
     await expect(recovery).toHaveJSProperty('open', true);
     await expect(recovery.getByText('확인할 보유종목이 없습니다.', { exact: true })).toBeVisible();
+    const settings = page.getByRole('button', { name: '시뮬레이션 조건 · 조건', exact: true });
+    await settings.click();
+    const sheet = page.getByRole('dialog', { name: '시뮬레이션 조건', exact: true });
+    await expect(sheet).toBeVisible();
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await expect(page.locator('[data-research-dock="future"][data-panel]')).toBeAttached();
+    await expect(sheet).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+    await expect(settings).toBeFocused();
+    await expect(recovery.getByText('확인할 보유종목이 없습니다.', { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 360, height: 800 });
     await page.goto(url+'/portfolio/risk?'+new URLSearchParams({scope:'account:'+emptyAccount,currency:'KRW'}));
     await expect(page.getByRole('button',{name:'위험 수치·기여',exact:true})).toHaveCount(0);
     await expect(page.getByRole('button',{name:'계산·데이터 근거',exact:true})).toBeVisible();
