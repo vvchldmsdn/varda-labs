@@ -3,6 +3,15 @@ import { describe, it } from "node:test";
 import { importWithPorts } from "./helpers/import-with-ports.mjs";
 
 describe("Daily market cycle cutoff recovery", () => {
+  it("records a factor outage without blocking the daily valuation", async () => {
+    const f = await fixture({ factorError: true });
+    const result = await f.run();
+    assert.equal(result.factorSync.status, "failed");
+    assert.equal(result.ok, true);
+    assert.ok(f.events.includes("snapshot"));
+    assert.equal(f.finished[0].status, "completed");
+    assert.equal(f.finished[0].metadata.factorSync.status, "failed");
+  });
   it("collects the shared closing reference before native work even with no snapshot targets", async () => {
     const f = await fixture({ noLegacyTargets: true });
     const result = await f.run();
@@ -312,7 +321,7 @@ function deferred(code, retryAfterSeconds) {
   return Object.assign(new Error("fixture provider deferred"), { code, retryAfterSeconds });
 }
 
-async function fixture({ missingValuationDates = [], noLegacyTargets=false, nativeResult={ status: "completed", targetCount: 0, created: 0, failedCount:0, blockedCount:0 }, missingClose = false, closeSucceeds = true, liveResult = {}, liveError = false, fxError = false, fxStatus = "written", configured = true, snapshotWriteFails = false, alreadyCompleted = false, blockedTenant = false, snapshotsExist = false, closeErrors = [], multipleCloseGroups = false, leaseDelayMs = 0, planningDelayMs = 0, sleepOvershootMs = 0 } = {}) {
+async function fixture({ factorError = false, missingValuationDates = [], noLegacyTargets=false, nativeResult={ status: "completed", targetCount: 0, created: 0, failedCount:0, blockedCount:0 }, missingClose = false, closeSucceeds = true, liveResult = {}, liveError = false, fxError = false, fxStatus = "written", configured = true, snapshotWriteFails = false, alreadyCompleted = false, blockedTenant = false, snapshotsExist = false, closeErrors = [], multipleCloseGroups = false, leaseDelayMs = 0, planningDelayMs = 0, sleepOvershootMs = 0 } = {}) {
   const events = [], finished = [], claims = [];
   const closeMarkets = [], failures = [...closeErrors];
   let elapsedMs = 0, completedCloseGroups = 0;
@@ -351,7 +360,12 @@ async function fixture({ missingValuationDates = [], noLegacyTargets=false, nati
       if (fxStatus === "written") currentFx = 1382;
       return { status: fxStatus, candidate: { rateDate: "2026-09-09", source: "kis" } };
     } },
-    "@/lib/market-data/core-market-factor-refresh-job": { async runCoreMarketFactorRefreshJob() { events.push("factors"); elapsedMs += planningDelayMs; return { insertedCount: 0, candidateCount: 0, skippedCount: 0, latestCandidateDate: null }; } },
+    "@/lib/market-data/core-market-factor-refresh-job": { async runCoreMarketFactorRefreshJob() {
+      events.push("factors");
+      elapsedMs += planningDelayMs;
+      if (factorError) throw new Error("fixture factor outage");
+      return { insertedCount: 0, candidateCount: 0, skippedCount: 0, latestCandidateDate: null };
+    } },
     "@/lib/market-data/providers/kis": { getKisProviderPolicy: () => ({ configured }), createKisMarketDataProvider: () => ({ name: "kis" }) },
     "@/lib/market-data/price-sync": {
       async getKisPriceSyncCooldownStatus() { assert.fail("collection lease must not be vetoed by a completed job cooldown"); },
