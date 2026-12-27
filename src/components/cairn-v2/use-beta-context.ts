@@ -20,7 +20,7 @@ export function useBetaContext(initialContext: BetaContext) {
   useEffect(() => {
     if (context.mode !== "domain" && query !== undefined && `${pathname}?${query}` !== href) router.replace(href, { scroll: false });
   }, [context.mode, href, pathname, query, router]);
-  const setContext = useCallback((requested: BetaContext, options?: { replace?: boolean; simulationDraft?: string; previewOrders?: boolean }) => {
+  const setContext = useCallback((requested: BetaContext, options?: { replace?: boolean; simulationDraft?: string; previewOrders?: boolean; resumeContribution?: boolean }) => {
     const next = requested.scope !== context.scope
       ? { ...requested, excludeSell: undefined, pnl: undefined, minBuyPct: undefined }
       : requested;
@@ -32,7 +32,8 @@ export function useBetaContext(initialContext: BetaContext) {
       const withDraft = draft && pathname === "/beta/simulation" && next.scope === context.scope
         ? destination + "&_simDraft=" + encodeURIComponent(draft) : destination;
       const preview = options?.previewOrders && pathname === "/beta" && next.mode==="domain" && next.scope===context.scope;
-      const href = betaReadHref(preview ? withDraft+"&previewOrders=1" : withDraft, pendingEpoch);
+      const fragment = preview && options?.resumeContribution ? "#beta-contribution" : "";
+      const href = betaReadHref(preview ? withDraft+"&previewOrders=1"+fragment : withDraft, pendingEpoch);
       if (options?.replace || ownsTransientEntry()) router.replace(href, { scroll: false });
       else router.push(href, { scroll: false });
     });

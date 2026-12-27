@@ -100,6 +100,11 @@
 @keyframes middle{0%,24%{opacity:.14;transform:translateY(-9px) scale(.94)}43%{transform:translateY(.7px) scale(1.04,.96)}51%,100%{opacity:1;transform:none}}
 @keyframes cap{0%,48%{opacity:.14;transform:translateY(-9px) scale(.94)}67%{transform:translateY(.7px) scale(1.04,.96)}75%,100%{opacity:1;transform:none}}
 @keyframes settle{0%{transform:translateY(-1px)}45%{transform:translateY(1px)}100%{transform:none}}
+@media(min-width:761px) and (max-height:580px){
+  .rail{overflow-y:auto;padding-block:10px;gap:10px}
+  .rail nav{margin-top:0;gap:8px}
+  .railTrade{flex-shrink:0}
+}
 @media(max-width:1100px){.pills a,.pills button{padding-inline:11px}.topbar{gap:22px}}
 @media(min-width:761px) and (max-width:1150px){
   .topbar{flex-wrap:wrap;gap:12px}

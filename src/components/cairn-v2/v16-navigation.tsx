@@ -56,7 +56,7 @@ export function V16Navigation({ pending, items, onDetail, onHoldings, scopeLabel
       : <Link key={item.label} className={!pills && item.label === "분석" ? css.desktopAnalysis : undefined} href={item.href} prefetch={false} aria-label={label} title={label} aria-current={item.label === "홈" && !researchTitle ? "page" : undefined}>{content}</Link>;
     if (item.label !== "분석" || pills) return link;
     const labLabel = t("투자 랩", "Investment lab");
-    return <Fragment key={item.label}><Link href={labHref} prefetch={false} aria-label={labLabel} title={labLabel} aria-current={researchTitle ? "page" : undefined}><FlaskConical size={16} aria-hidden="true"/><span>{labLabel}</span></Link></Fragment>;
+    return <Fragment key={item.label}>{link}<Link href={labHref} prefetch={false} aria-label={labLabel} title={labLabel} aria-current={researchTitle ? "page" : undefined}><FlaskConical size={16} aria-hidden="true"/><span>{labLabel}</span></Link></Fragment>;
   });
   return <>
     <aside data-mobile-replaced="" className={css.rail} aria-label="목적별 내비게이션">

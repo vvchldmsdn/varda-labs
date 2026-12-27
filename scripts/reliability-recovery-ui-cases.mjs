@@ -147,7 +147,13 @@ export async function runRecoveryUiCases({ page, check, account, asset, url, out
     await (await recoveryAction(page.locator('[data-recovery-kind="cash"]'), '거래 기록 확인하기')).click();
     await expect(page).toHaveURL(current => current.pathname === '/portfolio/ledger');
     await expect(page.getByRole('heading', { name: '거래 기록', exact: true })).toBeVisible();
-    await expect(page.getByRole('combobox', { name: '계좌', exact: true })).toHaveValue(account);
+    // This owner has one active account. Check its actual identity and the
+    // non-editable label inside the trade form, not the separate journal.
+    const ledger = await (await page.request.get(url + '/api/portfolio/ledger')).json();
+    const active = ledger.accounts.filter(row => row.active !== false);
+    assert.deepEqual(active.map(row => row.id), [account]);
+    await expect(page.locator('form').getByText('Synthetic KRW', { exact: true })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: '계좌', exact: true })).toHaveCount(0);
     assertReturnFragment(page, '/history', historyDraft);
     await page.getByRole('button', { name: returnLabel, exact: true }).click();
     await expect(page.getByRole('heading', { name: '확인된 평가 기록', exact: true })).toBeVisible();

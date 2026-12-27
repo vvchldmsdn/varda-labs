@@ -4,7 +4,7 @@ import { ResearchPosition } from "./research-position";
 import { closeTransientEntry } from "./use-transient-back";
 import { useRouter } from "next/navigation";
 import { useBetaChrome, useReducedEffects } from "./use-home-theme";
-import { createBetaReadFreshness } from "@/lib/cairn-v2/read-freshness";
+import { createBetaReadFreshness, subscribeRecoveryRead } from "@/lib/cairn-v2/read-freshness";
 
 import { useV38Mobile } from "./use-v38-mobile";
 import type { HistoryPeriod } from "@/lib/cairn-v2/read-presentation";
@@ -117,6 +117,7 @@ export function BetaProvider({ children, existingCrudAvailable = false }: { chil
       if (!closeTransientEntry(event, suspended || accessPending.current)) recheck();
     };
     window.addEventListener("popstate", traverse, true);
+    const unsubscribeRecovery = subscribeRecoveryRead(store.begin);
     window.addEventListener("pagehide", suspend);
     window.addEventListener("pageshow", restored);
     window.addEventListener("blur", suspend);
@@ -126,6 +127,7 @@ export function BetaProvider({ children, existingCrudAvailable = false }: { chil
       checkGeneration++;
       if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
       window.removeEventListener("popstate", traverse, true);
+      unsubscribeRecovery();
       window.removeEventListener("pagehide", suspend);
       window.removeEventListener("pageshow", restored);
       window.removeEventListener("blur", suspend);

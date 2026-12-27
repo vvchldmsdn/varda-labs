@@ -74,6 +74,11 @@ it('recovery retains a canonical holding only for ledger routes and keeps suppor
 
 it('a USD recovery action opens a USD ledger and returns to the same original currency', async t => {
   const pushed = [];
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const events = new EventTarget(), epochs = [];
+  events.addEventListener('cairn:recovery-read', event => epochs.push(event.detail));
+  Object.defineProperty(globalThis, 'window', { value: events, configurable: true });
+  t.after(() => { if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow); else delete globalThis.window; });
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'location');
   const previousForm = Object.getOwnPropertyDescriptor(globalThis, 'HTMLFormElement');
   Object.defineProperty(globalThis, 'location', { value: new URL(`/beta?mode=domain&scope=${scope}&currency=USD`, origin), configurable: true });
@@ -88,6 +93,8 @@ it('a USD recovery action opens a USD ledger and returns to the same original cu
   nodes(ui.RecoveryNotice({ kind: 'cash', scope, beta: true })).find(node => node.type === 'button' && node.props?.onClick).props.onClick();
   const destination = new URL(pushed[0], origin);
   assert.equal(destination.pathname, '/beta/portfolio/ledger');
+  assert.ok(destination.searchParams.get('_betaRead'));
+  assert.deepEqual(epochs, [destination.searchParams.get('_betaRead')]);
   assert.equal(destination.searchParams.get('currency'), 'USD');
   assert.equal(new URL(recovery.recoveryReturnHref(destination.hash), origin).searchParams.get('currency'), 'USD');
 });

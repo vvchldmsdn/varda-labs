@@ -3,6 +3,7 @@ import { useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, ChartNoAxesCombined, History, ListChecks, RefreshCw, SlidersHorizontal, Wallet } from 'lucide-react';
 import { Button, InfoDisclosure } from '@/components/cairn-ui';
+import { freshRecoveryHref } from '@/lib/cairn-v2/read-freshness';
 import { useI18n } from '@/components/i18n/locale-provider';
 import { recoveryDestination, recoveryHref, recoveryKind, recoveryReturnHref, type RecoveryKind } from '@/lib/recovery-navigation';
 import styles from './recovery.module.css';
@@ -50,7 +51,7 @@ export function RecoveryNotice({ reasons = [], kind, scope, beta = false, return
     const reportingCurrency = typeof draft?.currency === 'string' ? draft.currency : query.get('currency') ?? undefined;
     const destination = recoveryDestination(selected, scope ?? query.get('scope') ?? 'all', beta, reportingCurrency);
     const href = destination && recoveryHref(destination, sourceHref());
-    if (href) start(() => router.push(href));
+    if (href) start(() => router.push(freshRecoveryHref(href)));
   }
   const actions = <div className={styles.actions}>
       {(retryOnly || allowResolve) && <Button type="button" variant="primary" disabled={pending} onClick={retryOnly ? retry : resolve}>{pending ? t('확인 중…', 'Loading…') : t(c[2], c[5])}<ArrowRight size={18} aria-hidden="true" /></Button>}

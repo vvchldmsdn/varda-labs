@@ -88,13 +88,21 @@ export async function runBrowserCases({admin,worker,tenant,report,output}) {
    await page.reload();await expect(page.getByRole('button',{name:'미저장 요청 종료',exact:true})).toBeVisible();
    await context.addCookies([{name:'identity',value:'other',url}]);
    await page.getByRole('button',{name:'저장 여부 다시 확인',exact:true}).click();
-   await expect(page.getByText('보유 정보가 바뀌었어요.',{exact:false})).toBeVisible();
+   // An in-place recheck knows the original session. It must stop before
+   // resolving a holding against the replacement owner's account list.
+   await expect(page.getByText('로그인 상태가 바뀌었어요. 다시 로그인해 주세요.',{exact:true})).toBeVisible();
+   await expect(page.getByRole('link',{name:'로그인',exact:true})).toBeVisible();
+   assert.equal(await page.getByRole('button',{name:'저장 여부 다시 확인',exact:true}).count(),0);
+   assert.equal(await ledger.readNativeOperation(ctx,operationId),'unconfirmed');
+   assert.equal(await ledger.readNativeOperation({ownerUserId:other,role:'user'},operationId),'unconfirmed');
    assert.equal(await page.getByRole('button',{name:'미저장 요청 종료',exact:true}).count(),0);
    assert.equal(await page.getByText('Synthetic brokerage',{exact:false}).count(),0);
    await context.clearCookies();await page.reload();await expect(page.getByRole('button',{name:'미저장 요청 종료',exact:true})).toBeVisible();
    await context.addCookies([{name:'identity',value:'other',url}]);
    await page.getByRole('button',{name:'미저장 요청 종료',exact:true}).click();
    await expect(page.getByRole('link',{name:'로그인',exact:true})).toBeVisible();
+   assert.equal(await ledger.readNativeOperation(ctx,operationId),'unconfirmed');
+   assert.equal(await ledger.readNativeOperation({ownerUserId:other,role:'user'},operationId),'unconfirmed');
    assert.equal(await page.getByRole('button',{name:'미저장 요청 종료',exact:true}).count(),0);
    assert.equal(await page.getByText('Synthetic brokerage',{exact:false}).count(),0);
    await context.clearCookies();await page.reload();await page.getByRole('button',{name:'미저장 요청 종료',exact:true}).click();

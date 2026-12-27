@@ -57,6 +57,33 @@ async function browserHarness(t){
     settle,
   };
 }
+test('returning after approval starts a matching read without accepting stale results',async t=>{
+  const b=await browserHarness(t);
+  const [navigation]=await importWithPorts(['src/lib/cairn-v2/read-freshness.ts'],{});
+  const original=Object.getOwnPropertyDescriptor(globalThis,'location');
+  t.after(()=>{if(original)Object.defineProperty(globalThis,'location',original);else delete globalThis.location;});
+  Object.defineProperty(globalThis,'location',{configurable:true,value:new URL(b.win.location.href)});
+  b.win.dispatchEvent=event=>b.listeners.get(event.type)?.(event);
+  const destination=href=>new URL(navigation.freshRecoveryHref(href),b.win.location.href);
+  const before=destination('/beta/portfolio/targets?mode=domain').searchParams.get('_betaRead');
+  assert.ok(before);assert.equal(b.store.pendingEpoch(),before);
+  b.observed('editor',before,'same-binding');
+  const saved=crypto.randomUUID();
+  b.store.begin(saved);b.observed('approved',saved,'same-binding');
+  const back=destination('/beta?mode=domain&cashAmountKrw=246800#beta-contribution');
+  const next=back.searchParams.get('_betaRead');
+  assert.ok(next);assert.notEqual(next,saved);assert.equal(b.store.pendingEpoch(),next);
+  assert.equal(back.hash,'#beta-contribution');assert.equal(back.searchParams.get('cashAmountKrw'),'246800');
+  assert.equal(b.store.blocked('approved',next),true);
+  b.observed('late',saved,'same-binding');
+  assert.equal(b.store.blocked('late',saved),true);assert.equal(b.store.blocked('new',next),false);
+  b.observed('new',next,'same-binding');
+  assert.equal(b.store.blocked('late',saved),true);
+  assert.equal(destination('/beta?mode=fixture').searchParams.has('_betaRead'),false);
+  assert.equal(b.store.pendingEpoch(),next);
+  const implicit=destination('/beta?scope=all').searchParams.get('_betaRead');
+  assert.ok(implicit);assert.notEqual(implicit,next);assert.equal(b.store.pendingEpoch(),implicit);
+});
 test('same-session focus preserves displayed values while ownership changes keep them masked',async t=>{
   const b=await browserHarness(t);b.blur();assert.equal(b.root.style.visibility,'hidden');b.focus();await b.response();
   assert.equal(b.root.style.visibility,'');assert.equal(b.replacements,0);assert.equal(b.reloads,0);

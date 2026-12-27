@@ -153,6 +153,7 @@ export function BetaHome({
     if (amount !== context.cashAmountKrw || view.domain?.planning?.contribution?.state==="idle")
       setContext({ ...context, cashAmountKrw: amount }, { replace: true, previewOrders:true });
   }, [context, setContext, view.domain?.planning?.contribution?.state]);
+  const previewDeferred = view.domain?.planning?.contribution?.state === "idle";
   const resumeFragment = useEffectEvent(() => {
     const fragment = location.hash;
     if (fragment === "#beta-today" || fragment === "#beta-contributors" || fragment === "#beta-movement") {
@@ -178,15 +179,24 @@ export function BetaHome({
       }
       return;
     }
-    if (location.hash !== '#beta-contribution') return;
+    if (location.hash !== '#beta-contribution' || investment || expanded) return;
+    const saved = parseContributionInput(context.cashAmountKrw);
+    // A contribution deep link explicitly requests the preview, including
+    // blockers and their recovery actions. Resolve it before pairing Back.
+    if (previewDeferred && context.mode === "domain" && context.currency === "KRW" &&
+        saved.state === "ready" && new URLSearchParams(location.search).get("previewOrders") !== "1") {
+      setContext(context, { replace:true, previewOrders:true, resumeContribution:true });
+      return;
+    }
     const card = document.querySelector<HTMLElement>('[data-v38-mobile-home] [data-mobile-calculate]')?.getClientRects().length
       ? document.getElementById('beta-mobile-contribution') : document.getElementById('beta-contribution');
     if (!card) return;
     const trigger = card.querySelector<HTMLElement>('button[type="submit"]:enabled, [data-mobile-calculate]') ?? card;
-    const saved = parseContributionInput(context.cashAmountKrw);
     trigger.focus({ preventScroll: true });
-    const hasResult = view.domain?.planning?.contribution?.state==="ready";
-    open("contribution", trigger, hasResult ? undefined : "settings", hasResult && saved.state === "ready" ? String(saved.amount) : undefined);
+    const preview = view.domain?.planning?.contribution;
+    const showPreview = saved.state === "ready" && preview &&
+      (preview.state === "ready" || preview.state === "blocked" || preview.state === "unavailable");
+    open("contribution", trigger, showPreview ? undefined : "settings", showPreview ? String(saved.amount) : undefined);
   });
   const layoutReady = mobile !== undefined;
   useEffect(() => {
@@ -194,7 +204,7 @@ export function BetaHome({
     const resume = () => resumeFragment();
     resume(); window.addEventListener('hashchange', resume);
     return () => window.removeEventListener('hashchange', resume);
-  }, [layoutReady]);
+  }, [layoutReady, previewDeferred]);
   const active = allocationEntries.find((r) => r.key === selected) ?? allocationEntries[0];
   const formattedValue = originalValue
     ? originalValue.amount === null ? "—" : Number(originalValue.amount).toLocaleString("ko-KR", {maximumFractionDigits: context.currency === "USD" ? 2 : 0})
