@@ -45,6 +45,13 @@ export async function POST(request: Request) {
   }
   try {
     const stop = Date.now() + 155000;
+    const body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw));
+    if (body.mode === "core_plan" || body.mode === "core_deliver") {
+      if (event !== "schedule" && event !== "workflow_dispatch") return reply({ status: "unauthorized" }, 403);
+      if (process.env.MARKET_CYCLE_CRON_WRITE_ENABLED !== "true") return reply({ status: "disabled" }, 409);
+      const { recoverCoreFactors } = await import("@/lib/market-data/core-factor-recovery");
+      return reply(await recoverCoreFactors(day, body));
+    }
     return reply(
       await acceptSource(
         (q, p) =>
@@ -52,7 +59,7 @@ export async function POST(request: Request) {
             fetchOptions: { signal: AbortSignal.timeout(Math.max(1, Math.min(9000, stop - Date.now()))) },
           }),
         day,
-        JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw)),
+        body,
         event,
       ),
     );

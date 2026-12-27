@@ -12,7 +12,8 @@ const FRED_GRAPH_CSV_ENDPOINT =
   "https://fred.stlouisfed.org/graph/fredgraph.csv";
 
 export type CoreMarketFactorSourceResult = Readonly<{
-  providerCallCount: 3;
+  providerCallCount: number;
+  failures: ReadonlyMap<string, string>;
   series: ReadonlyMap<string, readonly CoreMarketFactorObservation[]>;
 }>;
 
@@ -33,7 +34,7 @@ export function parseFredSeriesCsv(
   csv: string,
   seriesId: "DGS10" | "T10Y2Y",
 ) {
-  const lines = csv.trim().split(/\r?\n/);
+  const lines = csv.split(/\r?\n/);
   if (lines[0]?.trim() !== `observation_date,${seriesId}`) {
     throw new Error(`Unexpected FRED ${seriesId} CSV header`);
   }
@@ -48,7 +49,7 @@ export function parseFredSeriesCsv(
     }
     if (rawValue === "." || rawValue === "") continue;
     const value = Number(rawValue);
-    if (!Number.isFinite(value) || seen.has(date)) {
+    if (!/^[+-]?\d+(?:\.\d+)?$/.test(rawValue) || !Number.isFinite(value) || seen.has(date)) {
       throw new Error(`Invalid FRED ${seriesId} value ${offset + 2}`);
     }
     seen.add(date);
@@ -59,60 +60,67 @@ export function parseFredSeriesCsv(
   );
 }
 
+export function coreSourceUrls(fromDate: string, toDate: string) {
+  assertDateRange(fromDate, toDate);
+  return CORE_MARKET_FACTOR_DEFINITIONS.map(({ factorKey, sourceSeriesId }) => ({
+    factorKey, sourceSeriesId,
+    url: sourceSeriesId === "FRANKFURTER_USD_KRW"
+      ? buildFrankfurterHistoryUrl(fromDate, toDate)
+      : buildFredSeriesCsvUrl(sourceSeriesId, fromDate, toDate),
+  }));
+}
+
+export async function readFactorBody(response: Response) {
+  const reader = response.body?.getReader();
+  if (!reader) throw Error("empty_body");
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let bytes = 0, body = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return body + decoder.decode();
+      bytes += value.byteLength;
+      if (bytes > 150000) throw Error("too_large");
+      body += decoder.decode(value, { stream: true });
+    }
+  } finally { await reader.cancel().catch(() => undefined); }
+}
+
 export async function fetchCoreMarketFactorSources({
-  fetchImpl = fetch,
-  fromDate,
-  toDate,
+  fetchImpl = fetch, fromDate, toDate, keys,
 }: {
   fetchImpl?: typeof fetch;
   fromDate: string;
   toDate: string;
+  keys?: readonly string[];
 }): Promise<CoreMarketFactorSourceResult> {
-  assertDateRange(fromDate, toDate);
-  const dgs10 = CORE_MARKET_FACTOR_DEFINITIONS[1].sourceSeriesId;
-  const curve = CORE_MARKET_FACTOR_DEFINITIONS[2].sourceSeriesId;
-  const [fxResponse, dgs10Response, curveResponse] = await Promise.all([
-    fetchImpl(buildFrankfurterHistoryUrl(fromDate, toDate), {
-      cache: "no-store",
-      signal: AbortSignal.timeout(20_000),
-    }),
-    fetchImpl(buildFredSeriesCsvUrl(dgs10, fromDate, toDate), {
-      cache: "no-store",
-      signal: AbortSignal.timeout(20_000),
-    }),
-    fetchImpl(buildFredSeriesCsvUrl(curve, fromDate, toDate), {
-      cache: "no-store",
-      signal: AbortSignal.timeout(20_000),
-    }),
-  ]);
-  for (const response of [fxResponse, dgs10Response, curveResponse]) {
-    if (!response.ok) {
-      throw new Error(`Core factor provider returned HTTP ${response.status}`);
+  const sources = coreSourceUrls(fromDate, toDate).filter(s => !keys || keys.includes(s.factorKey));
+  const failures = new Map<string, string>();
+  const series = new Map<string, readonly CoreMarketFactorObservation[]>();
+  await Promise.all(sources.map(async ({ factorKey, sourceSeriesId, url }) => {
+    const signal = AbortSignal.timeout(20_000);
+    let stage = "network";
+    try {
+      const response = await fetchImpl(url, { cache: "no-store", redirect: "error", signal });
+      if (!response.ok) {
+        failures.set(factorKey, "http_" + response.status);
+        return;
+      }
+      const body = await readFactorBody(response);
+      stage = "invalid_payload";
+      const rows = sourceSeriesId === "FRANKFURTER_USD_KRW"
+        ? parseFrankfurterV2UsdKrwHistory(JSON.parse(body)).map(row => ({ date: row.rateDate, value: Number(row.usdKrw) }))
+        : parseFredSeriesCsv(body, sourceSeriesId);
+      if (!rows.length || rows.some(row => row.date < fromDate || row.date > toDate)) {
+        failures.set(factorKey, rows.length ? "out_of_range" : "empty");
+        return;
+      }
+      series.set(factorKey, rows);
+    } catch (error) {
+      failures.set(factorKey, signal.aborted || (error instanceof Error && error.name === "TimeoutError") ? "timeout" : stage);
     }
-  }
-
-  const [fxPayload, dgs10Csv, curveCsv] = await Promise.all([
-    fxResponse.json(),
-    dgs10Response.text(),
-    curveResponse.text(),
-  ]);
-  const fxRows = parseFrankfurterV2UsdKrwHistory(fxPayload).map((row) =>
-    Object.freeze({ date: row.rateDate, value: Number(row.usdKrw) }),
-  );
-  return Object.freeze({
-    providerCallCount: 3 as const,
-    series: new Map([
-      [CORE_MARKET_FACTOR_DEFINITIONS[0].factorKey, Object.freeze(fxRows)],
-      [
-        CORE_MARKET_FACTOR_DEFINITIONS[1].factorKey,
-        parseFredSeriesCsv(dgs10Csv, dgs10),
-      ],
-      [
-        CORE_MARKET_FACTOR_DEFINITIONS[2].factorKey,
-        parseFredSeriesCsv(curveCsv, curve),
-      ],
-    ]),
-  });
+  }));
+  return { providerCallCount: sources.length, series, failures };
 }
 
 function assertDateRange(fromDate: string, toDate: string) {

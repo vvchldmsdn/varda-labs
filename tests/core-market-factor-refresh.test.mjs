@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { importWithPorts } from "./helpers/import-with-ports.mjs";
 
 import { buildCoreMarketFactorRows } from "../src/lib/market-data/core-market-factor-metrics.ts";
 import {
@@ -9,10 +10,70 @@ import {
 } from "../src/lib/market-data/core-market-factor-policy.ts";
 import {
   buildFredSeriesCsvUrl,
+  coreSourceUrls,
+  fetchCoreMarketFactorSources,
+  readFactorBody,
   parseFredSeriesCsv,
 } from "../src/lib/market-data/core-market-factor-source.ts";
 
 describe("core market factor refresh", () => {
+  it("isolates timeouts, HTTP errors, malformed FX and out-of-range dates", async () => {
+    const opts = { fromDate: "2026-01-01", toDate: "2026-02-01" };
+    for (const rate of [true, [1300], "0x10", 0]) {
+      const result = await fetchCoreMarketFactorSources({ ...opts, fetchImpl: async url => {
+        if (url.includes("DGS10")) throw new DOMException("sensitive", "TimeoutError");
+        if (url.includes("T10Y2Y")) return new Response("observation_date,T10Y2Y\n2026-01-09,-0.13");
+        return Response.json([{ base: "USD", quote: "KRW", date: "2026-01-09", rate }]);
+      }});
+      assert.equal(result.failures.get("us_10y_yield"), "timeout");
+      assert.equal(result.failures.get("usdkrw"), "invalid_payload");
+      assert.equal(result.series.get("us_10y2y_curve")[0].value, -0.13);
+    }
+    const bad = await fetchCoreMarketFactorSources({ ...opts, fetchImpl: async url =>
+      url.includes("DGS10") ? new Response("observation_date,DGS10\n2026-02-02,2.5")
+        : new Response("private", { status: 503 }) });
+    assert.equal(bad.failures.get("us_10y_yield"), "out_of_range");
+    assert.equal(bad.failures.get("usdkrw"), "http_503");
+    assert.throws(() => parseFredSeriesCsv("observation_date,DGS10\n2026-01-03,   ", "DGS10"));
+    await assert.rejects(readFactorBody(new Response("a".repeat(150001))), /too_large/);
+  });
+
+  it("stores healthy sources independently and only accepts exact missing recovery pages", async () => {
+    const day = "2026-05-05";
+    const latest = new Map(CORE_MARKET_FACTOR_DEFINITIONS.map(d => [d.factorKey, "2026-05-04"]));
+    const fake = {
+      select: () => fake, from: () => fake, where: () => fake, groupBy: () => fake,
+      orderBy: () => [...latest].map(([factorKey, latestDate]) => ({ factorKey, latestDate })),
+      insert: () => ({ values: rows => ({ onConflictDoNothing: () => ({ returning: () => {
+        latest.set(rows[0].factorKey, rows.at(-1).factorDate);
+        return rows;
+      } }) }) }),
+    };
+    const [job, recovery] = await importWithPorts(["src/lib/market-data/core-market-factor-refresh-job.ts",
+      "src/lib/market-data/core-factor-recovery.ts"], {
+      "@/db/client": { db: fake, sqlClient: { query: async () => [{ factors: { status: "partial", series: [
+        {factorKey:"us_10y_yield",reason:"timeout"}] } }] } },
+    });
+    const dates = Array.from({length: 101}, (_, i) => shiftDate(day, i - 100));
+    const csv = key => "observation_date," + key + "\n" + dates.map(d => d + ",3.4").join("\n");
+    const result = await job.runCoreMarketFactorRefreshJob({ now: new Date(day), dryRun: false,
+      fetchImpl: async url => url.includes("DGS10") ? new Response("", {status: 503}) :
+        url.includes("T10Y2Y") ? new Response(csv("T10Y2Y")) :
+          Response.json(dates.map(date => ({ date, base: "USD", quote: "KRW", rate: 1350 }))) });
+    assert.equal(result.ok,false);
+    assert.equal(result.insertedCount,2);
+    const act = opts => recovery.recoverCoreFactors(day, { day, ...opts });
+    const plan = await act({ mode:"core_plan" });
+    assert.deepEqual(plan.keys, ["us_10y_yield"]);
+    const url=coreSourceUrls(plan.from, day)[1].url;
+    const deliver = pages => act({mode:"core_deliver",pages});
+    await assert.rejects(deliver([[url+"x",csv("DGS10")]]));
+    assert.equal((await deliver([[url,csv("T10Y2Y")]])).status,"partial");
+    assert.equal((await deliver([[url,csv("DGS10")]])).series[0].insertedCount,1);
+    await assert.rejects(deliver([[url,csv("DGS10")]]));
+    assert.deepEqual((await act({mode:"core_plan"})).keys,[]);
+  });
+
   it("parses the official FRED graph CSV and skips missing observations", () => {
     const rows = parseFredSeriesCsv(
       [

@@ -62,7 +62,8 @@ type LiveSyncSummary = {
 };
 
 type FactorSyncSummary = {
-  status: "not_attempted" | "written" | "skipped" | "failed";
+  status: "not_attempted" | "written" | "skipped" | "failed" | "partial";
+  series?: Awaited<ReturnType<typeof runCoreMarketFactorRefreshJob>>["series"];
   candidateCount: number;
   insertedCount: number;
   skippedCount: number;
@@ -141,13 +142,15 @@ async function runCronMarketCycleWithinDeadline(options: CronMarketCycleOptions)
   }
 
   const runId=claim.runId;
+  // Independent public data must not consume the KIS lease or delay valuation.
+  const factors = refreshFactors(now);
   // This shared reference is independent of tenants, KIS and the live spot refresh.
   const valuationFx = await collectClosingValuationFx(snapshotDate);
   const nativeSnapshot = await runNativeDailySnapshotJob({ dryRun: false, durable:true, snapshotDate }).catch(() => ({ status: "failed" as const }));
   let result: CronMarketCycleRunResult;
   try {
     // All close groups and the following live refresh share one internal lease.
-    result = await withKisCollectionLeaseWait(() => runMarketCycleWithLease({ ...options, now, runId, snapshotDate, closeRetryDeadline }));
+    result = await withKisCollectionLeaseWait(() => runMarketCycleWithLease({ runId, snapshotDate, closeRetryDeadline }));
   } catch (error) {
     if (error instanceof KisRefreshLeaseBusyError) {
       result = emptyResult({
@@ -171,7 +174,7 @@ async function runCronMarketCycleWithinDeadline(options: CronMarketCycleOptions)
   const nativeBlocked="blockedCount" in nativeSnapshot && nativeSnapshot.blockedCount>0;
   result={...result,nativeSnapshot,...(nativeFailed ? {ok:false,status:"failed" as const,blockers:[...result.blockers,"native_snapshot_failed"]} : nativeBlocked ? {ok:false,status:result.status==="failed" ? "failed" as const : "blocked" as const,blockers:[...result.blockers,"native_snapshot_incomplete"]} : {})};
   if(result.ok && result.status==="no_action" && "targetCount" in nativeSnapshot && nativeSnapshot.targetCount>0) result={...result,status:"completed"};
-  result={...result,valuationFx};
+  result={...result,valuationFx,factorSync:await factors};
   if(valuationFx.missingDates.length) result={...result,ok:false,status:"failed",blockers:[...result.blockers,"closing_valuation_fx_missing"]};
   if(valuationFx.gapScanFailed) result={...result,ok:false,status:"failed",blockers:[...result.blockers,"closing_valuation_fx_gap_scan_failed"]};
   if(ownsRun) {
@@ -229,14 +232,25 @@ async function runCutoffPreparation({ now, snapshotDate, remainingMs, cronSchedu
   return result;
 }
 
+async function refreshFactors(now: Date): Promise<FactorSyncSummary> {
+  try {
+    const { ok, candidateCount, insertedCount, skippedCount, latestCandidateDate, series } =
+      await runCoreMarketFactorRefreshJob({ dryRun: false, now });
+    return {
+      status: ok === false ? (series.some(row => !row.reason) ? "partial" : "failed")
+        : insertedCount ? "written" : "skipped",
+      candidateCount, insertedCount, skippedCount, latestCandidateDate, series,
+    };
+  } catch {
+    return { ...emptyFactorSyncSummary(), status: "failed" };
+  }
+}
+
 async function runMarketCycleWithLease({
-  now = new Date(),
   runId,
   snapshotDate,
   closeRetryDeadline,
 }: {
-  now?: Date;
-  cronScheduleUtc?: string | null;
   runId: string;
   snapshotDate: string;
   closeRetryDeadline: number;
@@ -248,27 +262,10 @@ async function runMarketCycleWithLease({
   };
   let closeSync = emptyCloseSyncSummary();
   let liveSync = emptyLiveSyncSummary();
-  let factorSync = emptyFactorSyncSummary();
+  const factorSync = emptyFactorSyncSummary();
   let kisProvider: MarketDataProvider | null = null;
 
   try {
-    try {
-      const factorResult = await runCoreMarketFactorRefreshJob({
-        dryRun: false,
-        now,
-      });
-      factorSync = {
-        status: factorResult.insertedCount > 0 ? "written" : "skipped",
-        candidateCount: factorResult.candidateCount,
-        insertedCount: factorResult.insertedCount,
-        skippedCount: factorResult.skippedCount,
-        latestCandidateDate: factorResult.latestCandidateDate,
-      };
-    } catch {
-      // Shared factor history is auxiliary research evidence and must not block snapshots.
-      factorSync = { ...emptyFactorSyncSummary(), status: "failed" };
-    }
-
     // Current-cycle FX is collected before planning/writing; legacy prices and quantities use the actual valuation time.
     try {
       const fxResult = await runUsdKrwFxRefreshJob({

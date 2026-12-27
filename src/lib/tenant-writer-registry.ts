@@ -971,6 +971,7 @@ export const TENANT_WRITER_REGISTRY = [
       adminTarget("cairn_forecast.series_state", "insert", "update"),
       adminTarget("cairn_forecast.observations", "insert"),
       adminTarget("cairn_forecast.runs", "insert", "update"),
+      sharedTarget("global_market_factors", "insert"),
     ],
     transition: SHARED_TRANSITION,
     canonicalOwnerRolloutScope: "not_applicable",

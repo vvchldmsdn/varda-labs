@@ -20,6 +20,14 @@ export function labCloseRevisionSql() {
   const s = "daily_portfolio_snapshots";
   return `case
     when ${s}.native_evidence is not null then coalesce((${s}.native_evidence->>'revision')::int,0)
+    when ${s}.source='varda_manual_daily_snapshot' and ${s}.rule_version='varda-manual-daily-snapshot-v1'
+      and ${s}.description like '%confirmed_after_cutoff_revision=%'
+      and ${holdingsRevisionValidSql(s)}
+      and exists(select 1 from public.native_ledger_revisions verified
+        where verified.account_id=${s}.account_id and verified.canonical_owner_user_id=${s}.canonical_owner_user_id
+        and to_jsonb(verified.marker_sequence)=${s}.closing_performance->'revision'
+        and ${confirmedAfterCloseSql(s,"verified")})
+      then (${s}.closing_performance->>'revision')::int
     when ${s}.description like '%native_revision=%' then
       coalesce(substring(${s}.description from '(?:^|; )native_revision=([0-9]+)(?:;|$)')::int,-1)
     when ${s}.source='varda_manual_daily_snapshot' and ${s}.rule_version='varda-manual-daily-snapshot-v1'
@@ -33,7 +41,7 @@ export function labCloseRevisionSql() {
 // Account close writers may record a verified ordering for a single immutable
 // revision in the archived snapshot metadata. Keep the actual captured ledger
 // revision intact, and never admit a later or unrelated revision by this tag.
-function confirmedAfterCloseSql(alias: string, revision: string) {
+export function confirmedAfterCloseSql(alias: string, revision: string) {
   return `(${alias}.account <> 'all'
     and ${alias}.cycle_end_at is not null
     and ${revision}.recorded_at > ${alias}.cycle_end_at

@@ -7,7 +7,52 @@ import { acceptSource, sourceAudience, verifySource, validatePages } from "../sr
 import { importWithPorts } from "./helpers/import-with-ports.mjs";
 import { collectMacroSeries } from "../src/lib/forecast/macro.ts";
 import { shiftDay } from "../src/lib/forecast/macro-catalog.ts";
-import { whenDeployed } from "../scripts/forecast-source.mjs";
+import { recoverFactors, whenDeployed } from "../scripts/forecast-source.mjs";
+
+test("only the scheduled or dispatched signed runner may submit core pages", async () => {
+  let event = "push";
+  const [api] = await importWithPorts(["src/app/api/cron/forecast/source/route.ts"], {
+    "@/db/client": { sqlClient: { query: () => assert.fail() } },
+    "@/lib/forecast/enabled": { forecastEnabled: () => true },
+    "@/lib/forecast/us-source": {byteLimit:300, verifySource: async()=>event, acceptSource:()=>assert.fail()},
+  });
+  const body = JSON.stringify({mode:"core_deliver",pages:[]});
+  const act=()=>api.POST(new Request("https://example.test/api/cron/forecast/source",{
+    method:"POST",body,headers:{"content-length":String(body.length),"content-type":"application/json",authorization:"Bearer "+"x".repeat(100)}
+  }));
+  const previous=process.env.MARKET_CYCLE_CRON_WRITE_ENABLED;
+  try {
+    process.env.MARKET_CYCLE_CRON_WRITE_ENABLED="true";
+    assert.equal((await act()).status,403);
+    event="schedule";
+    process.env.MARKET_CYCLE_CRON_WRITE_ENABLED="false";
+    assert.equal((await act()).status,409);
+  } finally {
+    if (previous===undefined) delete process.env.MARKET_CYCLE_CRON_WRITE_ENABLED;
+    else process.env.MARKET_CYCLE_CRON_WRITE_ENABLED=previous;
+  }
+});
+
+test("secondary collection uses only requested public pages and never retries a write",async()=>{
+  const calls=[];
+  const day=new Date(Date.now()+9*3600000).toISOString().slice(0,10);
+  const send=async data=>{
+    calls.push(data.mode);
+    if(data.mode==="core_plan")return {status:"planned",day,from:shiftDay(day,-405),keys:["us_10y_yield"]};
+    assert.equal(data.pages.length,1);
+    return {status:"completed",series:[]};
+  };
+  await recoverFactors(send,async(url,options)=>{
+    assert.equal(new URL(url).hostname,"fred.stlouisfed.org");
+    assert.equal(new URL(url).searchParams.get("id"),"DGS10");
+    assert.equal(options.redirect,"error");
+    return new Response("synthetic");
+  });
+  assert.deepEqual(calls,process.env.GITHUB_EVENT_NAME==="push"?[]:["core_plan","core_deliver"]);
+  let posts=0;
+  await whenDeployed({mode:"core_deliver"},async()=>{posts++;return {status:"http_401"}});
+  assert.equal(posts,1);
+});
 
 test("rollouts retry only reads and never send public data twice", async () => {
   for (const mode of ["plan", "probe"]) {

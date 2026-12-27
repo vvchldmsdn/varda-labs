@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { importWithPorts } from "./helpers/import-with-ports.mjs";
+import { labCloseRevisionSql } from "../src/lib/snapshots/holdings-revision-policy.ts";
 
 test("daily worker stores a closed return, repairs the next link, and rejects a superseded worker", async () => {
   const pg = new PGlite();
@@ -95,6 +96,44 @@ test("daily worker stores a closed return, repairs the next link, and rejects a 
     assert.ok(Math.abs(corrected.returnPct-32)<1e-8);
     assert.ok(Math.abs(corrected.dailyReturnPct-10)<1e-8);
     assert.equal(corrected.segment,audited.segment);
+
+    // A date-only sale was confirmed after this cutoff, days after work stopped.
+    await pg.query("select set_trade_reliability_mode('compatible','Synthetic close ordering test')");
+    await pg.query(`update daily_portfolio_snapshots set rule_version='varda-manual-daily-snapshot-v1',
+      description='snapshot_status=complete; native_revision=0; valuation_policy=execution_collection_v1', captured_at=cycle_end_at where id=$1`,[second]);
+    await pg.query(`update daily_position_snapshots set description='original',cycle_end_at=($2::date+time '07:00') at time zone 'Asia/Seoul'
+      where account_id=$1 and snapshot_date=$2::date`,[account,"2026-10-06"]);
+    await pg.query(`insert into native_ledger_revisions(canonical_owner_user_id,account_id,operation_id,marker_sequence,affected_at,recorded_at,reason,effective_entries)
+      values($1,$2,$3,1,'2026-10-05T22:00:00Z','2026-10-06T11:00:00Z','Synthetic ordering',$4)`,
+      [owner,account,randomUUID(),JSON.stringify(["opening","sell"].map((type, sequence) =>
+        ({accountId:account,data:{event:{type,sequence,at:"2026-10-06T03:00:00Z"},state:{sequence,accountId:account}}})))]);
+    await pg.query(`insert into daily_snapshot_work(canonical_owner_user_id,account_id,snapshot_date,stage,revision,status,reason,finished_at)
+      values($1,$2,'2026-10-06','legacy',1,'blocked','revision_intraday_order_unknown',clock_timestamp())
+      on conflict(account_id,snapshot_date,stage,revision) do update set status='blocked',reason=excluded.reason,finished_at=excluded.finished_at`,[owner,account]);
+    const workId=(await pg.query("select id from daily_snapshot_work where account_id=$1 and revision=1 and snapshot_date='2026-10-06' and stage='legacy'",[account])).rows[0].id;
+    const retry=()=>worker.claimSnapshotWork("legacy","2026-10-06",{ownerUserId:owner,accountId:account,workId});
+    assert.equal(await retry(),null);
+    await pg.query(`insert into holdings_snapshot_repair_archive(canonical_owner_user_id,account_id,snapshot_date,revision,portfolio_id,portfolio,positions)
+      select s.canonical_owner_user_id,s.account_id,s.snapshot_date,1,s.id,to_jsonb(s),jsonb_agg(to_jsonb(p))
+      from daily_portfolio_snapshots s join daily_position_snapshots p using(account_id,snapshot_date) where s.id=$1 group by s.id`,[second]);
+    const tag="; confirmed_after_cutoff_revision=1@2026-10-05T22:00:00.000000Z";
+    await pg.query("update daily_portfolio_snapshots set description=description||$2 where id=$1",[second,tag]);
+    assert.equal(await retry(),null,"an unstamped position must not be admitted");
+    await pg.query("update daily_position_snapshots set description=description||$2,quantity=4,unit_price=220 where account_id=$1 and snapshot_date='2026-10-06'",[account,tag]);
+    assert.equal(await retry(),null,"equal total does not prove unchanged positions");
+    await pg.query("update daily_position_snapshots set quantity=8,unit_price=110 where account_id=$1 and snapshot_date='2026-10-06'",[account]);
+    const confirmed=await retry();
+    assert.equal(confirmed?.returnOnly,true);
+    assert.equal(await worker.finishValuedSnapshot(confirmed),true);
+    assert.deepEqual((await load(second)).closing_performance,corrected);
+    assert.equal((await pg.query("select status from daily_snapshot_work where id=$1",[confirmed.id])).rows[0].status,"completed");
+    assert.equal(await retry(),null);
+    const readRevision=async()=> (await pg.query(`select ${labCloseRevisionSql()} as rev from daily_portfolio_snapshots where id=$1`,[second])).rows[0].rev;
+    assert.equal(await readRevision(),0);
+    await pg.query("update daily_portfolio_snapshots set closing_performance=jsonb_set(closing_performance,'{revision}','1') where id=$1",[second]);
+    assert.equal(await readRevision(),1);
+    await pg.query("update daily_portfolio_snapshots set closing_performance=jsonb_set(closing_performance,'{revision}','2') where id=$1",[second]);
+    assert.equal(await readRevision(),0,"an unrelated receipt cannot supply its own revision");
   } finally {
     await pg.close();
   }

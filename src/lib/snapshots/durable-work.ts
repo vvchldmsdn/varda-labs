@@ -1,7 +1,7 @@
 import { holdingsPortfolioSql } from "@/lib/portfolio-presentation-policy";
 import "server-only";
 import { closeCalendarReferenceDateForAsset } from "./market-calendar";
-import { snapshotWorkRevisionAppliesSql } from "./holdings-revision-policy";
+import { confirmedAfterCloseSql, holdingsRevisionValidSql, snapshotWorkRevisionAppliesSql } from "./holdings-revision-policy";
 import { readClosingPerformance } from "./closing-performance";
 import { CANONICAL_REVIEW_RULE } from "../cairn-v2/canonical-close";
 import { sqlClient } from "@/db/client";
@@ -35,18 +35,45 @@ export async function discoverSnapshotWork(stage:"legacy"|"native", snapshotDate
   return Number(rows[0]?.deferred ?? 0);
 }
 export type RepairTarget = Pick<SnapshotWork, "ownerUserId" | "accountId">;
-export async function claimSnapshotWork(stage:"legacy"|"native", snapshotDate:string, target?: RepairTarget):Promise<SnapshotWork|null> {
+// An operator may have confirmed ordering after the worker stopped. Only
+// acknowledge this exact archived basket, never replay or replace its prices.
+const confirmedBasket = `s.source='varda_manual_daily_snapshot' and not s.is_sample
+  and s.rule_version='varda-manual-daily-snapshot-v1' and s.num_assets>0
+  and ${holdingsRevisionValidSql("s")}
+  and exists (
+    select 1 from holdings_snapshot_repair_archive ar join native_ledger_revisions proof
+      on proof.account_id=ar.account_id and proof.canonical_owner_user_id=ar.canonical_owner_user_id
+      and proof.marker_sequence=ar.revision
+    where ar.portfolio_id=s.id and ar.account_id=w.account_id and ar.canonical_owner_user_id=w.canonical_owner_user_id
+      and ar.snapshot_date=w.snapshot_date and ar.revision=w.revision
+      and ar.portfolio-'description'=to_jsonb(s)-'description'
+      and ar.portfolio->>'description'=split_part(s.description,'; confirmed_after_cutoff_revision=',1)
+      and jsonb_array_length(ar.positions)=s.num_assets and ${confirmedAfterCloseSql("s","proof")}
+      and (select count(*)=s.num_assets and bool_and(
+          p.cycle_end_at=s.cycle_end_at and ${confirmedAfterCloseSql("p","proof")}
+          and exists(select 1 from jsonb_array_elements(ar.positions) prior
+            where prior-'description'=to_jsonb(p)-'description'
+              and prior->>'description'=split_part(p.description,'; confirmed_after_cutoff_revision=',1)))
+        from daily_position_snapshots p
+        where p.account_id=s.account_id and p.canonical_owner_user_id=s.canonical_owner_user_id
+          and p.snapshot_date=s.snapshot_date and not p.is_sample and p.source=s.source))`;
+export async function claimSnapshotWork(stage:"legacy"|"native", snapshotDate:string, target?: RepairTarget & {workId?:string}):Promise<SnapshotWork|null> {
   // A worker that disappears on its final reserved attempt must not remain
   // "running" forever. Keep the exhausted row for explicit operator recovery.
   await queueWrite(`update daily_snapshot_work set status='failed',reason='worker_interrupted_retry_exhausted',lease_until=null,next_attempt_at=null,finished_at=clock_timestamp(),updated_at=clock_timestamp()
     where stage=$1 and snapshot_date<=$2::date and status='running' and attempts>=4 and (lease_until is null or lease_until<=clock_timestamp())
-    and ($3::uuid is null or (canonical_owner_user_id=$3::uuid and account_id=$4::uuid))`,[stage,snapshotDate,target?.ownerUserId??null,target?.accountId??null]);
+    and ($3::uuid is null or (canonical_owner_user_id=$3::uuid and account_id=$4::uuid))
+    and ($5::uuid is null or (id=$5::uuid and snapshot_date=$2::date))`,[stage,snapshotDate,target?.ownerUserId??null,target?.accountId??null,target?.workId??null]);
   const rows=await queueWrite(`with due as materialized (
     select w.id from daily_snapshot_work w join accounts a on a.id=w.account_id and a.canonical_owner_user_id=w.canonical_owner_user_id join app_users u on u.id=w.canonical_owner_user_id
     where stage=$1 and snapshot_date<=$2::date and attempts<4 and a.is_active and u.status='active' and u.role in('user','admin') and (($1='native' and (a.native_state is not null and not ${holdingsPortfolioSql("a")})) or ($1='legacy' and ${holdingsPortfolioSql("a")}))
      and ($4::uuid is null or (w.canonical_owner_user_id=$4::uuid and w.account_id=$5::uuid))
+     and ($7::uuid is null or (w.id=$7::uuid and w.snapshot_date=$2::date))
      and w.status<>'completed' and (w.status<>'running' or lease_until is null or lease_until<=clock_timestamp())
-     and (w.status<>'blocked' or (
+     and (w.status<>'blocked' or (w.stage='legacy' and w.reason='revision_intraday_order_unknown'
+       and exists(select 1 from daily_portfolio_snapshots s where s.account_id=w.account_id
+         and s.canonical_owner_user_id=w.canonical_owner_user_id and s.snapshot_date=w.snapshot_date
+         and ${confirmedBasket})) or (
        w.reason in ('missing_cutoff_price_evidence','missing_fx_rate','closing_valuation_unavailable')
        and w.snapshot_date >= $2::date-($3::int-1)
        and (w.finished_at < (($2::date+time '07:00') at time zone 'Asia/Seoul')
@@ -74,9 +101,9 @@ export async function claimSnapshotWork(stage:"legacy"|"native", snapshotDate:st
     order by (w.status='blocked'),snapshot_date,w.id limit 1 for update of w skip locked
    ), claimed as(update daily_snapshot_work set status='running',generation=generation+1,attempts=attempts+1,started_at=clock_timestamp(),lease_until=clock_timestamp()+interval '90 seconds',updated_at=clock_timestamp() where id in(select id from due) returning *)
    select c.id,c.canonical_owner_user_id as "ownerUserId",c.account_id as "accountId",a.code,u.role,c.snapshot_date::text as "snapshotDate",c.revision,c.generation,
-     (c.reason='previous_close_updated') is true as "returnOnly"
+     (c.reason in ('previous_close_updated','revision_intraday_order_unknown')) is true as "returnOnly"
    from claimed c join accounts a on a.id=c.account_id join app_users u on u.id=c.canonical_owner_user_id`,[stage,snapshotDate,SNAPSHOT_RETRY_POLICY.lookbackDays,target?.ownerUserId??null,target?.accountId??null,
-     closeCalendarReferenceDateForAsset({market:"us",currency:"USD"},snapshotDate)]);
+     closeCalendarReferenceDateForAsset({market:"us",currency:"USD"},snapshotDate),target?.workId??null]);
   return (rows[0] as SnapshotWork|undefined) ?? null;
 }
 export async function finishSnapshotWork(work:SnapshotWork,status:"completed"|"blocked"|"failed"|"deferred",reason:string|null) {
@@ -85,7 +112,8 @@ export async function finishSnapshotWork(work:SnapshotWork,status:"completed"|"b
   // failure/interrupted worker consumes it. Recent missing market data can be
   // checked at a subsequent cutoff or on a newly finalized US close receipt.
   const rows=await queueWrite(`update daily_snapshot_work set status=case when $3='deferred' then 'pending' else $3 end,
-   reason=case when reason='previous_close_updated' and ($3='deferred' or ($3='failed' and attempts<4)) then reason else $4 end,
+   reason=case when reason='revision_intraday_order_unknown' and $3='blocked' then 'closing_valuation_source_conflict'
+     when reason in ('previous_close_updated','revision_intraday_order_unknown') and ($3='deferred' or ($3='failed' and attempts<4)) then reason else $4 end,
    finished_at=clock_timestamp(),lease_until=null,
    attempts=greatest(0,attempts-case when $3='failed' then 0 else 1 end),
    next_attempt_at=case when $3 in ('completed','blocked') then null when $3='deferred' then clock_timestamp()+interval '1 minute' when attempts>=4 then null else clock_timestamp()+interval '5 minutes'*power(2,attempts-1) end,updated_at=clock_timestamp()
@@ -109,10 +137,17 @@ export async function finishValuedSnapshot(work: SnapshotWork) {
     for update of w
   ), target as materialized (
     select s.id, (s.rule_version='${CANONICAL_REVIEW_RULE}' and s.closing_performance->>'reviewEvidenceHash' ~ '^[a-f0-9]{64}$')
-      is not true and s.closing_performance is distinct from $6::jsonb as changed
+      is not true and w.reason is distinct from 'revision_intraday_order_unknown'
+      and s.closing_performance is distinct from $6::jsonb as changed
     from daily_portfolio_snapshots s join active w on w.account_id=s.account_id
       and w.canonical_owner_user_id=s.canonical_owner_user_id and w.snapshot_date=s.snapshot_date
-    where s.id=$5::uuid and not s.is_sample and (
+    where s.id=$5::uuid and not s.is_sample
+      and (w.reason is distinct from 'revision_intraday_order_unknown' or
+        (w.stage='legacy' and ${confirmedBasket} and jsonb_typeof(s.closing_performance->'dailyReturnPct')='number'
+          and s.closing_performance-'revision' = ($6::jsonb)-'revision'
+          and (s.closing_performance->>'revision'=w.revision::text or
+            s.closing_performance->>'revision'=substring(s.description from '(?:^|; )native_revision=([0-9]+)(?:;|$)'))))
+      and (
       (w.stage='legacy' and s.source='varda_manual_daily_snapshot') or
       (w.stage='native' and (s.source='native_ledger_cutoff_v2' or s.source ~ '^native_ledger_cutoff_v3:r[0-9]+$')))
     for update of s
@@ -123,7 +158,8 @@ export async function finishValuedSnapshot(work: SnapshotWork) {
     -- A later day could have finished before this missing or revised opening
     -- was available. Recheck that one-day link even outside normal discovery.
     update daily_snapshot_work n set status='pending',
-      reason=case when n.status='completed' or n.reason='previous_close_updated' then 'previous_close_updated' end,
+      reason=case when n.reason='revision_intraday_order_unknown' then n.reason
+        when n.status='completed' or n.reason='previous_close_updated' then 'previous_close_updated' end,
       lease_until=null,next_attempt_at=null,
       generation=n.generation+1,attempts=0,finished_at=null,updated_at=clock_timestamp()
     from active w where w.reason is distinct from 'previous_close_updated' and exists(select 1 from persist)

@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { collectMacroSeries, MACRO_CATALOG } from "../src/lib/forecast/macro.ts";
 import { shiftDay } from "../src/lib/forecast/macro-catalog.ts";
+import { coreSourceUrls, readFactorBody } from "../src/lib/market-data/core-market-factor-source.ts";
 
 const run = promisify(execFile);
 const endpoint = "https://varda-labs.vercel.app/api/cron/forecast/source";
@@ -43,7 +44,7 @@ async function submit(data, timeout = 18000) {
 // During a rollout the previous deployment may serve HTML or reject the new
 // commit. Refresh the signed token on read-only requests. Never replay a write.
 export async function whenDeployed(data, post = submit, sleep = delay) {
-  if (data.mode === "deliver") return post(data, 172000);
+  if (data.mode === "deliver" || data.mode === "core_deliver") return post(data, 172000);
   const attempts = data.mode === "probe" ? 10 : 5;
   const until = Date.now() + (data.mode === "probe" ? 240000 : 110000);
   for (let attempt = 1; attempt <= attempts; attempt++) {
@@ -141,8 +142,32 @@ export async function main(send = whenDeployed) {
   }
   throw Error("rejected");
 }
+// The same signed runner can reach FRED when the primary host times out.
+// Never request a write on push. One request per missing source, no redirects.
+export async function recoverFactors(send = whenDeployed, read = fetch) {
+  if (probe) return;
+  const plan = await send({ mode: "core_plan" });
+  if (plan.status !== "planned" || plan.day !== day || !Array.isArray(plan.keys) ||
+      plan.from < shiftDay(day, -765) || plan.keys.length > 3) throw Error("plan");
+  const sources = coreSourceUrls(plan.from, day).filter(s => plan.keys.includes(s.factorKey));
+  if (sources.length !== plan.keys.length) throw Error("plan");
+  if (!sources.length) return;
+  const pages = [];
+  for (const { url } of sources) {
+    try {
+      const response = await read(url, { redirect: "error", signal: AbortSignal.timeout(19000) });
+      if (!response.ok || Number(response.headers.get("content-length")) > 150000) continue;
+      const text = await readFactorBody(response);
+      if (text && text.length <= 150000) pages.push([url, text]);
+    } catch { /* keep the other successful series */ }
+  }
+  if (!pages.length) throw Error("no_data");
+  const result = await send({ mode: "core_deliver", pages });
+  console.log("Core factor recovery", result.status, result.series?.map(s => [s.factorKey, s.insertedCount, s.reason]));
+  if (result.status !== "completed") throw Error("partial");
+}
 if (import.meta.main) {
-  main().catch((e) => {
+  for (const task of [main(), recoverFactors()]) task.catch((e) => {
     const known = ["plan", "token", "origin", "no_data", "partial", "rejected", "deployment", "too_large"];
     console.error("US source check failed", known.includes(e.message) ? e.message : "transport");
     process.exitCode = 1;

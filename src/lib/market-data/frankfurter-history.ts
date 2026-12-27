@@ -71,6 +71,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function toPositiveNumber(value: unknown) {
+  if (typeof value !== "number" && (typeof value !== "string" || !/^\d+(?:\.\d+)?$/.test(value))) return null;
   const number = typeof value === "number" ? value : Number(value);
   return Number.isFinite(number) && number > 0 ? number : null;
 }

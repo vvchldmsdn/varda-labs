@@ -9,6 +9,7 @@ async function main() {
     "../src/lib/market-data/core-market-factor-refresh-job.ts"
   );
   const result = await runCoreMarketFactorRefreshJob({ dryRun: !write });
+  if (!result.ok) process.exitCode = 1;
   console.log(
     JSON.stringify(
       {
@@ -22,7 +23,7 @@ async function main() {
   );
 }
 
-void main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : "unknown factor refresh error");
+void main().catch(() => {
+  console.error("Core market factor refresh failed");
   process.exitCode = 1;
 });

@@ -113,7 +113,7 @@ describe("Daily market cycle cutoff recovery", () => {
     const f = await fixture({ missingClose: true });
     const result = await f.run();
     assert.equal(result.status, "completed");
-    assert.deepEqual(f.events, ["claim", "native-snapshot", "collection-lease", "factors", "fx", "live", "preflight", "close", "preflight", "snapshot", "finish:completed"]);
+    assert.deepEqual(f.events, ["claim", "factors", "native-snapshot", "collection-lease", "fx", "live", "preflight", "close", "preflight", "snapshot", "finish:completed"]);
     assert.equal(result.closeSync.successCount, 1);
     assert.equal(result.snapshot.writtenCount, 1);
   });
@@ -187,7 +187,7 @@ describe("Daily market cycle cutoff recovery", () => {
     const f = await fixture({ missingClose: true, closeErrors: [deferred("provider_budget_limited", 25)] });
     const result = await f.run();
     assert.equal(result.status, "completed");
-    assert.deepEqual(f.events, ["claim", "native-snapshot", "collection-lease", "factors", "fx", "live", "preflight", "close", "wait:25", "close", "preflight", "snapshot", "finish:completed"]);
+    assert.deepEqual(f.events, ["claim", "factors", "native-snapshot", "collection-lease", "fx", "live", "preflight", "close", "wait:25", "close", "preflight", "snapshot", "finish:completed"]);
     assert.equal(result.closeSync.deferred, null);
     assert.equal(result.snapshot.writtenCount, 1);
     assert.equal(f.events.filter((event) => event === "snapshot").length, 1);
@@ -324,7 +324,7 @@ async function fixture({ missingValuationDates = [], noLegacyTargets=false, nati
   const completeSync = { requestedCount: 1, successCount: 1, failedCount: 0, skippedCount: 0, insertedCount: 1, updatedCount: 0, conflictCount: 0, targetFilterSummary: { filteredPriceTargetCount: 1 } };
   const [runner] = await importWithPorts(["src/lib/cron-market-cycle-runner.ts"], {
     "@/db/queries/daily-valuation-fx": { async collectClosingValuationFx(serviceDate) {
-      assert.deepEqual(events, ["claim"]);
+      assert.deepEqual(events, ["claim", "factors"]);
       return { serviceDate, referenceDate: missingValuationDates.includes(serviceDate) ? null : "2026-09-09", missingDates: missingValuationDates };
     } },
     "@/lib/market-data/close-gap-collection": { scheduleRecentCloseCollection: () => {} },
