@@ -103,37 +103,33 @@ export type ResearchFanChartValueDomain = Readonly<{
   max: number;
 }>;
 
-export function resolveResearchFanChartValueDomain(
-  executions: readonly ResearchFanChartData[],
-): ResearchFanChartValueDomain {
+export function prepareFanChart<T extends ResearchFanChartData>(execution: T) {
+  const source = resolveSimulationFanPathSource(execution);
   let min = 100;
   let max = 100;
-  for (const execution of executions) {
-    const source = resolveSimulationFanPathSource(execution);
-    if (source.kind === "all") {
-      for (const value of source.paths.values) {
+  if (source.kind === "all") {
+    for (const value of source.paths.values) {
+      min = Math.min(min, value);
+      max = Math.max(max, value);
+    }
+  }
+  for (const band of execution.bands) {
+    for (const value of [band.p10, band.p50, band.p90]) {
+      if (Number.isFinite(value)) {
         min = Math.min(min, value);
         max = Math.max(max, value);
       }
     }
-    for (const band of execution.bands) {
-      for (const value of [band.p10, band.p50, band.p90]) {
-        if (Number.isFinite(value)) {
-          min = Math.min(min, value);
-          max = Math.max(max, value);
-        }
-      }
-    }
-    for (const path of execution.samplePaths) {
-      for (const point of path.points) {
-        if (Number.isFinite(point.indexValue)) {
-          min = Math.min(min, point.indexValue);
-          max = Math.max(max, point.indexValue);
-        }
+  }
+  for (const path of execution.samplePaths) {
+    for (const point of path.points) {
+      if (Number.isFinite(point.indexValue)) {
+        min = Math.min(min, point.indexValue);
+        max = Math.max(max, point.indexValue);
       }
     }
   }
-  return { min, max };
+  return { execution, source, domain: { min, max } };
 }
 
 export function nearestSimulationBand(

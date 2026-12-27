@@ -66,7 +66,9 @@ export function movementDisplay(view: BetaView) {
 }
 export function retryReadNeeded(view?: BetaView) {
   const d=view?.domain;if(!d)return false;
-  return d.valueState === "unavailable" || d.historyReadStatus === "unavailable" || (d.historyReadStatus === undefined && d.historyState === "unavailable") || (!d.movementRead && d.movementState === "unavailable");
+  return d.currentValuePresentation?.kind === "unavailable" || d.valueState === "unavailable" ||
+    d.historyReadStatus === "unavailable" || (!d.historyOmitted && d.historyReadStatus === undefined && d.historyState === "unavailable") ||
+    (!d.movementRead && d.movementState === "unavailable");
 }
 export function homeReadMessage(view: BetaView) {
   const selected=historySourceView(view);

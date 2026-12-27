@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { getTableName } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { drizzle } from 'drizzle-orm/pglite';
 import { PGlite } from '@electric-sql/pglite';
 import { importWithPorts } from './helpers/import-with-ports.mjs';
 import { buildPortfolioDashboardSnapshotTrend } from '../src/lib/portfolio-dashboard-snapshots.ts';
@@ -279,4 +280,36 @@ it('initial structure sharing never crosses owners, account scopes, service date
   await f.reader.getReadOnlyTenantPortfolioTargetPolicyModel(args);
   await f.reader.getReadOnlyTenantPortfolioTargetPolicyModel(args);
   assert.equal(f.trace.structures.length, 7, 'canonical standalone reads always recheck current evidence');
+});
+
+it('the initial target fallback rejects a later stored mark and a post-preview read sees the new price', async () => {
+  const pg = new PGlite();
+  try {
+    await pg.exec(`create table accounts(id uuid,canonical_owner_user_id uuid,code text,name text,
+      contribution_buy_holds jsonb,is_active boolean,sort_order int);
+      create table assets(id uuid,canonical_owner_user_id uuid,account_id uuid,account text,name text,
+        market text,currency text,ticker text,asset_type text,quantity numeric,current_price numeric,
+        price_as_of timestamptz,price_fetched_at timestamptz,archived_at timestamptz,
+        average_cost numeric,fractional_krw_value numeric,fractional_avg_cost numeric,ma_asset_class text,ma_rule_enabled boolean);`);
+    await pg.query("insert into accounts values ($1,$2,'brokerage','Brokerage','{}',true,1)", [accountId, owner]);
+    await pg.query(`insert into assets values ($1,$2,$3,'brokerage','Asset','korea','KRW','A','stock',
+      2,110,'2026-11-02T00:00Z','2026-11-02T00:01Z',null,100,0,null,null,true)`, [assetId, owner, accountId]);
+    const clocks = [];
+    const [reader] = await importWithPorts(['src/db/queries/portfolio-target-policy.ts'], {
+      '@/db/client': { db: drizzle(pg) },
+      '@/db/queries/portfolio-structure': { getReadOnlyTenantPortfolioStructureForScope: async args => {
+        clocks.push(args.asOf);
+        return { holdingRows: [], groupRows: [], usdKrwRate: null, dataHealth: {} };
+      } },
+      '@/db/queries/tenant-target-policies': { loadCurrentTenantPortfolioTargetPolicy: async () => ({status:'missing', policy:null}) },
+    });
+    const ports = reader.createInitialPortfolioTargetReadPorts();
+    const args = {scope, tenantContext, serviceDate:'2026-11-02', asOf:new Date('2026-11-02T00:00Z')};
+    const before = await ports.targets(args);
+    assert.equal(before.rows[0].currentValueKrw, null);
+    assert.equal(before.startingWeightSource, 'awaiting_valuation');
+    const after = await ports.targets(args);
+    assert.equal(after.rows[0].currentValueKrw, 220);
+    assert.deepEqual(clocks, [args.asOf, undefined]);
+  } finally { await pg.close(); }
 });

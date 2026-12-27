@@ -58,7 +58,8 @@ export async function readSimulationMarketResearch(options: SimulationRunOptions
   ? prepareSimulationResearchPaths({matrix,horizon:horizonSelection.horizon,seed:SIMULATION_OWNER_RESEARCH_EXECUTION_POLICY.seed,
      pathCount:SIMULATION_OWNER_RESEARCH_EXECUTION_POLICY.pathCount,expectedBlockLength:SIMULATION_OWNER_RESEARCH_EXECUTION_POLICY.expectedBlockLength})
   : undefined);
- const execution=buildSimulationOwnerResearchExecution({candidate,inputPreflight,endSelection,horizonSelection,marketSteps:options.periods.marketSteps,matrix,includeDisplayPaths:!economicBaseline,get preparedPaths(){return prepared();}});
+ // A scenario keeps the baseline statistics, but supplies its own chart.
+ const execution=buildSimulationOwnerResearchExecution({candidate,inputPreflight,endSelection,horizonSelection,marketSteps:options.periods.marketSteps,matrix,includeDisplayPaths:!economicBaseline && !options.scenario,get preparedPaths(){return prepared();}});
  return Object.freeze({inputPreflight,execution,preparedPaths:execution.status==='ready'?prepared():undefined,
  fxRatios:retainPathDetail && execution.status==='ready'?history?.fxRatios:undefined,
  // Both models use the same price view, date ceiling, FX and approved weights.

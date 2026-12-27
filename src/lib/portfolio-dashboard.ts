@@ -4,7 +4,7 @@ import { reconcileManualCarryWithClose } from "./portfolio-dashboard-manual-carr
 import { investmentHoldingReturn, type InvestmentReturn } from "./cairn-v2/investment-return";
 import { selectCurrentValuationFx } from "@/lib/market-data/current-valuation-fx";
 
-import { getReadOnlyTenantPortfolioDashboardSources } from "@/db/queries/portfolio-dashboard";
+import { getReadOnlyTenantPortfolioDashboardSources, type DashboardValuationReader } from "@/db/queries/portfolio-dashboard";
 import {
   accounts,
   assets,
@@ -210,7 +210,7 @@ export type DashboardData = {
     selectedUnmatchedSellEventCount: number;
     latestSnapshotPositions: number;
     unmatchedSnapshotRows: number;
-    unmatchedSnapshotRowsAllTime: number;
+    unmatchedSnapshotRowsAllTime: number | null;
     movementReady: boolean;
     movementSource: MovementSource;
     movementReason: string | null;
@@ -262,17 +262,21 @@ export async function getPortfolioDashboard(
     analysisScopes,
     demand = { surface: "home" },
     includeInvestmentReturn = false,
+    asOf,
+    onValuationSources,
     scope,
     tenantContext,
   }: {
     analysisScopes: readonly PortfolioAnalysisScope[];
     demand?: PortfolioDashboardDemand;
     includeInvestmentReturn?: boolean;
+    asOf?: Date;
+    onValuationSources?: (read: DashboardValuationReader) => void;
     scope: PortfolioAnalysisScope;
     tenantContext: TenantContext;
   },
 ): Promise<DashboardData> {
-  const now = new Date();
+  const now = asOf ?? new Date();
   const movementCycle = buildDashboardMovementCycle(now);
   const {
     accountRows,
@@ -298,6 +302,8 @@ export async function getPortfolioDashboard(
   } = await getReadOnlyTenantPortfolioDashboardSources({
     demand,
     includeInvestmentReturn,
+    pinPrices: asOf !== undefined,
+    onValuationSources,
     scope,
     tenantContext,
     serviceDate: movementCycle.snapshotDate,
@@ -509,7 +515,7 @@ export async function getPortfolioDashboard(
     currentHoldingMovement,
     manualCarryClose,
     analysisScopes,
-    generatedAt: new Date().toISOString(),
+    generatedAt: (asOf ?? new Date()).toISOString(),
     usdKrwRate,
     fxTrend: demand.surface === "home" ? buildDashboardFxTrend(recentFxRows) : [],
     movementBaselineDate,
@@ -591,7 +597,8 @@ export async function getPortfolioDashboard(
         .length,
       latestSnapshotPositions: latestAccountPositions.length,
       unmatchedSnapshotRows,
-      unmatchedSnapshotRowsAllTime: Number(unmatchedSnapshotCountRows[0]?.count ?? 0),
+      unmatchedSnapshotRowsAllTime: unmatchedSnapshotCountRows.length
+        ? Number(unmatchedSnapshotCountRows[0].count) : null,
       movementReady: movement.ready,
       movementSource: movement.source,
       movementReason: movement.reason,

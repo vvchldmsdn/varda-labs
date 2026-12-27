@@ -57,38 +57,56 @@ export function historicalFxRatios(
   return { dates: matrix.requestedServiceDates, ratios, carried };
 }
 
-export function summarizeAssetGrowth(
+export async function summarizeAssetGrowth(
   metadata: Omit<SimulationAssetComparison, "values">,
   growthAt: (path: number, step: number, asset: number) => number,
-): SimulationAssetComparison | undefined {
+): Promise<SimulationAssetComparison | undefined> {
   const { pathCount, horizon, assets } = metadata;
   if (!metadata.executionId || !Number.isInteger(pathCount) || pathCount < 2 || pathCount > 1000 ||
       !Number.isInteger(horizon) || horizon < 1 || horizon > 126 ||
       !assets.length || assets.length > 64 || new Set(assets.map(row => row.key)).size !== assets.length) return;
   const values = new Float64Array((horizon + 1) * assets.length * 4);
-  const scratch = new Float64Array(pathCount);
-  const percentile = (p: number) => {
+  // Engines store values path-first. Gather adjacent cells together instead
+  // of walking through all 1,000 paths separately for every instrument.
+  // Limit the transposed work area to 64 columns (at most 512,000 bytes).
+  const batchSize = Math.min(horizon + 1, Math.floor(64 / assets.length));
+  const columns = Array.from({ length: batchSize * assets.length }, () => new Float64Array(pathCount));
+  const percentile = (scratch: Float64Array, p: number) => {
     const pos = (pathCount - 1) * p;
     const low = Math.floor(pos);
     return (scratch[low] + (scratch[Math.ceil(pos)] - scratch[low]) * (pos - low) - 1) * 100;
   };
-  for (let step = 0; step <= horizon; step++) {
-    for (let asset = 0; asset < assets.length; asset++) {
-      let losses = 0;
-      for (let path = 0; path < pathCount; path++) {
-        const growth = growthAt(path, step, asset);
-        if (!(growth > 0) || !Number.isFinite(growth * 100) || (step === 0 && growth !== 1)) return;
-        scratch[path] = growth;
-        if (growth < 1) losses++;
+  for (let start = 0; start <= horizon; start += batchSize) {
+    // Server-side only. Let the chart and other requests flush between batches.
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const end = Math.min(start + batchSize, horizon + 1);
+    for (let path = 0; path < pathCount; path++) {
+      let column = 0;
+      for (let step = start; step < end; step++) {
+        for (let asset = 0; asset < assets.length; asset++) {
+          const growth = growthAt(path, step, asset);
+          if (!(growth > 0) || !Number.isFinite(growth * 100) || (step === 0 && growth !== 1)) return;
+          columns[column++][path] = growth;
+        }
       }
+    }
+    for (let column = 0; column < (end - start) * assets.length; column++) {
+      const scratch = columns[column];
+      const offset = (start * assets.length + column) * 4;
+      if (start === 0 && column < assets.length) continue; // Already validated as 1 throughout.
+      let losses = 0;
+      for (let i = 0; i < pathCount; i++) if (scratch[i] < 1) losses++;
       scratch.sort();
-      values.set([percentile(0.1), percentile(0.5), percentile(0.9), losses], (step * assets.length + asset) * 4);
+      values[offset] = percentile(scratch, 0.1);
+      values[offset + 1] = percentile(scratch, 0.5);
+      values[offset + 2] = percentile(scratch, 0.9);
+      values[offset + 3] = losses;
     }
   }
   return { ...metadata, values };
 }
 
-export function bootstrapAssetComparison(
+export async function bootstrapAssetComparison(
   prepared: PreparedSimulationResearchPaths | undefined, executionId: string, fx?: HistoricalFx,
 ) {
   if (prepared?.status !== "ready") return;
@@ -106,7 +124,7 @@ export function bootstrapAssetComparison(
     });
 }
 
-export function economicAssetComparison(result: ReadySimulationOwnerEconomicResearch, executionId: string) {
+export async function economicAssetComparison(result: ReadySimulationOwnerEconomicResearch, executionId: string) {
   const { assetGrowth, assetKeys, pathCount, horizon, seed } = result.prepared;
   const assets = result.executionWeights.map(row => ({ key: row.instrumentKey, currency: row.currency }));
   if (assetGrowth.length !== pathCount * (horizon + 1) * assetKeys.length || assets.length !== assetKeys.length ||

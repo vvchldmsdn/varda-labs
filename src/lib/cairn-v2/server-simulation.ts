@@ -23,7 +23,7 @@ export async function getBetaSimulationPage(params:Params){
 }
 async function loadSimulation(params:Params,pageSelection:boolean,expectedBinding?:string) {
  let selection:PagePathSelection|undefined;
- let comparison:SimulationAssetComparison|undefined;
+ const pending:{compare?:()=>Promise<SimulationAssetComparison|undefined>}={};
  const readReceipt=randomUUID(),readEpoch=canonicalBetaReadEpoch(params._betaRead);
  let displayBinding:string|undefined;
  const common={session:resolveCurrentTenantContext,scopes:async(args:Parameters<typeof getReadOnlyTenantPortfolioAnalysisScopeContext>[0])=>{
@@ -43,7 +43,7 @@ async function loadSimulation(params:Params,pageSelection:boolean,expectedBindin
    if(displayBinding) selection={model:'economic',packed,readReceipt,displayBinding,scope:options.scope.key,
     revisionHash,issuedAt:Date.now()};
   } : undefined, pageSelection ? (result,storedId)=>{
-   if(storedId || selection) comparison=economicAssetComparison(result,storedId??readReceipt);
+   if(storedId || selection) pending.compare=()=>economicAssetComparison(result,storedId??readReceipt);
   } : undefined);
  },
  research:async options=>{
@@ -85,8 +85,8 @@ async function loadSimulation(params:Params,pageSelection:boolean,expectedBindin
         revisionHash:research.revisionHash,issuedAt:Date.now()};
      const {seed,horizon,pathCount}=assumptions;
      const assets=matrix.instruments.map(r=>({key:r.instrumentKey,currency:r.currency}));
-     comparison=summarizeAssetGrowth({executionId:readReceipt,model:'bootstrap',seed,horizon,pathCount,assets,
-       fx:mode==='policy'?research.fxRatios:undefined},
+     const fx=mode==='policy'?research.fxRatios:undefined;
+     pending.compare=()=>summarizeAssetGrowth({executionId:readReceipt,model:'bootstrap',seed,horizon,pathCount,assets,fx},
        (path,step,asset)=>assetGrowth[(path*(horizon+1)+step)*assets.length+asset]);
     }
    }
@@ -111,15 +111,18 @@ async function loadSimulation(params:Params,pageSelection:boolean,expectedBindin
    } catch {detail.pathDetailNotice='selection_unavailable';}
   }
   if(pageSelection && (detail.pathDetail || selection)){
-   comparison=bootstrapAssetComparison(research.preparedPaths,detail.pathDetail?.executionId??readReceipt,research.fxRatios);
+   const {preparedPaths,fxRatios}=research;
+   const executionId=detail.pathDetail?.executionId??readReceipt;
+   pending.compare=()=>bootstrapAssetComparison(preparedPaths,executionId,fxRatios);
   }
   return {...research,...detail};
  }},preview);
  // No shared/global result cache. Receipt binds this authorized request and its exact public result.
  const model=read.economic??read.model;
  const resultIdentity=model?createHash('sha256').update(JSON.stringify([readReceipt,readEpoch,displayBinding,read.context,read.periods,read.personalHistory?.revision,read.scenario,model])).digest('hex'):undefined;
- // Only the selected page receives aggregates. API, home and server action
- // payloads retain their existing boundaries.
- const assetComparison=model && (read.state==='ready' || read.state==='partial') ? comparison : undefined;
+ // Let Flight start sending the chart before the per-asset statistics. Only
+ // this page's authorized run owns the inputs. Never replay or re-query them.
+ const assetComparison=pending.compare && model && (read.state==='ready' || read.state==='partial')
+   ? pending.compare().catch(()=>undefined) : undefined;
  return {read:{...read,readReceipt,readEpoch,displayBinding,resultIdentity,...(assetComparison && {assetComparison})},selection};
 }

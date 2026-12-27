@@ -47,7 +47,13 @@ export function MobileHome({ view, currency, composition, context, amount, unit,
   const settings = useRef<HTMLButtonElement>(null);
   const movementPress=useV38Press();
   const investPress=useV38Press(.96,0,button=>button.closest("article") ?? button);
-  const [slide, setSlide] = useState(0);
+  const [slide, selectSlide] = useState(0);
+  // Keep the plot mounted after first use to preserve the inspected date.
+  const [historyOpened, setHistoryOpened] = useState(false);
+  function setSlide(index: number) {
+    if (index === 1) setHistoryOpened(true);
+    selectSlide(index);
+  }
   const prefix = useId();
   const gesture = useRef<{id:number;x:number;y:number;start:number;chart:boolean;horizontal:boolean} | null>(null);
   const track = useRef<HTMLDivElement>(null);
@@ -81,6 +87,7 @@ export function MobileHome({ view, currency, composition, context, amount, unit,
       if (Math.max(Math.abs(dx),Math.abs(dy)) <= 8) return;
       // A deliberate hold belongs to the chart's date inspector, a short swipe to the carousel.
       if (Math.abs(dy) >= Math.abs(dx) || drag.chart && performance.now()-drag.start >= 180) { gesture.current=null; return; }
+      if (slide === 0 && dx < 0) setHistoryOpened(true);
       drag.horizontal=true; event.currentTarget.setPointerCapture(event.pointerId);
     }
     swallowed.current=true;
@@ -129,7 +136,7 @@ export function MobileHome({ view, currency, composition, context, amount, unit,
               <div className={s.refresh}><V16WealthRefresh activeOnly/></div>
             </div>
           </section>
-          <section id={prefix+"-history"} inert={slide!==1} aria-hidden={slide!==1} className={s.graph} data-beta-card="history">{history}</section>
+          <section id={prefix+"-history"} inert={slide!==1} aria-hidden={slide!==1} className={s.graph} data-beta-card="history">{historyOpened && history}</section>
         </div>
       </div>
       <nav className={s.pages} aria-label={t("홈 화면 선택","Home page selection")}>

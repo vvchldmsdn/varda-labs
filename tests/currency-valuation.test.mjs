@@ -1,7 +1,34 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { Decimal, moneyMinor, moneyFromMinor, parseMoneyInput } from '../src/lib/money.ts';
-import { fxFactor, valuePosition, decomposeCurrencyMovement, reportingReturnSeries } from '../src/lib/currency-valuation.ts';
+import { fxFactor, indexHistoricalFx, selectValuationFxAt, costLotsInReportingCurrency, valuePosition, decomposeCurrencyMovement, reportingReturnSeries } from '../src/lib/currency-valuation.ts';
+it('indexes historical valuations without changing captured rates, conflicts or dated acquisition costs', () => {
+  const day = i => new Date(Date.UTC(2020,0,1+i)).toISOString();
+  const row = (i,extra={}) => ({base:'USD',quote:'KRW',kind:'daily_reference',source:'test',rate:String(1200+i),observedAt:day(i),fetchedAt:day(i),...extra});
+  const fixing = (i,extra) => row(i,{fixing:{cutoffAt:day(3)},...extra});
+  const asOf=day(9);
+  for (const evidence of [
+    [], [row(2,{rate:'bad'})], [row(2,{rate:'0'}),row(0)], [row(2),row(0),row(1)],
+    [row(0,{base:'KRW',quote:'USD',rate:'0.001'}),row(2),row(2,{rate:'1201'})],
+    [row(0,{capturedAt:day(3),kind:'spot'}),row(3),row(1)],
+    [row(1,{capturedAt:day(3)}),row(3),fixing(6)], [row(3),fixing(6),fixing(7)],
+    [row(3),fixing(6,{fetchedAt:day(11)})], [row(1),row(2,{kind:'historical_spot',requestedAt:day(3)})],
+    [row(1),row(2,{kind:'historical_spot',requestedAt:day(0)})], [row(2,{kind:'user_input'})],
+  ]) {
+    const rates=indexHistoricalFx(evidence,asOf);
+    for(const i of [-1,0,1,2,3,4,7,9]) {
+      const at=day(i);
+      for(const age of [0,86400000*4]) for(const from of ['USD','KRW']) {
+        const convert=rows=>fxFactor(from,from==='USD'?'KRW':'USD',at,rows,age);
+        assert.deepEqual(convert(rates.valuation(at)), convert(selectValuationFxAt(at,asOf,evidence,true)));
+      }
+      for (const dateEvidence of [undefined,{precision:'date_only'}]) {
+        const cost=fx=>costLotsInReportingCurrency([{currency:'USD',source:'test',amount:'1.35',remaining:{n:'1',d:'3'},at,dateEvidence}],'KRW',fx,86400000*4,asOf);
+        assert.deepEqual(cost(rates),cost(rates.admitted));
+      }
+    }
+  }
+});
 import { calculateCurrencyContribution } from '../src/lib/currency-contribution.ts';
 import { calculatePlan } from '../src/lib/investment-plan.ts';
 import { analyzeQuickPortfolio, validateQuickPortfolio, createQuickDraft, parseQuickDraft } from '../src/lib/quick-portfolio.ts';

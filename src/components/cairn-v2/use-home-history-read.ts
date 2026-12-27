@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { BetaContext } from '@/lib/cairn-v2/navigation';
 import { applyBetaHistory, type BetaView, type DomainRead } from '@/lib/cairn-v2/read-contract';
 import { HISTORY_BINDING_HEADER, homeHistoryGeneration, homeHistoryRequest, matchesHomeHistory, type HomeHistoryRead } from '@/lib/cairn-v2/home-history-read';
@@ -36,8 +36,11 @@ export function useHomeHistoryRead(base: BetaView, read: DomainRead | undefined,
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, eligible, needed, complete, attempt]);
   const retry = () => { setResult(null); setAttempt(value => value + 1); };
+  const history = active?.value?.history;
+  const completeView = useMemo(() => eligible && history
+    ? applyBetaHistory(base, history, context.currency).view : null, [base, history, context.currency, eligible]);
   if (!eligible) return { view: base, error: undefined, retry };
-  if (active?.value) return { view: applyBetaHistory(base, active.value.history, context.currency).view, error: undefined, retry };
+  if (completeView) return { view: completeView, error: undefined, retry };
   if (!needed) return { view: base, error: undefined, retry };
   // Never label the recent subset as ALL or show old data while another scope loads.
   const view: BetaView = { ...base, history: [], domain: { ...base.domain!, historyRecords: [], recoveredReturn: null,

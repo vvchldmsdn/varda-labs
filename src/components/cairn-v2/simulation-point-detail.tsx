@@ -7,7 +7,8 @@ import type { SimulationPathDetail, SimulationPathDetailNotice, SimulationPathHa
 import { inspectSimulationStep, readSelectedSimulationPath } from "@/lib/simulation-point-inspection";
 import { stepDelta } from "@/lib/mobile-v42";
 import { FutureEconomy, FutureStep } from "./v42/tension-future-step";
-import { compareSimulationAssets, type SimulationAssetComparison } from "@/lib/cairn-v2/simulation-asset-comparison";
+import { compareSimulationAssets } from "@/lib/cairn-v2/simulation-asset-comparison";
+import type { SimulationRead } from "@/lib/cairn-v2/simulation-contract";
 import { formatNumber, formatPercent } from "./ui/format";
 import styles from "./simulation-point-detail.module.css";
 
@@ -17,7 +18,7 @@ type PointProps = {
   openAssets?: ReadonlySet<string>; toggleAsset?:(key:string,open:boolean)=>void;
   handle?: SimulationPathHandle; notice?: SimulationPathDetailNotice;
   reader?: import("@/lib/cairn-v2/page-path-reader").PagePathReader;
-  assetComparison?: SimulationAssetComparison;
+  assetComparison?: SimulationRead["assetComparison"];
   modeledCurrentValueKrw?: number;
   fixedHolding?: { label: string; valueKrw: number };
   pathIndex: number | null; step: number; indexValue: number | null;
@@ -56,6 +57,19 @@ function SelectedPoint({ onStep, horizon, openAssets,toggleAsset,handle, notice,
   const [detail, setDetail] = useState<SimulationPathDetail | null>(null);
   const [failure, setFailure] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [distribution, setDistribution] = useState<{
+    source: NonNullable<PointProps["assetComparison"]>;
+    data: Awaited<PointProps["assetComparison"]>;
+  } | null>(null);
+  useEffect(() => {
+    if (!assetComparison) return;
+    let active = true;
+    const accept = (data: Awaited<typeof assetComparison>) => {
+      if (active) setDistribution({source: assetComparison, data});
+    };
+    void assetComparison.then(accept, () => accept(undefined));
+    return () => { active = false; };
+  }, [assetComparison]);
   const requestHandle = useRef(handle);
   const heading = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -81,7 +95,9 @@ function SelectedPoint({ onStep, horizon, openAssets,toggleAsset,handle, notice,
     const delta = stepDelta(current, prior);
     return delta === null ? "—" : <span data-tone={tone(delta)}>{delta > 0 ? "+" : delta < 0 ? "−" : ""}{won(Math.abs(delta))}</span>;
   }
-  const comparisons = detail && compareSimulationAssets(assetComparison, detail, step);
+  const waiting = assetComparison && distribution?.source !== assetComparison;
+  const comparisons = detail && assetComparison && !waiting && (!openAssets || openAssets.size > 0)
+    ? compareSimulationAssets(distribution?.data, detail, step) : undefined;
   const index = point?.portfolioIndex ?? indexValue;
   // The public chart already uses a portfolio index with starting value 100.
   const portfolioReturn = point ? point.returnPct : index === null ? null : index - 100;
@@ -119,8 +135,10 @@ function SelectedPoint({ onStep, horizon, openAssets,toggleAsset,handle, notice,
               {onStep && asset.valueKrw != null && <div><dt>{t("직전 대비 증감", "Change vs previous step")}</dt><dd>{change(asset.valueKrw, priorAssets.get(asset.key))}</dd></div>}
               <div><dt>{t("변동 종목 내 비중", "Weight in variable holdings")}</dt><dd>{formatPercent(asset.weightPct, 2)}</dd></div>
               <div><dt>{t("지수 기여분", "Index contribution")}</dt><dd>{formatNumber(asset.startContribution)} → {formatNumber(asset.contribution)}</dd></div></dl>
-            {comparisons?.[i] ? <AssetComparison row={comparisons[i]} step={step} selected={asset.returnPct} />
-              : assetComparison && <p>{t("이 경로에 맞는 종목별 분포를 확인할 수 없어요.", "Asset distributions are unavailable for this path.")}</p>}
+            {assetComparison && (!openAssets || openAssets.has(asset.key)) &&
+              (waiting ? <p role="status" className={styles.status}>{t("종목별 분포를 불러오는 중…", "Loading asset distributions…")}</p>
+                : comparisons?.[i] ? <AssetComparison row={comparisons[i]} step={step} selected={asset.returnPct} />
+                : <p>{t("이 경로에 맞는 종목별 분포를 확인할 수 없어요.", "Asset distributions are unavailable for this path.")}</p>)}
           </details>)}
           {fixedHolding && <p>{fixedHolding.label} · {won(fixedHolding.valueKrw)} {t("고정 · 위 합계와 비중에서 제외", "fixed · outside the total and weights above")}</p>}
         </section>

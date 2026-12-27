@@ -4,7 +4,7 @@ import { releaseOwnerAllowed } from "@/lib/release-admission";
 import { readCurrentSessionSubject } from "@/lib/auth/current-session-subject";
 import { resolveCurrentTenantContext } from "@/lib/auth/current-tenant-context";
 import { isSameOriginAuthRequest, readBoundedAuthBody } from "@/lib/auth/auth-request-validation";
-import { readNativeLedger, readNativeImportLedger, readNativeOperation, readNativeOperationReceipt, cancelNativeOperation, validNativeMutation, writeNativeMutation } from "@/db/queries/native-portfolio-ledger";
+import { readNativeLedgerForm, readNativeImportLedger, readNativeOperation, readNativeOperationReceipt, cancelNativeOperation, validNativeMutation, writeNativeMutation } from "@/db/queries/native-portfolio-ledger";
 import { notifyTradeSnapshotRepair } from "@/lib/snapshots/trade-repair";
 import { NATIVE_RECORD_ID } from "@/lib/native-ledger-records";
 import { readNativeTradeForCorrection, readNativeTradeSuccessor } from "@/db/queries/native-ledger-records";
@@ -26,12 +26,15 @@ export async function GET(request: Request) {
     if ([...params.keys()].some(k => !['view','accountId'].includes(k) || params.getAll(k).length !== 1)
       || (params.size > 0 && !importing) || (accountId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(accountId))) return response({ error: "invalid_request" }, 400);
     const auth = await context(); if (auth instanceof Response) return auth;
-    const ledger = importing ? await readNativeImportLedger(auth.tenant, accountId) : await readNativeLedger(auth.tenant, undefined, { includeSnapshots: false });
-    if (importing) return response({ serverNow: new Date().toISOString(), sessionKey: auth.sessionKey, scopeAccountId: accountId,
-      canWrite: releaseOwnerAllowed(process.env, "NATIVE_LEDGER", auth.tenant.ownerUserId),
-      complete: ledger.accountsComplete && ledger.entriesComplete, accounts: ledger.accounts,
-      entries: photoImportEntries(ledger.entries) });
-    return response({ serverNow: new Date(Date.now()).toISOString(), sessionKey: auth.sessionKey, accounts: ledger.accounts, ordering: ledger.entries.slice(-500).map(e=>({id:e.id,accountId:e.accountId,type:e.data.event.type,at:e.data.event.at})), trades: ledger.entries.filter(e => ["buy", "sell"].includes(e.data.event.type)).slice(-100).map(e => ({ id:e.id,accountId:e.accountId,event:e.data.event })), canWrite: releaseOwnerAllowed(process.env, "NATIVE_LEDGER", auth.tenant.ownerUserId) });
+    const canWrite = releaseOwnerAllowed(process.env, "NATIVE_LEDGER", auth.tenant.ownerUserId);
+    if (importing) {
+      const ledger = await readNativeImportLedger(auth.tenant, accountId);
+      return response({ serverNow: new Date().toISOString(), sessionKey: auth.sessionKey, scopeAccountId: accountId,
+        canWrite, complete: ledger.accountsComplete && ledger.entriesComplete, accounts: ledger.accounts,
+        entries: photoImportEntries(ledger.entries) });
+    }
+    const { accounts, ordering, trades } = await readNativeLedgerForm(auth.tenant);
+    return response({ serverNow: new Date(Date.now()).toISOString(), sessionKey: auth.sessionKey, accounts, ordering, trades, canWrite });
   } catch { return response({ error: "unavailable" }, 503); }
 }
 export async function POST(request: Request) {

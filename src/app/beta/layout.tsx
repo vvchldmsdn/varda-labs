@@ -1,6 +1,7 @@
 import type {Metadata} from 'next';
 import {Suspense} from 'react';
-import BetaLoading from './loading';
+import {AuthorizedNavigation} from "@/components/cairn-v2/authorized-navigation";
+import BetaLoading from './route-loading';
 import {requireBetaFixtureAccess,betaUsesSharedService} from '@/lib/cairn-v2/server-access';
 import {betaAccountManagementAvailable} from '@/lib/cairn-v2/server-management-access';
 import {resolveCurrentTenantContext} from '@/lib/auth/current-tenant-context';
@@ -31,5 +32,5 @@ async function AuthorizedBetaLayout({children}:{children:React.ReactNode}){
    description="기존 서비스와 같은 로그인과 소유권을 확인합니다."
    closedMessage="활성 사용자와 본인 소유 범위를 확인하기 전에는 금융 자료를 열지 않습니다."/>;
  }
- return <BetaProvider existingCrudAvailable={await betaAccountManagementAvailable()}>{children}</BetaProvider>;
+ return <BetaProvider existingCrudAvailable={await betaAccountManagementAvailable()}><AuthorizedNavigation>{children}</AuthorizedNavigation></BetaProvider>;
 }

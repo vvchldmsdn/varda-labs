@@ -184,22 +184,61 @@ export function TradePhotoImport({
         void checkHistory(id);
     }
   }, [rows, checkHistory, initial]);
+  const warnOnLeave = csvPending || busy || !!uncertain || rows.some((r) => r.status === "review");
   useEffect(() => {
-    if (!csvPending && !busy && !uncertain && !rows.some((r) => r.status === "review")) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [rows, busy, uncertain, csvPending]);
-
-  function guardCsvNavigation(event: { preventDefault: () => void }) {
-    if (csvPending && !window.confirm(t(
+    if (!warnOnLeave) return;
+    // The app header is outside this form. Catch its client-side links as
+    // well, without persisting the original CSV or rewriting history.
+    let approved = false;
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!blocked.current && !approved) event.preventDefault();
+    };
+    const message = t(
       "검토 목록에 추가하지 않은 표가 사라져요. 이동할까요?",
       "The unreviewed table will be lost. Leave this page?",
-    ))) event.preventDefault();
-  }
+    );
+    const confirmLeave = (event: Event, url: URL) => {
+      if (blocked.current || event.defaultPrevented || url.origin !== location.origin ||
+          (url.pathname === location.pathname && url.search === location.search)) return;
+      if (window.confirm(message)) {
+        approved = true;
+        // A plain link may also trigger beforeunload in the same turn.
+        window.setTimeout(() => { approved = false; }, 0);
+      } else {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    const click = (event: MouseEvent) => {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+      if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
+      confirmLeave(event, new URL(link.href, location.href));
+    };
+    const navigate = (event: Event) => {
+      const { navigationType, destination } = event as Event & {
+        navigationType: string; destination: { sameDocument: boolean; url: string };
+      };
+      if (event.cancelable && navigationType === "traverse" && destination.sameDocument) {
+        confirmLeave(event, new URL(destination.url));
+      }
+    };
+    const navigation = (window as Window & { navigation?: EventTarget }).navigation;
+    window.addEventListener("beforeunload", warn);
+    if (csvPending) {
+      document.addEventListener("click", click, true);
+      navigation?.addEventListener("navigate", navigate);
+    }
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", click, true);
+      navigation?.removeEventListener("navigate", navigate);
+    };
+  }, [warnOnLeave, csvPending, t]);
 
   const defaults = resolveTradeRecordSelection(initial.accounts, initialSelection);
-  const [accountId, setAccountId] = useState(defaults.accountId || (initial.accounts.length === 1 ? initial.accounts[0].id : ""));
+  const accounts = initial.accounts.filter(row=>row.active !== false);
+  const [accountId, setAccountId] = useState(defaults.accountId || (!initialSelection.accountId && accounts.length === 1 ? accounts[0].id : ""));
   const selection = accountId === defaults.accountId ? defaults : resolveTradeRecordSelection(initial.accounts, { accountId });
   const current = rows.find((r) => r.key === active);
   const manualHref = tradeRecordHref(
@@ -481,7 +520,7 @@ export function TradePhotoImport({
     <div id="varda-main-content" className={styles.content} data-cairn-mobile-form>
       <header className={styles.heading}>
         <PageTitle>{pending.length ? t("체결 내역 확인", "Review fills") : t("거래 일괄 등록", "Import trades")}</PageTitle>
-        <Link href={manualHref} prefetch={false} onNavigate={guardCsvNavigation}>
+        <Link href={manualHref} prefetch={false}>
           {t("직접 입력 ↗", "Enter manually ↗")}
         </Link>
       </header>
@@ -563,7 +602,7 @@ export function TradePhotoImport({
               {checking ? t("확인 중…", "Checking…") : t("계좌 이력 다시 확인", "Refresh history")}
             </Button>
           )}
-          <Link href={"/portfolio/holdings/new" + (accountId ? "?accountId=" + encodeURIComponent(accountId) : "")} prefetch={false} onNavigate={guardCsvNavigation}>
+          <Link href={"/portfolio/holdings/new" + (accountId ? "?accountId=" + encodeURIComponent(accountId) : "")} prefetch={false}>
             {t("초기 자산 등록", "Opening holdings")}
           </Link>
         </div>

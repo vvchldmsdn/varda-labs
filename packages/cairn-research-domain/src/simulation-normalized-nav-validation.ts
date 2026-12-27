@@ -269,6 +269,15 @@ function validateGrossGrowthShape(
     Array.isArray(instrumentKeys) &&
     isPositiveSafeInteger(horizon)
   ) {
+    // Draws reuse market dates across paths. Cache only valid calendar strings
+    // for this input, never a row's provenance, ordering or growth factors.
+    const dates = new Set<string>();
+    const validDate = (date: string) => {
+      if (dates.has(date)) return true;
+      if (!isRiskDate(date)) return false;
+      if (dates.size < 512) dates.add(date);
+      return true;
+    };
     for (let pathIndex = 0; pathIndex < paths.length; pathIndex += 1) {
       const path = paths[pathIndex];
       if (
@@ -288,7 +297,7 @@ function validateGrossGrowthShape(
           continue;
         }
 
-        if (!validPointProvenance(point, stepIndex)) {
+        if (!validPointProvenance(point, stepIndex, validDate)) {
           shapeInvalid = true;
         }
         if (
@@ -342,6 +351,7 @@ function validateGrossGrowthShape(
 function validPointProvenance(
   point: Record<string, unknown>,
   stepIndex: number,
+  validDate: (date: string) => boolean,
 ) {
   if (stepIndex === 0) {
     return (
@@ -358,8 +368,8 @@ function validPointProvenance(
     (point.sourceRowIndex as number) >= 0 &&
     typeof point.previousServiceDate === "string" &&
     typeof point.serviceDate === "string" &&
-    isRiskDate(point.previousServiceDate) &&
-    isRiskDate(point.serviceDate) &&
+    validDate(point.previousServiceDate) &&
+    validDate(point.serviceDate) &&
     point.previousServiceDate < point.serviceDate
   );
 }

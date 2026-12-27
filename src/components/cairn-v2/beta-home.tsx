@@ -150,8 +150,9 @@ export function BetaHome({
   }
 
   const calculateContribution = useCallback((amount: string) => {
-    if (amount !== context.cashAmountKrw) setContext({ ...context, cashAmountKrw: amount }, { replace: true });
-  }, [context, setContext]);
+    if (amount !== context.cashAmountKrw || view.domain?.planning?.contribution?.state==="idle")
+      setContext({ ...context, cashAmountKrw: amount }, { replace: true, previewOrders:true });
+  }, [context, setContext, view.domain?.planning?.contribution?.state]);
   const resumeFragment = useEffectEvent(() => {
     const fragment = location.hash;
     if (fragment === "#beta-today" || fragment === "#beta-contributors" || fragment === "#beta-movement") {
@@ -184,7 +185,8 @@ export function BetaHome({
     const trigger = card.querySelector<HTMLElement>('button[type="submit"]:enabled, [data-mobile-calculate]') ?? card;
     const saved = parseContributionInput(context.cashAmountKrw);
     trigger.focus({ preventScroll: true });
-    open("contribution", trigger, undefined, saved.state === "ready" ? String(saved.amount) : undefined);
+    const hasResult = view.domain?.planning?.contribution?.state==="ready";
+    open("contribution", trigger, hasResult ? undefined : "settings", hasResult && saved.state === "ready" ? String(saved.amount) : undefined);
   });
   const layoutReady = mobile !== undefined;
   useEffect(() => {
@@ -316,7 +318,7 @@ export function BetaHome({
                   cashAmountKrw: amount,
                   excludeSell: keys?.length ? keys : undefined,
                   minBuyPct, pnl,
-                })
+                },{previewOrders:true})
               }
             />
           )}
@@ -329,7 +331,7 @@ export function BetaHome({
         onClosed={() => setInvestment(null)} view={view} context={context} initialSettings={investment.entry === "settings"}
         investmentAmount={investment.amount} calculateOnOpen={investment.entry === "calculate"}
         onCalculate={(amount, keys, minBuyPct, pnl) => {
-          if (context.mode === "domain") setContext({...context, cashAmountKrw:amount, excludeSell:keys?.length ? keys : undefined, minBuyPct, pnl}, {replace:true});
+          if (context.mode === "domain") setContext({...context, cashAmountKrw:amount, excludeSell:keys?.length ? keys : undefined, minBuyPct, pnl}, {replace:true,previewOrders:true});
         }}
       />}
       </V16InvestmentDraftProvider>

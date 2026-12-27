@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { materializeSimulationNormalizedNav as betaNav } from "../src/lib/shared-domain/simulation-normalized-nav.ts";
 
 import {
   SIMULATION_NORMALIZED_NAV_POLICY,
@@ -13,6 +14,21 @@ import {
 } from "./fixtures/simulation-normalized-nav.mjs";
 
 describe("Simulation normalized NAV Phase 1C", () => {
+  it("keeps per-point provenance checks when market dates repeat across draws", () => {
+    const source = syntheticNormalizedNavInput();
+    assert.deepEqual(betaNav(source), materializeSimulationNormalizedNav(source));
+    for (const dates of [
+      ["2026-01-01", "2026-02-29"], ["2026-01-02", "2026-01-01"],
+      ["2026-01-02", "2026-01-02"], ["2026-01-01", "2026-1-02"],
+    ]) {
+      const input = structuredClone(source);
+      const point = input.grossGrowth.paths.at(-1).points.at(-1);
+      [point.previousServiceDate, point.serviceDate] = dates;
+      for (const run of [betaNav, materializeSimulationNormalizedNav]) {
+        assertBlocked(run(input), "input_gross_growth_shape_invalid");
+      }
+    }
+  });
   it("materializes deterministic dimensionless NAV paths from synthetic evidence", () => {
     const input = syntheticNormalizedNavInput();
     const result = materializeSimulationNormalizedNav(input);

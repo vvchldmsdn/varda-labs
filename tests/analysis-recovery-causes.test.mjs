@@ -126,6 +126,7 @@ test('native planner and beta simulation deliver the causes to recovery while pr
   const context = { mode: 'domain', scope, currency: 'KRW' };
   let stateIndex = 0, planner = true;
   const ports = {
+    "next/dynamic": { default: () => () => null },
     react: {
       useState: initial => [planner && stateIndex++ === 0 ? loaded : typeof initial === 'function' ? initial() : initial, () => {}],
       useEffect() {}, useLayoutEffect() {}, useRef: () => ({ current: null }), useTransition: () => [false, () => {}],

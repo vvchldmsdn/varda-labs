@@ -1,7 +1,7 @@
 "use client";
 
 import { metricStatus } from "@/lib/cairn-v2/metric-status";
-import { useEffect, useId, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useId, useMemo, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { Button, ChoiceGroup, Field, Input, Status } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { useMeasuredPlot } from "@/components/use-measured-plot";
@@ -69,45 +69,84 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
       media.removeEventListener("change", cancel);
     };
   }, [series, period, reduceEffects]);
-  const observed = historySourceView(view).view;
-  const valuation = historyWithCurrentValue(observed);
-  const valueRows = historyRows(valuation, period);
-  const storedRows = historyRows(observed, period);
-  const values: PlotReading[] = valueRows.map(row => ({
-    date: row.date, value: row.valueKrw, segment: row.valueSegment ?? row.segment,
-    live: row.source === CURRENT_VALUATION_SOURCE, partial: hasPartialValuation(row),
-  }));
-  const data = performance?.data;
-  const recovered = !performance && observed.domain?.recoveredReturn;
-  const returns: PlotReading[] = data ? data.points.map(row => ({
-    date: row.date, value: row.returnPct, segment: row.segment,
-    live: !!row.liveAsOf, estimated: !!(row.estimatedFx || row.reviewEstimated), basisDate: row.segment,
-  })) : recovered ? buildReturnTimeline(historyRows(observed, "ALL").map(row => ({
-    date: row.date, returnPct: row.exampleReturnPct, segment: row.segment,
-  })), recovered, period === "ALL" ? undefined : end => historyWindowStart(end, period)).map(row => ({
-    date: row.date, value: row.returnPct, segment: row.basis + ":" + (row.segment ?? ""),
-    estimated: row.basis === "recovered", basisDate: row.basis === "recovered" ? recovered.baseDate : null,
-  })) : performance ? [] : storedRows.map(row => ({
-    date: row.date, value: row.exampleReturnPct, segment: row.segment,
-  }));
-  // The valuation window is the shared date axis when it exists. Empty
-  // valuation reads can still display a confirmed return series on its own dates.
-  const axis = historyAxis(valueRows.length ? valueRows : returns.map(row => ({
-    date: row.date, valueKrw: null, exampleReturnPct: null,
-  })));
+  // Moving the cursor only changes the reading, not the timeline or SVG paths.
+  const { valuation, valueRows, data, axis, values, visibleReturns, rate, records, available } = useMemo(() => {
+    const observed = historySourceView(view).view;
+    const valuation = historyWithCurrentValue(observed);
+    const valueRows = historyRows(valuation, period);
+    const storedRows = historyRows(observed, period);
+    const values: PlotReading[] = valueRows.map(row => ({
+      date: row.date, value: row.valueKrw, segment: row.valueSegment ?? row.segment,
+      live: row.source === CURRENT_VALUATION_SOURCE, partial: hasPartialValuation(row),
+    }));
+    const data = performance?.data;
+    const recovered = !performance && observed.domain?.recoveredReturn;
+    const returns: PlotReading[] = data ? data.points.map(row => ({
+      date: row.date, value: row.returnPct, segment: row.segment,
+      live: !!row.liveAsOf, estimated: !!(row.estimatedFx || row.reviewEstimated), basisDate: row.segment,
+    })) : recovered ? buildReturnTimeline(historyRows(observed, "ALL").map(row => ({
+      date: row.date, returnPct: row.exampleReturnPct, segment: row.segment,
+    })), recovered, period === "ALL" ? undefined : end => historyWindowStart(end, period)).map(row => ({
+      date: row.date, value: row.returnPct, segment: row.basis + ":" + (row.segment ?? ""),
+      estimated: row.basis === "recovered", basisDate: row.basis === "recovered" ? recovered.baseDate : null,
+    })) : performance ? [] : storedRows.map(row => ({
+      date: row.date, value: row.exampleReturnPct, segment: row.segment,
+    }));
+    // The valuation window is the shared date axis when it exists. Empty
+    // valuation reads can still display a confirmed return series on its own dates.
+    const axis = historyAxis(valueRows.length ? valueRows : returns.map(row => ({
+      date: row.date, valueKrw: null, exampleReturnPct: null,
+    })));
+    const visibleReturns = returns.filter(row => {
+      const day = axis.day(row.date);
+      return day >= axis.start && day <= axis.end;
+    });
+    const rate = currency === "KRW" ? 1 : valuation.domain ? valuation.domain.moneyBasis.structure.usdKrwRate : valuation.fxRate;
+    const drawableValues = rate && rate > 0 ? values : [];
+    const records = { value: drawableValues, return: visibleReturns };
+    const available = { value: drawableValues.some(row => row.value !== null), return: visibleReturns.some(row => row.value !== null) };
+    return { valuation, valueRows, data, axis, values, visibleReturns, rate, records, available };
+  }, [view, period, performance, currency]);
   const date = historyDate && axis.dates.includes(historyDate) ? historyDate : axis.dates.at(-1);
-  const visibleReturns = returns.filter(row => {
-    const day = axis.day(row.date);
-    return day >= axis.start && day <= axis.end;
-  });
-  const rate = currency === "KRW" ? 1 : valuation.domain ? valuation.domain.moneyBasis.structure.usdKrwRate : valuation.fxRate;
-  const drawableValues = rate && rate > 0 ? values : [];
-  const width = size.width || 460, height = size.height || 242;
-  const margin = { left: mobileHome ? 12 : width < 420 ? 44 : 52, right: width - (mobileHome ? 12 : width < 420 ? 44 : 48), top: mobileHome ? (height < 140 ? 10 : 18) : mobileDetail ? 32 : detail ? 24 : 22, bottom: height - (mobileHome ? height < 140 ? 8 : 14 : mobileDetail ? 12 : 4) };
-  const x = (day: string) => margin.left + axis.fraction(day) * (margin.right - margin.left);
-  const records = { value: drawableValues, return: visibleReturns };
   const selected = { value: values.find(row => row.date === date), return: visibleReturns.find(row => row.date === date) };
-  const available = { value: drawableValues.some(row => row.value !== null), return: visibleReturns.some(row => row.value !== null) };
+  const { width, height, margin, x, plots, dateLabels } = useMemo(() => {
+    const width = size.width || 460, height = size.height || 242;
+    const margin = { left: mobileHome ? 12 : width < 420 ? 44 : 52, right: width - (mobileHome ? 12 : width < 420 ? 44 : 48), top: mobileHome ? (height < 140 ? 10 : 18) : mobileDetail ? 32 : detail ? 24 : 22, bottom: height - (mobileHome ? height < 140 ? 8 : 14 : mobileDetail ? 12 : 4) };
+    const x = (day: string) => margin.left + axis.fraction(day) * (margin.right - margin.left);
+    function plot(metric: Metric) {
+      const rows = records[metric];
+      const comparable = rows.filter(row => !row.partial && row.value !== null);
+      const amounts = (comparable.length ? comparable : rows).flatMap(row => row.value === null ? [] : [row.value]);
+      const min = Math.min(...amounts), max = Math.max(...amounts);
+      const pad = (max - min || Math.max(Math.abs(min), 1) * .1) * .1;
+      const peak=Math.max(Math.abs(min),Math.abs(max));
+      const bigUsd=currency==="USD"&&rate&&peak/rate>=1e6;
+      const bigKrw=currency==="KRW"&&peak>=1e8;
+      const big=tension&&metric==="value"&&mobileDetail&&(bigUsd||bigKrw);
+      const factor=bigUsd&&rate?(peak/rate>=1e9?rate*1e9:rate*1e6):(peak>=1e12?1e12:1e8);
+      const axisTitle=bigUsd&&rate?(peak/rate>=1e9?"USD B":"USD M"):(peak>=1e12?"조원":"억원");
+      const wonTicks = metric === "value" && currency === "KRW" && Math.max(Math.abs(min), Math.abs(max)) < 100000;
+      const spread = Math.max(max - min, Math.abs(max) * .025, metric === "value" ? Math.max(1, Math.min(Math.abs(max), 120000)) : .12);
+      const low = min - (mobileChart ? spread * .12 : pad), high = max + (mobileChart ? spread * .18 : pad);
+      const rawStep = (high - low) / 3, magnitude = 10 ** Math.floor(Math.log10(rawStep));
+      const step = ([1, 2, 2.5, 5, 10].find(n => n * magnitude >= rawStep) ?? 10) * magnitude;
+      const ticks = mobileChart ? Array.from({ length: 4 }, (_, i) => (Math.ceil(low / step) + i) * step).filter(n => n <= high) : [high, (high + low) / 2, low];
+      const returnDigits = high - low < .1 ? 3 : high - low < 1 ? 2 : 1;
+      const y = (amount: number) => margin.bottom - (amount - low) / (high - low) * (margin.bottom - margin.top);
+      const runs = historyPlotRuns(rows).map(run => {
+        const points = run.map(row => ({x: x(row.date), y: y(row.value!)}));
+        return {date:run[0].date, points, path:historyCurve(points)};
+      });
+      return { big, factor, axisTitle, wonTicks, high, low, ticks, returnDigits, y, runs };
+    }
+    const dateLabels = mobileHome || mobileDetail
+      ? axis.mobileLabels(margin.right - margin.left, !!mobileDetail)
+      : axis.labels;
+    return {width, height, margin, x, dateLabels, plots: {
+      value: available.value && series.value ? plot("value") : null,
+      return: available.return && series.return ? plot("return") : null,
+    }};
+  }, [size.width, size.height, mobileHome, mobileDetail, detail, axis, records, currency, rate, tension, mobileChart, available, series.value, series.return]);
   const hasVisibleSeries = metrics.some(metric => series[metric] && available[metric]);
   const returnUnavailable = series.return && !available.return;
   const returnStatus = returnUnavailable && (performance
@@ -228,24 +267,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
           })}
           {metrics.filter(metric => series[metric] && available[metric]).map(metric => {
             const rows = records[metric];
-            const comparable = rows.filter(row => !row.partial && row.value !== null);
-            const amounts = (comparable.length ? comparable : rows).flatMap(row => row.value === null ? [] : [row.value]);
-            const min = Math.min(...amounts), max = Math.max(...amounts);
-            const pad = (max - min || Math.max(Math.abs(min), 1) * .1) * .1;
-            const peak=Math.max(Math.abs(min),Math.abs(max));
-            const bigUsd=currency==="USD"&&rate&&peak/rate>=1e6;
-            const bigKrw=currency==="KRW"&&peak>=1e8;
-            const big=tension&&metric==="value"&&mobileDetail&&(bigUsd||bigKrw);
-            const factor=bigUsd&&rate?(peak/rate>=1e9?rate*1e9:rate*1e6):(peak>=1e12?1e12:1e8);
-            const axisTitle=bigUsd&&rate?(peak/rate>=1e9?"USD B":"USD M"):(peak>=1e12?"조원":"억원");
-            const wonTicks = metric === "value" && currency === "KRW" && Math.max(Math.abs(min), Math.abs(max)) < 100000;
-            const spread = Math.max(max - min, Math.abs(max) * .025, metric === "value" ? Math.max(1, Math.min(Math.abs(max), 120000)) : .12);
-            const low = min - (mobileChart ? spread * .12 : pad), high = max + (mobileChart ? spread * .18 : pad);
-            const rawStep = (high - low) / 3, magnitude = 10 ** Math.floor(Math.log10(rawStep));
-            const step = ([1, 2, 2.5, 5, 10].find(n => n * magnitude >= rawStep) ?? 10) * magnitude;
-            const ticks = mobileChart ? Array.from({ length: 4 }, (_, i) => (Math.ceil(low / step) + i) * step).filter(n => n <= high) : [high, (high + low) / 2, low];
-            const returnDigits = high - low < .1 ? 3 : high - low < 1 ? 2 : 1;
-            const y = (amount: number) => margin.bottom - (amount - low) / (high - low) * (margin.bottom - margin.top);
+            const { big, factor, axisTitle, wonTicks, high, low, ticks, returnDigits, y, runs } = plots[metric]!;
             const last = rows.at(-1), before = rows.at(-2);
             return <g key={metric} data-history-series={metric} data-plot-top={margin.top} data-plot-bottom={margin.bottom} className={metric === "return" ? styles.returnLine : styles.valueLine}>
               {mobileDetail && <>
@@ -261,11 +283,9 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
                   : wonTicks ? amount.toLocaleString(locale, { maximumFractionDigits: 0 })
                   : (amount / 10000).toLocaleString(locale, { maximumFractionDigits: high - low < 20000 ? 2 : 0 }) + (mobileDetail ? "" : t("만", "×10k"))}
               </text>)}
-              {historyPlotRuns(rows).map(run => {
-                const points = run.map(row => ({x: x(row.date), y: y(row.value!)}));
-                const path = historyCurve(points);
-                return points.length === 1 ? <circle key={run[0].date} cx={points[0].x} cy={points[0].y} r="2.5" />
-                  : <g key={run[0].date}>
+              {runs.map(({date: startDate, points, path}) => {
+                return points.length === 1 ? <circle key={startDate} cx={points[0].x} cy={points[0].y} r="2.5" />
+                  : <g key={startDate}>
                     {(metric === "value" || mobileChart) && <path fill={`url(#${gradientId}${metric})`} d={`${path} L${points.at(-1)!.x},${margin.bottom} H${points[0].x} Z`} />}
                     <path data-history-trace d={path} className={styles.trace} />
                   </g>;
@@ -301,7 +321,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
         {hasVisibleSeries && returnStatus && <div className={styles.seriesOverlay}>{returnStatus}</div>}
       </div>
       <div className={styles.dates} aria-hidden="true">
-        {(mobileHome && axis.dates.length ? [...new Set([axis.dates[0], axis.dates.at(-1)!])] : mobileDetail && axis.dates.length ? [...new Set([axis.dates[0], axis.dates[Math.floor((axis.dates.length - 1) / 2)], axis.dates.at(-1)!])] : axis.labels).map(day => <span key={day} style={{ left: 100 * x(day) / width + "%" }}>{day.slice(5).replace("-", ".")}</span>)}
+        {dateLabels.map(day => <span key={day} style={{ left: 100 * x(day) / width + "%" }}>{day.slice(5).replace("-", ".")}</span>)}
       </div>
       {mobileDetail && <div className={styles.detailPeriods}><PeriodControls allPeriods={weighted} /></div>}
       {detail && series.return && available.return && (data ? <PerformanceCaption data={data} /> : <p className={styles.note}>{t("저장·복구 수익률은 기준이 다른 구간을 이어 그리지 않아요.", "Saved and reconstructed returns with different bases are shown separately.")}</p>)}

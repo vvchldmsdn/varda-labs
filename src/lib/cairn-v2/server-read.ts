@@ -1,5 +1,8 @@
 import "server-only";
 import { readOriginalCurrentValue } from "./server-current-value";
+import { alignCurrentValueWithReview } from "./current-value-presentation";
+import { readAccountHistoryReview } from "@/db/queries/account-history-review";
+import type { DashboardValuationReader } from "@/db/queries/portfolio-dashboard";
 import { readRecoveredReturnCurve } from "@/db/queries/period-return-recovery";
 import { getBetaHeatmapRead } from "./heatmap-read";
 import { hash, randomUUID } from "node:crypto";
@@ -16,10 +19,19 @@ import { readBetaDomain } from "./read-service";
 import { displayBindingForScopes } from "./display-session";
 export async function getBetaDomainRead(
   params: Record<string, string | string[] | undefined>,
-  options: { allocationOnly?: boolean; includeHeatmap?: boolean; includeCurrentValue?: boolean; historyWindow?: "recent" } = {},
+  options: {
+    allocationOnly?: boolean;
+    structureOnly?: boolean;
+    skipContribution?: boolean;
+    includeHeatmap?: boolean;
+    includeCurrentValue?: boolean;
+    historyWindow?: "recent";
+  } = {},
 ) {
   let displayBinding: string | undefined;
   let orderOwner: string | undefined;
+  let readDashboardSources: DashboardValuationReader | undefined;
+  const structureOnly = options.structureOnly && !options.includeHeatmap;
   const initialTargetReads = createBetaInitialTargetReadPorts();
   const read = await readBetaDomain(params, {
     session: resolveCurrentTenantContext,
@@ -31,11 +43,18 @@ export async function getBetaDomainRead(
       }
       return scopes;
     },
-    dashboard: args => getPortfolioDashboard({ ...args, includeInvestmentReturn: !options.allocationOnly }),
+    dashboard: args => getPortfolioDashboard({
+      ...args,
+      includeInvestmentReturn: !options.allocationOnly && !structureOnly,
+      // Beta reads history and heatmap evidence separately. Keep today's
+      // movement and manual close checks, but skip the legacy chart series.
+      demand: { surface: "structure" },
+      onValuationSources: options.includeCurrentValue ? read => { readDashboardSources = read; } : undefined,
+    }),
     structure: initialTargetReads.structure,
     targets: initialTargetReads.targets,
-    // Allocation shows target drift, but never submits the home order preview.
-    contribution: options.allocationOnly ? undefined : getBetaAdditionalContributionPreview,
+    contribution: options.allocationOnly || structureOnly || options.skipContribution
+      ? undefined : getBetaAdditionalContributionPreview,
     legacyPolicy: (args) =>
       args.scope.kind === "account"
         ? getReadOnlyTenantApprovedTargetPolicy({
@@ -43,7 +62,7 @@ export async function getBetaDomainRead(
             tenantContext: args.tenantContext,
           })
         : Promise.resolve({ status: "missing", policy: null }),
-    history: async (args) => {
+    history: structureOnly ? undefined : async (args) => {
       const evidence = historyEvidenceScope(args.scope, args.analysisScopes);
       const [history, recoveredReturn] = await Promise.all([
         getBetaHistoryRead({ ...args, historyWindow: options.historyWindow, includeReviewedPositions: options.includeHeatmap }),
@@ -55,7 +74,20 @@ export async function getBetaDomainRead(
     },
     ...(options.includeHeatmap ? { heatmap: getBetaHeatmapRead } : {}),
     currentValue: options.includeCurrentValue
-      ? args => readOriginalCurrentValue({ ...args, currentOnly: options.allocationOnly })
+      ? async args => {
+          const current = await readOriginalCurrentValue({
+            // Even a chart-free holdings page needs the same captured and
+            // historical FX candidates as home for the current valuation.
+            ...args, readDashboardSources, currentOnly: options.allocationOnly,
+          });
+          // The asset list uses approved exclusions on legacy KRW accounts,
+          // even when it does not request a history chart or recovery curve.
+          if (!structureOnly || current.kind !== "legacy" || args.currency !== "KRW") return current;
+          const evidence = historyEvidenceScope(args.scope, args.analysisScopes);
+          if (evidence.kind !== "account") return current;
+          const review = await readAccountHistoryReview(args.tenantContext, evidence.accountId);
+          return alignCurrentValueWithReview(current, review);
+        }
       : undefined,
   });
   return {

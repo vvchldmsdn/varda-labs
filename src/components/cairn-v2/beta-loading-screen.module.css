@@ -19,6 +19,7 @@
   margin-inline:auto;
   box-sizing:border-box;
 }
+.loading[data-beta-loading]:not([data-mobile-v38]) .status {position:sticky;top:calc(2 * var(--bar-height, 48px) + 12px);z-index:1}
 .brand {display:flex;align-items:center;min-height:44px}
 .progress {
   position:fixed;

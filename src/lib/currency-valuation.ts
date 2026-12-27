@@ -13,16 +13,26 @@ export type FxEvidence = Readonly<{
   capturedAt?: string;
 }>;
 export type CurrencyResult<T> = { ok: true; value: T } | { ok: false; reason: "fx_missing" | "fx_stale" | "fx_invalid" | "future_evidence" | "price_basis_mismatch" | "missing_cost_evidence" | "invalid_value" };
+function validCapture(row: FxEvidence, asOf: string) {
+  const captured = Date.parse(row.capturedAt ?? "");
+  const fetched = Date.parse(row.fetchedAt);
+  return Number.isFinite(captured) && Date.parse(row.observedAt) <= fetched && fetched <= captured && captured <= Date.parse(asOf);
+}
+
+export function recordedHistoricalFx(fx: readonly FxEvidence[], asOf: string) {
+  return fx.filter(row => !row.fixing && (row.kind === "daily_reference" || row.kind === "historical_spot" ||
+    (row.kind === "spot" && validCapture(row, asOf))));
+}
+
 /** Dated captures keep their original pair evidence. Later backfills may fill
  * another pair, but cannot rewrite a previously captured portfolio valuation. */
 export function selectValuationFxAt(at: string, asOf: string, evidence: readonly FxEvidence[], historical: boolean): readonly FxEvidence[] {
   const fixing = evidence.filter(row => row.fixing && Date.parse(row.fixing.cutoffAt) === Date.parse(at) && Date.parse(row.fetchedAt) <= Date.parse(asOf));
   if (fixing.length) return fixing;
   evidence = evidence.filter(row => !row.fixing);
-  const validCapture = (row: FxEvidence) => Number.isFinite(Date.parse(row.capturedAt ?? "")) && Date.parse(row.observedAt) <= Date.parse(row.fetchedAt) && Date.parse(row.fetchedAt) <= Date.parse(row.capturedAt!) && Date.parse(row.capturedAt!) <= Date.parse(asOf);
   if (!historical) return evidence.filter(row => row.kind === "spot" || row.kind === "daily_reference" || row.kind === "historical_spot");
-  const admitted = evidence.filter(row => row.kind === "daily_reference" || row.kind === "historical_spot" || (row.kind === "spot" && validCapture(row)));
-  const captured = admitted.filter(row => row.capturedAt === at && validCapture(row));
+  const admitted = recordedHistoricalFx(evidence, asOf);
+  const captured = admitted.filter(row => row.capturedAt === at && validCapture(row, asOf));
   return [...captured, ...admitted.filter(row => !captured.some(saved => (saved.base === row.base && saved.quote === row.quote) || (saved.base === row.quote && saved.quote === row.base)))];
 }
 export function fxFactor(from: Currency, to: Currency, at: string, evidence: readonly FxEvidence[], maxAgeMs: number): CurrencyResult<Decimal> {
@@ -35,10 +45,7 @@ export function fxFactor(from: Currency, to: Currency, at: string, evidence: rea
   const candidates = exactFixings.length ? exactFixings : evidence.filter(row => !row.fixing);
   const matching = candidates.filter(row => (row.base === from && row.quote === to) || (row.base === to && row.quote === from));
   if (!matching.length) return { ok: false, reason: "fx_missing" };
-  const valid = matching.filter(row => {
-    try { return row.base !== row.quote && row.source.trim() && Number.isFinite(Date.parse(row.observedAt)) && Number.isFinite(Date.parse(row.fetchedAt)) && Date.parse(row.observedAt) <= Date.parse(row.fetchedAt) &&
-      (row.kind !== "historical_spot" || (Number.isFinite(Date.parse(row.requestedAt ?? "")) && Date.parse(row.observedAt) <= Date.parse(row.requestedAt!) && Date.parse(row.requestedAt!) <= knownAt)) && Decimal.from(row.rate).compare(0) > 0; } catch { return false; }
-  });
+  const valid = matching.filter(row => validFxRow(row, knownAt));
   if (!valid.length) return { ok: false, reason: "fx_invalid" };
   // Historic reconstruction may use a subsequently collected observation, but never a future observation.
   const past = valid.filter(row => (row.fixing || Date.parse(row.observedAt) <= time) && Date.parse(row.fetchedAt) <= knownAt).sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt));
@@ -48,6 +55,73 @@ export function fxFactor(from: Currency, to: Currency, at: string, evidence: rea
   const factor = row.base === from ? Decimal.from(row.rate) : Decimal.from(1).div(row.rate);
   if (past.some(item => (row.fixing || Date.parse(item.observedAt) === Date.parse(row.observedAt)) && (item.base === from ? Decimal.from(item.rate) : Decimal.from(1).div(item.rate)).compare(factor) !== 0)) return { ok: false, reason: "fx_invalid" };
   return { ok: true, value: factor };
+}
+
+function validFxRow(row: FxEvidence, knownAt: number) {
+    try { return row.base !== row.quote && row.source.trim() && Number.isFinite(Date.parse(row.observedAt)) && Number.isFinite(Date.parse(row.fetchedAt)) && Date.parse(row.observedAt) <= Date.parse(row.fetchedAt) &&
+      (row.kind !== "historical_spot" || (Number.isFinite(Date.parse(row.requestedAt ?? "")) && Date.parse(row.observedAt) <= Date.parse(row.requestedAt!) && Date.parse(row.requestedAt!) <= knownAt)) && Decimal.from(row.rate).compare(0) > 0; } catch { return false; }
+}
+
+function appendRate<K>(index: Map<K, FxEvidence[]>, key: K, row: FxEvidence) {
+  const bucket = index.get(key);
+  if (bucket) bucket.push(row);
+  else index.set(key, [row]);
+}
+
+// One valuation run only. Keep every tie for fxFactor's conflict check, and
+// leave unusual pairs / future evidence to the complete evidence path.
+function indexObservations(rows: readonly FxEvidence[]) {
+  const byTime = new Map<number, FxEvidence[]>();
+  const now = Date.now();
+  for (const row of rows) {
+    if (!isUsdKrw(row) || Date.parse(row.fetchedAt) > now || Date.parse(row.requestedAt ?? "") > now) return () => rows;
+    if (validFxRow(row, now)) appendRate(byTime, Date.parse(row.observedAt), row);
+  }
+  const times = [...byTime.keys()].sort((a, b) => a - b);
+  return (at: string) => {
+    const t = Date.parse(at);
+    let lo = 0, hi = times.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (times[mid] <= t) lo = mid + 1;
+      else hi = mid;
+    }
+    // Preserve missing / invalid / future distinctions before the first observation.
+    return lo ? byTime.get(times[lo - 1])! : rows;
+  };
+}
+function isUsdKrw(row: FxEvidence) {
+  return (row.base === "USD" && row.quote === "KRW") || (row.base === "KRW" && row.quote === "USD");
+}
+
+export function indexHistoricalFx(evidence: readonly FxEvidence[], asOf: string) {
+  const admitted = recordedHistoricalFx(evidence, asOf);
+  const fixings = new Map<number, FxEvidence[]>();
+  const captures = new Map<string, FxEvidence[]>();
+  const cutoff = Date.parse(asOf);
+  for (const row of evidence) {
+    if (!row.fixing) continue;
+    const at = Date.parse(row.fixing.cutoffAt);
+    if (Number.isFinite(at) && Date.parse(row.fetchedAt) <= cutoff) appendRate(fixings, at, row);
+  }
+  const singlePair = admitted.every(isUsdKrw);
+  for (const row of admitted) {
+    if (row.capturedAt && validCapture(row, asOf)) appendRate(captures, row.capturedAt, row);
+  }
+  const observations = indexObservations(admitted);
+  let daily: ReturnType<typeof indexObservations> | undefined;
+  return {
+    admitted,
+    valuation(at: string) {
+      if (!singlePair) return selectValuationFxAt(at, asOf, evidence, true);
+      return fixings.get(Date.parse(at)) ?? captures.get(at) ?? observations(at);
+    },
+    acquisition(at: string, dateOnly: boolean) {
+      if (!dateOnly) return observations(at);
+      daily ??= indexObservations(admitted.filter(rate => rate.kind === "daily_reference"));
+      return daily(at);
+    },
+  };
 }
 export function convertMoney(amount: string | number | Decimal, from: Currency, to: Currency, at: string, evidence: readonly FxEvidence[], maxAgeMs: number): CurrencyResult<Decimal> {
   const factor = fxFactor(from, to, at, evidence, maxAgeMs);
@@ -91,7 +165,7 @@ export function costInReportingCurrency(cost: { amount: string; currency: Curren
 }
 
 /** Weighted-average disposal keeps each acquisition's original date and currency. */
-export function costLotsInReportingCurrency(lots: readonly { amount: string; currency: Currency; at: string; source: string; remaining: { n: string; d: string }; dateEvidence?: { precision: "date_only" } }[] | null, reporting: Currency, fx: readonly FxEvidence[], maxAgeMs: number, asOf: string) {
+export function costLotsInReportingCurrency(lots: readonly { amount: string; currency: Currency; at: string; source: string; remaining: { n: string; d: string }; dateEvidence?: { precision: "date_only" } }[] | null, reporting: Currency, fx: readonly FxEvidence[] | ReturnType<typeof indexHistoricalFx>, maxAgeMs: number, asOf: string) {
   if (!lots) return { ok: false as const, reason: "missing_cost_evidence" };
   try {
     let total = Decimal.from(0);
@@ -99,7 +173,9 @@ export function costLotsInReportingCurrency(lots: readonly { amount: string; cur
       if (Date.parse(lot.at) > Date.parse(asOf)) return { ok: false as const, reason: "future_evidence" };
       const fraction = new Decimal(BigInt(lot.remaining.n), BigInt(lot.remaining.d));
       if (fraction.compare(0) < 0 || fraction.compare(1) > 0) return { ok: false as const, reason: "invalid_value" };
-      const converted = costInReportingCurrency(lot, reporting, lot.dateEvidence ? fx.filter(rate => rate.kind === "daily_reference") : fx, maxAgeMs);
+      const rates = "acquisition" in fx ? fx.acquisition(lot.at, !!lot.dateEvidence)
+        : lot.dateEvidence ? fx.filter(rate => rate.kind === "daily_reference") : fx;
+      const converted = costInReportingCurrency(lot, reporting, rates, maxAgeMs);
       if (!converted.ok) return converted;
       total = total.add(converted.value.mul(fraction));
     }

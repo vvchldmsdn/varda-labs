@@ -6,7 +6,7 @@ import { InfoDisclosure, Button as CairnButton, ChoiceGroup, Field as CairnField
 
 
 import { useLayoutEffect, useMemo, useState, useTransition, type ReactNode } from "react";
-import { unpackSimulationChart } from "@/lib/cairn-v2/simulation-chart-transfer";
+import { unpackSimulationChart, type SimulationChartTransfer } from "@/lib/cairn-v2/simulation-chart-transfer";
 import { useNavigationDraft } from "@/components/recovery/use-navigation-draft";
 import { DraftPreservationNotice } from "@/components/recovery/draft-preservation-notice";
 import { useRouter } from "next/navigation";
@@ -21,16 +21,22 @@ import { blankDomainView } from "@/lib/cairn-v2/read-contract";
 import { betaSimulationModel, blankSimulation, simulationKey, DEFAULT_RECORD_PERIOD, ECONOMIC_MARKET_STEPS, POLICY_MARKET_STEPS, requiredMarketSteps, RECORD_PERIODS, SIMULATION_MARKET_PERIOD_POLICY, SIMULATION_RESEARCH_HORIZON_POLICY, type SimulationRead } from "@/lib/cairn-v2/simulation-contract";
 import { simulationFixedValuation } from "@/lib/cairn-v2/simulation-fixed-valuation";
 import { EmptyState } from "./ui/molecules";
-import SimulationResultDetail from "./simulation-result-detail";
-import { EconomicSimulationResult } from "./economic-simulation-result";
+import dynamic from "next/dynamic";
 import { SimulationPeriodSummary } from "./simulation-period-summary";
 import styles from "./simulation.module.css";
 
-export function BetaSimulation({ read: payload, chart, economicEvidence, inspectPathAction }: {
-  read: SimulationRead; chart?: Uint32Array; economicEvidence?: ReactNode;
+function ChartPending() {
+  const { t } = useI18n();
+  return <ResearchPending message={t("시뮬레이션 결과를 불러오고 있어요…", "Loading simulation results…")} />;
+}
+const SimulationResultDetail = dynamic(() => import("./simulation-result-detail"), { loading: ChartPending });
+const EconomicSimulationResult = dynamic(() => import("./economic-simulation-result").then(m => m.EconomicSimulationResult), { loading: ChartPending });
+
+export function BetaSimulation({ read: payload, chart, samples, economicEvidence, inspectPathAction }: SimulationChartTransfer & {
+  economicEvidence?: ReactNode;
   inspectPathAction?: import("@/lib/simulation-path-detail").InspectSimulationPath;
 }) {
-  const read = useMemo(() => unpackSimulationChart(payload, chart), [payload, chart]);
+  const read = useMemo(() => unpackSimulationChart(payload, chart, samples), [payload, chart, samples]);
   const { t } = useI18n();
   const [context, setContext] = useBetaContext(read.context);
   const freshness = useBetaReadFreshness();

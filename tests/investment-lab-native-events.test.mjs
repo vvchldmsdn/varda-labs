@@ -151,4 +151,55 @@ it("opts in only at the beta server entrance and leaves the original page and pe
   assert.equal(nativeCalls,2);
   assert.match(rawEvents().query,/"native_data" is null/);
   assert.deepEqual(next.nativeTradeEvidence.blocked,[{date:"2026-01-05",reason:"fx_missing",label:"Synthetic Alpha"}]);
+  const selected = table=>queries.find(({query})=>query.includes('from "'+table+'"'));
+  const positions=selected("daily_position_snapshots"), closes=selected("daily_portfolio_snapshots");
+  for(const query of [positions,closes,rawEvents()]){
+    assert.ok(query.params.some(ids=>Array.isArray(ids)&&ids.length===1&&ids[0]===accountId));
+    assert.ok(query.params.includes(owner));
+  }
+  assert.match(positions.query,/or "daily_position_snapshots"\."legacy_asset_id" is not null/i);
+  queries.length=0;
+  await original.getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({...args,includeEffectiveNativeTrades:true,personalOnly:true,
+    period:{startServiceDate:'2026-01-05',endServiceDate:'2026-01-09'}});
+  assert.equal(rawEvents(),undefined);
+  assert.equal(nativeCalls,2);
+  assert.ok(selected("daily_position_snapshots").params.includes("2026-01-04"));
+});
+
+it("preserves owner-wide event order before selecting accounts and direct holdings for a historical comparison",async()=>{
+  const pg=new PGlite();
+  const sibling=randomUUID(), outsider=randomUUID(), secondAsset=randomUUID();
+  try {
+    await pg.exec(`create table accounts(id uuid,canonical_owner_user_id uuid);
+      create table assets(id uuid,canonical_owner_user_id uuid,account text,currency text,market text,asset_type text);
+      create table event_ledger_entries(id uuid,account_id uuid,asset_id uuid,account text,asset_name text,before_value jsonb,
+        after_value jsonb,legacy_asset_id text,legacy_base44_id text,event_date date default '2026-01-05',event_type text default 'buy',
+        amount_krw numeric,quantity_delta numeric,price numeric,fx_rate numeric,corrects_event_id uuid,legacy_corrects_event_id text,
+        recorded_at timestamptz,created_at timestamptz,native_data jsonb,is_sample boolean default false);`);
+    for(const [id,user,asset,minute] of [[outsider,other,assetId,1],[sibling,owner,secondAsset,2],[accountId,owner,assetId,3]]){
+      await pg.query("insert into accounts values($1,$2)",[id,user]);
+      await pg.query("insert into event_ledger_entries(id,account_id,asset_id,account,asset_name,recorded_at) values($1,$2,$3,'brokerage','QQQ',$4)",
+        [randomUUID(),id,asset,"2026-01-05T01:0"+minute+":00Z"]);
+    }
+    let ordered;
+    const db=queryTransport(async (query,params)=>{
+      if(query.includes('from "accounts"')) return {rows:[[accountId,"brokerage",true,null,0,false,0]]};
+      if(!query.includes('from "event_ledger_entries"')) return {rows:[]};
+      const {rows}=await pg.query(query,params,{rowMode:"array"});
+      ordered=rows.map(([sequence,id])=>[Number(sequence),id]);
+      return {rows};
+    });
+    const [reader]=await importWithPorts(["src/db/queries/investment-lab-scope-evidence.ts"],{
+      "@/db/client":{db},
+      "@/db/queries/tenant-group-reads":{loadTenantPortfolioGroupMemberships:async()=>({
+        accountMemberships:[],assetMemberships:[{targetId:secondAsset,validFrom:'2026-01-01',validTo:null}],
+      })},
+      "@/db/queries/investment-lab-native-events":{loadLabNativeCutoffs:assert.fail,loadLabNativeEvents:assert.fail},
+    });
+    const args={scope,tenantContext:{ownerUserId:owner},includeEffectiveNativeTrades:true};
+    await reader.getReadOnlyTenantInvestmentLabAnalysisScopeEvidence(args);
+    assert.deepEqual(ordered,[[2,accountId]]);
+    await reader.getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({...args,scope:{kind:"portfolio_group",portfolioGroupId:randomUUID()}});
+    assert.deepEqual(ordered,[[1,sibling]]);
+  }finally{await pg.close();}
 });

@@ -62,6 +62,11 @@
   background: currentColor;
 }
 .strip > i::after { bottom: 0; }
+.strip:has([data-beta-pending]) > a[aria-current=page] {color:var(--mobile-muted);font-weight:500}
+.strip > a:has([data-beta-pending]) {color:var(--mobile-ink);font-weight:700}
+.strip > a:nth-child(1):has([data-beta-pending]) ~ i {transform:translateX(0)}
+.strip > a:nth-child(2):has([data-beta-pending]) ~ i {transform:translateX(100%)}
+.strip > a:nth-child(3):has([data-beta-pending]) ~ i {transform:translateX(200%)}
 @media (forced-colors: active) {
   .strip > i::after, .strip > :is([aria-selected=true], [data-active=true])::after {
     border-bottom: 2px solid Highlight;

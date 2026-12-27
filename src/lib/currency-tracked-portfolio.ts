@@ -1,5 +1,6 @@
 import { Decimal, isCurrency, type Currency } from "./money.ts";
-import { valuePosition, costInReportingCurrency, costLotsInReportingCurrency, convertMoney, selectValuationFxAt, type FxEvidence, type ValuationObservation } from "./currency-valuation.ts";
+import { valuePosition, costInReportingCurrency, costLotsInReportingCurrency, convertMoney, selectValuationFxAt, indexHistoricalFx, recordedHistoricalFx, type FxEvidence, type ValuationObservation } from "./currency-valuation.ts";
+export { recordedHistoricalFx };
 import { attributeCurrencyTrades, calculateCurrencyModifiedDietz, type DatedSplit } from "./currency-performance.ts";
 import { executionEvidenceAt } from "./native-execution.ts";
 import { nativeTradeTimeAllowed, type NativeCostLot, type NativeDateEvidence } from "./native-portfolio-ledger.ts";
@@ -72,7 +73,8 @@ export function buildTrackedCurrencyPortfolio(evidence: TrackedPortfolioEvidence
   const ownerMismatch = frames.some(frame => frame.positions.some(row => row.ownerId !== evidence.ownerId)) || evidence.trades?.some(row => row.ownerId !== evidence.ownerId) || evidence.cashFlows?.some(row => row.ownerId !== evidence.ownerId) || evidence.realizedTrades?.some(row => row.ownerId !== evidence.ownerId);
   // Never return another owner's names/amounts even when an upstream DTO is accidentally mixed.
   if (invalid || ownerMismatch) return { status: "blocked" as const, reason: ownerMismatch ? "owner_scope_mismatch" : "invalid_input", version: TRACKED_CURRENCY_VERSION, reporting: evidence.reporting, current: null, history: [], movement: null };
-  const historicFx = recordedHistoricalFx(evidence.fx,evidence.asOf);
+  const rates = indexHistoricalFx(evidence.fx, evidence.asOf);
+  const historicFx = rates.admitted;
   const frozenFx = (at: string) => selectValuationFxAt(at, evidence.asOf, evidence.fx, true);
   const currentFx = evidence.fx.filter(row => row.kind === "spot" || row.kind === "daily_reference" || row.kind === "historical_spot");
   const markFx = evidence.openingFx ? [...currentFx, evidence.openingFx] : currentFx;
@@ -80,7 +82,7 @@ export function buildTrackedCurrencyPortfolio(evidence: TrackedPortfolioEvidence
   const valueFrame = (frame: TrackedValuationFrame, historic: boolean): ValuedFrame => {
     // A recorded observation retains the rates captured with it. Later backfills
     // may fill a missing currency, but cannot rewrite an already valued frame.
-    const frameFx = selectValuationFxAt(frame.at, evidence.asOf, historic ? evidence.fx : markFx, historic);
+    const frameFx = historic ? rates.valuation(frame.at) : selectValuationFxAt(frame.at, evidence.asOf, markFx, false);
     const issues: Issue[] = [];
     const at = Date.parse(frame.at);
     if (!Number.isFinite(at) || at > Date.parse(evidence.asOf) || !frame.source.trim()) issues.push({ code: "invalid_frame", at: frame.at });
@@ -110,7 +112,7 @@ export function buildTrackedCurrencyPortfolio(evidence: TrackedPortfolioEvidence
           exactValues.set(row.id, value.value);
           // Costs require their own acquisition date and historical rate; no average-cost date invention.
           if (row.costLots !== undefined || (row.cost && Date.parse(row.cost.at) <= at)) {
-            const cost = row.costLots !== undefined ? costLotsInReportingCurrency(row.costLots, evidence.reporting, historicFx, evidence.maxFxAgeMs, frame.at) : costInReportingCurrency(row.cost!, evidence.reporting, historicFx, evidence.maxFxAgeMs);
+            const cost = row.costLots !== undefined ? costLotsInReportingCurrency(row.costLots, evidence.reporting, rates, evidence.maxFxAgeMs, frame.at) : costInReportingCurrency(row.cost!, evidence.reporting, rates.acquisition(row.cost!.at, false), evidence.maxFxAgeMs);
             if (cost.ok && cost.value.compare(0) >= 0) base.cost = cost.value.toNumber().toString();
           }
         }
@@ -175,9 +177,6 @@ export function buildTrackedCurrencyPortfolio(evidence: TrackedPortfolioEvidence
 }
 export type CurrencyTrackedResult = ReturnType<typeof buildTrackedCurrencyPortfolio>;
 
-export function recordedHistoricalFx(fx: readonly FxEvidence[], asOf: string) {
-  return fx.filter(row => !row.fixing && (row.kind === "daily_reference" || row.kind === "historical_spot" || (row.kind === "spot" && Number.isFinite(Date.parse(row.capturedAt ?? "")) && Date.parse(row.observedAt) <= Date.parse(row.fetchedAt) && Date.parse(row.fetchedAt) <= Date.parse(row.capturedAt!) && Date.parse(row.capturedAt!) <= Date.parse(asOf))));
-}
 
 /** Gross recorded sale proceeds less original dated disposed costs; fees remain cash expenses. */
 export function valueRecordedSales(evidence: Pick<TrackedPortfolioEvidence,"ownerId"|"asOf"|"reporting"|"maxFxAgeMs"|"realizedTrades"|"realizedTradesComplete">, historicalFx: readonly FxEvidence[]) {

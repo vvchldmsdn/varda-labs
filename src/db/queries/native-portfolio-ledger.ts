@@ -28,15 +28,16 @@ const NATIVE_ACCOUNTS_QUERY = `select a.id,a.name,a.is_active as active,a.update
   and ($2::uuid[] is null or a.id=any($2::uuid[])) order by a.id limit 201`;
 /** Check bounded IDs/count and payload size inside PostgreSQL before exporting
  * any history JSON. Each event contains a full state, not just a small delta. */
-function boundedEventQuery(projection: string, predicate = "true") {
-  return `with candidate as materialized (
+const NATIVE_EVENT_COVERAGE = `with candidate as materialized (
     select e.id,e.account_id from effective_native_ledger_entries e where e.canonical_owner_user_id=$1::uuid and e.native_data is not null
       and ($2::uuid is null or e.account_id=$2::uuid)
       order by e.recorded_at,e.native_sequence,e.account_id,e.id limit 10001
   ), counted as materialized (select count(*)<=10000 as complete from candidate), sized as materialized (
     select coalesce(sum(octet_length(e.native_data::text)),0)<=16777216 as complete
       from effective_native_ledger_entries e join candidate c on c.id=e.id and c.account_id=e.account_id where (select complete from counted)
-  ), coverage as (select counted.complete and sized.complete as complete from counted,sized)
+  ), coverage as (select counted.complete and sized.complete as complete from counted,sized)`;
+function boundedEventQuery(projection: string, predicate = "true") {
+  return `${NATIVE_EVENT_COVERAGE}
   select coverage.complete,case when coverage.complete then coalesce((
     select jsonb_agg(row_to_json(selected)) from (
       select ${projection} from effective_native_ledger_entries e join candidate c on c.id=e.id and c.account_id=e.account_id
@@ -45,6 +46,27 @@ function boundedEventQuery(projection: string, predicate = "true") {
 }
 const NATIVE_ENTRIES_QUERY = boundedEventQuery(
   'e.id,e.account_id as "accountId",e.native_operation_id as "operationId",e.native_data as data');
+
+// Apply the same admission limits as a full ledger. Only input candidates
+// cross the database boundary. A quiet trading period can put a recent buy
+// outside the ordering window, so select the two windows independently.
+const NATIVE_FORM_QUERY = `${NATIVE_EVENT_COVERAGE}, events as materialized (
+  select e.id,e.account_id,e.recorded_at,e.native_sequence,e.native_data->'event' as event
+  from effective_native_ledger_entries e join candidate c on c.id=e.id and c.account_id=e.account_id
+  where e.canonical_owner_user_id=$1::uuid and (select complete from coverage)
+), recent as (
+  select id,account_id,recorded_at,native_sequence,event->>'type' as type,event->>'at' as at
+  from events order by recorded_at desc,native_sequence desc,account_id desc,id desc limit 500
+), trades as (
+  select * from events where event->>'type' in ('buy','sell')
+  order by recorded_at desc,native_sequence desc,account_id desc,id desc limit 100
+)
+select coverage.complete,
+  coalesce((select jsonb_agg(jsonb_build_object('id',id,'accountId',account_id,'type',type,'at',at)
+    order by recorded_at,native_sequence,account_id,id) from recent),'[]'::jsonb) as ordering,
+  coalesce((select jsonb_agg(jsonb_build_object('id',id,'accountId',account_id,'event',event)
+    order by recorded_at,native_sequence,account_id,id) from trades),'[]'::jsonb) as trades
+from coverage`;
 
 /** Traverse only immutable transfer links reachable from this account.
  * Both queries run in one read snapshot. SQL rechecks each state under lock. */
@@ -198,6 +220,25 @@ export async function readNativeLedger(tenant: TenantContext, accountId?: string
   return { accounts: result[1].slice(0, 200) as NativeStoredAccount[], accountsComplete, entriesComplete, historyComplete,
     ...(options.includeOpeningReview && { reviews }),
     entries: (entriesComplete ? result[2][0].rows : []) as NativeStoredEntry[], snapshots: (snapshots ?? []) as { accountId: string; evidence: unknown }[] };
+}
+
+/** Form-only hints. A correction outside the window still uses an account-bound
+ * record lookup, and writes validate against the full effective history. */
+export async function readNativeLedgerForm(tenant: TenantContext) {
+  if (!UUID.test(tenant.ownerUserId)) throw new Error("native_invalid_scope");
+  const [, accounts, result] = await getTenantSqlClient().transaction(tx => [
+    tx.query("select set_config('app.current_user_id',$1,true)", [tenant.ownerUserId]),
+    tx.query(NATIVE_ACCOUNTS_QUERY, [tenant.ownerUserId, null]),
+    tx.query(NATIVE_FORM_QUERY, [tenant.ownerUserId, null]),
+  ], { isolationLevel: "RepeatableRead", readOnly: true });
+  const hints = result[0];
+  if (!Array.isArray(hints?.ordering) || !Array.isArray(hints.trades)) throw new Error("native_form_unavailable");
+  return {
+    accounts: accounts.slice(0, 200) as NativeStoredAccount[], accountsComplete: accounts.length <= 200,
+    entriesComplete: hints.complete === true,
+    ordering: hints.complete === true ? hints.ordering : [],
+    trades: hints.complete === true ? hints.trades : [],
+  };
 }
 
 /** Use the same revision, size and ownership admission as the full history

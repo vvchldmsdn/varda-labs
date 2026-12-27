@@ -4,7 +4,7 @@ import { personalObservations } from "@/lib/investment-lab-personal-history";
 import { CANONICAL_REVIEW_RULE } from "@/lib/cairn-v2/canonical-close";
 import { brokerRecoverySnapshotPredicate } from "@/db/queries/broker-recovery-snapshot-scope";
 
-import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { loadLabNativeCutoffs, loadLabNativeEvents } from "./investment-lab-native-events";
 
 import { db } from "@/db/client";
@@ -94,7 +94,8 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
       })
       .from(accounts)
       .where(and(eq(accounts.canonicalOwnerUserId, tenantContext.ownerUserId),
-        personalOnly && scope.kind==="account" ? eq(accounts.id,scope.accountId) : undefined));
+        (personalOnly || readNative) && scope.kind==="account" ? eq(accounts.id,scope.accountId) : undefined,
+        readNative && scope.kind==="all" ? eq(accounts.isActive,true) : undefined));
   const memberships = await (
     scope.kind === "portfolio_group"
       ? loadTenantPortfolioGroupMemberships({
@@ -116,11 +117,47 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
   const previousStart = dayBefore && earlier.reduce((first,a)=>a.first<first ? a.first : first,dayBefore);
   const anchorByAccount = earlier.length
     ? sql`${JSON.stringify(Object.fromEntries(earlier.map(a=>[a.id,a.first])))}::jsonb` : undefined;
-  const restrict = (table: typeof dailyPositionSnapshots | typeof dailyPortfolioSnapshots) => personalOnly
-    ? sql`${table.accountId}=any(${sql.param(selectedIds)}::uuid[])
+  const directAssetIds = memberships.assetMemberships.map(m => m.targetId);
+  const restrict = (table: typeof dailyPositionSnapshots | typeof dailyPortfolioSnapshots) => {
+    const scoped = sql`${table.accountId}=any(${sql.param(selectedIds)}::uuid[])`;
+    if (personalOnly) return sql`${scoped}
       and ${table.snapshotDate} between ${previousStart ?? "0001-01-01"}::date and ${bounded?endDate:"9999-12-31"}::date
-      ${anchorByAccount ? sql`and ${table.snapshotDate}>=coalesce((${anchorByAccount}->>${table.accountId}::text)::date,${dayBefore}::date)` : sql``}`
-    : undefined;
+      ${anchorByAccount ? sql`and ${table.snapshotDate}>=coalesce((${anchorByAccount}->>${table.accountId}::text)::date,${dayBefore}::date)` : sql``}`;
+    // Direct asset membership may refer to a different historical account.
+    // Keep its full basket and provenance for close verification. Account-only
+    // comparisons still need owner-wide legacy identities for ticker conflicts
+    // and event-account consensus, including evidence outside the period.
+    if (!readNative || directAssetIds.length) return undefined;
+    return table === dailyPositionSnapshots ? or(scoped, isNotNull(dailyPositionSnapshots.legacyAssetId)) : scoped;
+  };
+  // Rank before narrowing. Removing an unrelated account must not reorder a
+  // same-day legacy row relative to an effective native or reviewed trade.
+  const orderedEvents = db.select({
+    sequence: sql<number>`row_number() over (order by ${eventLedgerEntries.eventDate},
+      ${eventLedgerEntries.recordedAt} asc nulls last, ${eventLedgerEntries.createdAt},
+      ${eventLedgerEntries.legacyBase44Id} asc nulls last, ${eventLedgerEntries.id})`.mapWith(Number).as("ledger_order"),
+    accountId: eventLedgerEntries.accountId,
+    assetId: eventLedgerEntries.assetId,
+    account: eventLedgerEntries.account,
+    beforeValue: eventLedgerEntries.beforeValue,
+    afterValue: eventLedgerEntries.afterValue,
+    legacyAssetId: eventLedgerEntries.legacyAssetId,
+    assetName: eventLedgerEntries.assetName,
+    eventDate: eventLedgerEntries.eventDate,
+    eventType: eventLedgerEntries.eventType,
+    amountKrw: eventLedgerEntries.amountKrw,
+    quantityDelta: eventLedgerEntries.quantityDelta,
+    price: eventLedgerEntries.price,
+    fxRate: eventLedgerEntries.fxRate,
+    correctsEventId: eventLedgerEntries.correctsEventId,
+    legacyCorrectsEventId: eventLedgerEntries.legacyCorrectsEventId,
+  }).from(eventLedgerEntries)
+    .innerJoin(accounts, eq(eventLedgerEntries.accountId, accounts.id))
+    .where(and(
+      eq(accounts.canonicalOwnerUserId, tenantContext.ownerUserId),
+      eq(eventLedgerEntries.isSample, false),
+      readNative ? isNull(eventLedgerEntries.nativeData) : undefined,
+    )).as("owned_events");
   const [positionRows,eventRows,provenanceRows] = await Promise.all([
     db
       .select({
@@ -165,53 +202,43 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
         sql`${dailyPositionSnapshots.ticker} asc nulls last`,
         asc(dailyPositionSnapshots.assetName),
       ),
-    db
+    personalOnly ? Promise.resolve([]) : db
       .select({
-        accountId: eventLedgerEntries.accountId,
-        assetId: eventLedgerEntries.assetId,
-        account: eventLedgerEntries.account,
-        beforeValue: eventLedgerEntries.beforeValue,
-        afterValue: eventLedgerEntries.afterValue,
-        legacyAssetId: eventLedgerEntries.legacyAssetId,
-        assetName: eventLedgerEntries.assetName,
+        sequence: orderedEvents.sequence,
+        accountId: orderedEvents.accountId,
+        assetId: orderedEvents.assetId,
+        account: orderedEvents.account,
+        beforeValue: orderedEvents.beforeValue,
+        afterValue: orderedEvents.afterValue,
+        legacyAssetId: orderedEvents.legacyAssetId,
+        assetName: orderedEvents.assetName,
         assetAccount: assets.account,
-        eventDate: eventLedgerEntries.eventDate,
-        eventType: eventLedgerEntries.eventType,
-        amountKrw: eventLedgerEntries.amountKrw,
-        quantityDelta: eventLedgerEntries.quantityDelta,
-        price: eventLedgerEntries.price,
-        fxRate: eventLedgerEntries.fxRate,
+        eventDate: orderedEvents.eventDate,
+        eventType: orderedEvents.eventType,
+        amountKrw: orderedEvents.amountKrw,
+        quantityDelta: orderedEvents.quantityDelta,
+        price: orderedEvents.price,
+        fxRate: orderedEvents.fxRate,
         assetCurrency: assets.currency,
         market: assets.market,
         currency: assets.currency,
         assetType: assets.assetType,
-        correctsEventId: eventLedgerEntries.correctsEventId,
-        legacyCorrectsEventId: eventLedgerEntries.legacyCorrectsEventId,
+        correctsEventId: orderedEvents.correctsEventId,
+        legacyCorrectsEventId: orderedEvents.legacyCorrectsEventId,
       })
-      .from(eventLedgerEntries)
-      .innerJoin(accounts, eq(eventLedgerEntries.accountId, accounts.id))
+      .from(orderedEvents)
       .leftJoin(
         assets,
         and(
-          eq(eventLedgerEntries.assetId, assets.id),
+          eq(orderedEvents.assetId, assets.id),
           eq(assets.canonicalOwnerUserId, tenantContext.ownerUserId),
         ),
       )
-      .where(
-        and(
-          eq(accounts.canonicalOwnerUserId, tenantContext.ownerUserId),
-          personalOnly ? sql`false` : undefined,
-          eq(eventLedgerEntries.isSample, false),
-          readNative ? isNull(eventLedgerEntries.nativeData) : undefined,
-        ),
-      )
-      .orderBy(
-        asc(eventLedgerEntries.eventDate),
-        sql`${eventLedgerEntries.recordedAt} asc nulls last`,
-        asc(eventLedgerEntries.createdAt),
-        sql`${eventLedgerEntries.legacyBase44Id} asc nulls last`,
-        asc(eventLedgerEntries.id),
-      ),
+      .where(readNative ? or(
+        sql`${orderedEvents.accountId}=any(${sql.param(selectedIds)}::uuid[])`,
+        directAssetIds.length ? sql`${orderedEvents.assetId}=any(${sql.param(directAssetIds)}::uuid[])` : undefined,
+      ) : undefined)
+      .orderBy(asc(orderedEvents.sequence)),
     db
       .select({
         snapshotDate: dailyPortfolioSnapshots.snapshotDate,
@@ -358,7 +385,7 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
       const saved=stored.get(row.snapshotId);
       return {...row.provenance,snapshotId:row.snapshotId,receipt:saved?.receipt,closeRevision:saved?.closeRevision};
     })],
-    events: [...eventRows.map((row, index) => ({
+    events: [...eventRows.map((row) => ({
       accountId: row.accountId,
       assetId: row.assetId,
       legacyAssetId: row.legacyAssetId,
@@ -368,7 +395,7 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
       ).account,
       eventDate: row.eventDate,
       eventType: row.eventType,
-      sequence: index + 1,
+      sequence: row.sequence,
       amountKrw: row.amountKrw,
       quantityDelta: row.quantityDelta,
       price: row.price,

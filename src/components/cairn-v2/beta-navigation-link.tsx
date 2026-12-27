@@ -22,5 +22,24 @@ function PendingLink() {
 }
 
 export function BetaNavigationLink({children, ...props}: ComponentProps<typeof RecoveryJourneyLink>) {
-  return <RecoveryJourneyLink {...props}>{children}<PendingLink /></RecoveryJourneyLink>;
+  return <RecoveryJourneyLink {...props} onNavigate={event=>{
+    if (props["aria-current"] === "page" && typeof props.href==="string" && !document.querySelector("[data-beta-pending]")) {
+      const target=new URL(props.href,location.href);
+      // Ledger fragments and query selections can switch from the editor to
+      // the journal without changing pathname. Never discard those changes.
+      const sameView=target.search===location.search && target.hash===location.hash;
+      const homeTab=target.pathname==="/beta" && !target.hash && !location.hash;
+      if (target.origin===location.origin && target.pathname===location.pathname &&
+          (sameView || homeTab)) {
+        event.preventDefault();
+        return;
+      }
+    }
+    // Load only the home UI in parallel with the requested server read.
+    // Next owns the actual navigation, retries and route error boundary.
+    if (typeof props.href === "string" && /^\/beta(?:[?#]|$)/.test(props.href) && location.pathname !== "/beta") {
+      void import("./beta-home").catch(() => {});
+    }
+    props.onNavigate?.(event);
+  }}>{children}<PendingLink /></RecoveryJourneyLink>;
 }

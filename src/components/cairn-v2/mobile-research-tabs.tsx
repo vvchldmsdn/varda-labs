@@ -13,13 +13,14 @@ type Screen = "allocation" | "past" | "future";
 const order: Screen[] = ["allocation", "past", "future"];
 let pendingTab: { from: Screen; to: string; focus: boolean } | null = null;
 
-export function MobileResearchTabs({ context, screen }: {
-  context: BetaContext; screen: Screen;
+export function MobileResearchTabs({ context, screen, pending=false }: {
+  context: BetaContext; screen: Screen; pending?:boolean;
 }) {
   const { t } = useI18n();
   const { reduceEffects } = useBetaPreferences();
   const nav = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
+    if (pending) return;
     const transition = pendingTab;
     pendingTab = null;
     if (transition?.to !== screen) return;
@@ -33,7 +34,7 @@ export function MobileResearchTabs({ context, screen }: {
     const slide = slider?.animate([{ transform:"translateX("+from*100+"%)" },{ transform:"translateX("+to*100+"%)" }], { duration:300, easing:"cubic-bezier(.2,.8,.22,1.06)" });
     const pan = panel?.animate([{ opacity:.2, transform:"translateX("+Math.sign(to-from)*16+"px) scale(.985)" },{ opacity:1,transform:"none" }], { duration:360, easing:"cubic-bezier(.22,.8,.25,1)" });
     return () => { slide?.cancel(); pan?.cancel(); };
-  }, [screen,reduceEffects]);
+  }, [screen,reduceEffects,pending]);
   const epoch = useBetaReadFreshness()?.store.pendingEpoch();
   const {past, future, rememberInputs} = useResearchNavigation(context);
   const destinations = [

@@ -29,13 +29,33 @@ export function historyWindowStart(endDate: string, period: Exclude<HistoryPerio
 }
 export function historyAxis(rows: HistoryPoint[]) {
   const dates = [...new Set(rows.map(r => r.date))].sort();
-  const start = dates.length ? day(dates[0]) : 0, end = dates.length ? day(dates.at(-1)!) : 0;
+  const days = dates.map(day);
+  const start = days[0] ?? 0, end = days.at(-1) ?? 0;
   const fraction = (date: string) => end === start ? .5 : (day(date) - start) / (end - start);
-  const nearest = (at: number) => dates.reduce((best, date) => Math.abs(day(date) - at) < Math.abs(day(best) - at) ? date : best, dates[0]);
+  // The pointer moves far more often than the date window changes.
+  // On an exact tie keep selecting the earlier observation.
+  function nearest(at: number) {
+    let lo = 0, hi = days.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (days[mid] < at) lo = mid + 1;
+      else hi = mid;
+    }
+    return dates[lo > 0 && (lo === days.length || at - days[lo - 1] <= days[lo] - at) ? lo - 1 : lo];
+  }
+  function mobileLabels(plotWidth: number, detail: boolean) {
+    if (dates.length <= 2) return dates;
+    const edges = [dates[0], dates.at(-1)!];
+    if (!detail) return edges;
+    const middle = nearest((start + end) / 2);
+    const position = fraction(middle);
+    // Keep both endpoints. A cluster on one side need not have a middle tick.
+    return Math.min(position, 1 - position) * plotWidth >= 48 ? [edges[0], middle, edges[1]] : edges;
+  }
   const labels = [...new Set([0, .33, .66, 1].map(f => nearest(start + f * (end - start))))].filter(Boolean);
   // Keep labels at their actual time coordinates without crowding adjacent dates.
   const spacedLabels = labels.filter((date, i) => i === 0 || i === labels.length - 1 || (fraction(date) - fraction(labels[i - 1]) >= .18 && 1 - fraction(date) >= .18));
-  return { dates, start, end, day, fraction, nearest, labels: spacedLabels };
+  return { dates, start, end, day, fraction, nearest, labels: spacedLabels, mobileLabels };
 }
 export function historyComparison(rows: HistoryPoint[], domain: boolean) {
   const first = rows[0], last = rows.at(-1);

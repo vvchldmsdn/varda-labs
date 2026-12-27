@@ -3,7 +3,7 @@ import { isKrxGoldManualAssetCandidate } from "@/lib/market-data/manual-asset-pr
 import { currentManualGold } from "@/lib/market-data/current-manual-gold";
 import { readContributionBuyHold } from "../../lib/contribution-buy-hold.ts";
 import { isCollectionPriceSource } from '@/lib/quote-time-basis';
-import { getReadOnlyTenantPortfolioDashboardSources } from "./portfolio-dashboard";
+import { getReadOnlyTenantPortfolioDashboardSources, type DashboardValuationReader } from "./portfolio-dashboard";
 import type { TenantContext } from "@/lib/session-resolver-contract";
 import type { PortfolioAnalysisScope } from "@/lib/portfolio-analysis-scope";
 import type { TrackedPortfolioEvidence, TrackedNativePosition } from "@/lib/currency-tracked-portfolio";
@@ -20,7 +20,13 @@ import { fxFactor } from "@/lib/currency-valuation";
 import { getTwelveDataServerConfig, requestTwelveDataEvidence, readTwelveDataEvidence, resolveTwelveDataTarget, requestTwelveDataHistoricalFx, readTwelveDataHistoricalFx, readTwelveDataSplitRisk, requestTwelveDataSplitRisk } from "@/lib/market-data/twelve-data-service";
 
 /** Preserve native decimal quantities/prices. Existing account/asset ownership predicates remain authoritative. */
-export async function getTrackedCurrencyEvidence(tenant: TenantContext, scope: PortfolioAnalysisScope, reporting: Currency, options: { asOf?: Date; collect?: boolean; investmentsOnly?: boolean; currentOnly?: boolean } = {}): Promise<TrackedPortfolioEvidence & { sourceLedgerComplete: boolean; sourceHoldingsComplete: boolean; contributionPolicy: ReturnType<typeof resolveAdditionalContributionPolicyParameters> & { buyHoldAssetIds?: string[] } }> {
+export async function getTrackedCurrencyEvidence(tenant: TenantContext, scope: PortfolioAnalysisScope, reporting: Currency, options: {
+  asOf?: Date;
+  collect?: boolean;
+  investmentsOnly?: boolean;
+  currentOnly?: boolean;
+  readDashboardSources?: DashboardValuationReader;
+} = {}): Promise<TrackedPortfolioEvidence & { sourceLedgerComplete: boolean; sourceHoldingsComplete: boolean; contributionPolicy: ReturnType<typeof resolveAdditionalContributionPolicyParameters> & { buyHoldAssetIds?: string[] } }> {
   const now = options.asOf ?? new Date();
   if (!Number.isFinite(now.getTime()) || now.getTime() > Date.now()) throw new Error("currency_valuation_time_invalid");
   // Page reads never create live-price or spot-FX demand. Explicit collection remains opt-in.
@@ -28,7 +34,10 @@ export async function getTrackedCurrencyEvidence(tenant: TenantContext, scope: P
   const historicalFxEvidence = options.collect === false ? readTwelveDataHistoricalFx : requestTwelveDataHistoricalFx;
   const splitRiskEvidence = options.collect === false ? readTwelveDataSplitRisk : requestTwelveDataSplitRisk;
   const serviceDate = resolveSnapshotCycle(now).snapshotDate;
-  const sources = await getReadOnlyTenantPortfolioDashboardSources({ tenantContext: tenant, scope, serviceDate, now, sourceMode: "valuation" });
+  const sourceArgs = { tenantContext: tenant, scope, serviceDate, now };
+  const shared = options.collect === false && options.investmentsOnly === true && options.asOf
+    ? options.readDashboardSources?.(sourceArgs) : undefined;
+  const sources = await (shared ?? getReadOnlyTenantPortfolioDashboardSources({ ...sourceArgs, sourceMode: "valuation" }));
   if (sources.assetRows.some(asset => asset.canonicalOwnerUserId !== tenant.ownerUserId)) throw new Error("currency_owner_scope_mismatch");
   const at = now.toISOString();
   const positions = await Promise.all(sources.assetRows.map(async (asset): Promise<TrackedNativePosition> => {

@@ -23,26 +23,26 @@ import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } fr
 import { MoneyInput } from "./money-input";
 import { useI18n } from "./native-locale";
 import { Decimal, isCurrency, moneyMinor, type Currency } from "../../../lib/money";
-import type { NativeMutation, NativeStoredAccount } from "../../../db/queries/native-portfolio-ledger";
+import type { NativeMutation } from "../../../db/queries/native-portfolio-ledger";
+import { initialLedgerDraft, ledgerIncludesReceipt, readLedger, resolveLedgerSelection, type LedgerAccount as Account, type LedgerData, type LedgerReceipt } from "./native-ledger-read";
+import { switchTradeEntry, type ParkedEntry } from "./native-trade-switch";
 import styles from "./native-ledger-view.module.css";
 import { rememberTrade, pendingTrade, forgetTrade } from "../../../lib/trade-operation-recovery";
 import { photoRecovery } from "../../../lib/trade-photo-draft";
 import { observeNativeLedgerClock, nativeLedgerNow, nativeLedgerLocalTime, type NativeLedgerClock } from "../../../lib/native-ledger-clock";
 
-import { readTradeEntry, saveTradeEntry, clearTradeEntry, tradeEntryKey, tradeEntryStorage } from "@/lib/trade-entry-draft";
+import { saveTradeEntry, clearTradeEntry, detachSubmittedTradeEntry, tradeEntryKey, tradeEntryStorage } from "@/lib/trade-entry-draft";
 import { observeTradeBody, TradeEditSheet, type TradeEditSheetHandle } from "./trade-edit-sheet";
 import { correctionDraft, newTradeDraft, tradeCorrectionChanges, type RecordedTrade, type TradeDraftInput } from "@/lib/trade-correction-draft";
 import { accountContextHref } from "@/lib/portfolio-navigation-context";
 import { NativeLedgerRecords } from "@/components/native-ledger-records";
-import { editLedgerDraft, restoreTradeFields, freshLedgerKindDraft, applyTradePhotoFields, selectNewInstrument } from "@/lib/ledger-form-draft";
+import { editLedgerDraft, freshLedgerKindDraft, applyTradePhotoFields, selectNewInstrument } from "@/lib/ledger-form-draft";
 import { existingPhotoFillTrades, readPhotoFillHistory } from "@/lib/trade-photo-ledger";
 import { TradePhotoFill } from "@/components/trade-import/trade-photo-fill";
 import entryMotion from "@/components/onboarding/entry-motion.module.css";
 
 type EventKind = "buy" | "sell" | "dividend" | "fee" | "split" | "cost_basis";
-type Account = NativeStoredAccount & { active?: boolean; assets: (NativeStoredAccount["assets"][number] & { name?: string; ticker?: string })[] };
 type SelectionHint = { accountId?: string; assetId?: string; action?: string };
-type LedgerData = { serverNow: string; sessionKey: string; accounts: Account[]; canWrite: boolean; ordering?: {id:string;accountId:string;type:string;at:string}[]; trades?: { id:string; accountId:string; event: NonNullable<NativeMutation["event"]> }[] };
 type CostField = { amount: string; currency: Currency; at: string };
 type Fields = Record<string, string>;
 type PendingOperation = {sessionKey:string;mutation:NativeMutation};
@@ -109,20 +109,31 @@ export function resolveNativeLedgerSelection(accounts: Account[], hint: Selectio
   return resolveTradeRecordSelection(accounts, hint);
 }
 
-export type NativeLedgerViewProps = { recordsOnly?: boolean; entrySheet?: RefObject<TradeEditSheetHandle | null>; reportingCurrency?: Currency; embedded?: boolean; scopedAccountId?: string; onSwitchAccount?: (accountId: string) => void; homeHref?: string; signInHref?: string; accountsHref?: string; initialSelection?: SelectionHint; compact?: boolean; newInstrument?: boolean; onSaved?: () => void; onBusyChange?: (busy: boolean) => void; onPendingChange?: (pending: boolean) => void };
+export type NativeLedgerViewProps = { parkedEntries?: RefObject<ParkedEntry[]>; recordsOnly?: boolean; entrySheet?: RefObject<TradeEditSheetHandle | null>; reportingCurrency?: Currency; embedded?: boolean; scopedAccountId?: string; onSwitchAccount?: (accountId: string) => void; homeHref?: string; signInHref?: string; accountsHref?: string; initialSelection?: SelectionHint; compact?: boolean; newInstrument?: boolean; onSaved?: () => void; onBusyChange?: (busy: boolean) => void; onPendingChange?: (pending: boolean) => void };
 type LedgerSurface = Pick<ReturnType<typeof useI18n>, "locale" | "t"> & {
   navigation?: (accountId?: string) => React.ReactNode;
   TradeFields?: typeof NativeTradeFields;
   Timestamp?: typeof NativeLedgerTimestamp;
   Search?: typeof import("@/components/onboarding/instrument-search").InstrumentSearch;
 };
+// Keep the synchronous duplicate-submit guard and the visible preview in sync.
+function usePendingOperation() {
+  const pending = useRef<PendingOperation | null>(null);
+  const [pendingPreview,setPreview] = useState<NativeMutation["event"]|null>(null);
+  function setPendingOperation(operation:PendingOperation|null) {
+    pending.current=operation;
+    setPreview(operation?.mutation.event??null);
+  }
+  return {pending,pendingPreview,setPendingOperation};
+}
+
 export function NativeLedgerView(props: NativeLedgerViewProps) {
   return useNativeLedgerForm(props, useI18n());
 }
 
 /** Both entry points own the same draft, conflict, retry and review state.
  * The surrounding application supplies navigation and localized controls. */
-export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency = "KRW", compact = false, embedded = false, recordsOnly = false, scopedAccountId, onSwitchAccount, homeHref, signInHref, accountsHref, newInstrument = false, onSaved, onBusyChange, onPendingChange, entrySheet }: NativeLedgerViewProps, surface: LedgerSurface) {
+export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency = "KRW", compact = false, embedded = false, recordsOnly = false, scopedAccountId, onSwitchAccount, homeHref, signInHref, accountsHref, newInstrument = false, onSaved, onBusyChange, onPendingChange, entrySheet, parkedEntries: sheetEntriesRef }: NativeLedgerViewProps, surface: LedgerSurface) {
   const { t, locale, navigation, TradeFields = NativeTradeFields, Timestamp = NativeLedgerTimestamp, Search = InstrumentSearch } = surface;
   const [data, setData] = useState<LedgerData | null>(null), [accountId, setAccountId] = useState("");
   const [kind, setKind] = useState<EventKind>("buy"), [fields, setFields] = useState<Fields>({ currency: "USD", assetType: "etf" });
@@ -135,10 +146,13 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
   const [signedOut, setSignedOut] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [draftWarning, setDraftWarning] = useState(false);
-  const [pendingPreview,setPendingPreview]=useState<NativeMutation["event"]|null>(null);
+  const {pending,pendingPreview,setPendingOperation}=usePendingOperation();
   const [checking, setChecking] = useState(false), [expiredOperation, setExpiredOperation] = useState("");
-  const session = useRef<string | null>(null), pending = useRef<PendingOperation | null>(null), lock = useRef(false);
+  const session = useRef<string | null>(null), lock = useRef(false);
   const clock = useRef<NativeLedgerClock | null>(null);
+  const activeRead = useRef<AbortController | null>(null);
+  const requiredReceipt = useRef<LedgerReceipt | null>(null);
+  const retainedDraft = useRef<{ operationId: string; accountId: string } | null>(null);
   const [entryEdited, setEntryEdited] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
   const [recordLookupBusy, setRecordLookupBusy] = useState(false);
@@ -154,16 +168,18 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
   const [scopedIssue,setIssue] = useState<{sessionKey:string; accountId:string; issue:TradeReplayIssue} | null>(null);
   const [latestChanges,setLatestChanges] = useState<ReturnType<typeof tradeCorrectionChanges> | "voided" | null>(null);
   const kindDrafts = useRef<Partial<Record<EventKind, { accountId: string; fields: Fields }>>>({});
+  const formEntries = useRef<ParkedEntry[]>([]);
+  const parkedEntries = sheetEntriesRef ?? formEntries;
   const suspendedEntry = useRef<(TradeDraftInput & { accountId: string }) | null>(null);
   const submission = useRef(0);
   const [monthly, setMonthly] = useState<{identity:string; month:string; open:boolean} | null>(null);
   const [incomeSaved, setIncomeSaved] = useState(false);
   const [incomeNote, setIncomeNote] = useState("");
-  function setPendingOperation(operation:PendingOperation|null){pending.current=operation;setPendingPreview(operation?.mutation.event??null);}
+
   const entryKey = data ? tradeEntryKey(data.sessionKey, initialSelection) : null;
   const localNow = () => nativeLedgerLocalTime(nativeLedgerNow(clock.current));
   const activeAccounts = data?.accounts.filter(row => row.active !== false) ?? [];
-  const account = activeAccounts.find(row => row.id === accountId) ?? (fields.replaces ? undefined : activeAccounts[0]);
+  const account = activeAccounts.find(row => row.id === accountId) ?? (fields.replaces || accountId || initialSelection.accountId ? undefined : activeAccounts[0]);
   const issue = scopedIssue && scopedIssue.sessionKey === data?.sessionKey && scopedIssue.accountId === account?.id ? scopedIssue.issue : null;
   const paymentDate = () => currentKstDate(new Date(nativeLedgerNow(clock.current)));
   const chartDate = () => nativeTradeServiceDate(nativeLedgerNow(clock.current));
@@ -212,6 +228,9 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
     } catch { /* The form displays field errors and validates again before sending. */ }
   }
   const errorMessage = (code: string) => {
+    if (code === "ledger_read_failed") return success
+      ? t("저장은 완료했지만 최신 보유 정보를 불러오지 못했어요. 다시 기록할 필요 없이 조회만 재시도해 주세요.", "Saved, but the latest holdings could not be loaded. Retry the refresh without recording again.")
+      : t("거래 기록과 보유 정보를 불러오지 못했어요. 다시 조회해 주세요.", "Could not load trades and holdings. Try refreshing again.");
     if (code === "invalid_income") return t("날짜·금액·공제 내역과 증빙을 확인해 주세요. 미래 날짜는 기록할 수 없어요.", "Check dates, amounts, deductions and evidence. Future dates are unavailable.");
     if (code === "income_reference_used") return t("같은 증권사와 원거래 번호가 이미 있어요.", "This broker reference is already recorded.");
     if (code === "similar_income") return t("같은 날짜·금액의 기록이 있어요. 별도 건인지 확인해 주세요.", "Check whether this is a separate payment on the same date.");
@@ -268,11 +287,25 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
       timePrecision:"date_only",tradeDate,
     }));
   }
-  function forgetEntry(key: string | null) { setIssue(null); if (!fields.incomeReplaces) delete kindDrafts.current[kind]; setEntryEdited(false); clearTradeEntry(tradeEntryStorage(), key); }
+  function forgetEntry() {
+    setIssue(null);
+    if (!fields.incomeReplaces) delete kindDrafts.current[kind];
+    if (sheetEntriesRef) sheetEntriesRef.current = [];
+    setEntryEdited(false);
+  }
+  function resumeRetainedDraft(operationId: string) {
+    if (retainedDraft.current?.operationId !== operationId) return false;
+    setAccountId(retainedDraft.current.accountId);
+    retainedDraft.current = null;
+    return true;
+  }
   function clearVisibleIdentity() {
     setIssue(null); setLatestChanges(null); setOriginal(null); setReviewOpen(false);
     setEntryEdited(false);
     suspendedEntry.current = null; nonTradeDraft.current = null; kindDrafts.current = {};
+    parkedEntries.current = [];
+    requiredReceipt.current = null;
+    retainedDraft.current = null;
     setEntryReview(null); setSignedOut(true); setData(null); session.current=null; setPendingOperation(null);
     setUncertain(false); setExpiredOperation(""); setSuccess(false); setConflict(false); setChecking(false);
     setMonthly(null); setIncomeSaved(false);
@@ -315,43 +348,51 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
     return !!receipt;
   }
   async function load(rebase = false) {
+    if (activeRead.current) return;
+    const controller = new AbortController();
+    activeRead.current = controller;
     originalLookup.current?.abort(); originalLookup.current = null; setRecordLookupBusy(false);
     setLoading(true); setError(""); setData(null);
+    let readComplete = false;
     try {
-      const response = await fetch("/api/portfolio/ledger", { cache: "no-store", credentials: "same-origin" });
-      const body = await response.json();
-      if (!response.ok || typeof body.sessionKey !== "string" || !Array.isArray(body.accounts)) { rejectChangedIdentity(response,body); throw new Error(body.error ?? "unavailable"); }
+      const body = await readLedger(controller.signal);
+      if (controller.signal.aborted) return;
+      if (session.current && session.current !== body.sessionKey) throw new Error("account_changed");
+      if (requiredReceipt.current && !ledgerIncludesReceipt(body, requiredReceipt.current)) throw new Error("ledger_read_failed");
+      requiredReceipt.current = null;
       clock.current = observeNativeLedgerClock(body.serverNow);
-      if (session.current && session.current !== body.sessionKey) { session.current=null; setEntryEdited(false); setIssue(null); setLatestChanges(null); setOriginal(null); setReviewOpen(false); setEntryReview(null); suspendedEntry.current = null; nonTradeDraft.current = null; kindDrafts.current = {}; setPendingOperation(null); onPendingChange?.(false); setUncertain(false); setFields({ currency: "USD", at: localNow() }); setLots([{ amount: "", currency: "USD", at: "" }]); setConfirmed(false); setAccountId(""); setError("account_changed"); setExpiredOperation(""); setChecking(false); setConflict(false); setSuccess(false); }
-      const selection = resolveNativeLedgerSelection(body.accounts, { ...initialSelection, accountId: initialSelection.accountId ?? body.accounts.find((row: Account) => row.assets.some(asset => asset.id === initialSelection.assetId))?.id });
-      if (compact && ((initialSelection.accountId && selection.accountId !== initialSelection.accountId) || (initialSelection.assetId && selection.assetId !== initialSelection.assetId) || !["buy", "sell"].includes(selection.action))) {
+      const selection = resolveLedgerSelection(body, initialSelection);
+      if ((initialSelection.accountId && selection.accountId !== initialSelection.accountId) ||
+          (compact && ((initialSelection.assetId && selection.assetId !== initialSelection.assetId) || !["buy", "sell"].includes(selection.action)))) {
         setData({ ...body, canWrite: false }); setError("holding_changed"); return;
       }
+      let draftAccountId = entryEdited ? accountId : "";
       if (!session.current) {
+        if (sheetEntriesRef) sheetEntriesRef.current = sheetEntriesRef.current.filter(entry => entry.sessionKey === body.sessionKey);
         setAccountId(selection.accountId); setKind(selection.action);
         setFields(previous => ({ ...previous, inputMode: "execution", assetId: newInstrument ? "new" : selection.assetId,
           ...((selection.action === "buy" || selection.action === "sell") ? { timePrecision: "date_only", tradeDate: chartDate() } : {}) }));
-        const draft = readTradeEntry(tradeEntryStorage(), tradeEntryKey(body.sessionKey, initialSelection));
-        const draftAccount = draft && body.accounts.find((row: Account) => row.id === draft.accountId && row.active !== false);
-        const unselected = draft && draft.fields.assetId === "" && !draft.fields.replaces &&
-          !initialSelection.assetId && !newInstrument && selection.accountId === draft.accountId;
-        if (draft && draftAccount && (!initialSelection.accountId || draft.accountId === initialSelection.accountId) &&
-            (!initialSelection.assetId || draft.fields.assetId === initialSelection.assetId || draft.suspended?.fields.assetId === initialSelection.assetId) &&
-            (unselected || draft.fields.assetId === "new" || draftAccount.assets.some((row: Account["assets"][number]) => row.id === draft.fields.assetId))) {
+        const draft = initialLedgerDraft(body, initialSelection, selection.accountId, newInstrument);
+        if (draft) {
+          draftAccountId = draft.accountId;
           setEntryEdited(true);
-          setAccountId(draft.accountId); setKind(draft.kind); setFields({...restoreTradeFields(draft.fields),afterEventId:""});
-          suspendedEntry.current = draft.suspended ? { ...draft.suspended, fields: restoreTradeFields(draft.suspended.fields), accountId: draft.accountId } : null;
+          setAccountId(draft.accountId); setKind(draft.kind); setFields(draft.fields);
+          suspendedEntry.current = draft.suspended;
         }
       }
-      session.current = body.sessionKey; setData(body); setSignedOut(false);
+      const saved = pendingTrade(localStorage, body.sessionKey);
+      readComplete = true;
+      session.current = body.sessionKey; setSignedOut(false);
+      if (!saved) setData(body);
       setFields(previous => ({ ...previous, at: previous.at ?? localNow() }));
-      if (rebase && !uncertain) {
+      if (rebase && !uncertain && !saved) {
         setEntryReview(null); setReviewOpen(false); setPendingOperation(null); setConfirmed(false); setIssue(null);
         setFields(previous => previous.afterEventId ? {...previous,afterEventId:""} : previous);
         if (editing && account && body.sessionKey === data?.sessionKey) {
-          const response = await fetch("/api/portfolio/ledger", {method:"POST",headers:{"Content-Type":"application/json"},credentials:"same-origin",signal:AbortSignal.timeout(15000),
+          const response = await fetch("/api/portfolio/ledger", {method:"POST",headers:{"Content-Type":"application/json"},credentials:"same-origin",signal:AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
             body:JSON.stringify({sessionKey:body.sessionKey,action:"readRecord",accountId:account.id,recordId:fields.replaces,latest:true})});
           const current = await response.json();
+          if (controller.signal.aborted) return;
           rejectChangedIdentity(response,current);
           if (!response.ok || current.sessionKey !== body.sessionKey) throw new Error("record_unavailable");
           if (current.voided) { setLatestChanges("voided"); setConflict(false); return; }
@@ -362,36 +403,87 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
         }
         setConflict(false);
       }
-      const saved = pendingTrade(localStorage, body.sessionKey);
       if (saved) {
         setIssue(null); setChecking(true); setUncertain(true); onPendingChange?.(true);
+        const operationId = "mutation" in saved ? saved.mutation.operationId : saved.operationId;
+        // A submitted entry was detached at dispatch. The draft restored from
+        // this tab belongs to a separate edit, even with the same instrument.
+        if (!("mutation" in saved) || (scopedAccountId && saved.mutation.accountId !== scopedAccountId) ||
+            (draftAccountId && (scopedAccountId || (draftAccountId === saved.mutation.accountId && !suspendedEntry.current)))) {
+          retainedDraft.current ??= { operationId, accountId: draftAccountId || selection.accountId };
+        }
         if ("mutation" in saved) { setPendingOperation({sessionKey:saved.sessionKey,mutation:saved.mutation}); if (saved.mutation.accountId !== accountId) setLots([{ amount: "", currency: "USD", at: "" }]); setAccountId(saved.mutation.accountId); }
         else setExpiredOperation(saved.operationId);
-        const result = await fetch("/api/portfolio/ledger", { method:"POST", credentials:"same-origin", signal:AbortSignal.timeout(15000), headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionKey:body.sessionKey,operationId:"mutation" in saved ? saved.mutation.operationId : saved.operationId}) });
+        const result = await fetch("/api/portfolio/ledger", { method:"POST", credentials:"same-origin", signal:AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]), headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionKey:body.sessionKey,operationId}) });
         const status = await result.json();
+        if (controller.signal.aborted) return;
         rejectChangedIdentity(result,status);
         if(!result.ok) throw new Error(status.error??"unavailable");
-        if (result.ok && ["committed","cancelled"].includes(status.status)) { forgetTrade(localStorage,body.sessionKey,"mutation" in saved ? saved.mutation.operationId : saved.operationId); setPendingOperation(null); setExpiredOperation(""); setUncertain(false); onPendingChange?.(false); setSavedOpening("mutation" in saved && !!saved.mutation.opening); setSuccess(status.status==="committed"); if(status.status==="committed" && "mutation" in saved) markSavedIncome(saved); forgetEntry(tradeEntryKey(body.sessionKey, initialSelection)); resetSavedFields(false); if (suspendedEntry.current || nonTradeDraft.current) restoreNewEntry(status.status==="committed"); }
+        if ((status.operationId != null && status.operationId !== operationId) ||
+            (status.accountId != null && "mutation" in saved && status.accountId !== saved.mutation.accountId)) {
+          throw new Error("account_changed");
+        }
+        if (!["committed","cancelled"].includes(status.status)) { setData(body); return; }
+        const committed = status.status === "committed";
+        forgetTrade(localStorage,body.sessionKey,operationId);
+        setPendingOperation(null); setExpiredOperation(""); setUncertain(false); onPendingChange?.(false);
+        if (!resumeRetainedDraft(operationId)) {
+          setSavedOpening("mutation" in saved && !!saved.mutation.opening);
+          setSuccess(committed);
+          if (committed && "mutation" in saved) markSavedIncome(saved);
+          forgetEntry();
+          resetSavedFields(false);
+          if (suspendedEntry.current || nonTradeDraft.current) restoreNewEntry(committed);
+        }
+        const receipt = typeof status.accountId === "string" && Number.isSafeInteger(status.sequence) && status.sequence >= 0
+          ? { accountId: status.accountId, sequence: status.sequence, revision: status.revision } : null;
+        if (committed && (!receipt || !ledgerIncludesReceipt(body, receipt))) {
+          // Retire the write before refreshing. A failed or still-behind GET
+          // must only offer another read, never a second mutation.
+          requiredReceipt.current = receipt;
+          readComplete = false;
+          const refreshed = await readLedger(controller.signal);
+          if (controller.signal.aborted) return;
+          if (refreshed.sessionKey !== body.sessionKey) throw new Error("account_changed");
+          if (receipt && !ledgerIncludesReceipt(refreshed, receipt)) throw new Error("ledger_read_failed");
+          const current = resolveLedgerSelection(refreshed, initialSelection);
+          if (current.accountId !== selection.accountId || (compact && current.assetId !== selection.assetId)) throw new Error("holding_changed");
+          requiredReceipt.current = null;
+          clock.current = observeNativeLedgerClock(refreshed.serverNow);
+          setData(refreshed);
+        } else setData(body);
       }
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "unavailable"); }
-    finally { setLoading(false); setChecking(false); }
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      const code = cause instanceof Error ? cause.message : "unavailable";
+      if (code === "account_changed" || code === "sign_in_required") {
+        clearVisibleIdentity();
+        setError(code);
+      } else {
+        setError(readComplete ? code : "ledger_read_failed");
+      }
+    } finally {
+      if (activeRead.current === controller) {
+        activeRead.current = null;
+        setLoading(false); setChecking(false);
+      }
+    }
   }
   useEffect(() => {
     // Initial loading is already represented by state. Queue this external read
     // so a discarded mount can cancel before issuing its authenticated request.
     let active=true;
     queueMicrotask(()=>{if(active)void load();});
-    return()=>{active=false;};
+    return()=>{active=false; activeRead.current?.abort(); activeRead.current=null;};
     // One initial read; accepted mutations and user retries explicitly refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
-    if (!data || loading || uncertain || !accountId || !["buy", "sell"].includes(kind)) return;
-    // Loading or completing a record must not turn its default time into a new draft.
-    if (!entryEdited) { clearTradeEntry(tradeEntryStorage(), entryKey); return; }
+    // A server rejection releases busy and persists the editable draft again.
+    if (!data?.canWrite || loading || busy || uncertain || !entryEdited || !accountId || !["buy", "sell"].includes(kind)) return;
     const saved = saveTradeEntry(tradeEntryStorage(), entryKey, { at: Date.now(), accountId, kind: kind as "buy" | "sell", fields, ...(suspendedEntry.current ? { suspended: suspendedEntry.current } : {}) });
     queueMicrotask(() => setDraftWarning(!saved));
-  }, [data, loading, uncertain, entryEdited, entryKey, accountId, kind, fields]);
+  }, [data, loading, busy, uncertain, entryEdited, entryKey, accountId, kind, fields]);
   async function retireExpiredOperation() {
     if(!data||!expiredOperation||busy||loading) return;
     setBusy(true);setError("");
@@ -400,12 +492,58 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
       const result=await response.json();
       rejectChangedIdentity(response,result);
       if(!response.ok||!["committed","cancelled"].includes(result.status)) throw new Error(result.error??"unavailable");
+      if (result.operationId != null && result.operationId !== expiredOperation) throw new Error("unavailable");
       forgetTrade(localStorage,data.sessionKey,expiredOperation);
-      setPendingOperation(null);setExpiredOperation("");setUncertain(false);onPendingChange?.(false);forgetEntry(entryKey);resetSavedFields(false);setLots([{amount:"",currency:"USD",at:""}]);setSuccess(result.status==="committed");if (suspendedEntry.current || nonTradeDraft.current) restoreNewEntry(result.status==="committed");await load();
+      setPendingOperation(null); setExpiredOperation(""); setUncertain(false); onPendingChange?.(false);
+      resumeRetainedDraft(expiredOperation);
+      setSuccess(result.status==="committed" && result.accountId===account?.id);
+      void load();
     } catch(cause) {setError(cause instanceof Error?cause.message:"unavailable");}
     finally {setBusy(false);}
   }
+  function switchAccount(id: string) {
+    const destination = activeAccounts.find(row => row.id === id);
+    if (!data || !account || !destination || editing || destination.id === account.id ||
+        busy || uncertain || recordLookupBusy || pending.current) return;
+    const blank: Fields = {
+      currency: "USD", at: localNow(), assetType: "etf", inputMode: "execution",
+      ...(receiptKind ? { paidOn:paymentDate(), incomeKind:kind } : {}),
+      ...(tradeKind ? { timePrecision:"date_only", tradeDate:chartDate() } : {}),
+      ...(newInstrument ? { assetId:"new" } : {}),
+    };
+    const next = tradeKind
+      ? switchTradeEntry(parkedEntries.current, data.sessionKey, kind, account, fields, entryEdited, destination, blank)
+      : blank;
+    submission.current++;
+    setIssue(null); setLatestChanges(null); setOriginal(null);
+    suspendedEntry.current = null; kindDrafts.current = {}; nonTradeDraft.current = null;
+    setLots([{ amount: "", currency: "USD", at: "" }]); setAccountId(id);
+    setRequiredErrors([]); setPendingOperation(null); setConfirmed(false);
+    setConflict(false); setError(""); setSuccess(false); setEntryEdited(next !== blank); setFields(next);
+  }
+  function switchInstrument(next: Fields) {
+    if (!tradeKind || !account || !data || editing || busy || uncertain || recordLookupBusy || pending.current) return;
+    submission.current++;
+    setFields(switchTradeEntry(parkedEntries.current, data.sessionKey, kind, account, fields, entryEdited, account, next));
+    setEntryEdited(true); setRequiredErrors([]); setConfirmed(false); setIssue(null);
+    setPendingOperation(null); setSuccess(false); setError("");
+  }
   function edit(name: string, value: string) {
+    if (busy || uncertain || recordLookupBusy) return;
+    if (tradeKind && fields.assetId === "new" && (name === "ticker" || name === "assetType")) {
+      switchInstrument(selectNewInstrument(fields, {
+        ticker: fields.ticker ?? "", name: fields.name ?? "", currency: fields.currency ?? unit,
+        assetType: fields.assetType ?? "etf", [name]:value,
+      }));
+      return;
+    }
+    if (tradeKind && (name === "assetId" || (name === "currency" && fields.assetId === "new"))) {
+      switchInstrument(editLedgerDraft(fields, kind, name, value, unit));
+      return;
+    }
+    editValue(name,value);
+  }
+  function editValue(name:string,value:string) {
     if (busy || uncertain || recordLookupBusy) return;
     const resetOrder = ["tradeDate","timePrecision","assetId","at","atMinute"].includes(name);
     if (resetOrder) setIssue(null);
@@ -472,13 +610,18 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
     if (!account || busy || uncertain || recordLookupBusy || fields.replaces || next === kind) return;
     submission.current++;
     setIssue(null);
-    kindDrafts.current[kind] = { accountId: account.id, fields: { ...fields, afterEventId:"" } };
-    const retained = kindDrafts.current[next];
-    setFields(retained?.accountId === account.id ? { ...retained.fields } : {
+    const blank: Fields = {
       ...freshLedgerKindDraft(fields, next),
       ...(next === "dividend" || next === "fee" ? { paidOn: paymentDate(),incomeKind:next,assetId: initialSelection.assetId ?? "" } : {}),
       ...((next === "buy" || next === "sell") && !fields.timePrecision ? { timePrecision: "date_only", tradeDate: chartDate() } : {}),
-    });
+    };
+    if (sheetEntriesRef && data && tradeKind && (next === "buy" || next === "sell")) {
+      setFields(switchTradeEntry(sheetEntriesRef.current, data.sessionKey, kind, account, fields, entryEdited, account, blank, next));
+    } else {
+      kindDrafts.current[kind] = { accountId: account.id, fields: { ...fields, afterEventId:"" } };
+      const retained = kindDrafts.current[next];
+      setFields(retained?.accountId === account.id ? { ...retained.fields } : blank);
+    }
     setKind(next); setEntryEdited(true); setConfirmed(false); setPendingOperation(null); setError(""); setSuccess(false);
   }
   async function submit(event: FormEvent, readNow: () => number) {
@@ -524,6 +667,19 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
       if (!sourceSheet || sourceSheet.acceptsSubmission()) return submitLocked(event,readNow());
     });
   }
+  function refreshAfterSave(notifyParent: boolean) {
+    // These callers close the entry sheet or remount a fresh journal. A
+    // second GET here would delay them and quickly be discarded.
+    if (notifyParent && onSaved) {
+      setData(null);
+      try { onSaved(); }
+      catch { setError("ledger_read_failed"); }
+    } else {
+      // The saved operation is final. Release its write lock before the
+      // next read finishes, keeping the form unavailable until it succeeds.
+      void load();
+    }
+  }
   async function submitLocked(event: FormEvent, submittedAt: number) {
     event.preventDefault(); if (photoOpen || originalLookup.current || lock.current || loading || checking || expiredOperation || !account || !data?.canWrite || conflict) return;
     lock.current=true; setBusy(true); onBusyChange?.(true);
@@ -548,14 +704,36 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
       }
       if(!pending.current)setPendingOperation(operation);
       rememberTrade(localStorage, {...operation,savedAt:submittedAt});
+      if (!uncertain && tradeKind && entryEdited) {
+        try {
+          detachSubmittedTradeEntry(tradeEntryStorage(), entryKey, { accountId: account.id, kind, fields });
+        } catch (error) {
+          // No POST was issued. Keep the original fields editable.
+          forgetTrade(localStorage, data.sessionKey, operation.mutation.operationId);
+          setPendingOperation(null);
+          throw error;
+        }
+      }
       if (uncertain) {
         const lookup = await fetch("/api/portfolio/ledger", {method:"POST",credentials:"same-origin",signal:AbortSignal.timeout(15000),headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionKey:data.sessionKey,operationId:operation.mutation.operationId})});
         const status=await lookup.json();
         rejectChangedIdentity(lookup,status);
         if (!lookup.ok) throw new Error(status.error ?? "unavailable");
-        if (["committed","cancelled"].includes(status.status)) { forgetTrade(localStorage,data.sessionKey,pending.current?.mutation.operationId); setPendingOperation(null); setUncertain(false); onPendingChange?.(false); forgetEntry(entryKey); resetSavedFields(!account.state); setLots([{amount:"",currency:"USD",at:""}]); setSavedOpening(!!operation.mutation.opening); setSuccess(status.status==="committed"); const paid = status.status==="committed" && markSavedIncome(operation); const resumeNewEntry = incomeSheet ? !!account.state : !!suspendedEntry.current || !!nonTradeDraft.current; if (resumeNewEntry) restoreNewEntry(status.status==="committed"); await load(); if (status.status==="committed" && account.state && !paid) onSaved?.(); return; }
+        if ((status.operationId != null && status.operationId !== operation.mutation.operationId) ||
+            (status.accountId != null && status.accountId !== operation.mutation.accountId)) throw new Error("unavailable");
+        if (["committed","cancelled"].includes(status.status)) {
+          forgetTrade(localStorage,data.sessionKey,operation.mutation.operationId);
+          setPendingOperation(null); setUncertain(false); onPendingChange?.(false);
+          if (resumeRetainedDraft(operation.mutation.operationId)) { void load(); return; }
+          forgetEntry(); resetSavedFields(!account.state); setLots([{amount:"",currency:"USD",at:""}]);
+          setSavedOpening(!!operation.mutation.opening); setSuccess(status.status==="committed");
+          const paid = status.status==="committed" && markSavedIncome(operation);
+          const resumeNewEntry = incomeSheet ? !!account.state : !!suspendedEntry.current || !!nonTradeDraft.current;
+          if (resumeNewEntry) restoreNewEntry(status.status==="committed");
+          refreshAfterSave(status.status==="committed" && !!account.state && !paid); return;
+        }
       }
-      lock.current = true; setBusy(true); onBusyChange?.(true); onPendingChange?.(true); dispatched = true;
+      onPendingChange?.(true); dispatched = true;
       const response = await fetch("/api/portfolio/ledger", { method: "POST", credentials: "same-origin", signal: AbortSignal.timeout(30_000), headers: { "Content-Type": "application/json" }, body: JSON.stringify(pending.current) });
       const body = await response.json();
       if (body.error === "temporarily_unavailable") setData(previous => previous ? { ...previous, canWrite: false } : previous);
@@ -567,14 +745,13 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
         }
         if ([400,409].includes(response.status) && body.error !== "account_changed") { forgetTrade(localStorage,data.sessionKey,pending.current?.mutation.operationId); setPendingOperation(null); onPendingChange?.(false); setUncertain(false); } if (response.status === 409) setConflict(true); rejectChangedIdentity(response,body); throw new Error(body.error ?? "unavailable"); }
       forgetTrade(localStorage,data.sessionKey,pending.current?.mutation.operationId);
-      setEntryEdited(false);
-      setPendingOperation(null); onPendingChange?.(false); setUncertain(false); forgetEntry(entryKey); setSuccess(true); setSavedOpening(!account.state); setConfirmed(false); resetSavedFields(!account.state); setLots([{ amount: "", currency: "USD", at: "" }]);
+      setPendingOperation(null); onPendingChange?.(false); setUncertain(false);
+      if (resumeRetainedDraft(operation.mutation.operationId)) { void load(); return; }
+      forgetEntry(); setSuccess(true); setSavedOpening(!account.state); setConfirmed(false); resetSavedFields(!account.state); setLots([{ amount: "", currency: "USD", at: "" }]);
       const resumeNewEntry = incomeSheet ? !!account.state : !!suspendedEntry.current || !!nonTradeDraft.current;
       const paid = markSavedIncome(operation);
       if (resumeNewEntry) restoreNewEntry(true);
-      // Reload the journal without remounting the receipt month. History re-reads on entry.
-      await load();
-      if (account.state && !paid) onSaved?.();
+      refreshAfterSave(!!account.state && !paid);
     } catch (cause) { if (dispatched && pending.current) setUncertain(true); if(cause instanceof Error && cause.message==="recovery_pending") {setPendingOperation(null);await load();} setError(cause instanceof Error ? cause.message : "unavailable"); }
     finally { lock.current = false; setBusy(false); onBusyChange?.(false); }
   }
@@ -635,8 +812,8 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
     finally { if (originalLookup.current === controller) { originalLookup.current = null; setRecordLookupBusy(false); } }
   }
   useEffect(() => () => { originalLookup.current?.abort(); }, [data?.sessionKey, account?.id]);
-  const label = (ko: string, en: string, name: string, type = "text") => type === "datetime-local" ? <Timestamp label={t(ko,en)} name={name} value={fields[name] ?? ""} onChange={value=>edit(name,value)} onMinuteChange={value=>edit("atMinute",value)} /> : <CairnField error={requiredErrors.includes(name) && !fields[name]?.trim() ? t("이 항목을 입력해 주세요.", "Complete this field.") : undefined}>{t(ko, en)}<CairnInput aria-invalid={requiredErrors.includes(name) && !fields[name]?.trim() || undefined} name={name} type={type} step={type === "datetime-local" ? "0.001" : undefined} value={fields[name] ?? ""} onChange={event => edit(name, event.target.value)} required /></CairnField>;
-  const money = (ko: string, en: string, name: string, inCurrency: Currency, required = true) => <CairnField error={requiredErrors.includes(name) && !fields[name]?.trim() ? t("금액을 입력해 주세요.", "Enter the amount.") : undefined}>{t(ko, en)} · {inCurrency}<MoneyInput name={name} aria-invalid={requiredErrors.includes(name) && !fields[name]?.trim() || undefined} aria-label={`${t(ko, en)} ${inCurrency}`} value={fields[name] ?? ""} onValueChange={value => edit(name, value)} allowDecimals={inCurrency === "USD"} required={required} placeholder="0" /></CairnField>;
+  const label = (ko: string, en: string, name: string, type = "text") => type === "datetime-local" ? <Timestamp label={t(ko,en)} name={name} value={fields[name] ?? ""} onChange={value=>editValue(name,value)} onMinuteChange={value=>editValue("atMinute",value)} /> : <CairnField error={requiredErrors.includes(name) && !fields[name]?.trim() ? t("이 항목을 입력해 주세요.", "Complete this field.") : undefined}>{t(ko, en)}<CairnInput aria-invalid={requiredErrors.includes(name) && !fields[name]?.trim() || undefined} name={name} type={type} step={type === "datetime-local" ? "0.001" : undefined} value={fields[name] ?? ""} onChange={event => editValue(name, event.target.value)} required /></CairnField>;
+  const money = (ko: string, en: string, name: string, inCurrency: Currency, required = true) => <CairnField error={requiredErrors.includes(name) && !fields[name]?.trim() ? t("금액을 입력해 주세요.", "Enter the amount.") : undefined}>{t(ko, en)} · {inCurrency}<MoneyInput name={name} aria-invalid={requiredErrors.includes(name) && !fields[name]?.trim() || undefined} aria-label={`${t(ko, en)} ${inCurrency}`} value={fields[name] ?? ""} onValueChange={value => editValue(name, value)} allowDecimals={inCurrency === "USD"} required={required} placeholder="0" /></CairnField>;
   function chooseTradeKind(value: string) {
     edit("tradeKind", value);
     sheetScroller()?.scrollTo({ top: 0, behavior: "instant" });
@@ -723,7 +900,7 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
       selection={monthly?.identity === data.sessionKey + account.id ? monthly : null}
       onSelect={(month,open)=>setMonthly({identity:data.sessionKey + account.id, month, open})}
       onIdentityChange={expireLedger}
-      onRefresh={() => void load(true)}
+      onRefresh={() => { if (!lock.current) void load(true); }}
       importLink={data.canWrite && journalFirst ? photoImport : null}
       onRecord={data.canWrite && recordsOnly && journalFirst && !editing && !conflict && !uncertain && !busy && !loading && !recordLookupBusy ? beginIncome : undefined} />}
     {journalFirst && records}
@@ -737,7 +914,7 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
       <p>{t("일괄 등록한 거래의 저장 여부를 먼저 확인해 주세요. 입력한 내용은 유지됩니다.","Check the pending import first. Your input is retained.")}</p>
       <Link prefetch={false} href={tradePhotoImportHref(account ? {accountId:account.id,assetId:fields.assetId,action:kind} : initialSelection,reportingCurrency,embedded)}>{t("일괄 등록 확인","Check import")}</Link>
     </CairnStatus> : error && !(error === "opening_confirmation_required" && (openingError || historyError)) && !(inSheet && account && data?.canWrite) ? <CairnStatus as="div" tone="danger" role="alert" className={styles.error}><p>{errorMessage(error)}</p>{signedOut ? <Link prefetch={false} href={signInHref ?? "/auth/sign-in?returnTo=%2Fportfolio%2Fledger"}>{t("로그인", "Sign in")}</Link> : conflict || !data || error === "temporarily_unavailable" ? <CairnButton variant="secondary" className={`cairn-secondary ${styles.secondary}`} type="button" onClick={() => void load(true)} disabled={loading}>{t("최신 정보 확인", "Review latest holdings")}</CairnButton> : null}</CairnStatus> : null}
-    {success && !incomeSaved ? <CairnStatus as="p" tone="success" role="status" className={`${styles.success} ${entryMotion.success}`}>{savedOpening ? t("보유 수량을 확인했어요. 선택한 거래를 이어서 기록하세요.", "Holdings confirmed. Continue with your selected transaction.") : t("기록했어요. 홈에서 변경된 보유 정보를 확인할 수 있어요.", "Recorded. Your updated holdings are available on Home.")}</CairnStatus> : null}
+    {success && !incomeSaved && error !== "ledger_read_failed" ? <CairnStatus as="p" tone="success" role="status" className={`${styles.success} ${entryMotion.success}`}>{savedOpening ? t("보유 수량을 확인했어요. 선택한 거래를 이어서 기록하세요.", "Holdings confirmed. Continue with your selected transaction.") : t("기록했어요. 홈에서 변경된 보유 정보를 확인할 수 있어요.", "Recorded. Your updated holdings are available on Home.")}</CairnStatus> : null}
     {data?.canWrite && !account ? <><p className={styles.note}>{t("기록할 계좌를 먼저 선택해 주세요.", "Add an account to keep these records.")}</p><Link prefetch={false} href={accountsHref ?? "/portfolio/accounts"}>{t("계좌 추가 →", "Add an account →")}</Link></> : null}
     {data && !data.canWrite && !error ? <CairnStatus as="p" role="status" className={styles.note}>{errorMessage("temporarily_unavailable")}</CairnStatus> : null}
     {!signedOut && data && uncertain && pendingPreview ? <CairnStatus as="p" role="status" className={styles.note}>{t("확인 중인 기록", "Pending record")}: {pendingPreview.at.slice(0,10)} · {pendingPreview.type} · {"quantity" in pendingPreview ? pendingPreview.quantity : ""}</CairnStatus> : null}
@@ -794,7 +971,7 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
         <details className={styles.options}><summary>{t("시간 입력 방식","Time precision")}</summary><CairnSelect className="cairn-form-select" aria-label={t("거래 시간","Trade timing")} value={fields.timePrecision ?? "exact"} onChange={event => edit("timePrecision",event.target.value)}><option value="exact">{t("날짜와 시각","Exact time")}</option><option value="date_only">{t("날짜만 확인 · 한국시간","Date only · Korea time")}</option></CairnSelect></details>
         {historyEvidence}
       </> : <>
-      {!incomeSheet && !entrySheet && ((scopedAccountId === account.id || compact && (initialSelection.accountId === account.id || !!initialSelection.assetId && initialSelection.assetId === fields.assetId)) ? <p className={styles.selectedAccount}>{embedded && t("기록할 계좌 · ", "Record account · ")}{accountName(account)}{initialSelection.assetId ? ` · ${instrumentLabel(account.assets.find(row => row.id === fields.assetId) ?? {})}` : ""}</p> : <CairnField>{t("계좌", "Account")}<CairnSelect disabled={editing} className="cairn-form-select" value={account.id} onChange={event => { setIssue(null); setLatestChanges(null); setOriginal(null); suspendedEntry.current = null; kindDrafts.current = {}; setLots([{ amount: "", currency: "USD", at: "" }]); setAccountId(event.target.value); setRequiredErrors([]); setPendingOperation(null); setConfirmed(false); setConflict(false); setError(""); setSuccess(false); setFields({ currency: "USD", at: localNow(), assetType: "etf", inputMode: "execution", ...(receiptKind ? {paidOn:paymentDate(),incomeKind:kind} : {}), ...(tradeKind ? {timePrecision:"date_only",tradeDate:chartDate()} : {}), ...(newInstrument ? { assetId: "new" } : {}) }); }}>{activeAccounts.map(row => <option key={row.id} value={row.id}>{accountName(row)}</option>)}</CairnSelect></CairnField>)}
+      {!incomeSheet && !entrySheet && ((activeAccounts.length === 1 || scopedAccountId === account.id || compact && (initialSelection.accountId === account.id || !!initialSelection.assetId && initialSelection.assetId === fields.assetId)) ? <p className={styles.selectedAccount}>{embedded && t("기록할 계좌 · ", "Record account · ")}{accountName(account)}{initialSelection.assetId ? ` · ${instrumentLabel(account.assets.find(row => row.id === fields.assetId) ?? {})}` : ""}</p> : <CairnField>{t("계좌", "Account")}<CairnSelect disabled={editing} className="cairn-form-select" value={account.id} onChange={event => switchAccount(event.target.value)}>{activeAccounts.map(row => <option key={row.id} value={row.id}>{accountName(row)}</option>)}</CairnSelect></CairnField>)}
       {fields.replaces && !embedded && <CairnStatus as="div" role="status">{t("기존 거래 정정 중", "Correcting an existing trade")} <CairnButton type="button" variant="secondary" onClick={() => restoreNewEntry()}>{t("새 거래 초안으로 돌아가기", "Return to new trade draft")}</CairnButton></CairnStatus>}
       {!account.state && <>
         <p className={styles.note}>{t("처음 한 번, 기록할 거래를 반영하기 전의 보유 수량을 확인해 주세요.", "Confirm your holdings before the trade you want to record.")}</p>
@@ -816,9 +993,9 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
         {tradeKind && !photoOpen && modeSwitch}
         {v40Entry && tradeKind && !photoOpen ? <div className={styles.tradeMainGrid}>{holdingChoice || holdingIdentity}{dateOnlyTrade ? executionDateField : !fields.historyMode && executionTimestampField}</div> : holdingChoice}
         {kind === "buy" && fields.assetId === "new" ? <CairnFormSection><legend>{t("새 종목", "New instrument")}</legend>
-          <Search privateQuery disabled={busy} onSelect={choice => { setEntryEdited(true); setPendingOperation(null); setFields(previous => selectNewInstrument(previous, choice)); }} />
+          <Search privateQuery disabled={busy} onSelect={choice => switchInstrument(selectNewInstrument(fields, choice))} />
           {fields.ticker ? <p>{fields.name} · {fields.ticker}</p> : null}
-          <details><summary>{t("직접 입력", "Enter manually")}</summary><div className={styles.grid}>{label("종목명", "Name", "name")}{label("티커", "Ticker", "ticker")}{currencySelect}<CairnField>{t("종류", "Type")}<CairnSelect className="cairn-form-select" value={fields.assetType ?? "etf"} onChange={event => edit("assetType", event.target.value)}><option value="etf">ETF</option><option value="stock">{t("개별 주식", "Stock")}</option></CairnSelect></CairnField></div></details>
+          <details><summary>{t("직접 입력", "Enter manually")}</summary><div className={styles.grid}>{label("종목명", "Name", "name")}<CairnField error={requiredErrors.includes("ticker") && !fields.ticker?.trim() ? t("이 항목을 입력해 주세요.", "Complete this field.") : undefined}>{t("티커","Ticker")}<CairnInput name="ticker" value={fields.ticker ?? ""} onChange={event=>edit("ticker",event.target.value)} required/></CairnField>{currencySelect}<CairnField>{t("종류", "Type")}<CairnSelect className="cairn-form-select" value={fields.assetType ?? "etf"} onChange={event => edit("assetType", event.target.value)}><option value="etf">ETF</option><option value="stock">{t("개별 주식", "Stock")}</option></CairnSelect></CairnField></div></details>
         </CairnFormSection> : null}
         {receiptKind && fields.incomeReplaces && <p className={styles.note}>{t("원본","Original")} · {fields.originalPaidOn} · {instrumentLabel(asset ?? {})} · {fields.originalAmount} {fields.originalCurrency}</p>}
         {receiptKind && fields.incomeVoid === "yes" && <p>{t("기존 기록은 남기고 성과 집계에서 제외해요. 연결한 매수는 유지돼요.", "The original stays on file but is excluded from returns. Linked purchases remain unchanged.")}</p>}

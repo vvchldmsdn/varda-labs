@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Checkbox, Field } from "@/components/cairn-ui";
 import { contributionBuyHoldKey } from "@/lib/contribution-buy-hold";
 
@@ -8,11 +8,23 @@ type Row = {accountId?: string; assetId?: string; market: string; currency: stri
 type Flags = Record<string, boolean>;
 const keyOf = (row: Row) => JSON.stringify([row.accountId, contributionBuyHoldKey({...row, assetId: row.assetId ?? ""})]);
 
-export function useTargetBuyHolds() {
+export function useTargetBuyHolds(onEdit?: () => void) {
   const [edits, setEdits] = useState<Flags>({});
   const [saved, setSaved] = useState<Flags>({});
   const savedValue = (row: Row) => saved[keyOf(row)] ?? row.buyHold ?? false;
+  const restore = useCallback((draft: unknown, rows: readonly Row[]) => {
+    const next: Flags = {};
+    if (draft && typeof draft === "object" && !Array.isArray(draft)) {
+      for (const row of rows) {
+        const key = keyOf(row);
+        const value = (draft as Record<string, unknown>)[key];
+        if (typeof value === "boolean" && value !== (row.buyHold ?? false)) next[key] = value;
+      }
+    }
+    setEdits(next);
+  }, []);
   return {
+    edits, restore,
     changed: Object.keys(edits).length > 0,
     discard(row: Row) {
       setEdits(previous => {
@@ -29,6 +41,7 @@ export function useTargetBuyHolds() {
         checked: edits[key] ?? savedValue(row),
         edit: edits[key],
         onChange(value: boolean) {
+          onEdit?.();
           setEdits(previous => {
             const next = {...previous};
             if (value === savedValue(row)) delete next[key];

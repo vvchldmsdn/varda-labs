@@ -19,6 +19,7 @@ const menu: Record<Destination, {icon: typeof Grid2X2; en: string; detail?: Card
   계획: {icon: Leaf, en: "Plan", detail: "contribution"}, 기록: {icon: Clock3, en: "Records"},
 };
 type Props = {
+  pending?: boolean;
   items: { label: Destination; href: string }[];
   onDetail?: (kind: CardKind, trigger: HTMLElement) => void;
   onHoldings?: (trigger: HTMLElement) => void;
@@ -28,10 +29,12 @@ type Props = {
   researchTitle?: string;
 };
 
-export function V16Navigation({ items, onDetail, onHoldings, scopeLabel, currency, dark, toggleTheme, settingsOpen, scopeOpen, settings, scope, tradeHref, onTrade, labHref, researchTitle }: Props) {
+export function V16Navigation({ pending, items, onDetail, onHoldings, scopeLabel, currency, dark, toggleTheme, settingsOpen, scopeOpen, settings, scope, tradeHref, onTrade, labHref, researchTitle }: Props) {
   const { t } = useI18n();
   const links = (pills: boolean) => items.map(item => {
     const {icon: Icon, en, detail: kind} = menu[item.label];
+    // Keep the rail for page changes and the top row for in-place tools.
+    if (pills && (!kind || !onDetail)) return null;
     const label = item.label === "계획" ? t("추가 투자", "Additional investment") : t(item.label, en);
     const content = <><Icon size={16} aria-hidden="true" /><span>{label}</span></>;
     if (!pills && item.label === "자산" && onHoldings) {
@@ -51,9 +54,9 @@ export function V16Navigation({ items, onDetail, onHoldings, scopeLabel, currenc
     const link = pills && kind && onDetail
       ? <CairnButton variant="bare" key={item.label} type="button" aria-haspopup="dialog" onClick={e => onDetail(kind, e.currentTarget)}>{content}</CairnButton>
       : <Link key={item.label} className={!pills && item.label === "분석" ? css.desktopAnalysis : undefined} href={item.href} prefetch={false} aria-label={label} title={label} aria-current={item.label === "홈" && !researchTitle ? "page" : undefined}>{content}</Link>;
-    if (item.label !== "분석") return link;
+    if (item.label !== "분석" || pills) return link;
     const labLabel = t("투자 랩", "Investment lab");
-    return <Fragment key={item.label}>{link}<Link href={labHref} prefetch={false} aria-label={labLabel} title={labLabel} aria-current={researchTitle ? "page" : undefined}><FlaskConical size={16} aria-hidden="true"/><span>{labLabel}</span></Link></Fragment>;
+    return <Fragment key={item.label}><Link href={labHref} prefetch={false} aria-label={labLabel} title={labLabel} aria-current={researchTitle ? "page" : undefined}><FlaskConical size={16} aria-hidden="true"/><span>{labLabel}</span></Link></Fragment>;
   });
   return <>
     <aside data-mobile-replaced="" className={css.rail} aria-label="목적별 내비게이션">
@@ -67,7 +70,7 @@ export function V16Navigation({ items, onDetail, onHoldings, scopeLabel, currenc
     </aside>
     <header data-mobile-replaced="" className={css.topbar}>
       <Link href={items[0].href} prefetch={false} className={css.wordmark} data-home-focus-anchor>cairn <span>labs</span></Link>
-      <nav className={css.pills} aria-label="홈 바로가기">{links(true)}</nav>
+      {onDetail && <nav className={css.pills} aria-label="홈 바로가기">{links(true)}</nav>}
       <div className={css.actions}>
         <CairnButton variant="bare" type="button" className={css.theme} onClick={toggleTheme} aria-label={dark ? t("라이트 모드로 전환","Use light mode") : t("다크 모드로 전환","Use dark mode")} aria-pressed={dark}>{dark ? <Sun size={16} /> : <Moon size={16} />}</CairnButton>
         {!researchTitle && <V16QuoteButton />}
@@ -76,7 +79,7 @@ export function V16Navigation({ items, onDetail, onHoldings, scopeLabel, currenc
     </header>
     <section data-mobile-replaced="" className={css.welcome}>
       <h1>{researchTitle ?? <><span className={css.desktopTitle}>{t("나의 투자,", "My portfolio,")} <span>{t("한눈에.", "at a glance.")}</span></span><span className={css.mobileTitle}>{t("내 투자자산", "My investments")}</span></>}</h1>
-      <CairnButton variant="bare" className={css.scopeButton} type="button" aria-label={scopeLabel+" · "+currency+" 조회 범위"} aria-expanded={scopeOpen} aria-haspopup="dialog" onClick={e=>scope(e.currentTarget)}>
+      <CairnButton variant="bare" className={css.scopeButton} disabled={pending} type="button" aria-label={scopeLabel+" · "+currency+" 조회 범위"} aria-expanded={scopeOpen} aria-haspopup="dialog" onClick={e=>scope(e.currentTarget)}>
         <Landmark size={14} /><span>{scopeLabel}</span><small>{currency}</small><ChevronDown size={12}/>
       </CairnButton>
     </section>

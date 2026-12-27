@@ -155,6 +155,7 @@ test('history-only projection preserves current totals/targets and never invents
 test('lazy history waits for ALL/detail, aborts departed generations and hides stale responses', async t => {
   const states = [], dependencies = [], cleanups = [], queued = []; let cursor = 0, effectCursor = 0;
   const hooks = {
+    useMemo: compute => compute(),
     useState(initial) { const index = cursor++; if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial; return [states[index], next => { states[index] = typeof next === 'function' ? next(states[index]) : next; }]; },
     useEffect(fn, deps) { const index = effectCursor++; if (!dependencies[index] || deps.some((value, i) => !Object.is(value, dependencies[index][i]))) { dependencies[index] = deps; queued.push(() => { cleanups[index]?.(); cleanups[index] = fn(); }); } },
   };

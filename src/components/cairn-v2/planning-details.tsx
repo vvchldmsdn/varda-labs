@@ -88,7 +88,8 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
   const dirty = changedInputs || ordersChanged;
   const input = parseContributionInput(submitted);
   const awaitingAmount = context.mode === "domain" && v16 && requestedAmount !== undefined && requestedAmount !== submitted && editorKey === null;
-  const pending = context.currency === "KRW" && (awaitingAmount || (input.state === "ready" &&
+  const pending = context.currency === "KRW" && (awaitingAmount ||
+    (requestedAmount !== undefined && editorKey === null && read?.state==="idle" && input.state==="ready") || (input.state === "ready" &&
     (view.domain?.state === "loading" || (read != null && read.inputKrw !== input.amount))));
   const result = !dirty && !pending && read?.state === "ready" ? orderResult?.strategy ?? read.result : null;
   const [asset, setAsset] = useState<string | null>(null);

@@ -16,6 +16,20 @@ import { BETA_HISTORY_PORTFOLIO_ROWS_SQL, BETA_HISTORY_GROUP_POSITION_ROWS_SQL, 
 
 type DatedRawRow = PortfolioHistoryRawRow & { valuationDate: string | null };
 type DatedPositionRow = HistoryPositionScopeCandidate & { valuationDate: string | null };
+
+// Group only for metadata lookup. Leave all rows (including duplicates) in
+// their original order for account selection and valuation-date checks.
+function indexHistoryRows<T extends { snapshotDate: string; source: string }>(rows: readonly T[]) {
+  const groups = new Map<string, T[]>();
+  const key = (row: {snapshotDate: string; source: string}) => JSON.stringify([row.snapshotDate, row.source]);
+  for (const row of rows) {
+    const id = key(row);
+    const group = groups.get(id);
+    if (group) group.push(row);
+    else groups.set(id, [row]);
+  }
+  return (row: {snapshotDate: string; source: string}) => groups.get(key(row)) ?? [];
+}
 export type BetaHistoryReadRow = PortfolioHistoryDisplayRow & {
   valuationDate: string | null;
   storageSnapshotDate: string;
@@ -57,8 +71,9 @@ export async function getBetaHistoryRead(args: ReadArgs): Promise<BetaHistoryRea
     const expectedAccounts = args.analysisScopes.flatMap(row => row.kind === "account" ? [row.accountCode] : []);
     const displayRows = buildPortfolioHistoryDisplayRows({ rows: rawRows, account, expectedAccounts });
     const safeSources = publicSourceKeys(rawRows.map(row => row.source));
+    const matchingRows = indexHistoryRows(rawRows);
     const portfolioRows = displayRows.map(row => {
-      const candidates = rawRows.filter(raw => raw.snapshotDate === row.snapshotDate && raw.source === row.source);
+      const candidates = matchingRows(row);
       const included = row.account === "all" && row.rowKind !== "stored"
         ? candidates.filter(raw => row.derivedFromAccounts.includes(raw.account))
         : candidates.filter(raw => raw.account === row.account);
@@ -96,9 +111,10 @@ async function loadGroupRows(tenant: TenantContext, scope: Extract<PortfolioAnal
   ]);
   const rows = sqlRows.map(projectPositionRow);
   const aggregate = buildPortfolioGroupHistoryRows({ ...memberships, rows, scopeKey: scope.key });
+  const matchingRows = indexHistoryRows(rows);
   return aggregate.map(row => ({
     ...row,
-    valuationDate: commonBetaHistoryValuationDate(rows.filter(input => input.snapshotDate === row.snapshotDate && input.source === row.source && memberAtDate(input, memberships.accountMemberships, memberships.assetMemberships))),
+    valuationDate: commonBetaHistoryValuationDate(matchingRows(row).filter(input => memberAtDate(input, memberships.accountMemberships, memberships.assetMemberships))),
   }));
 }
 

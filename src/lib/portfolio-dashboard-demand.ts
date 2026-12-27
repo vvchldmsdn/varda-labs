@@ -4,6 +4,7 @@ import { normalizeTicker } from "./portfolio-math.ts";
 
 export type PortfolioDashboardDemand =
   | Readonly<{ surface: "home" }>
+  | Readonly<{ surface: "structure" }>
   | Readonly<{ surface: "today"; holdingDetail: TodayHoldingDetailQuery }>;
 
 const INVESTMENT_ASSET_TYPES = new Set(["etf", "stock", "pension", "commodity"]);
@@ -45,6 +46,7 @@ export function selectDashboardHistoryAssetIds(
   }[],
   demand: PortfolioDashboardDemand,
 ) {
+  if (demand.surface === "structure") return [];
   const investmentAssets = assets.filter(isDashboardInvestmentAsset);
   if (demand.surface === "home") return investmentAssets.map((asset) => asset.id);
   const candidates = selectTodayHoldingCandidates(investmentAssets, demand.holdingDetail);

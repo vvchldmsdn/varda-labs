@@ -13,14 +13,15 @@ import { useV42 } from "../v42/mobile";
 import { SimulationLandscape } from "./simulation-landscape";
 import landscape from "./simulation-landscape.module.css";
 import { AreaChart, ChartNoAxesCombined, ChevronLeft, ChevronRight, X } from "./icons";
-import { buildMonotoneCurvePath } from "./svg-monotone-curve";
-import { nearestSimulationBand, forEachSimulationFanPathPoint, nearestSimulationFanPath, nearestSimulationFanPathPoint, resolveResearchFanChartValueDomain, resolveSimulationFanPathSource, simulationFanPathCount, simulationFanPathIdentity, simulationReturnLabel, type ResearchFanChartData, type ResearchFanChartValueDomain, } from "./simulation-presentation";
+import { useSimulationChartGeometry } from "../simulation-chart-geometry";
+import { nearestSimulationBand, forEachSimulationFanPathPoint, nearestSimulationFanPath, nearestSimulationFanPathPoint, prepareFanChart, simulationFanPathCount, simulationFanPathIdentity, simulationReturnLabel, type ResearchFanChartData, type ResearchFanChartValueDomain, } from "./simulation-presentation";
 import styles from "./simulation-fan.module.css";
 import chartStyles from "./simulation-path-chart.module.css";
 import { SimulationPathCanvas } from "./simulation-path-canvas";
-export function SimulationFanExplorer({ execution, valueDomain, large = false, compact = false, preview = false, mobileReading = false, initialMode, PointSheet,
+export function SimulationFanExplorer({ execution, prepared, valueDomain, large = false, compact = false, preview = false, mobileReading = false, initialMode, PointSheet,
     pathDetail, pathDetailNotice, inspectPathAction, receipt, pathModel = "bootstrap", modeledCurrentValueKrw, fixedHolding, assetComparison }: {
     execution: ResearchFanChartData;
+    prepared?: ReturnType<typeof prepareFanChart>;
     valueDomain?: ResearchFanChartValueDomain;
     large?: boolean;
     compact?: boolean;
@@ -34,7 +35,7 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
     pathDetailNotice?: SimulationPathDetailNotice;
     inspectPathAction?: InspectSimulationPath;
     pathModel?: SimulationPathHandle["model"];
-    assetComparison?: import("@/lib/cairn-v2/simulation-asset-comparison").SimulationAssetComparison;
+    assetComparison?: import("@/lib/cairn-v2/simulation-contract").SimulationRead["assetComparison"];
     receipt?: string;
     modeledCurrentValueKrw?: number;
     fixedHolding?: { label: string; valueKrw: number };
@@ -52,7 +53,7 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
     const [openAssets,setOpenAssets] = useState<ReadonlySet<string>>(()=>new Set());
     const [showInspector, setShowInspector] = useState(true);
     const closeExpansion = useCallback(() => setExpansion(null), []);
-    const source = useMemo(() => resolveSimulationFanPathSource(execution), [execution]);
+    const {source, domain} = useMemo(() => prepared?.execution === execution ? prepared : prepareFanChart(execution), [execution, prepared]);
     const reader = useMemo(() => pathDetail ? storedPathReader(pathDetail) : inspectPathAction && receipt && execution.displayPaths
         ? pagePathReader(inspectPathAction, receipt, execution.displayPaths, pathModel) : undefined,
         [pathDetail, inspectPathAction, receipt, execution.displayPaths, pathModel]);
@@ -95,37 +96,7 @@ export function SimulationFanExplorer({ execution, valueDomain, large = false, c
     const right = width - (mobileReading ? 14 : 16);
     const top = mobileReading ? 18 : 20;
     const bottom = height - (mobileReading ? 30 : 35);
-    const geometry = useMemo(() => {
-        const ownDomain = resolveResearchFanChartValueDomain([execution]);
-        // A supplied comparison domain may extend the view, but must not clip complete paths.
-        const domain = valueDomain ? { min: Math.min(ownDomain.min, valueDomain.min), max: Math.max(ownDomain.max, valueDomain.max) } : ownDomain;
-        const spread = Math.max(domain.max - domain.min, 1);
-        const min = domain.min - spread * 0.09;
-        const max = domain.max + spread * 0.09;
-        const x = (step: number) => left +
-            (step / Math.max(execution.assumptions.horizon, 1)) * (right - left);
-        const y = (value: number) => bottom - ((value - min) / (max - min)) * (bottom - top);
-        const line = (key: "p10" | "p50" | "p90") => {
-            const points = execution.bands.map(band => ({ x:x(band.stepIndex), y:y(band[key]) }));
-            return mobileReading ? points.map((p,i) => (i?"L":"M")+p.x+","+p.y).join(" ") : buildMonotoneCurvePath(points);
-        };
-        // Straight band edges preserve percentile ordering between observed steps.
-        const halfArea = (upper: "p90" | "p50", lower: "p50" | "p10") => {
-            const coordinates = [...execution.bands.map((band) => [x(band.stepIndex), y(band[upper])]), ...execution.bands.toReversed().map((band) => [x(band.stepIndex), y(band[lower])])];
-            return coordinates.map(([px, py], index) => `${index ? "L" : "M"}${px},${py}`).join(" ") + " Z";
-        };
-        return {
-            x,
-            y,
-            min,
-            max,
-            upperArea: halfArea("p90", "p50"),
-            lowerArea: halfArea("p50", "p10"),
-            median: line("p50"),
-            lower: line("p10"),
-            upper: line("p90"),
-        };
-    }, [execution, valueDomain, left, right, top, bottom, mobileReading]);
+    const geometry = useSimulationChartGeometry(execution, domain, valueDomain, { left, right, top, bottom, mobileReading });
     const step = hoverStep ?? activeStep ?? execution.assumptions.horizon;
     const band = nearestSimulationBand(execution.bands, step);
     const format = (value: number) => unit === "return" ? simulationReturnLabel(value) : value.toFixed(1);

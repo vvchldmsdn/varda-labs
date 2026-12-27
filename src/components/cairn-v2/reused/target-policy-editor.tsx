@@ -15,7 +15,8 @@ import styles from './target-policy-editor.module.css';
 type Candidate=OnboardingInstrument&{accountId:string;accountName:string;weight:string};
 type Save=(previous:PortfolioTargetPolicyActionState,data:FormData)=>Promise<PortfolioTargetPolicyActionState>;
 export function TargetPolicyEditor({hasSavedPolicy,draftOwnerKey,rows,accounts,scopeKey,universeHash,approvalId=null,approvalRevision,policyRevision=approvalRevision,action:save}:{hasSavedPolicy?:boolean;draftOwnerKey?:string;rows:readonly TargetEditorRow[];accounts:readonly {id:string;name:string;code:string}[];scopeKey:string;universeHash:string;approvalId?:string|null;approvalRevision:number;policyRevision?:number;action:Save}){
- const holds=useTargetBuyHolds();
+ const holds=useTargetBuyHolds(edited);
+ const {restore:restoreHolds,edits:holdEdits}=holds;
  const draftKey=draftOwnerKey ? "cairn:target-draft:"+draftOwnerKey+":"+scopeKey : null;
  const restored=useRef(false);
  const [draftNote,setDraftNote]=useState("");
@@ -31,6 +32,8 @@ export function TargetPolicyEditor({hasSavedPolicy,draftOwnerKey,rows,accounts,s
  const added=candidates.map((r,i)=>({...r,assetId:'draft:'+i,heldAssetId:null,assetName:r.name,buyability:'buyable',currentValueKrw:0}));
  const all=[...rows,...added],values=[...weights,...candidates.map(r=>r.weight)],parsed=values.map((v,i)=>i<rows.length&&removed.includes(rows[i].assetId)?0:parseDisplayedTargetPercent(v));
  const total=parsed.some(v=>v===null)?null:parsed.reduce<number>((sum,v)=>sum+v!,0),valid=total===10000;
+ const targetsChanged=weights.some((v,i)=>v!==initial[i])||candidates.length>0||removed.length>0;
+ const holdsOnly=holds.changed&&!targetsChanged, dirty=targetsChanged||holds.changed;
  useEffect(()=>{
    if (!draftKey || restored.current) return;
    let stopped=false;
@@ -50,28 +53,29 @@ export function TargetPolicyEditor({hasSavedPolicy,draftOwnerKey,rows,accounts,s
        }
        if(!Array.isArray(draft.candidates) || !Array.isArray(draft.removed) ||
          draft.candidates.some((item:Candidate)=>!item || typeof item.id!=="string" || typeof item.ticker!=="string" ||
-          typeof item.weight!=="string" || typeof item.name!=="string" || !accounts.some(account=>account.id===item.accountId)) ||
+          typeof item.weight!=="string" || typeof item.name!=="string" || !["us","korea"].includes(item.market) ||
+          !["USD","KRW"].includes(item.currency) || !accounts.some(account=>account.id===item.accountId)) ||
          draft.removed.some((id:string)=>!rows.some(row=>row.assetId===id && row.heldAssetId===null)))return;
-       setCandidates(draft.candidates.map((item:Candidate)=>({...item,accountName:accounts.find(account=>account.id===item.accountId)!.name})));
+       const candidates:Candidate[]=draft.candidates.map((item:Candidate)=>({...item,accountName:accounts.find(account=>account.id===item.accountId)!.name}));
+       restoreHolds(draft.holds,[...rows.filter(row=>!draft.removed.includes(row.assetId)),...candidates]);
+       setCandidates(candidates);
        setRemoved(draft.removed);
        setWeights(draft.weights.map((row:{value:string})=>row.value));
-       setDraftNote("작성 중이던 보유 종목 비중을 불러왔어요.");
+       setDraftNote("작성 중이던 목표 설정을 불러왔어요.");
      }catch{setDraftNote("이 브라우저에서 초안을 읽을 수 없어요.");}
    });
    return ()=>{stopped=true;};
- },[draftKey,rows,accounts,universeHash,policyRevision,approvalId]);
+ },[draftKey,rows,accounts,universeHash,policyRevision,approvalId,restoreHolds]);
  useEffect(()=>{
    if(!draftKey || !editedSinceSubmit || !restored.current || stale) return;
    try{
      const raw=sessionStorage.getItem(draftKey);
      if(raw && JSON.parse(raw).policyRevision>policyRevision){queueMicrotask(()=>setStale(true));return;}
-     sessionStorage.setItem(draftKey,JSON.stringify({universeHash,policyRevision,approvalId,candidates,removed,
+     if(!dirty){sessionStorage.removeItem(draftKey);return;}
+     sessionStorage.setItem(draftKey,JSON.stringify({universeHash,policyRevision,approvalId,candidates,removed,holds:holdEdits,
        weights:rows.map((r,i)=>({id:r.assetId,value:weights[i]}))}));
    }catch{queueMicrotask(()=>setDraftNote("초안을 보관하지 못해 입력이 현재 화면에만 남아요."));}
- },[editedSinceSubmit,weights,candidates,removed,rows,draftKey,policyRevision,approvalId,universeHash,stale]);
-
- const targetsChanged=weights.some((v,i)=>v!==initial[i])||candidates.length>0||removed.length>0;
- const holdsOnly=holds.changed&&!targetsChanged, dirty=targetsChanged||holds.changed;
+ },[editedSinceSubmit,weights,candidates,removed,holdEdits,dirty,rows,draftKey,policyRevision,approvalId,universeHash,stale]);
  const [attempted,setAttempted]=useState(false);
  const isInvalid=(i:number)=>parsed[i]===null && (!!values[i].trim() || attempted);
  const invalidCount=parsed.filter((_,i)=>isInvalid(i)).length;
@@ -83,7 +87,7 @@ export function TargetPolicyEditor({hasSavedPolicy,draftOwnerKey,rows,accounts,s
    entered<10000 ? '남은 비중 '+targetInputPercent(10000-entered)+'%' :
    total===null ? "빈 비중을 입력해 주세요" : "100%로 맞춰졌어요";
  const feedback=editedSinceSubmit?(dirty?'저장 전':'입력을 되돌렸어요.'):state.message??(dirty?'저장 전':'');
- const edited=()=>{setDraftNote("");setEditedSinceSubmit(true);setSelectionNotice('')};
+ function edited(){setDraftNote("");setEditedSinceSubmit(true);setSelectionNotice('');}
  const select=(instrument:OnboardingInstrument)=>{
   const account=accounts.find(a=>a.id===accountId);if(!account)return;
   const same=(r:{accountId:string;market:string;currency:string;ticker:string|null})=>r.accountId===account.id&&r.market===instrument.market&&r.currency===instrument.currency&&r.ticker===instrument.ticker;

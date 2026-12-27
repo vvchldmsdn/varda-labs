@@ -24,7 +24,7 @@ const destinationGlyph = {
   assets: <path d="M19.5 7V5.5a2 2 0 0 0-2-2h-12a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1H5.5a1.5 1.5 0 0 1 0-3M20.5 11h-5a2.5 2.5 0 0 0 0 5h5M16 13.5h.01"/>,
 };
 
-export function MobileWorkspaceHeader({ dark, onTheme, onMenu, expanded, mobile, screen, detail, demo }: { mobile: boolean;
+export function MobileWorkspaceHeader({ pending, dark, onTheme, onMenu, expanded, mobile, screen, detail, demo }: { pending?: boolean; mobile: boolean;
   screen: MobileDestination; demo: boolean;
   detail?: {title: string; href: string; editing: boolean};
   dark: boolean; onTheme: () => void; onMenu: (trigger: HTMLButtonElement) => void; expanded: boolean;
@@ -41,7 +41,7 @@ export function MobileWorkspaceHeader({ dark, onTheme, onMenu, expanded, mobile,
     <div className={css.headerTools}>
       {!detail && <Button variant="bare" type="button" className={css.theme} aria-label={dark ? t("라이트 모드로 전환","Use light mode") : t("다크 모드로 전환","Use dark mode")} aria-pressed={dark} onClick={onTheme}><Sun size={17} aria-hidden/><Moon size={17} aria-hidden/></Button>}
       {!detail && <V16QuoteButton/>}
-      <Button variant="bare" type="button" className={css.space} data-home-focus-anchor={mobile || undefined} title={t("조회 범위와 메뉴", "Scope and menu")} aria-label={t("조회 범위와 메뉴", "Scope and menu")} aria-haspopup="dialog" aria-expanded={expanded} onClick={event => onMenu(event.currentTarget)}>
+      <Button variant="bare" type="button" className={css.space} disabled={pending} data-home-focus-anchor={mobile || undefined} title={t("조회 범위와 메뉴", "Scope and menu")} aria-label={t("조회 범위와 메뉴", "Scope and menu")} aria-haspopup="dialog" aria-expanded={expanded} onClick={event => onMenu(event.currentTarget)}>
         {(!detail || demo) && <span>{demo?t("예시 공간","Demo"):t("내 공간","My space")}</span>}<UserRound size={19} aria-hidden/>
       </Button>
     </div>
@@ -50,7 +50,7 @@ export function MobileWorkspaceHeader({ dark, onTheme, onMenu, expanded, mobile,
 
 export function MobileWorkspaceNavigation({ active, hrefs, tradeOpen, onTrade, onNavigate }: {
   active: MobileDestination; hrefs: Record<MobileDestination,string>;
-  onNavigate?: (key: MobileDestination) => void; tradeOpen: boolean; onTrade: (trigger: HTMLElement) => void;
+  onNavigate?: (key: MobileDestination) => void; tradeOpen: boolean; onTrade?: (trigger: HTMLElement) => void;
 }) {
   const {t} = useI18n();
   const {nav,grip,gestures,edge,settle}=useSlidingNavigation();
@@ -71,7 +71,7 @@ export function MobileWorkspaceNavigation({ active, hrefs, tradeOpen, onTrade, o
     <nav ref={nav} className={css.nav} aria-label={t("주요 화면", "Main screens")}
       data-edge={edge??undefined} inert={!!edge} {...gestures} onDragStart={e=>e.preventDefault()}>
     {links.slice(0,2)}
-    <Button variant="bare" type="button" className={css.trade} aria-label={t("매수 또는 매도 기록 입력","Record a buy or sell")} aria-haspopup="dialog" aria-expanded={tradeOpen} onClick={event=>onTrade(event.currentTarget)}>
+    <Button variant="bare" type="button" className={css.trade} aria-label={t("매수 또는 매도 기록 입력","Record a buy or sell")} aria-haspopup="dialog" aria-expanded={tradeOpen} disabled={!onTrade} onClick={event=>onTrade?.(event.currentTarget)}>
       <span className={css.pebble}><Plus size={22} aria-hidden/></span><span>{t("매수/매도","Buy / sell")}</span>
     </Button>
     {links.slice(2)}

@@ -1,5 +1,5 @@
 import "server-only";
-import { RECENT_FX_OBSERVATION_LIMIT } from "@/lib/market-data/current-valuation-fx";
+import { pinPortfolioMarks, readPortfolioFx, readPortfolioOpeningFx, readPortfolioQuotes } from "./portfolio-valuation-market";
 import { loadNativeInvestmentBasis } from "./native-investment-basis";
 
 import { loadNativeLegacyTrades, loadNativeHoldingCosts } from "./native-legacy-trades";
@@ -26,8 +26,6 @@ import { assetPriceSnapshotInstrumentCondition } from "@/db/queries/asset-price-
 import { getPortfolioAnalysisScopeTargets } from "@/db/queries/portfolio-analysis-scope-targets";
 import { loadActiveTenantAllocationGroups } from "@/db/queries/tenant-group-reads";
 import { loadLatestTenantPortfolioSettingsRows } from "@/db/queries/tenant-settings";
-import { loadUsablePortfolioFxRows } from "@/db/queries/portfolio-fx-rates";
-import { loadPortfolioOpeningFx } from "@/db/queries/portfolio-opening-fx";
 import {
   accounts,
   assetPriceSnapshots,
@@ -35,7 +33,6 @@ import {
   dailyPortfolioSnapshots,
   dailyPositionSnapshots,
   eventLedgerEntries,
-  livePriceQuotes,
 } from "@/db/schema";
 import type { PortfolioAnalysisScope } from "@/lib/portfolio-analysis-scope";
 import { selectDashboardHistoryAssetIds, type PortfolioDashboardDemand } from "@/lib/portfolio-dashboard-demand";
@@ -43,7 +40,6 @@ import {
   portfolioDashboardBaselineWindowStart,
   selectLatestPortfolioDashboardBaselineRows,
 } from "@/lib/portfolio-dashboard-baseline";
-import { normalizeTicker, uniqueStrings } from "@/lib/portfolio-math";
 import { projectDashboardMovementEvents } from "@/lib/portfolio-dashboard-movement-events";
 import { isKrxGoldManualAssetCandidate } from "@/lib/market-data/manual-asset-price";
 import type { TenantContext } from "@/lib/session-resolver-contract";
@@ -54,24 +50,42 @@ const RECENT_POSITION_DATE_COUNT = 45;
 const PORTFOLIO_GROUP_POSITION_DATE_COUNT = 130;
 const MAX_RECENT_POSITION_SOURCES_PER_ASSET = 3;
 
+type ValuationSources = Pick<Awaited<ReturnType<typeof loadDashboardContextSources>>,
+  "assetRows" | "accountRows" | "settingsRows" | "recentFxRows" | "openingFx"> &
+  Pick<Awaited<ReturnType<typeof loadDashboardQuoteRows>>, "liveQuoteRows">;
+
+/** Server-only, handed directly to the sibling currency read for this request.
+ * Keep ledger reconciliation, provider admission and report currency independent. */
+export type DashboardValuationReader = (args: {
+  tenantContext: TenantContext;
+  scope: PortfolioAnalysisScope;
+  serviceDate: string;
+  now: Date;
+}) => Promise<ValuationSources> | undefined;
+
 export async function getReadOnlyTenantPortfolioDashboardSources({
   demand = { surface: "home" },
   sourceMode = "full",
   includeInvestmentReturn = false,
+  onValuationSources,
   scope,
   serviceDate,
   tenantContext,
   now = new Date(),
+  pinPrices = false,
 }: {
   demand?: PortfolioDashboardDemand;
   /** Currency valuation consumes its own ledger/history; do not fetch unrelated dashboard evidence. */
   sourceMode?: "full" | "valuation";
   includeInvestmentReturn?: boolean;
+  onValuationSources?: (read: DashboardValuationReader) => void;
   scope: PortfolioAnalysisScope;
   serviceDate: string;
   tenantContext: TenantContext;
   now?: Date;
+  pinPrices?: boolean;
 }) {
+  const priceCutoff = pinPrices || onValuationSources || sourceMode === "valuation" ? now : undefined;
   const targets = await getPortfolioAnalysisScopeTargets({
     scope,
     serviceDate,
@@ -100,13 +114,31 @@ export async function getReadOnlyTenantPortfolioDashboardSources({
               assetScopePredicate,
             ),
           ),
-  );
+  ).then(rows => pinPortfolioMarks(rows, priceCutoff));
   // Attach both dependent branches immediately, including their rejection handlers.
   // Slow history/settings reads must not postpone asset-dependent market reads.
   const [sources, quotes] = await Promise.all([
     loadDashboardContextSources({ assetRowsPromise, demand, sourceMode, includeInvestmentReturn, scope, serviceDate, targets, tenantContext, now }),
-    assetRowsPromise.then(rows => loadDashboardQuoteRows(rows, sourceMode === "full")),
+    assetRowsPromise.then(rows => loadDashboardQuoteRows(rows, sourceMode === "full", priceCutoff, demand.surface === "structure")),
   ]);
+  // Today only reads recent FX, whereas the currency reader also needs dated
+  // evidence. A smaller set must never stand in for the full valuation input.
+  if (onValuationSources && demand.surface !== "today") {
+    const { accountRows, assetRows, recentFxRows, settingsRows, openingFx } = sources;
+    const { liveQuoteRows } = quotes;
+    const asOf = now.getTime();
+    const openingRead = sourceMode === "valuation" || assetRows.some(row => row.currency === "USD");
+    onValuationSources(args => {
+      if (args.tenantContext !== tenantContext || args.scope !== scope ||
+          args.serviceDate !== serviceDate || args.now.getTime() !== asOf) return undefined;
+      // A KRW-only dashboard skips the opening fixing. The USD report still
+      // needs that check, even when a previous lookup legitimately found null.
+      return (async () => ({
+        accountRows, assetRows, recentFxRows, settingsRows, liveQuoteRows,
+        openingFx: openingRead ? openingFx : await readPortfolioOpeningFx(recentFxRows, now),
+      }))();
+    });
+  }
   return { ...sources, ...quotes };
 }
 
@@ -138,10 +170,10 @@ async function loadDashboardContextSources({
         .from(accounts)
         .where(and(...activeOwnedAccountPredicates(tenantContext)))
         .orderBy(accounts.sortOrder, accounts.code),
-      loadActiveTenantAllocationGroups(tenantContext),
+      sourceMode === "valuation" ? [] : loadActiveTenantAllocationGroups(tenantContext, demand.surface === "structure"),
       assetRowsPromise,
       loadLatestTenantPortfolioSettingsRows(tenantContext),
-      loadUsablePortfolioFxRows(RECENT_FX_OBSERVATION_LIMIT, { asOf: now, includeHistory: demand.surface === "home" }),
+      readPortfolioFx(now, demand.surface !== "today"),
     ]);
 
   const activeAccountIds = new Set(allAccountRows.map((account) => account.id));
@@ -194,6 +226,8 @@ async function loadDashboardContextSources({
     MAX_RECENT_POSITION_SOURCES_PER_ASSET;
   const baselineWindowStart =
     portfolioDashboardBaselineWindowStart(serviceDate);
+  const nativeAccounts = sourceMode === "full" ? accountRows.filter(row => row.nativeState != null) : [];
+  const nativeAccountIds = nativeAccounts.map(row => row.id);
 
   const [
     baselinePositionCandidateRows,
@@ -201,6 +235,8 @@ async function loadDashboardContextSources({
     recentPortfolioRows,
     eventRows,
     unmatchedSnapshotCountRows,
+    openingFx,
+    investmentBasis,
   ] = await Promise.all([
     sourceMode === "valuation" || positionScopePredicate === null
       ? Promise.resolve([])
@@ -291,7 +327,7 @@ async function loadDashboardContextSources({
               inArray(accounts.id, wholeAccountIds),
               eq(dailyPortfolioSnapshots.account, accounts.code),
               eq(dailyPortfolioSnapshots.isSample, false),
-              demand.surface === "today" ? and(eq(dailyPortfolioSnapshots.snapshotDate, serviceDate),
+              demand.surface !== "home" ? and(eq(dailyPortfolioSnapshots.snapshotDate, serviceDate),
                 eq(dailyPortfolioSnapshots.canonicalOwnerUserId, tenantContext.ownerUserId)) : undefined,
               // The manual carry check requires every account total and position.
               // A movement-only opening must never enter the historical series.
@@ -328,8 +364,9 @@ async function loadDashboardContextSources({
               )),
             ),
           ),
-    sourceMode === "valuation" || positionScopePredicate === null
-      ? Promise.resolve([{ count: 0 }])
+    sourceMode === "valuation" || demand.surface === "structure"
+      ? Promise.resolve([])
+      : positionScopePredicate === null ? Promise.resolve([{ count: 0 }])
       : db
           .select({
             count: sql<number>`count(*) filter (where ${dailyPositionSnapshots.assetId} is null)::int`,
@@ -345,6 +382,13 @@ async function loadDashboardContextSources({
               brokerRecoverySnapshotPredicate("daily_position_snapshots", [...visibleAccountIds]),
             ),
           ),
+    sourceMode === "valuation" || assetRows.some(row => row.currency === "USD")
+      ? readPortfolioOpeningFx(recentFxRows, now) : null,
+    nativeAccounts.length
+      ? loadNativeInvestmentBasis(tenantContext, undefined, false,
+          nativeAccountIds.length === 1 ? nativeAccountIds[0] : undefined, true)
+          .catch(() => []) // Keep the valuation; missing evidence fails the sequence check below.
+      : [],
   ]);
 
   const baselineSelection = selectLatestPortfolioDashboardBaselineRows(
@@ -352,19 +396,10 @@ async function loadDashboardContextSources({
     serviceDate,
   );
 
-  let investmentBasis: Awaited<ReturnType<typeof loadNativeInvestmentBasis>> = [];
-  const nativeAccounts = sourceMode === "full" ? accountRows.filter(row => row.nativeState != null) : [];
-  const nativeAccountIds = nativeAccounts.map(row => row.id);
-  const includeNativePerformance = nativeAccounts.length > 0;
-  if (includeNativePerformance) {
-    try { investmentBasis = await loadNativeInvestmentBasis(tenantContext, undefined, false,
-      nativeAccountIds.length === 1 ? nativeAccountIds[0] : undefined, true); }
-    catch { /* Preserve current valuation; unavailable cost is never fabricated. */ }
-  }
-  const nativeHoldingCosts = includeNativePerformance
-    ? await loadNativeHoldingCosts(tenantContext, { investmentBasis, accountIds: nativeAccountIds }) : [];
-  const nativeTrades = includeNativePerformance
-    ? await loadNativeLegacyTrades(tenantContext, { investment: true, investmentBasis, accountIds: nativeAccountIds }) : [];
+  const [nativeHoldingCosts, nativeTrades] = await Promise.all([
+    nativeAccounts.length ? loadNativeHoldingCosts(tenantContext, { investmentBasis, accountIds: nativeAccountIds }) : [],
+    nativeAccounts.length ? loadNativeLegacyTrades(tenantContext, { investment: true, investmentBasis, accountIds: nativeAccountIds }) : [],
+  ]);
   const scopedTrades = [...eventRows.filter(row => row.nativeData == null),
     ...nativeTrades.filter(row => row.accountId && (wholeAccountIds.includes(row.accountId) ||
       (row.assetId && directAssetIds.has(row.assetId))))];
@@ -400,8 +435,7 @@ async function loadDashboardContextSources({
     assetRows,
     settingsRows,
     latestFxRows: recentFxRows.slice(0, 1),
-    openingFx: sourceMode === "valuation" || assetRows.some(row => row.currency === "USD")
-      ? await loadPortfolioOpeningFx(recentFxRows, now) : null,
+    openingFx,
     recentFxRows,
     latestPositionRows: baselineSelection.rows,
     baselineReferenceDate: baselineSelection.baselineReferenceDate,
@@ -420,35 +454,29 @@ async function loadDashboardContextSources({
   };
 }
 
-async function loadDashboardQuoteRows(assetRows: readonly (typeof assets.$inferSelect)[], includeCloseHistory = true) {
-  const quoteTickers = uniqueStrings(
-    assetRows
-      .map((asset) => normalizeTicker(asset.ticker))
-      .filter((ticker): ticker is string => Boolean(ticker)),
-  );
+async function loadDashboardQuoteRows(assetRows: readonly (typeof assets.$inferSelect)[], includeCloseHistory: boolean, cutoff: Date | undefined, withStructure: boolean) {
   const selectedPriceInstruments = assetRows.map(
     ({ market, currency, ticker }) => ({ market, currency, ticker }),
   );
   const [liveQuoteRows, recentPriceRows] = await Promise.all([
-    quoteTickers.length > 0
-      ? db
-          .select()
-          .from(livePriceQuotes)
-          .where(inArray(livePriceQuotes.ticker, quoteTickers))
-          .orderBy(desc(livePriceQuotes.fetchedAt))
-          .limit(Math.max(100, quoteTickers.length * 4))
-      : Promise.resolve([]),
+    readPortfolioQuotes(assetRows, cutoff, withStructure ? "structure" : "dashboard"),
     includeCloseHistory && selectedPriceInstruments.length > 0
       ? db
           .select()
           .from(assetPriceSnapshots)
-          .where(assetPriceSnapshotInstrumentCondition(selectedPriceInstruments))
+          .where(and(
+            assetPriceSnapshotInstrumentCondition(selectedPriceInstruments),
+            cutoff && or(isNull(assetPriceSnapshots.fetchedAt), lte(assetPriceSnapshots.fetchedAt, cutoff)),
+          ))
           .orderBy(desc(assetPriceSnapshots.priceDate))
           .limit(Math.max(200, selectedPriceInstruments.length * 20))
       : Promise.resolve([]),
   ]);
 
-  return { liveQuoteRows, recentPriceRows };
+  return {
+    liveQuoteRows,
+    recentPriceRows,
+  };
 }
 
 function activeOwnedAccountPredicates(tenantContext: TenantContext) {

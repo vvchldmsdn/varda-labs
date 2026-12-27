@@ -1,6 +1,7 @@
 import "server-only";
 import { requiresNativePortfolioSurface } from "@/db/queries/native-portfolio-ledger";
 import { getTrackedCurrencyEvidence } from "@/db/queries/currency-tracked-portfolio";
+import type { DashboardValuationReader } from "@/db/queries/portfolio-dashboard";
 import { buildTrackedCurrencyReports } from "@/lib/server/currency-tracked-reports";
 import type { DashboardData } from "@/lib/portfolio-dashboard";
 import { dashboardFxBasis } from "@/lib/valuation-fx-basis";
@@ -13,10 +14,21 @@ import type { InvestmentReturn } from "./investment-return";
 
 /** Mirror the original home presentation choice after session/scope admission.
  * Existing readers retain all owner, quote, FX, date and exclusion policies. */
-export async function readOriginalCurrentValue({tenantContext,scope,currency,dashboard,currentOnly}:{currentOnly?:boolean;tenantContext:TenantContext;scope:PortfolioAnalysisScope;currency:Currency;dashboard:DashboardData & {investmentReturn?:InvestmentReturn}}):Promise<OriginalCurrentValuePresentation> {
+export async function readOriginalCurrentValue({tenantContext,scope,currency,dashboard,currentOnly,readDashboardSources}:{
+  currentOnly?:boolean;
+  readDashboardSources?: DashboardValuationReader;
+  tenantContext:TenantContext;
+  scope:PortfolioAnalysisScope;
+  currency:Currency;
+  dashboard:DashboardData & {investmentReturn?:InvestmentReturn};
+}):Promise<OriginalCurrentValuePresentation> {
   const native=await requiresNativePortfolioSurface(tenantContext,scope);
   if(native || currency === "USD") {
-    const evidence=await getTrackedCurrencyEvidence(tenantContext,scope,currency,{asOf:new Date(dashboard.generatedAt),collect:false,investmentsOnly:true,...(currentOnly ? {currentOnly:true} : {})});
+    const evidence=await getTrackedCurrencyEvidence(tenantContext,scope,currency,{
+      asOf:new Date(dashboard.generatedAt),collect:false,investmentsOnly:true,
+      ...(currentOnly ? {currentOnly:true} : {}),
+      ...(readDashboardSources && {readDashboardSources}),
+    });
     const reports=buildTrackedCurrencyReports(evidence);
     if(!reports[currency].current)return {kind:"unavailable"};
     return {kind:"tracked",evidence,reports};

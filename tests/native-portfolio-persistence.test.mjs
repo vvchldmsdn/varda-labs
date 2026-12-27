@@ -464,6 +464,37 @@ it('enforces real API authentication, session continuity, origin and body owners
   assert.equal((await f.route.POST(request('POST',read,'https://foreign.test'))).status,400);
 });
 
+it('returns independently ordered form hints without exporting historical states, even across account ties',async()=>{
+  const f=await fixture(true);
+  await f.pg.query(`insert into event_ledger_entries(id,canonical_owner_user_id,event_date,event_type,source,recorded_at,account,account_id,asset_name,before_value,after_value,native_sequence,native_operation_id,native_data)
+    select gen_random_uuid(),a.canonical_owner_user_id,'2026-09-01',kind,'native_ledger_v1',
+      '2026-09-01'::timestamptz+(n/3)*interval '1 second',a.code,a.id,'','','',n,gen_random_uuid(),
+      jsonb_build_object('request',jsonb_build_object('secret','excluded'),'state',jsonb_build_object('padding',repeat('x',2048)),
+        'event',jsonb_build_object('type',kind,'at','2026-09-01T00:00:00Z','quantity',n::text,'currency','USD'))
+    from accounts a cross join generate_series(1,340) n cross join lateral (
+      select case when n > 70 then 'deposit' when n % 2=0 then 'buy' else 'sell' end as kind
+    ) kinds`);
+  const full=await f.queries.readNativeLedger({ownerUserId:owner},undefined,{includeSnapshots:false});
+  const response=await f.route.GET(new Request('https://local.test/api/portfolio/ledger'));
+  assert.equal(response.status,200);
+  const result=await response.json();
+  assert.deepEqual(result.accounts.map(row=>row.id),[account,peer]);
+  assert.equal(result.ordering.length,500);
+  assert.equal(result.trades.length,100);
+  assert.deepEqual(result.ordering,full.entries.slice(-500).map(({id,accountId,data:{event:{at,type}}})=>({id,accountId,at,type})));
+  assert.deepEqual(result.trades,full.entries.filter(row=>['buy','sell'].includes(row.data.event.type)).slice(-100)
+    .map(({id,accountId,data:{event}})=>({id,accountId,event})));
+  assert.ok(result.ordering.every(row=>row.type==='deposit'));
+  const batch=f.batches.at(-1);
+  assert.equal(batch.tenant,true);
+  assert.deepEqual(batch.options,{isolationLevel:'RepeatableRead',readOnly:true});
+  assert.equal(batch.commands.length,3);
+  const hints=batch.commands[2];
+  const exported=(await f.pg.query(hints.text,hints.params)).rows;
+  assert.deepEqual(exported,[{complete:true,ordering:result.ordering,trades:result.trades}]);
+  assert.ok(JSON.stringify(exported).length*10<JSON.stringify(full.entries).length);
+});
+
 it('keeps current cash, quantity, costs and new writes after the native event window is exceeded',async(t)=>{
   setNow(t,later);
   const f=await fixture();
@@ -484,6 +515,10 @@ it('keeps current cash, quantity, costs and new writes after the native event wi
   const query=f.batches.at(-1).commands[2];
   const exported=(await f.pg.query(query.text,query.params)).rows;
   assert.deepEqual(exported,[{complete:false,rows:[]}],'over-cap query returns metadata, not 10,001 full-state JSON objects');
+  const form=await f.queries.readNativeLedgerForm({ownerUserId:owner});
+  assert.equal(form.entriesComplete,false);
+  assert.deepEqual(form.ordering,[]);assert.deepEqual(form.trades,[]);
+  assert.equal(form.accounts[0].state.cash.USD,'10251');
   const importAll=await f.queries.readNativeImportLedger({ownerUserId:owner});assert.equal(importAll.entriesComplete,false);
   const importPeer=await f.queries.readNativeImportLedger({ownerUserId:owner},peer);assert.equal(importPeer.entriesComplete,true);assert.ok(importPeer.accounts.every(a=>a.id!==foreign));assert.ok(importPeer.entries.every(e=>e.accountId===peer));
   const importOwn=await f.queries.readNativeImportLedger({ownerUserId:owner},account);assert.equal(importOwn.entriesComplete,false);
@@ -553,6 +588,9 @@ it('rejects an oversized historical JSON payload before returning it without los
   assert.equal(ledger.entriesComplete,false); assert.equal(ledger.accounts[0].state.cash.USD,'250');
   const query=f.batches.at(-1).commands[2];
   assert.deepEqual((await f.pg.query(query.text,query.params)).rows,[{complete:false,rows:[]}]);
+  const form=await f.queries.readNativeLedgerForm({ownerUserId:owner});
+  assert.equal(form.entriesComplete,false);assert.equal(form.accounts[0].state.cash.USD,'250');
+  assert.deepEqual(form.ordering,[]);assert.deepEqual(form.trades,[]);
   assert.equal((await f.mutate({type:'deposit',amount:'1',currency:'USD'})).result.status,'created');
   assert.equal(f.valuation.buildTrackedCurrencyPortfolio(await f.evidence(later)).current.total,'251');
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { InfoDisclosure } from "@/components/cairn-ui";
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { SimulationRead } from "@/lib/cairn-v2/simulation-contract";
 import research from "./mobile-research.module.css";
@@ -18,6 +18,10 @@ export function EconomicSimulationResult({ read, evidence, dirty, inspectPathAct
 }) {
   const { t } = useI18n();
   const economic = read.economic;
+  const chartName = t("경제지표", "Economic indicators");
+  const chart = useMemo(() => economic?.result.status === "ready" && read.resultIdentity
+    ? { ...economic.result, id: read.resultIdentity, name: chartName } : null,
+    [economic, read.resultIdentity, chartName]);
   if (!economic || !read.resultIdentity) return null;
   const { result, coverage, instruments, excludedFount } = economic;
   const ready = result.status === "ready";
@@ -34,9 +38,9 @@ export function EconomicSimulationResult({ read, evidence, dirty, inspectPathAct
     {gold && <p>{t("금현물은 경제지표 경로에서 제외됩니다. 과거 수익률 경로에서는 확인된 수동 평가액만 고정 반영합니다.",
       "Physical gold is excluded from economic paths. Historical paths support verified fixed manual valuations.")}</p>}
     {excludedFount > 0 && <p>{t(`FOUNT 보유 기록 ${excludedFount}건은 제외했습니다.`, `${excludedFount} FOUNT holding records excluded.`)}</p>}
-    {ready && <>
+    {ready && chart && <>
       <section className={styles.chartSection} aria-label={t("경제지표 경로 차트", "Economic paths chart")}>
-        <SimulationFanExplorer PointSheet={ResearchDisclosure} key={read.resultIdentity} execution={{ ...result, id: read.resultIdentity, name: t("경제지표", "Economic indicators") }}
+        <SimulationFanExplorer PointSheet={ResearchDisclosure} key={read.resultIdentity} execution={chart}
           large initialMode="band" mobileReading
           inspectPathAction={inspectPathAction} receipt={read.readReceipt} pathModel="economic" assetComparison={read.assetComparison}
           modeledCurrentValueKrw={economic.coverage.modeledCurrentValueKrw}

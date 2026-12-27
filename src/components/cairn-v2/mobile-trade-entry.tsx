@@ -8,7 +8,7 @@ import type { BetaContext } from "@/lib/cairn-v2/navigation";
 import { tradePhotoImportHref, type TradeRecordHint } from "@/lib/trade-record-intent";
 import { TradeEditSheet, type TradeEditSheetHandle } from "./reused/trade-edit-sheet";
 import { betaLedgerNavigation } from "./reused/native-ledger-navigation";
-import { LocaleProvider } from "./reused/native-locale";
+import type { ParkedEntry } from "./reused/native-trade-switch";
 import css from "./mobile-workspace.module.css";
 
 const NativeTrade = lazy(() => import("./reused/native-ledger-view").then(module => ({default:module.NativeLedgerView})));
@@ -19,17 +19,21 @@ type Props = {
 };
 
 export function MobileTradeEntry({origin, context, hint, writable, scopes, onClosed, onSaved}:Props) {
-  const {t, locale} = useI18n();
+  const {t} = useI18n();
   const [direct,setDirect] = useState(!!hint);
   const [picked, setPicked] = useState("");
   const [busy, setBusy] = useState(false);
 
   const sheet = useRef<TradeEditSheetHandle>(null);
+  // Back returns to the method picker and unmounts the form. Keep unfinished
+  // instrument drafts only for the lifetime of this entry dialog.
+  const parkedEntries = useRef<ParkedEntry[]>([]);
   const accountInput = useRef<HTMLSelectElement>(null);
   const manual = useRef<HTMLButtonElement>(null);
   const accounts = scopes.filter(scope => scope.key.startsWith("account:"));
   const scopedId = context.scope.startsWith("account:") ? context.scope.slice(8) : undefined;
-  const requested = hint?.accountId ?? scopedId ?? picked;
+  const onlyId = context.scope === "all" && accounts.length === 1 ? accounts[0].key.slice(8) : "";
+  const requested = hint?.accountId ?? scopedId ?? (picked || onlyId);
   const selected = accounts.find(scope => scope.key === "account:" + requested && (!scopedId || requested === scopedId));
   const selection = { accountId: requested, assetId: hint?.assetId, action: hint?.action === "sell" ? "sell" : "buy" };
   const choosing = !writable || !selected || !direct;
@@ -54,8 +58,8 @@ export function MobileTradeEntry({origin, context, hint, writable, scopes, onClo
           <Button ref={manual} variant="bare" type="button" onClick={e=>{e.currentTarget.closest("dialog")?.querySelector<HTMLElement>("[data-edit-title]")?.focus();setDirect(true);}}>{t("직접 입력","Enter manually")}</Button>
         </div>
         : selected ? <Suspense fallback={<p role="status">{t("기록 입력을 준비하고 있어요…","Preparing trade entry…")}</p>}>
-          <LocaleProvider initialLocale={locale}><NativeTrade key={selected.key} compact scopedAccountId={requested} initialSelection={selection} reportingCurrency={context.currency}
-            {...betaLedgerNavigation(context, undefined, selection)} onBusyChange={setBusy} onSaved={onSaved} entrySheet={sheet}/></LocaleProvider>
+          <NativeTrade key={selected.key} compact scopedAccountId={requested} initialSelection={selection} reportingCurrency={context.currency}
+            {...betaLedgerNavigation(context, undefined, selection)} onBusyChange={setBusy} onSaved={onSaved} entrySheet={sheet} parkedEntries={parkedEntries}/>
         </Suspense>
         : requested || !accounts.length ? <p role="status">{t("거래를 기록할 수 있는 계좌를 확인하지 못했어요.","No eligible account is available for this trade.")}</p>
         : <Field>{t("계좌","Account")}

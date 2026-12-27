@@ -26,6 +26,26 @@ it("reuses scoped source reader and keeps original native decimal amounts",async
   assert.equal(result.current.positions[0].observation.timestampBasis,"collection");
   assert.deepEqual(result.history,[]);assert.equal(result.trades,null);assert.equal(result.current.positions[0].cost,null);
 });
+it("reuses raw dashboard rows only for read-only investment valuations and keeps currency admission and ownership checks",async()=>{
+  const rows=sources(), asOf=new Date(), calls=[];
+  const options={collect:false,investmentsOnly:true,asOf,readDashboardSources:async args=>{calls.push(args);return rows;}};
+  const direct=await load(rows,{collect:false,investmentsOnly:true,asOf});
+  const shared=await load(sources({assetRows:[]}),options);
+  assert.equal(shared.passed,undefined);
+  assert.deepEqual(shared.result,direct.result);
+  assert.equal(calls[0].scope,scope);
+  assert.equal(calls[0].tenantContext.ownerUserId,owner);
+  assert.equal(calls[0].now,asOf);
+  for(const override of [{collect:true},{collect:undefined},{investmentsOnly:false},{asOf:undefined}]) {
+    const fresh=await load(rows,{...options,...override});
+    assert.equal(fresh.passed.sourceMode,"valuation");
+  }
+  assert.equal(calls.length,1);
+  const fallback=await load(rows,{...options,readDashboardSources:()=>undefined});
+  assert.deepEqual(fallback.result,direct.result);
+  await assert.rejects(load(rows,{...options,readDashboardSources:async()=>sources({assetRows:[asset({canonicalOwnerUserId:"different"})]})}),
+    /currency_owner_scope_mismatch/);
+});
 it("matches shared quotes by market, currency and ticker instead of ticker alone",async()=>{
   const quote={provider:"kis",market:"korea",currency:"KRW",ticker:"VOO",price:"9999",source:"kis",priceAsOf:recent(),fetchedAt:recent(),status:"ok",quoteType:"live"};
   const {result}=await load(sources({liveQuoteRows:[quote]}));assert.equal(result.current.positions[0].observation.price,"100.1234");

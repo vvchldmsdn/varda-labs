@@ -188,6 +188,7 @@ test("mobile model selection waits for matching URL and read before dismissing t
   const previous={...args,currency:"KRW",marketSteps:"90",end,model:"bootstrap"};
   let context=previous, committed=previous, draft, dismissed=0;
   const [{BetaSimulation}]=await importUiWithPorts(["src/components/cairn-v2/beta-simulation.tsx"],{
+    "next/dynamic": { default: () => () => null },
     react:{useLayoutEffect(){},useState:value=>typeof value==="string"?[draft??value,next=>{draft=next;}]:[value,()=>{}],useTransition:()=>[false,fn=>fn()],
       useSyncExternalStore:(_sub,_read,server)=>server(),useMemo:fn=>fn()},
     "next/navigation":{useRouter:()=>({}),usePathname:()=>"/beta/simulation",useSearchParams:()=>new URLSearchParams(context)},
@@ -295,7 +296,7 @@ async function checkPortfolioVariants(captured) {
       assert.equal(detail.runEvidence.revision,"rev-1");
       const point=inspectSimulationStep(detail,17,130000);
       assert.equal(point.factors.length,mode==="policy"?5:0);
-      const [asset]=compareSimulationAssets(read.assetComparison,detail,17);
+      const [asset]=compareSimulationAssets(await read.assetComparison,detail,17);
       assert.equal(asset.pathCount,1000);
       assert.equal(asset.fxReturnPct===null,mode==="adjusted");
       assert.ok(Math.abs(detail.portfolio[17]-line[17])<0.0001);
@@ -436,6 +437,20 @@ test("the page transports all 1,000 paths losslessly and keeps exceptional value
     assert.deepEqual(unpackSimulationChart(payload.read,payload.chart),read);
     assert.equal(values.length,127000);
   }
+  const samplePaths=Array.from({length:12},(_,pathIndex)=>({pathIndex,
+    points: Array.from({length:127},(_,stepIndex)=>({stepIndex,indexValue:100+Math.sin(stepIndex+pathIndex)}))
+  }));
+  const execution={samplePaths,displayPaths};
+  for (const read of [{model:{execution}},{economic:{result:execution}}]) {
+    const payload=packSimulationChart(read);
+    assert.equal(payload.samples.byteLength,12*127*8);
+    assert.deepEqual(unpackSimulationChart(payload.read,payload.chart,payload.samples),read);
+    assert.throws(()=>unpackSimulationChart(payload.read,payload.chart,payload.samples.slice(1)),/invalid_sample_count/);
+  }
+  const irregular={model:{execution:{displayPaths,samplePaths:[{pathIndex:2,points:samplePaths[2].points.slice(1)}]}}};
+  const fallback=packSimulationChart(irregular);
+  assert.equal(fallback.samples,undefined);
+  assert.deepEqual(unpackSimulationChart(fallback.read,fallback.chart),irregular);
   for(const value of [0.0000001,-3,10000,1.23456789]){
     const read={model:{execution:{displayPaths:{values:[value]}}}};
     assert.equal(packSimulationChart(read).read,read);

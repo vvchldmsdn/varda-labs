@@ -24,6 +24,17 @@ export class ResearchPosition {
   assetFilters(key:string) { return this.assets?.key===key ? this.assets : undefined; }
   private scroll: Partial<Record<List,{key:string; y:number}>> = {};
   private destination?: List;
+  private pages = new Map<string,number>();
+  leave(key:string, y:number) {
+    this.pages.delete(key);
+    this.pages.set(key,y);
+    if (this.pages.size>16) this.pages.delete(this.pages.keys().next().value!);
+  }
+  take(key:string) {
+    const y=this.pages.get(key);
+    this.pages.delete(key);
+    return y;
+  }
   savePast(value: PastPosition) { this.past = value; }
   saveFuture(value: PathPosition) { this.future = value; }
   navigate(from:string, to:string, key:string, y:number) {

@@ -23,7 +23,7 @@ const assets = [baseAsset, { ...baseAsset, id: otherAssetId, accountId: otherAcc
 const event = { id: "event-fixture", assetId, accountId, account: "brokerage", ticker: "QQQ", eventDate: "2025-01-02", eventType: "sell", amountKrw: "154000", quantityDelta: "-1", beforeValue: { average_cost: 100, quantity: 11, currency: "USD" }, afterValue: { average_cost: 100, quantity: 10, currency: "USD" }, price: "110", fxRate: "1400", isSample: false };
 const deferred = () => { let resolve; const promise = new Promise((done) => { resolve = done; }); return { promise, resolve }; };
 
-async function fixture({ settingsGate, eventsGate, targets, assetRows = assets, baselineRows = [], closingRows = [], liveRows = [], priceRows = [], eventRows = [event], fxRows } = {}) {
+async function fixture({ settingsGate, eventsGate, targets, assetRows = assets, baselineRows = [], closingRows = [], liveRows = [], priceRows = [], eventRows = [event], fxRows, withStructure = false } = {}) {
   const trace = [];
   const fxLimits = [];
   const dialect = new PgDialect();
@@ -52,12 +52,31 @@ async function fixture({ settingsGate, eventsGate, targets, assetRows = assets, 
     };
     return builder;
   } };
-  const [query, model] = await importWithPorts([
+  const [query, model, structure] = await importWithPorts([
     "src/db/queries/portfolio-dashboard.ts", "src/lib/portfolio-dashboard.ts",
+    ...(withStructure ? ["src/db/queries/portfolio-structure.ts"] : []),
   ], {
     "@/db/client": { db, sqlClient: { query: async () => { throw new Error("Unexpected market SQL in legacy dashboard fixture"); } } },
     "@/db/queries/portfolio-analysis-scope-targets": { getPortfolioAnalysisScopeTargets: async () => targets ?? ({ includesAllOwnedAccounts: true, wholeAccountIds: [], directAssetIds: [] }) },
-    "@/db/queries/tenant-group-reads": { loadActiveTenantAllocationGroups: async () => [] },
+    ...(withStructure ? {
+      // Model one React server render. Each memoized function uses identity
+      // comparison for object arguments and belongs only to this fixture.
+      react: { cache: fn => {
+        const entries = [];
+        return (...args) => {
+          const entry = entries.find(row => row.args.length === args.length && args.every((v, i) => Object.is(v, row.args[i])));
+          if (entry) return entry.result;
+          const result = fn(...args);
+          entries.push({args, result});
+          return result;
+        };
+      } },
+      "@/db/tenant-transaction-context": { runTenantReadTransaction: async (owner, build) =>
+        Promise.all(build({ query: async sql => {
+          trace.push({table: sql.match(/from public\.(\w+)/)?.[1], owner});
+          return [];
+        } })) },
+    } : { "@/db/queries/tenant-group-reads": { loadActiveTenantAllocationGroups: async () => [] } }),
     "@/db/queries/tenant-settings": { loadLatestTenantPortfolioSettingsRows: async () => { await settingsGate?.promise; return [{ usdKrwRate: "1400" }]; } },
     "@/db/queries/portfolio-fx-rates": { loadUsablePortfolioFxRows: async (limit, { asOf, includeHistory }) => {
       fxLimits.push({ limit, includeHistory });
@@ -66,12 +85,107 @@ async function fixture({ settingsGate, eventsGate, targets, assetRows = assets, 
     } },
   });
   const read = (demand) => query.getReadOnlyTenantPortfolioDashboardSources({ scope, serviceDate: "2026-09-08", tenantContext, demand });
-  return { read, trace, fxLimits, model };
+  return { read, trace, fxLimits, model, structure };
 }
 
 const historicalPositionReads = (trace) => trace.filter((request) => request.table === "daily_position_snapshots" && request.limit !== null);
 
 describe("dashboard query demand and independent market reads", () => {
+  it("rejects prices fetched or observed after the pinned read while preserving cost, quantity and undated manual marks", async () => {
+    const asOf = new Date("2026-09-08T01:00:00Z"), later = new Date(asOf.getTime() + 1);
+    const quote = {ticker:"QQQ",market:"us",currency:"USD",price:"111",status:"ok",quoteType:"live",priceAsOf:asOf,fetchedAt:asOf};
+    const manual = {...assets[1], ticker:null, name:"Manual", market:"kr", currency:"KRW", assetType:"commodity", currentPrice:"500"};
+    const args = {scope,tenantContext,asOf,analysisScopes:[scope]};
+    const f = await fixture({eventRows:[], assetRows:[{...baseAsset,priceFetchedAt:later},manual],
+      liveRows:[{...quote,price:"999",fetchedAt:later},{...quote,price:"888",priceAsOf:later},quote]});
+    let read;
+    const result = await f.model.getPortfolioDashboard({...args,onValuationSources:reader=>{ read=reader; }});
+    const shared = await read({scope,tenantContext,now:asOf,serviceDate:"2026-09-08"});
+    assert.deepEqual(shared.liveQuoteRows.map(row=>row.price),["111"]);
+    assert.equal(shared.assetRows[0].currentPrice,null);
+    assert.equal(result.holdings.find(row=>row.id===assetId).currentPrice,111);
+    assert.equal(result.holdings.find(row=>row.id===otherAssetId).currentPrice,500);
+    const stale = await fixture({eventRows:[],assetRows:[{...baseAsset,priceAsOf:later}]});
+    const [holding] = (await stale.model.getPortfolioDashboard(args)).holdings;
+    assert.equal(holding.quantity,10);
+    assert.equal(holding.costBasisKrw,1_400_000);
+    assert.equal(holding.unrealizedPnlKrw,null);
+    assert.equal(holding.priceStatus,"pending");
+  });
+
+  it("shares only the original authorized inputs at the exact dashboard cutoff and never carries them to another request", async () => {
+    const asOf = new Date("2026-09-08T01:00:00.000Z");
+    const liveRows = [{ ticker: "QQQ", market: "us", currency: "USD", provider:"kis", source:"kis", price: "111.125", status: "ok", quoteType: "live", priceAsOf: asOf, fetchedAt: asOf }];
+    const f = await fixture({ liveRows });
+    const args = { scope, tenantContext, asOf, analysisScopes: [scope] };
+    let read;
+    const home = await f.model.getPortfolioDashboard({ ...args, onValuationSources: reader => { read = reader; } });
+    assert.equal(home.generatedAt, asOf.toISOString());
+    const input = { tenantContext, scope, serviceDate: "2026-09-08", now: new Date(home.generatedAt) };
+    const shared = await read(input);
+    assert.deepEqual(Object.keys(shared).sort(), ["accountRows","assetRows","liveQuoteRows","openingFx","recentFxRows","settingsRows"]);
+    assert.equal(shared.liveQuoteRows[0].price, "111.125");
+    assert.equal(shared.assetRows[0].currentPrice, "110");
+    for (const changed of [
+      { tenantContext: { ...tenantContext } }, { tenantContext: { ownerUserId: otherAccountId } },
+      { scope: { ...scope } }, { scope: { kind: "account", accountId } },
+      { serviceDate: "2026-09-09" }, { now: new Date(asOf.getTime()+1) },
+    ]) assert.equal(read({ ...input, ...changed }), undefined);
+    assert.equal(f.trace.filter(row => row.table === "assets").length, 1);
+    assert.equal(f.trace.filter(row => row.table === "live_price_quotes").length, 1);
+    const first = read;
+    await f.model.getPortfolioDashboard({ ...args, onValuationSources: reader => { read = reader; } });
+    assert.notEqual(first, read);
+    assert.equal(f.trace.filter(row => row.table === "assets").length, 2);
+    assert.equal(f.fxLimits.length, 2);
+    let reduced;
+    await f.model.getPortfolioDashboard({ ...args, demand:{surface:"today",holdingDetail:emptyDetail}, onValuationSources: reader => { reduced = reader; } });
+    assert.equal(reduced, undefined);
+  });
+
+  it("structure omits the portfolio and position series while preserving verified cost, movement and full FX evidence", async () => {
+    const args = { scope, tenantContext, analysisScopes: [scope], asOf: new Date("2026-09-08T01:00:00Z") };
+    const baseline = await fixture(), assetsRead = await fixture();
+    const home = await baseline.model.getPortfolioDashboard(args);
+    const structure = await assetsRead.model.getPortfolioDashboard({ ...args, demand: { surface: "structure" } });
+    assert.deepEqual(structure.holdings, home.holdings);
+    assert.deepEqual(structure.todayMovement, home.todayMovement);
+    assert.equal(structure.realizedPnlKrw, 14000);
+    assert.equal(historicalPositionReads(assetsRead.trace).length, 0);
+    assert.equal(assetsRead.trace.some(row => row.projection?.count), false);
+    assert.equal(structure.dataHealth.unmatchedSnapshotRowsAllTime, null);
+    assert.equal(home.dataHealth.unmatchedSnapshotRowsAllTime, 0);
+    assert.equal(assetsRead.trace.some(row => row.table === "daily_portfolio_snapshots"), false);
+    assert.deepEqual(assetsRead.fxLimits, [{limit:260,includeHistory:true}]);
+  });
+
+  it("shares only the initial market and owner-group reads while keeping both account joins and later prices independent", async () => {
+    const asOf = new Date("2026-09-08T01:00:00Z"), later = new Date(asOf.getTime() + 1);
+    const quote = { market: "us", currency: "USD", ticker: "QQQ", status: "ok", price: "912", priceAsOf: later, fetchedAt: later };
+    const usd = { ...baseAsset, priceFetchedAt: later };
+    const f = await fixture({ withStructure: true, assetRows: [usd], liveRows: [quote], fxRows: [], eventRows: [] });
+    const args = { scope, tenantContext, serviceDate: "2026-09-08", asOf };
+    const [dashboard, initial] = await Promise.all([
+      f.model.getPortfolioDashboard({ ...args, analysisScopes: [scope], demand: {surface:"structure"} }),
+      f.structure.getReadOnlyTenantPortfolioStructureForScope(args),
+    ]);
+    const reads = table => f.trace.filter(row => row.table === table);
+    assert.equal(dashboard.holdings[0].priceStatus, "pending");
+    assert.equal(initial.exclusions[0].reason, "missing_price");
+    assert.equal(reads("assets").length, 2);
+    assert.ok(reads("assets").every(row => row.predicate.params.includes(ownerId)));
+    assert.deepEqual(reads("asset_groups").map(row => row.owner), [ownerId]);
+    assert.deepEqual(reads("asset_group_members").map(row => row.owner), [ownerId]);
+    assert.equal(reads("live_price_quotes").length, 1);
+    assert.equal(reads("daily_valuation_fx").length, 1);
+    assert.equal(f.fxLimits.length, 1);
+    const next = await f.structure.getReadOnlyTenantPortfolioStructureForScope({ ...args, asOf: later });
+    assert.equal(next.holdingRows[0].currentPrice, 912);
+    assert.equal(reads("live_price_quotes").length, 2);
+    assert.equal(reads("daily_valuation_fx").length, 2);
+    assert.equal(f.fxLimits.length, 2);
+  });
+
   it("includes the same provider observation on both reads even when undated rows fill the raw row cap", async () => {
     const pg = new PGlite();
     try {

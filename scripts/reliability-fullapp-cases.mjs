@@ -22,7 +22,7 @@ import { runSavedPlanFeedbackCases } from './reliability-saved-plan-feedback-cas
 import { runTradeRevisionCases } from './reliability-fullapp-trade-revisions.mjs';
 
 /** Neon wire transport only. The app's SQL, tenant roles, transactions and RLS are unchanged. */
-export function createSqlBridge({ worker, tenant, connectionStrings, token }) {
+export function createSqlBridge({ worker, tenant, connectionStrings, token, unavailable }) {
   return createServer(async (request, response) => {
     const respond = (status, value) => { response.writeHead(status, { 'content-type': 'application/json' }); response.end(JSON.stringify(value)); };
     if (request.url !== '/sql' || request.method !== 'POST' || request.headers['x-cairn-test-bridge'] !== token) return respond(403, { message: 'invalid_test_transport' });
@@ -34,6 +34,7 @@ export function createSqlBridge({ worker, tenant, connectionStrings, token }) {
       const chunks = []; let bytes = 0;
       for await (const chunk of request) { bytes += chunk.length; assert.ok(bytes < 24 * 1024 * 1024); chunks.push(chunk); }
       const body = JSON.parse(Buffer.concat(chunks).toString());
+      if (unavailable?.(body.query)) return respond(503, {message:'synthetic_read_unavailable'});
       client = await pool.connect();
       const multiple = Array.isArray(body.queries);
       if (multiple) {
@@ -110,7 +111,9 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
   const secrets = [randomBytes(24).toString('hex'), randomBytes(24).toString('hex')];
   const connectionStrings = [`postgresql://rc_writer:${secrets[0]}@ep-cairn-fullapp.synthetic.neon.tech/postgres`, `postgresql://varda_tenant_app:${secrets[1]}@ep-cairn-fullapp.synthetic.neon.tech/postgres`];
   const token = randomBytes(24).toString('hex');
-  const bridge = createSqlBridge({ worker, tenant, connectionStrings, token });
+  let simulateScopeOutage = false;
+  const bridge = createSqlBridge({ worker, tenant, connectionStrings, token,
+    unavailable: query => simulateScopeOutage && typeof query === 'string' && /from "accounts"/i.test(query) });
   await new Promise(resolve => bridge.listen(0, '127.0.0.1', resolve));
   const bridgeUrl = `http://127.0.0.1:${bridge.address().port}/sql`;
   const transportFile = path.join(output, 'local-transport.json');
@@ -166,6 +169,11 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
       (report.ledgerHttpFailures ??= []).push({ status: response.status(), method: response.request().method(), error: body.error ?? 'non_json_error' });
     });
     await setIdentity(sessionTokens[0]);
+    if (process.env.CAIRN_NAV_BENCHMARK === '1') {
+      const { benchmarkBetaNavigation } = await import('./beta-navigation-benchmark.mjs');
+      await benchmarkBetaNavigation({page,url,bridge,output,scopeOutage:value=>{simulateScopeOutage=value;}});
+      await page.setViewportSize({ width:1440, height:900 });
+    }
     const usdQuantity = async () => (await readState()).positions[0].quantity;
     const krwQuantity = async () => (await ledger.readNativeLedger({ ownerUserId: other, role:'user' },otherAccount)).accounts[0].state.positions[0].quantity;
     await check('fullapp-native-home-quick-buy-sell-clock-skew-real-router-refresh', async () => {

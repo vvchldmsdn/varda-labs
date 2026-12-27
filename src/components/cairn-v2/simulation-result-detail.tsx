@@ -1,4 +1,5 @@
 "use client";
+import { useMemo } from "react";
 import { instrumentLabel } from "@/lib/instrument-display";
 import { ActionGroup, ActionContent, InfoDisclosure, Status } from "@/components/cairn-ui";
 import { ChartNoAxesCombined } from "lucide-react";
@@ -9,7 +10,7 @@ import type { OwnerSimulationModel, SimulationRead } from "@/lib/cairn-v2/simula
 import type { SimulationFixedValuation } from "@/lib/cairn-v2/simulation-fixed-valuation";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { SimulationFanExplorer } from "./reused/simulation-fan-explorer";
-import { resolveSimulationFanPathSource, simulationFanPathCount } from "./reused/simulation-presentation";
+import { prepareFanChart, simulationFanPathCount } from "./reused/simulation-presentation";
 import { StatusPill } from "./ui/atoms";
 import { DetailHeader, Metric, MetricGroup, SectionHeading } from "./ui/molecules";
 import { formatNumber, formatPercent } from "./ui/format";
@@ -63,6 +64,14 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
   const { t } = useI18n();
   const compact = !heading;
   const model = read.model;
+  const modelName = read.scenario?.mode === "policy" ? t("정책금리 연동","Policy rates")
+    : read.scenario?.mode === "adjusted" ? t("변동성 조정","Volatility adjusted")
+    : t("과거 수익률","Historical returns");
+  const chartName = compact ? modelName : fixed ? t("변동 종목", "Variable holdings") : undefined;
+  const prepared = useMemo(() => {
+    const chart = model && read.resultIdentity ? ownerResearchChart(model, read.resultIdentity, chartName) : null;
+    return chart && prepareFanChart(chart);
+  }, [model, read.resultIdentity, chartName]);
   if (!model || !read.resultIdentity) return null;
   const scopeLabel = read.scopes.find(scope => scope.key === context.scope)?.label ?? "현재 선택 범위";
   if (fixed?.kind === "fixed-only") return <section className={styles.result} data-home-simulation-state={read.state} data-result-identity={read.resultIdentity}>
@@ -72,14 +81,10 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
   </section>;
   if (model.execution.status !== "ready") return null;
   const execution = model.execution;
-  const modelName = read.scenario?.mode === "policy" ? t("정책금리 연동","Policy rates")
-    : read.scenario?.mode === "adjusted" ? t("변동성 조정","Volatility adjusted")
-    : t("과거 수익률","Historical returns");
-  const chart = ownerResearchChart(model, read.resultIdentity, compact ? modelName : fixed ? t("변동 종목", "Variable holdings") : undefined);
-  if (!chart || !execution.terminal) return null;
+  if (!prepared || !execution.terminal) return null;
+  const { execution: chart, source } = prepared;
   const terminal = execution.terminal;
   const lastBand = chart.bands.at(-1);
-  const source = resolveSimulationFanPathSource(chart);
   const pathCount = simulationFanPathCount(source);
   const coverage = fixed?.coveragePct ?? Math.max(0, Math.min(100, execution.coverage.modeledCurrentValuePct));
   const partial = fixed ? fixed.excludedCount > 0 || fixed.fountExcluded > 0 : read.state === "partial";
@@ -127,7 +132,7 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
     </MetricGroup>}
 
     <section className={styles.chartSection} aria-label={fixed ? t("변동 종목 경로", "Variable holdings paths") : "전체 계산 경로"}>
-      <SimulationFanExplorer PointSheet={compact ? ResearchDisclosure : undefined} key={read.resultIdentity} execution={chart} large initialMode={compact ? "band" : "paths"}
+      <SimulationFanExplorer PointSheet={compact ? ResearchDisclosure : undefined} key={read.resultIdentity} execution={chart} prepared={prepared} large initialMode={compact ? "band" : "paths"}
         inspectPathAction={inspectPathAction} receipt={read.readReceipt} assetComparison={read.assetComparison}
         modeledCurrentValueKrw={execution.coverage.modeledCurrentValueKrw}
         fixedHolding={fixed ? { label: instrumentLabel(fixed.instrument), valueKrw: fixed.fixedKrw } : undefined}

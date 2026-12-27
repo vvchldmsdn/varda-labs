@@ -35,6 +35,7 @@ export type BetaView = Omit<DemoView, "rows" | "totalKrw" | "fxRate" | "drift" |
     priceObservedAt: (string | null)[]; snapshotDate: string | null; comparisonDate: string | null;
     movementSource: DashboardData["todayMovement"]["source"]; movementReason: string | null; movementReturnPct: number | null; movementExcludedCount: number; historySourceCount: number;
     historyRecords: HistoryReadRow[];
+    historyOmitted?: true;
     historyObservationPolicy?: "production_observed_v1"; historyViewSource?: string; historyObservedExcludedCount?: number;
     historyReadStatus?: ReadOnlyHistoryBalance["readStatus"]; historyDisplayCurrency?: BetaCurrency;
     currentHoldingMovement?: Omit<import("../current-holding-movement").CurrentHoldingMovement, "rows"> & { rows: BetaMovementRow[] };
@@ -99,15 +100,23 @@ export function applyBetaHistory(view: BetaView, history: BetaHistoryRead, curre
   const trajectory = buildPortfolioHistoryTrajectory({ rows: history.portfolioRows, account: history.selectedScope.key });
   const observed = history.observationPolicy === "production_observed_v1" ? historyObservationPoints(history.portfolioRows, true) : null;
   const ambiguous = !observed && (trajectory.sourceCount > 1 || trajectory.ambiguousPointCount > 0);
-  let rows: BetaView["history"] = history.portfolioRows.map(row => ({ date: row.snapshotDate, source: row.source, rowKind: row.rowKind, account: row.account, includedAccounts: [...row.derivedFromAccounts],
+  const single = history.selectedScope.kind === "account" || (history.selectedScope.kind === "all" && history.soleAccountEvidence === true);
+  const review = supported && single && history.readStatus !== "unavailable" ? history.accountHistoryReview : null;
+  const segments = new Map<string, string>();
+  if (!observed || !supported) {
+    for (const segment of trajectory.segments) for (const point of segment.points) {
+      const key = JSON.stringify([segment.source, segment.rowKind, point.date]);
+      if (!segments.has(key)) segments.set(key, segment.key);
+    }
+  }
+  const rows: BetaView["history"] = observed && supported
+    ? review ? reviewedValues(observed.rows, review) : observed.rows
+    : history.portfolioRows.map(row => ({ date: row.snapshotDate, source: row.source, rowKind: row.rowKind, account: row.account, includedAccounts: [...row.derivedFromAccounts],
     valuationCoverage:row.valuationCoverage,valuationAccounts:row.valuationAccounts,
-    segment: trajectory.segments.find(s => s.source === row.source && s.rowKind === row.rowKind && s.points.some(p => p.date === row.snapshotDate))?.key ?? row.snapshotDate,
+    segment: segments.get(JSON.stringify([row.source, row.rowKind, row.snapshotDate])) ?? row.snapshotDate,
     valueKrw: supported && !ambiguous ? row.totalMarketValue : null,
     exampleReturnPct: supported && !ambiguous && row.rowKind !== "partial" ? row.totalReturnPct : null,
   })).sort((a, b) => a.date.localeCompare(b.date));
-  const single = history.selectedScope.kind === "account" || (history.selectedScope.kind === "all" && history.soleAccountEvidence === true);
-  const review = supported && single && history.readStatus !== "unavailable" ? history.accountHistoryReview : null;
-  if (observed && supported) rows = review ? reviewedValues(observed.rows, review) : observed.rows;
   const state: ReadState = !supported || ambiguous || history.readStatus === "unavailable" ? "unavailable" :
     !rows.length ? history.portfolioRows.length ? "unavailable" : "empty" : history.readStatus === "partial" || history.portfolioRows.some(r => r.rowKind === "partial") ? "partial" : "ready";
   return { view: { ...view, history: rows, domain: view.domain ? { ...view.domain,
@@ -118,7 +127,7 @@ export function applyBetaHistory(view: BetaView, history: BetaHistoryRead, curre
   } : undefined }, ambiguous, supported };
 }
 export function adaptBetaRead({ dashboard, structure, history, context }: {
-  dashboard: DashboardData; structure: PortfolioStructureResult; history: BetaHistoryRead; context: BetaContext;
+  dashboard: DashboardData; structure: PortfolioStructureResult; history: BetaHistoryRead | null; context: BetaContext;
 }): BetaView {
   const movementEvidence = movementEvidenceRows(dashboard);
   const currentHoldingMovement = dashboard.currentHoldingMovement ? { ...dashboard.currentHoldingMovement, rows: movementEvidenceRows({ ...dashboard, todayMovement: { ...dashboard.todayMovement, contributionRows: dashboard.currentHoldingMovement.rows } }).rows } : undefined;
@@ -140,17 +149,21 @@ export function adaptBetaRead({ dashboard, structure, history, context }: {
   view.scopeLabel = dashboard.selectedScope.label;
   view.asOf = dashboard.generatedAt;
   // KRW saved records lack historical reporting FX. Do not rewrite them with today's rate.
-  const historyProjection = applyBetaHistory(view, history, context.currency);
-  const historyCurrencySupported = historyProjection.supported, ambiguousHistory = historyProjection.ambiguous;
-  view.history = historyProjection.view.history;
-  view.domain = historyProjection.view.domain;
+  const historyProjection = history && applyBetaHistory(view, history, context.currency);
+  const historyCurrencySupported = historyProjection?.supported ?? true, ambiguousHistory = historyProjection?.ambiguous;
+  if (historyProjection) {
+    view.history = historyProjection.view.history;
+    view.domain = historyProjection.view.domain;
+  } else {
+    view.domain = { ...view.domain!, historyState: "unavailable", historyOmitted: true };
+  }
   // Price/FX decomposition is not independently exposed by this contract: do not synthesize it.
   const emptyMovement = empty && !currentHoldingMovement?.includedCount;
   view.todayMoveKrw = emptyMovement || (context.currency === "USD" && !(dashboard.usdKrwRate > 0)) || partial || dashboard.todayMovement.exclusions.length > 0 || !dashboard.todayMovement.ready ? null : dashboard.todayChangeKrw;
   const movementState: ReadState = emptyMovement ? "empty" : view.todayMoveKrw === null ? "unavailable" : "ready";
   const historyState = view.domain!.historyState;
   view.domain = { ...view.domain!, state: valueState === "unavailable" ? "unavailable" : empty ? "empty" :
-      partial || historyState !== "ready" || movementState !== "ready" ? "partial" : "ready",
+      partial || (history && historyState !== "ready") || movementState !== "ready" ? "partial" : "ready",
     investmentReturn: alignedInvestmentReturn(dashboard, structure),
     valueState, historyState, movementState, excluded, knownSubtotalKrw: empty ? null : structure.totalValueKrw,
     rawDashboardTotalKrw: dashboard.totalValueKrw, nonInvestmentCount: dashboard.nonInvestmentAssets.length, nonInvestmentValueKrw: dashboard.nonInvestmentTotalKrw, refreshedAt: dashboard.generatedAt,

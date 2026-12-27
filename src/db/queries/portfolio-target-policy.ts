@@ -8,6 +8,7 @@ import {
   eq,
   inArray,
   isNull,
+  lte,
   or,
   sql,
   type SQL,
@@ -48,6 +49,7 @@ type PortfolioTargetPolicyReadArgs = {
   serviceDate: string;
   tenantContext: TenantContext;
 };
+type InitialTargetReadArgs = PortfolioTargetPolicyReadArgs & { asOf?: Date };
 
 export async function getReadOnlyTenantPortfolioTargetPolicyModel(args: PortfolioTargetPolicyReadArgs) {
   return loadPortfolioTargetPolicyModel(args);
@@ -61,8 +63,8 @@ export function createInitialPortfolioTargetReadPorts() {
     value: ReturnType<typeof getReadOnlyTenantPortfolioStructureForScope>;
   } | undefined;
   let targetReadStarted = false;
-  const structure = (args: PortfolioTargetPolicyReadArgs) => {
-    const key = JSON.stringify([args.tenantContext, args.scope, args.serviceDate]);
+  const structure = (args: InitialTargetReadArgs) => {
+    const key = JSON.stringify([args.tenantContext, args.scope, args.serviceDate, args.asOf]);
     if (initialStructure?.key === key) return initialStructure.value;
     const value = getReadOnlyTenantPortfolioStructureForScope(args);
     if (!initialStructure) initialStructure = { key, value };
@@ -70,23 +72,20 @@ export function createInitialPortfolioTargetReadPorts() {
   };
   return {
     structure,
-    targets(args: PortfolioTargetPolicyReadArgs) {
+    targets(args: InitialTargetReadArgs) {
       const initial = !targetReadStarted ? structure(args) : undefined;
       targetReadStarted = true;
-      return loadPortfolioTargetPolicyModel(args, initial);
+      return loadPortfolioTargetPolicyModel(args, initial, initial ? args.asOf : undefined);
     },
   };
 }
 
-async function loadPortfolioTargetPolicyModel({
+async function loadTargetRows({
   scope,
   serviceDate,
   tenantContext,
-}: PortfolioTargetPolicyReadArgs, initialStructure?: ReturnType<typeof getReadOnlyTenantPortfolioStructureForScope>) {
-  const [targets, sharedStructure] = await Promise.all([
-    getPortfolioAnalysisScopeTargets({ scope, serviceDate, tenantContext }),
-    initialStructure,
-  ]);
+}: PortfolioTargetPolicyReadArgs, cutoff?: Date) {
+  const targets = await getPortfolioAnalysisScopeTargets({ scope, serviceDate, tenantContext });
   const scopePredicate = targets.includesAllOwnedAccounts
     ? undefined
     : combineScopePredicates([
@@ -94,7 +93,7 @@ async function loadPortfolioTargetPolicyModel({
         inArrayWhenPresent(assets.id, targets.directAssetIds),
       ]);
 
-  const [assetRows, structure, approvedPolicy, ownedAccounts, allHeldIdentities] = await Promise.all([
+  const [assetRows, approvedPolicy, ownedAccounts, allHeldIdentities] = await Promise.all([
     scopePredicate === null
       ? Promise.resolve([])
       : db
@@ -113,7 +112,12 @@ async function loadPortfolioTargetPolicyModel({
             maRuleEnabled: assets.maRuleEnabled,
             ticker: assets.ticker,
             quantity: assets.quantity,
-            currentPrice: assets.currentPrice,
+            // The fallback must not re-admit a mark rejected by the initial structure.
+            currentPrice: cutoff
+              ? sql<string | null>`case when ${assets.priceFetchedAt} > ${cutoff.toISOString()}::timestamptz
+                  or ${assets.priceAsOf} > ${cutoff.toISOString()}::timestamptz
+                  then null else ${assets.currentPrice} end`
+              : assets.currentPrice,
             fractionalKrwValue: assets.fractionalKrwValue,
           })
           .from(assets)
@@ -138,17 +142,24 @@ async function loadPortfolioTargetPolicyModel({
             asc(assets.ticker),
             asc(assets.name),
           ),
-    sharedStructure ?? getReadOnlyTenantPortfolioStructureForScope({
-      scope,
-      serviceDate,
-      tenantContext,
-    }),
     readCurrentApprovedPolicy({ scope, tenantContext }),
     db.select({id:accounts.id,code:accounts.code,name:accounts.name,buyHolds:accounts.contributionBuyHolds}).from(accounts).where(and(eq(accounts.canonicalOwnerUserId,tenantContext.ownerUserId),eq(accounts.isActive,true))),
     db.select({assetId:assets.id,accountId:assets.accountId,market:assets.market,currency:assets.currency,ticker:assets.ticker}).from(assets).where(and(eq(assets.canonicalOwnerUserId,tenantContext.ownerUserId),isNull(assets.archivedAt),sql<boolean>`(${assets.quantity}>0 or coalesce(${assets.fractionalKrwValue},0)>0)`)),
 
   ]);
+  return { targets, assetRows, approvedPolicy, ownedAccounts, allHeldIdentities };
+}
 
+async function loadPortfolioTargetPolicyModel(
+  { scope, serviceDate, tenantContext }: PortfolioTargetPolicyReadArgs,
+  initialStructure?: ReturnType<typeof getReadOnlyTenantPortfolioStructureForScope>,
+  cutoff?: Date,
+) {
+  const args = { scope, serviceDate, tenantContext };
+  const [{ targets, assetRows, approvedPolicy, ownedAccounts, allHeldIdentities }, structure] = await Promise.all([
+    loadTargetRows(args, cutoff),
+    initialStructure ?? getReadOnlyTenantPortfolioStructureForScope(args),
+  ]);
   const currentValues = new Map(
     structure.holdingRows.map((row) => [
       portfolioStructureHoldingIdentityKey(row),
@@ -188,10 +199,11 @@ async function loadPortfolioTargetPolicyModel({
 
   const candidateTickers = universeInput.filter(row=>row.heldAssetId===null && !outsideScope.has(row.assetId)).flatMap(row=>row.ticker?[row.ticker]:[]);
   const candidateQuotes = candidateTickers.length ? await db.select().from(livePriceQuotes)
-    .where(and(inArray(livePriceQuotes.ticker,candidateTickers),eq(livePriceQuotes.provider,"kis"),eq(livePriceQuotes.status,"ok")))
+    .where(and(inArray(livePriceQuotes.ticker,candidateTickers),eq(livePriceQuotes.provider,"kis"),eq(livePriceQuotes.status,"ok"),
+      cutoff && lte(livePriceQuotes.fetchedAt, cutoff)))
     .orderBy(desc(livePriceQuotes.fetchedAt),desc(livePriceQuotes.priceAsOf)).limit(candidateTickers.length*4) : [];
   const candidateMaRows = universeInput.filter(row=>row.heldAssetId===null).map(row=>{
-    const quote=candidateQuotes.find(q=>q.ticker===row.ticker && q.market===row.market && q.currency===row.currency && q.source?.startsWith("kis") && Number(q.price)>0 && q.priceAsOf && q.priceAsOf<=q.fetchedAt && q.fetchedAt<=new Date());
+    const quote=candidateQuotes.find(q=>q.ticker===row.ticker && q.market===row.market && q.currency===row.currency && q.source?.startsWith("kis") && Number(q.price)>0 && q.priceAsOf && q.priceAsOf<=q.fetchedAt && q.fetchedAt<=(cutoff ?? new Date()));
     return {accountId:row.accountId,assetId:row.assetId,market:row.market,currency:row.currency,ticker:row.ticker,
       currentPrice:quote?Number(quote.price):null,priceSource:quote?.source??null,
       priceAsOf:quote?.priceAsOf?.toISOString()??null,priceFetchedAt:quote?.fetchedAt.toISOString()??null};

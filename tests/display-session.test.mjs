@@ -130,13 +130,14 @@ test('a failed session request after navigation rechecks the destination instead
 test('beta loading and pending layout admission expose only a neutral shell',async()=>{
   let finishSession;
   let pathname='/beta';
-  const [loading,layout]=await importUiWithPorts(['src/app/beta/loading.tsx','src/app/beta/layout.tsx'],{
+  const [loading,layout]=await importUiWithPorts(['src/app/beta/history/loading.tsx','src/app/beta/layout.tsx'],{
     '@/components/i18n/localized-text':{T:({ko})=>ko},
     'next/navigation':{usePathname:()=>pathname},
     '@/lib/cairn-v2/server-access':{requireBetaFixtureAccess:async()=>{},betaUsesSharedService:async()=>true},
     '@/lib/cairn-v2/server-management-access':{betaAccountManagementAvailable:async()=>true},
     '@/lib/auth/current-tenant-context':{resolveCurrentTenantContext:()=>new Promise(resolve=>{finishSession=resolve;})},
     '@/components/portfolio-read-access-boundary':{PortfolioReadAccessBoundary:()=>createElement('p',null,'Access withheld')},
+    '@/components/cairn-v2/authorized-navigation':{AuthorizedNavigation:({children})=>children},
     '@/components/cairn-v2/beta-provider':{BetaProvider:({children})=>createElement('div',null,children)},
   });
   const markup=renderToStaticMarkup(createElement(loading.default));

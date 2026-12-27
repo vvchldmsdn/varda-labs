@@ -2,7 +2,6 @@ import "server-only";
 
 import {
   and,
-  desc,
   eq,
   getTableColumns,
   inArray,
@@ -14,9 +13,8 @@ import { cache } from "react";
 
 import { db } from "@/db/client";
 import { getPortfolioAnalysisScopeTargets } from "@/db/queries/portfolio-analysis-scope-targets";
-import { loadUsablePortfolioFxRows } from "@/db/queries/portfolio-fx-rates";
-import { loadPortfolioOpeningFx } from "@/db/queries/portfolio-opening-fx";
-import { RECENT_FX_OBSERVATION_LIMIT, selectCurrentValuationFx } from "@/lib/market-data/current-valuation-fx";
+import { pinPortfolioMarks, readPortfolioFx, readPortfolioOpeningFx, readPortfolioQuotes } from "./portfolio-valuation-market";
+import { selectCurrentValuationFx } from "@/lib/market-data/current-valuation-fx";
 import { resolveCurrentUsdKrwRate } from "@/lib/market-data/fx-rate-admission";
 import {
   loadActiveTenantAllocationGroupBundle,
@@ -31,7 +29,6 @@ import {
   accounts,
   assets,
   fxRates,
-  livePriceQuotes,
 } from "@/db/schema";
 import {
   buildPortfolioStructure,
@@ -42,7 +39,6 @@ import {
 } from "@/lib/portfolio-structure";
 import { NAMED_PORTFOLIO_ACCOUNTS } from "@/lib/portfolio-account-scope";
 import type { PortfolioAnalysisScope } from "@/lib/portfolio-analysis-scope";
-import { normalizeTicker, uniqueStrings } from "@/lib/portfolio-math";
 import type { TenantContext } from "@/lib/session-resolver-contract";
 
 const INVESTMENT_ASSET_TYPES = new Set(["etf", "stock", "pension", "commodity"]);
@@ -64,10 +60,12 @@ export async function getReadOnlyTenantPortfolioStructure({
 }
 
 export async function getReadOnlyTenantPortfolioStructureForScope({
+  asOf,
   scope,
   serviceDate,
   tenantContext,
 }: {
+  asOf?: Date;
   scope: PortfolioAnalysisScope;
   serviceDate: string;
   tenantContext: TenantContext;
@@ -85,6 +83,7 @@ export async function getReadOnlyTenantPortfolioStructureForScope({
       ]);
 
   return loadTenantPortfolioStructureRows({
+    priceCutoff: asOf,
     assetScopePredicate,
     assetSelection: "preselected",
     identityScope:
@@ -119,6 +118,7 @@ async function loadTenantPortfolioStructure(
 }
 
 async function loadTenantPortfolioStructureRows({
+  priceCutoff,
   assetScopePredicate,
   assetSelection,
   identityScope,
@@ -126,6 +126,7 @@ async function loadTenantPortfolioStructureRows({
   selectedAccount,
   tenantContext,
 }: {
+  priceCutoff?: Date;
   assetScopePredicate: SQL | null | undefined;
   assetSelection: "legacy_account_filter" | "preselected";
   identityScope: PortfolioStructureIdentityScope;
@@ -137,7 +138,7 @@ async function loadTenantPortfolioStructureRows({
     tenantContext,
     namedAccountsOnly,
   );
-  const asOf = new Date();
+  const asOf = priceCutoff ?? new Date();
   const [assetRows, legacyGroupRows, latestFxRows, settingsRows] =
     await Promise.all([
       assetScopePredicate === null
@@ -158,7 +159,7 @@ async function loadTenantPortfolioStructureRows({
               ),
             ),
       loadActiveTenantAllocationGroupBundle(tenantContext),
-      loadUsablePortfolioFxRows(RECENT_FX_OBSERVATION_LIMIT, {asOf, includeHistory:true}),
+      readPortfolioFx(asOf, true),
       loadLatestTenantPortfolioSettingsRows(tenantContext),
     ]);
 
@@ -172,7 +173,8 @@ async function loadTenantPortfolioStructureRows({
   );
 
   return buildStructureFromRows({
-    assetRows,
+    assetRows: pinPortfolioMarks(assetRows, priceCutoff),
+    priceCutoff,
     groupRows: legacyGroupRows.groups,
     memberRows,
     latestFxRows,
@@ -193,6 +195,7 @@ export function normalizePortfolioStructureAccount(
 
 async function buildStructureFromRows({
   assetRows,
+  priceCutoff,
   groupRows,
   memberRows,
   latestFxRows,
@@ -203,6 +206,7 @@ async function buildStructureFromRows({
   identityScope,
 }: {
   assetRows: (typeof assets.$inferSelect)[];
+  priceCutoff?: Date;
   groupRows: readonly TenantAllocationGroupRow[];
   memberRows: readonly TenantAllocationGroupMemberRow[];
   latestFxRows: (typeof fxRates.$inferSelect)[];
@@ -216,8 +220,8 @@ async function buildStructureFromRows({
     INVESTMENT_ASSET_TYPES.has(asset.assetType ?? "etf"),
   );
   const [quoteRows, openingFx] = await Promise.all([
-    loadLiveQuoteRows(structureAssetRows),
-    structureAssetRows.some(asset => asset.currency === "USD") ? loadPortfolioOpeningFx(latestFxRows, asOf) : null,
+    readPortfolioQuotes(structureAssetRows, priceCutoff),
+    structureAssetRows.some(asset => asset.currency === "USD") ? readPortfolioOpeningFx(latestFxRows, asOf) : null,
   ]);
   const valuationFx = openingFx ?? selectCurrentValuationFx(latestFxRows, asOf);
   // Conflicting or stale market evidence cannot silently pick a different
@@ -236,29 +240,6 @@ async function buildStructureFromRows({
     assetSelection,
     identityScope,
   });
-}
-
-async function loadLiveQuoteRows(
-  assetRows: (typeof assets.$inferSelect)[],
-): Promise<(typeof livePriceQuotes.$inferSelect)[]> {
-  const tickers = uniqueStrings(
-    assetRows
-      .map((asset) => normalizeTicker(asset.ticker))
-      .filter((ticker): ticker is string => Boolean(ticker)),
-  );
-
-  if (tickers.length === 0) return [];
-
-  return db
-    .select()
-    .from(livePriceQuotes)
-    .where(inArray(livePriceQuotes.ticker, tickers))
-    .orderBy(
-      desc(livePriceQuotes.fetchedAt),
-      desc(livePriceQuotes.priceAsOf),
-      desc(livePriceQuotes.updatedAt),
-    )
-    .limit(Math.max(100, tickers.length * 4));
 }
 
 function activeOwnedAccountPredicates(

@@ -101,7 +101,10 @@ const loadMembershipsByOwner = cache(async (
 
 export async function loadActiveTenantAllocationGroups(
   tenantContext: TenantContext,
+  withStructure = false,
 ): Promise<readonly TenantAllocationGroupRow[]> {
+  // A sibling structure read already needs both tables in one RLS transaction.
+  if (withStructure) return (await loadActiveTenantAllocationGroupBundle(tenantContext)).groups;
   return loadActiveTenantAllocationGroupsByOwner(tenantContext.ownerUserId);
 }
 

@@ -5,6 +5,20 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {importUiWithPorts} from './helpers/import-ui-with-ports.mjs';
 import {betaVisualFixture,returnVisualFixture} from './support/beta-visual-fixture.mjs';
 
+it('preserves nearest-day ties and keeps sparse mobile history labels apart', async () => {
+  const [history]=await importUiWithPorts(['src/lib/cairn-v2/read-presentation.ts'],{});
+  const axis=dates=>history.historyAxis(dates.map(date=>({date})));
+  const sparse=axis(['2026-12-27','2026-08-05','2026-08-04','2026-08-05']);
+  assert.deepEqual(sparse.mobileLabels(252,true),['2026-08-04','2026-12-27']);
+  assert.equal(sparse.nearest(sparse.start+.5),'2026-08-04');
+  assert.equal(sparse.nearest(sparse.start+.51),'2026-08-05');
+  assert.equal(sparse.nearest(sparse.end+1),'2026-12-27');
+  const even=axis(['2026-01-01','2026-01-03','2026-01-05']);
+  assert.deepEqual(even.mobileLabels(240,true),even.dates);
+  assert.deepEqual(even.mobileLabels(90,true),['2026-01-01','2026-01-05']);
+  assert.deepEqual(axis([]).mobileLabels(240,true),[]);
+});
+
 it('compares exactly the saved records in the live calendar window, even with a saved value on the live date', async () => {
   const context = {mode:'domain',scope:'all',currency:'KRW',fixture:'standard'};
   const prefs = {metric:'value',period:'1M',historyDate:null,setPeriod(){},setMetric(){},setHistoryDate(){}};

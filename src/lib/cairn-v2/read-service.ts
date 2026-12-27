@@ -43,12 +43,12 @@ export type BetaReadPorts = {
     account?: string | string[];
     tenantContext: TenantContext;
   }) => Promise<TenantPortfolioAnalysisScopeContextResult>;
-  dashboard: (args: ReadArgs) => Promise<DashboardData>;
+  dashboard: (args: ReadArgs & { asOf: Date }) => Promise<DashboardData>;
   currentValue?: (args: ReadArgs & {currency:BetaCurrency;dashboard:DashboardData}) => Promise<OriginalCurrentValuePresentation>;
-  structure: (args: ReadArgs) => Promise<PortfolioStructureResult>;
+  structure: (args: ReadArgs & { asOf: Date }) => Promise<PortfolioStructureResult>;
   heatmap?: (args: ReadArgs & { dashboard: DashboardData }) => Promise<BetaHeatmapRead>;
-  history: (args: ReadArgs & {currency:BetaCurrency}) => Promise<BetaHistoryRead>;
-  targets?: (args: ReadArgs) => Promise<TargetModel>;
+  history?: (args: ReadArgs & {currency:BetaCurrency}) => Promise<BetaHistoryRead>;
+  targets?: (args: ReadArgs & { asOf?: Date }) => Promise<TargetModel>;
   contribution?: (
     args: ReadArgs & { cashAmountKrw: number; now: Date; pnlSigns?: Record<string, ContributionPnlSign>; excludedSellKeys?: readonly string[]; minimumBuyPct?: number },
   ) => Promise<ContributionPreview>;
@@ -157,16 +157,19 @@ export async function readBetaDomain(params: Params, ports: BetaReadPorts): Prom
       analysisScopes: scopeContext.catalog.scopes,
       tenantContext: session.tenantContext,
     };
+    // Only the initial valuation shares a cutoff. Recheck the live inputs
+    // after a preview, even when both reads happen in the same request.
+    const initial = { ...args, asOf: now };
     // Optional planning failure never erases healthy valuation/history/structure reads.
     const targetPromise = ports.targets
       ? Promise.resolve()
-          .then(() => ports.targets!(args))
+          .then(() => ports.targets!(initial))
           .then(
             (value) => ({ value }),
             () => ({ value: null }),
           )
       : Promise.resolve({ value: null });
-    const dashboardPromise = ports.dashboard(args);
+    const dashboardPromise = ports.dashboard(initial);
     const currentValuePromise = ports.currentValue ? dashboardPromise.then(dashboard=>ports.currentValue!({...args,currency:context.currency,dashboard}))
       .catch(():OriginalCurrentValuePresentation=>({kind:"unavailable"})) : null;
     const heatmapPromise = ports.heatmap
@@ -192,7 +195,7 @@ export async function readBetaDomain(params: Params, ports: BetaReadPorts): Prom
     };
     // The order preview needs the admitted structure and policy, never the chart.
     // Keep both basis checks around the preview while independent reads finish.
-    const structurePromise = ports.structure(args);
+    const structurePromise = ports.structure(initial);
     const planningPromise = structurePromise.then(async structure => {
       const input = parseContributionInput(params.cashAmountKrw);
       const before = (await targetPromise).value;
@@ -200,6 +203,9 @@ export async function readBetaDomain(params: Params, ports: BetaReadPorts): Prom
         ? adaptTargets(before, acceptedContext, serviceDate, structure)
         : unavailableTargets();
       let contribution = initialContribution(acceptedContext, input);
+      if (!ports.contribution && contribution.state === "unavailable") {
+        contribution = { ...contribution, state: "idle", message: "투자금을 확인한 뒤 계산해 주세요" };
+      }
       const saleSelection = parseSaleExclusionKeys(params.excludeSell);
       const minimum = parseMinimumBuyPct(params.minBuyPct);
       const selectionRows =
@@ -296,14 +302,14 @@ export async function readBetaDomain(params: Params, ports: BetaReadPorts): Prom
     const results = await Promise.allSettled([
       dashboardPromise,
       structurePromise,
-      ports.history({ ...args, currency: context.currency }),
+      ports.history?.({ ...args, currency: context.currency }) ?? null,
       planningPromise,
     ]);
     if (results.some((r) => r.status !== "fulfilled"))
       return failed("unavailable", "읽기 조회 실패 · 예시로 대체하지 않음");
     const dashboard = (results[0] as PromiseFulfilledResult<DashboardData>).value;
     const structure = (results[1] as PromiseFulfilledResult<PortfolioStructureResult>).value;
-    const history = (results[2] as PromiseFulfilledResult<BetaHistoryRead>).value;
+    const history = (results[2] as PromiseFulfilledResult<BetaHistoryRead | null>).value;
     const view = adaptBetaRead({ dashboard, structure, history, context: acceptedContext });
     view.domain = {
       ...view.domain!,

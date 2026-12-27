@@ -375,7 +375,7 @@ test("unsaved economic paths exactly match retained factors and holdings across 
   }
 });
 
-test("1000-path actual engines: adapters preserve chart/draw/step identity and only one bounded projection", () => {
+test("1000-path actual engines: adapters preserve chart/draw/step identity and only one bounded projection", async () => {
   const matrix = readyOwnerMatrix();
   const weights = ownerWeights([5000, 2500, 2500]);
   const prepared = prepareSimulationResearchPaths({ matrix, seed: 42, expectedBlockLength: 5, horizon: 21, pathCount: 1000 });
@@ -397,8 +397,8 @@ test("1000-path actual engines: adapters preserve chart/draw/step identity and o
     const h = store.register("A", snapshot);
     assert.ok(h);
     const comparison = snapshot.model === "bootstrap"
-      ? bootstrapAssetComparison(prepared, h.executionId, fx)
-      : economicAssetComparison(economic, h.executionId);
+      ? await bootstrapAssetComparison(prepared, h.executionId, fx)
+      : await economicAssetComparison(economic, h.executionId);
     assert.equal(comparison.values.byteLength, 22 * 3 * 4 * 8);
     assert.equal(comparison.pathCount, 1000);
     assert.equal(Object.hasOwn(comparison, "growth"), false);

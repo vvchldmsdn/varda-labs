@@ -158,6 +158,7 @@ test('beta requests the investment return once from the dashboard for the admitt
   const read = await getBetaDomainRead({ mode: 'domain', scope: accountScope.key, currency: 'KRW' });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].includeInvestmentReturn, true);
+  assert.equal(calls[0].demand.surface, 'structure');
   assert.equal(calls[0].scope, accountScope);
   assert.equal(calls[0].analysisScopes, catalog.scopes);
   assert.equal(calls[0].tenantContext, tenantContext);
@@ -169,6 +170,7 @@ test('beta requests the investment return once from the dashboard for the admitt
   assert.equal(recoveredReads, 1);
   await getBetaDomainRead({mode:'domain',scope:accountScope.key,currency:'KRW',cashAmountKrw:'1000000'}, {allocationOnly:true,historyWindow:'recent'});
   assert.equal(calls[1].includeInvestmentReturn,false);
+  assert.equal(calls[1].demand.surface,'structure');
   assert.equal(recoveredReads, 1);
   assert.equal(investmentReturn.pnlKrw, -2_925_000);
   assert.ok(Math.abs(investmentReturn.returnPct - (-42.8571428571)) < 0.000001);
@@ -431,17 +433,80 @@ test('the independent beta structure page opts into the same current presentatio
     '@/components/cairn-v2/beta-workspace':{BetaWorkspace:()=>null},
   });
   await page.default({searchParams:Promise.resolve({mode:'domain',scope:'all',currency:'KRW'})});
-  assert.deepEqual(options,{includeCurrentValue:true});
+  assert.deepEqual(options,{includeCurrentValue:true,structureOnly:true});
+});
+
+test('structure skips chart and preview reads while retaining the legacy exclusions of the sole authorized account',async()=>{
+  let reviewUnavailable = false;
+  const account={kind:'account',key:'account:owned',accountId:'owned',accountCode:'A',label:'Brokerage'};
+  const tenant={ownerUserId:owner,role:'user'}, calls=[];
+  const catalog={scopes:[scope,account]};
+  const [{getBetaDomainRead},{retryReadNeeded}]=await importWithPorts(['src/lib/cairn-v2/server-read.ts','src/lib/cairn-v2/read-display.ts'],{
+    '@/lib/auth/current-tenant-context':{resolveCurrentTenantContext:async()=>({ok:true,tenantContext:tenant})},
+    '@/db/queries/portfolio-analysis-scopes':{getReadOnlyTenantPortfolioAnalysisScopeContext:async()=>({
+      state:'ready',catalog,resolution:{state:'resolved',scope},
+    })},
+    '@/lib/portfolio-dashboard':{getPortfolioDashboard:async args=>{
+      calls.push(['dashboard',args.demand?.surface,args.includeInvestmentReturn]);
+      return {...dashboard(),analysisScopes:catalog.scopes,generatedAt:args.asOf.toISOString()};
+    }},
+    '@/lib/cairn-v2/target-plan-read':{createBetaInitialTargetReadPorts:()=>({
+      structure:ports().structure,
+      targets:async args=>{
+        calls.push(['targets']);
+        return {scope,serviceDate:args.serviceDate,rows:[],status:'ready',approvedPolicy:{policy:null},policyValidation:{status:'missing'}};
+      },
+    })},
+    '@/lib/cairn-v2/history-read':{getBetaHistoryRead:async()=>{calls.push(['history']);return ports().history();}},
+    '@/db/queries/period-return-recovery':{readRecoveredReturnCurve:async()=>{calls.push(['curve']);return null;}},
+    '@/db/queries/account-history-review':{readAccountHistoryReview:async(context,id)=>{
+      if(reviewUnavailable) throw Error('review unavailable');
+      calls.push(['review',context.ownerUserId,id]);return {excludedTickers:['VOO'],excludedLabels:[],points:[{date:'private'}]};
+    }},
+    '@/lib/cairn-v2/server-current-value':{readOriginalCurrentValue:async args=>{
+      calls.push(['current',args.currentOnly]);return {kind:'legacy',data:args.dashboard};
+    }},
+    '@/lib/cairn-v2/heatmap-read':{getBetaHeatmapRead:async()=>{calls.push(['heatmap']);}},
+    '@/lib/cairn-v2/target-plan-contribution':{getBetaAdditionalContributionPreview:async()=>{calls.push(['preview']);}},
+    '@/db/queries/target-policy':{getReadOnlyTenantApprovedTargetPolicy:async()=>{calls.push(['policy']);}},
+  });
+  const params={mode:'domain',scope:'all',currency:'KRW',cashAmountKrw:'1000000'};
+  const {view}=await getBetaDomainRead(params,{includeCurrentValue:true,structureOnly:true});
+  assert.deepEqual(calls,[['dashboard','structure',false],['targets'],['current',undefined],['review',owner,account.accountId]]);
+  assert.deepEqual(view.domain.currentValuePresentation.data.holdings,[]);
+  assert.equal(view.domain.currentValuePresentation.data.totalValueKrw,0);
+  assert.equal(view.domain.historyOmitted,true);
+  assert.equal(view.domain.accountHistoryReview,undefined);
+  assert.equal(retryReadNeeded(view),false);
+  assert.equal(view.domain.planning.contribution.state,'idle');
+  reviewUnavailable=true;
+  const failed=await getBetaDomainRead(params,{includeCurrentValue:true,structureOnly:true});
+  assert.equal(failed.view.domain.currentValuePresentation.kind,'unavailable');
+  assert.equal(failed.view.domain.currentValuePresentation.data,undefined);
+  assert.equal(retryReadNeeded(failed.view),true);
+  reviewUnavailable=false;
+  const refreshed=await getBetaDomainRead(params,{includeCurrentValue:true,structureOnly:true});
+  assert.equal(retryReadNeeded(refreshed.view),false);
+  assert.deepEqual(refreshed.view.domain.currentValuePresentation.data.holdings,[]);
+  for(const [input,expected] of [[{},'idle'],[{cashAmountKrw:'-1'},'invalid'],[{currency:'USD'},'unsupported'],[{minBuyPct:'101'},'invalid']]){
+    calls.length=0;
+    const result=await getBetaDomainRead({...params,...input},{skipContribution:true});
+    assert.equal(result.view.domain.planning.contribution.state,expected);
+    assert.deepEqual(calls.map(c=>c[0]).sort(),['curve','dashboard','history','targets']);
+  }
 });
 
 test('home policy and preview can finish while history is pending, with both basis checks',async()=>{
   const order=[];
+  const times=[];
   let release;
   const baseline=ports(undefined);
   const history=new Promise(resolve=>{release=resolve});
   const request=readBetaDomain({mode:'domain',cashAmountKrw:'1000000'},{
     ...baseline,history:()=>history,
-    targets:async args=>{order.push('policy');return {scope:args.scope,serviceDate:args.serviceDate,rows:[],status:'ready',approvedPolicy:{policy:null},policyValidation:{status:'missing'}};},
+    dashboard:async args=>{times.push(args.asOf);return baseline.dashboard(args);},
+    structure:async args=>{times.push(args.asOf);return baseline.structure(args);},
+    targets:async args=>{times.push(args.asOf);order.push('policy');return {scope:args.scope,serviceDate:args.serviceDate,rows:[],status:'ready',approvedPolicy:{policy:null},policyValidation:{status:'missing'}};},
     contribution:async()=>{order.push('preview');return {};},
   });
   await new Promise(resolve=>setImmediate(resolve));
@@ -449,6 +514,11 @@ test('home policy and preview can finish while history is pending, with both bas
   release(await baseline.history());
   await request;
   assert.deepEqual(beforeHistory,['policy','preview','policy']);
+  assert.equal(times.length,4);
+  assert.equal(times[0].getTime(),Date.parse(at));
+  assert.equal(times[1],times[0]);
+  assert.equal(times[2],times[0]);
+  assert.equal(times[3],undefined,'preview recheck must read fresh valuation evidence');
 });
 
 test("pending onboarding prices keep cost evidence and never imply a total loss",()=>{

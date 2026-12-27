@@ -535,6 +535,10 @@ test('beta Back preserves only local research drafts and never skips a pending o
 test('navigation restores list scroll once and only within the matching read context',async()=>{
   const [{ResearchPosition}]=await importUiWithPorts(['src/components/cairn-v2/research-position.ts'],{});
   const positions=new ResearchPosition();
+  positions.leave('lab/portfolio:account:A',1688);
+  assert.equal(positions.take('lab/portfolio:account:B'),undefined);
+  assert.equal(positions.take('lab/portfolio:account:A'),1688);
+  assert.equal(positions.take('lab/portfolio:account:A'),undefined);
   positions.navigate('records','assets','A',421);
   positions.navigate('assets','records','A',82);
   assert.equal(positions.restore('records','A'),421);

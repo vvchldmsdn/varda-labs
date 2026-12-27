@@ -1,4 +1,5 @@
 "use client";
+import {useWorkspaceScroll} from "./use-workspace-scroll";
 import {useV42} from "./v42/mobile";
 import "./v42/tension.css";
 import "./v42/tension-glass.css";
@@ -12,7 +13,6 @@ import homeDesign from "./home-shell.module.css";
 import { Button as CairnButton, Checkbox as CairnCheckbox, Field as CairnField, Input as CairnInput, PageTitle as CairnPageTitle, Select as CairnSelect, SectionTitle as CairnSectionTitle, Status as CairnStatus } from "@/components/cairn-ui";
 
 import { BetaNavigationLink as Link } from "./beta-navigation-link";
-import { labHref } from "@/lib/cairn-v2/lab-contract";
 import {remainingWorkspaceHref} from "@/lib/cairn-v2/remaining-workspace-contract";
 import {targetEditorHref} from '@/lib/cairn-v2/target-editor-contract';
 import {ownedManagementHref} from '@/lib/cairn-v2/owned-management-contract';
@@ -25,7 +25,7 @@ import {eventHref} from "@/lib/cairn-v2/event-contract";
 import {snapshotHref} from "@/lib/cairn-v2/snapshot-contract";
 import { usePathname, useRouter } from "next/navigation";
 import { isCurrentWorkspaceLink, supportsExactFrontendChoice, workspacePresentation } from "@/lib/cairn-v2/workspace-presentation";
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { betaReadHref, betaHref, originalHref, purposeDestinations, type BetaContext } from "@/lib/cairn-v2/navigation";
 import { retryReadNeeded } from "@/lib/cairn-v2/read-display";
 import type { BetaView } from "@/lib/cairn-v2/read-contract";
@@ -70,7 +70,8 @@ const primaryTitles: Readonly<Record<string, string>> = {
 };
 
 /* eslint-disable @next/next/no-img-element -- Figma SVG assets retain their own root dimensions. */
-export function BetaShell({ children, context, setContext, readView, workspace, fixedAnalysisCurrency, homeSummary, onHomeDetail, onHomeHoldings, originalPath = "/", entryComplete = false }: {
+export function BetaShell({ pending = false, children, context, setContext, readView, workspace, fixedAnalysisCurrency, homeSummary, onHomeDetail, onHomeHoldings, originalPath = "/", entryComplete = false }: {
+  pending?: boolean;
   entryComplete?: boolean;
   onHomeDetail?: (kind: CardKind, trigger: HTMLElement) => void;
   onHomeHoldings?: (trigger: HTMLElement) => void;
@@ -120,7 +121,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
   const { dark, toggle } = useHomeTheme();
   const [search, setSearch] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { rootRef.current?.setAttribute("data-beta-ready", "true"); }, []);
+  useEffect(() => { if (!pending) rootRef.current?.setAttribute("data-beta-ready", "true"); }, [pending]);
   const { reduceEffects, setReduceEffects, positions } = useBetaPreferences();
   const scopes = context.mode === "domain" ? readView?.domain?.scopes ?? [] : fixtureScopes;
   const selectedScope = scopes.find((s) => s.key === context.scope) ?? { label: "범위 확인 전" };
@@ -151,7 +152,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
   if(context.mode==='domain'&&existingCrudAvailable&&workspace&&['structure','holdings','accounts','groups','targets'].includes(workspace))subnav.push({label:'목표비중 관리',href:targetEditorHref(context),beta:true},{label:'거래 기록',href:remainingWorkspaceHref('ledger',context),beta:true},{label:'저장된 투자계획',href:remainingWorkspaceHref('plans',context),beta:true});
   const ledgerAccount = context.scope.startsWith("account:") ? context.scope.slice(8) : undefined;
   const purposeHref = (item: Extract<(typeof purposeDestinations)[number], { beta: string }>) => {
-    if (item.label === "분석" && context.mode === "domain") return labHref(context, { run: "1" });
+    if (item.label === "분석" && context.mode === "domain") return betaHref("/beta/investment-lab/portfolio",context);
     if (item.label === "계획" && existingCrudAvailable) return remainingWorkspaceHref("plans", context);
     if (item.label === "기록" && existingCrudAvailable)
       return remainingWorkspaceHref("ledger", context, undefined, { accountId: ledgerAccount }).replace("#trade-ledger", ledgerAccount ? "#trade-ledger" : "#choose-record-account");
@@ -159,19 +160,25 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
   };
   const pageTitle = primaryTitles[pathname] ?? presentation?.title ?? (workspace === "history" ? "히스토리" : "대시보드");
   const readUnavailable = retryReadNeeded(readView);
-  const canSwitchFrontend = existingCrudAvailable && frontendFeature && supportsExactFrontendChoice(pathname);
+  const [retrying, startRetry] = useTransition();
+  const retryAfterMessage = workspace === "ledger" || workspace === "plans";
+  const retryButton = readUnavailable && <CairnButton variant="bare" className={styles.continueLink}
+    type="button" disabled={retrying} aria-busy={retrying} onClick={() => startRetry(() => router.refresh())}>
+    {retrying ? <T ko="다시 불러오는 중" en="Retrying" /> : <T ko="조회 다시 시도" en="Retry loading" />}
+  </CairnButton>;
+  const canSwitchFrontend = !pending && existingCrudAvailable && frontendFeature && supportsExactFrontendChoice(pathname);
   const observedTimes = !workspace ? (readView?.domain?.priceObservedAt ?? []).map(date => date ? Date.parse(date) : NaN).filter(Number.isFinite) : [];
   const latestQuote = observedTimes.length ? new Date(Math.max(...observedTimes)) : null;
   const currentLink = (href: string) => isCurrentWorkspaceLink(pathname, context.analysis, href) ? 'page' as const : undefined;
   const openScope = (trigger: HTMLButtonElement) => { setSearch(""); setScopeOrigin({ rect: trigger.getBoundingClientRect(), trigger }); };
-  const tradeHref = !workspace && context.mode === "domain" && existingCrudAvailable
+  const tradeHref = !pending && !workspace && context.mode === "domain" && existingCrudAvailable
     ? readHref(remainingWorkspaceHref("ledger", context, undefined, { accountId: ledgerAccount, action: "buy" })) : undefined;
   const tension = useV42();
   const isMobile = useV38Mobile() === true;
   useEffect(()=>{
-    if (!isMobile || !workspace || location.hash || document.activeElement !== document.body) return;
+    if (pending || !isMobile || !workspace || location.hash || document.activeElement !== document.body) return;
     rootRef.current?.querySelector<HTMLElement>("[data-workspace-bar] h1")?.focus({preventScroll:true});
-  },[isMobile,pathname,workspace]);
+  },[isMobile,pathname,workspace,pending]);
   const mobileWorkspace: MobileDestination = !workspace ? "home" : ["lab","simulation","analysis","etfs"].includes(workspace) ? "lab" : ["ledger","history"].includes(workspace) ? "records" : workspace === "plans" ? "home" : "assets";
   const mobileHrefs = {
     home: readHref(betaHref("/beta",context)),
@@ -181,36 +188,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
   };
   const [trade, setTrade] = useState<{origin: HTMLElement; hint?: TradeRecordHint; identity: string} | null>(null);
   const identity = JSON.stringify([pathname,context.mode,context.scope,context.currency]);
-  useEffect(()=>{
-    if (!isMobile || !positions || (location.hash && location.hash!=="#trade-ledger")) return;
-    let observer: ResizeObserver | undefined;
-    let timeout: number | undefined;
-    function stop() {
-      observer?.disconnect();
-      window.clearTimeout(timeout);
-      for(const event of ["pointerdown","wheel","keydown"]) window.removeEventListener(event,stop);
-    }
-    const frame=requestAnimationFrame(()=>{
-      const y=positions.restore(mobileWorkspace,identity);
-      if(y==null || y<=0) return;
-      const restore = () => {
-        // Ledger entries arrive above the editor. Waiting for those rows avoids
-        // anchoring the browser to a control that will move when the list loads.
-        const root=rootRef.current;
-        if (!root?.isConnected) return;
-        if (workspace==="ledger" && context.mode==="domain" &&
-            !root.querySelector('#native-records[aria-busy="false"]')) return;
-        window.scrollTo({top:y,behavior:"instant"});
-        if (Math.abs(scrollY-y)<2) stop();
-      }
-      for(const event of ["pointerdown","wheel","keydown"]) window.addEventListener(event,stop,{passive:true});
-      observer=new ResizeObserver(restore);
-      observer.observe(document.body);
-      timeout=window.setTimeout(stop,2500);
-      restore();
-    });
-    return ()=>{cancelAnimationFrame(frame);stop();};
-  },[isMobile,positions,identity,mobileWorkspace,workspace,context.mode]);
+  useWorkspaceScroll(rootRef,positions,identity,pathname,mobileWorkspace,workspace==="ledger" && context.mode==="domain",pending);
   const showingTrade = trade?.identity === identity;
   const openTrade = (origin: HTMLElement, hint?: TradeRecordHint) => setTrade({origin, hint, identity});
   const [savedTrade,setSavedTrade]=useState<{identity:string;epoch:string} | null>(null);
@@ -219,7 +197,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
     const url = new URL(window.location.href);
     if (url.pathname !== pathname || url.searchParams.get("mode") !== "domain" || (url.searchParams.get("scope") ?? "all") !== context.scope) return;
     const epoch = crypto.randomUUID();
-    if (!workspace) setSavedTrade({identity,epoch});
+    setSavedTrade({identity,epoch});
     freshness?.store.begin(epoch);
     router.replace(betaReadHref(url.pathname + url.search + url.hash,epoch),{scroll:false});
   };
@@ -241,9 +219,9 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
     title:detailTitle, editing:holdingEntry && !entryComplete,
     href:holdingEntry?readHref(ownedManagementHref("holdings",context)):mobileHrefs[mobileWorkspace],
   }:undefined;
-  const mobileHeader = <MobileWorkspaceHeader dark={dark} onTheme={toggle} onMenu={openMobileMenu} expanded={popover?.kind === "menu"} mobile={isMobile}
+  const mobileHeader = <MobileWorkspaceHeader dark={dark} onTheme={toggle} onMenu={openMobileMenu} expanded={popover?.kind === "menu"} mobile={isMobile} pending={pending}
     screen={mobileWorkspace} detail={detail} demo={context.mode!=="domain"}/>;
-  const shell = <div ref={rootRef} className={`${mobile.root} ${styles.scope} ${tokens.scope} ${v28 || isMobile ? v16.frame : [styles.shell, styles.workspaceShell, homeNavigation.shell, homeDesign.shell, controls.workspaceFrame].join(" ")}`} data-home-theme={dark ? "dark" : "light"} data-cairn-v42={tension ? "" : undefined} data-mobile-v38="" data-mobile-workspace={mobileWorkspace} data-beta-workspace={workspace} data-home-dashboard={!workspace || undefined} data-v28-research={research || undefined} data-reduced={reduceEffects} data-read-mode={context.mode ?? "demo"} data-beta-root>
+  const shell = <div ref={rootRef} className={`${mobile.root} ${styles.scope} ${tokens.scope} ${v28 || isMobile ? v16.frame : [styles.shell, styles.workspaceShell, homeNavigation.shell, homeDesign.shell, controls.workspaceFrame].join(" ")}`} data-home-theme={dark ? "dark" : "light"} data-cairn-v42={tension ? "" : undefined} data-mobile-v38="" data-mobile-workspace={mobileWorkspace} data-beta-workspace={workspace} data-home-dashboard={!workspace || undefined} data-v28-research={research || undefined} data-reduced={reduceEffects} data-read-mode={pending ? undefined : context.mode ?? "demo"} data-beta-root data-navigation-pending={pending || undefined}>
     {!v28 && <aside className={styles.navigation} data-mobile-replaced="" aria-label="목적별 내비게이션">
       <Link prefetch={context.mode === "domain" ? false : undefined} className={styles.brand} href={readHref(betaHref("/beta", context))}><BrandLogo /></Link>
       <nav aria-label="주요 메뉴">{purposeDestinations.map((item) => <div key={item.label}>
@@ -256,25 +234,25 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
       </CairnButton>
       <CairnButton variant="bare" className={`${styles.settingsLink} ${controls.settingsTrigger}`} type="button" aria-label="화면 설정" aria-haspopup="dialog" aria-expanded={!!settingsOrigin} onClick={e=>openSettings(e.currentTarget)}><span className={styles.navIcon}><img src="/cairn-v2/figma/75-319-0ad84.svg" alt="" /></span><span>설정</span></CairnButton>
     </aside>}
-    <main className={v28 ? v16.main : styles.main} data-mobile-detail={detail ? "" : undefined}>
-      {workspace ? <V16QuoteProvider enabled={context.mode === "domain" && existingCrudAvailable && isMobile} asOf={null}>{mobileHeader}</V16QuoteProvider> : mobileHeader}
+    <main className={v28 ? v16.main : styles.main} data-mobile-detail={detail ? "" : undefined} aria-busy={pending || undefined}>
+      {workspace ? <V16QuoteProvider enabled={!pending && context.mode === "domain" && existingCrudAvailable && isMobile} asOf={null}>{mobileHeader}</V16QuoteProvider> : mobileHeader}
       {!v28 ? <header data-mobile-replaced="" className={`${styles.topbar} ${controls.workspaceTopbar}`}>
         <CairnPageTitle>{pageTitle}</CairnPageTitle>
-        <CairnButton variant="bare" className={styles.scopeTrigger} type="button" aria-haspopup="dialog" aria-expanded={!!scopeOrigin} onClick={e=>openScope(e.currentTarget)}><span className={controls.scopeName}>{selectedScope.label}</span><span aria-hidden>⌄</span></CairnButton>
+        <CairnButton variant="bare" className={styles.scopeTrigger} disabled={pending} type="button" aria-haspopup="dialog" aria-expanded={!!scopeOrigin} onClick={e=>openScope(e.currentTarget)}><span className={controls.scopeName}>{selectedScope.label}</span><span aria-hidden>⌄</span></CairnButton>
         <div className={styles.topbarActions}>
-          {fixedAnalysisCurrency ? <span className={styles.currency}>분석 기준 · {fixedAnalysisCurrency}</span> : <CairnField className={styles.currency}><span className={styles.visuallyHidden}>표시 통화</span><CairnSelect aria-label="표시 통화" value={context.currency} onChange={(e) => setContext({ ...context, currency: e.target.value === "USD" ? "USD" : "KRW" })}><option>KRW</option><option>USD</option></CairnSelect></CairnField>}
+          {fixedAnalysisCurrency ? <span className={styles.currency}>분석 기준 · {fixedAnalysisCurrency}</span> : <CairnField className={styles.currency}><span className={styles.visuallyHidden}>표시 통화</span><CairnSelect aria-label="표시 통화" disabled={pending} value={context.currency} onChange={(e) => setContext({ ...context, currency: e.target.value === "USD" ? "USD" : "KRW" })}><option>KRW</option><option>USD</option></CairnSelect></CairnField>}
         <CairnButton variant="bare" className={controls.mobileSettingsTrigger} type="button" aria-label="화면 설정" aria-haspopup="dialog" aria-expanded={!!settingsOrigin} onClick={e=>openSettings(e.currentTarget)}><img src="/cairn-v2/figma/75-319-0ad84.svg" alt="" /></CairnButton>
         </div>
-      </header> : <V16Navigation items={purposeDestinations.map(item=>({label:item.label, href:
+      </header> : <V16Navigation pending={pending} items={purposeDestinations.map(item=>({label:item.label, href:
         item.label === "계획" ? readHref(betaHref("/beta",context)+"#beta-contribution") :
         item.label === "분석" ? context.mode === "domain" ? readHref(betaHref("/beta/analysis", context)) : originalHref(item.original,context) :
         readHref(purposeHref(item))}))}
         dark={dark} toggleTheme={toggle} onDetail={onHomeDetail} onHoldings={onHomeHoldings} scope={openScope} settings={openSettings}
         scopeLabel={selectedScope.label} currency={context.currency} scopeOpen={!!scopeOrigin} settingsOpen={!!settingsOrigin} tradeHref={tradeHref} onTrade={tradeHref ? openTrade : undefined}
-        labHref={context.mode === "domain" ? readHref(researchNav.past) : originalHref("/investment-lab", context)}
+        labHref={context.mode === "domain" ? mobileHrefs.lab : originalHref("/investment-lab", context)}
         researchTitle={research ? context.mode !== "domain" ? t("투자 랩 · 예시","Investment lab · Example") : t("투자 랩","Investment lab") : undefined} />}
       {!workspace && readView?.domain && (readView.domain.valueState !== "ready" || readUnavailable) && <CairnStatus as="p" role="status" data-read-state={readView.domain.state} className={styles.readStatus}>{readUnavailable ? "일부 자료를 불러오지 못했어요. 다시 조회해 주세요." : readView.domain.message}</CairnStatus>}
-      {readUnavailable && <CairnButton variant="bare" className={styles.continueLink} type="button" onClick={() => router.refresh()}>조회 다시 시도</CairnButton>}
+      {!retryAfterMessage && retryButton}
       {readView?.domain?.state === "unauthorized" && <CairnButton type="button" variant="bare" className={styles.continueLink}
         onClick={() => context.scope === "all" ? router.refresh() : setContext({ ...context, scope: "all" })}>
         {context.scope === "all" ? "접근 다시 확인" : "전체 계좌로 다시 보기"}
@@ -293,8 +271,11 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
       </details>}
       {context.mode==="domain" && scopes.some(s=>s.key===context.scope) && (workspace==="history" || workspace==="holdings") &&
         <TradeSnapshotStatus scope={context.scope} epoch={pathname}/>}
-      {!workspace && savedTrade?.identity===identity && <TradeSnapshotStatus scope={context.scope} epoch={savedTrade.epoch} silent/>}
+      {savedTrade?.identity===identity && <><CairnStatus as="p" role="status" className={styles.readStatus}>
+        <T ko="거래 저장 완료" en="Trade saved" />
+      </CairnStatus>{!workspace && <TradeSnapshotStatus scope={context.scope} epoch={savedTrade.epoch} silent/>}</>}
       <MobileTradeEntryContext.Provider value={existingCrudAvailable ? openTrade : null}><ScopePickerContext.Provider value={scopes.length > 0 ? openScope : null}>{children}</ScopePickerContext.Provider></MobileTradeEntryContext.Provider>
+      {retryAfterMessage && retryButton}
       <div data-mobile-replaced="utilities" className={v28 ? v16.utilities : `${styles.homeUtilities} ${existingCrudAvailable ? styles.crudUtilities : ""}`}>
       {v28 && <CairnButton variant="bare" type="button" className={v16.mobileSettings} aria-haspopup="dialog" aria-expanded={!!settingsOrigin} onClick={e=>openSettings(e.currentTarget)}><T ko="화면 설정" en="Display settings"/></CairnButton>}
       <footer className={styles.homeFooter}>{tradeHref && <Link href={tradeHref} prefetch={false}><T ko="매수·매도 기록" en="Record a trade" /></Link>}<span>{context.mode === "domain" ? existingCrudAvailable ? "" : "읽기 전용 · 관리·저장 화면 미연결" : fixtureNotice}</span>{context.mode !== "domain" && <a href={originalHref(originalPath, context)}>기존 화면으로</a>}</footer>
@@ -308,7 +289,7 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
     <MobileWorkspaceNavigation active={mobileWorkspace} hrefs={mobileHrefs} onNavigate={to=>{
       if (mobileWorkspace === "lab") researchNav.rememberInputs();
       positions?.navigate(mobileWorkspace,to,identity,window.scrollY);
-    }} tradeOpen={showingTrade} onTrade={openTrade}/>
+    }} tradeOpen={showingTrade} onTrade={pending ? undefined : openTrade}/>
     {showingTrade && <MobileTradeEntry origin={trade.origin} hint={trade.hint} context={context} scopes={scopes}
       writable={context.mode === "domain" && existingCrudAvailable && readView?.domain?.state !== "unauthorized" && readView?.domain?.state !== "loading"}
       onClosed={()=>setTrade(null)} onSaved={refreshTrade}/>}
@@ -342,5 +323,5 @@ export function BetaShell({ children, context, setContext, readView, workspace, 
       </div>
     </BetaDialog>}
   </div>;
-  return workspace ? shell : <V16QuoteProvider enabled={context.mode === "domain" && existingCrudAvailable} asOf={latestQuote?.toISOString() ?? null}>{shell}</V16QuoteProvider>;
+  return workspace ? shell : <V16QuoteProvider enabled={!pending && context.mode === "domain" && existingCrudAvailable} asOf={latestQuote?.toISOString() ?? null}>{shell}</V16QuoteProvider>;
 }

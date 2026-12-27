@@ -54,17 +54,18 @@ it('preserves explicitly entered timestamps and rejects future trades and cost e
 
 function elements(tree) {if(!tree||typeof tree!=='object')return [];if(Array.isArray(tree))return tree.flatMap(elements);return [tree,...elements(tree.props?.children)];}
 function hooks() {
-  const state=[],refs=[];let s=0,r=0,effect;
-  return {begin(){s=0;r=0;},effect(){effect();},react:{
+  const state=[],refs=[],effects=[];let s=0,r=0;
+  return {begin(){s=0;r=0;effects.length=0;},effect(){effects[0]();},persist(){effects[1]();},
+    remount(){effects[1]();state.length=0;refs.length=0;},react:{
     useId:()=>'ledger-confirmation',
-    useEffect:callback=>{effect??=callback;},
+    useEffect:callback=>{effects.push(callback);},
     useState:initial=>{const i=s++;if(!(i in state))state[i]=typeof initial==='function'?initial():initial;return [state[i],next=>{state[i]=typeof next==='function'?next(state[i]):next;}];},
     useRef:initial=>{const i=r++;return refs[i]??=( {current:initial} );},
   }};
 }
 // Real view event handlers with only browser/network ports substituted. Remote
 // authenticated browser QA separately covers the actual provider/session/writer.
-async function harness(t,offset,{entry='src/components/native-ledger-view.tsx',compact=true,embedded=false,action='buy',reportingCurrency,entrySheet,recordLookup=null,trades=[],opening=false,loseResponse=false,pendingOther=false,pendingResult,otherAccount=false,snapshotAt,postFailure={error:'conflict',status:409}}={}) {
+async function harness(t,offset,{entry='src/components/native-ledger-view.tsx',compact=true,embedded=false,action='buy',reportingCurrency,entrySheet,recordLookup=null,trades=[],opening=false,loseResponse=false,pendingOther=false,pendingResult,otherAccount=false,snapshotAt,postFailure={error:'conflict',status:409},onSaved,onBusyChange,ledgerRead,initialSelection={accountId,assetId,action},parkedEntries,scopedAccountId,prefill=true,lookup}={}) {
   deviceClock(t,offset);let monotonic=1000,serverNow=SERVER;const sent=[];
   const loadedAccount=opening?{...account,state:null}:snapshotAt?{...account,state:{...account.state,at:snapshotAt}}:account;
   t.mock.method(performance,'now',()=>monotonic);
@@ -84,8 +85,11 @@ async function harness(t,offset,{entry='src/components/native-ledger-view.tsx',c
   }
   globalValue(t,'navigator',{locks:{request:async(_name,callback)=>callback()}});
   t.mock.method(globalThis,'fetch',async(_url,options)=>{
+    if(options.method==='POST' && lookup && JSON.parse(options.body).operationId) {
+      const body=JSON.parse(options.body);sent.push(body);return Response.json(lookup(body));
+    }
     if (options.method==='POST' && pendingResult) {
-      sent.push(JSON.parse(options.body));return Response.json({status:pendingResult});
+      sent.push(JSON.parse(options.body));return Response.json(typeof pendingResult==="object"?pendingResult:{status:pendingResult});
     }
     if(options.method==='POST'&&JSON.parse(options.body).action==='readRecord'){
       assert.equal(_url,'/api/portfolio/ledger');
@@ -95,17 +99,279 @@ async function harness(t,offset,{entry='src/components/native-ledger-view.tsx',c
       const id=body.recordId;
       return Response.json({...trades.find(row=>row.id===id),sessionKey:'a'.repeat(64)});
     }
-    if(options.method==='POST') {const request=JSON.parse(options.body);sent.push(request);if(pendingOther)return Response.json({status:request.mutation?'created':'committed'});if(loseResponse){if(request.mutation)throw new Error('lost_response');return Response.json({status:'committed'});}return Response.json({error:postFailure.error,issue:postFailure.issue},{status:postFailure.status});}
-    return Response.json({serverNow,sessionKey:'a'.repeat(64),accounts:pendingOther||otherAccount?[loadedAccount,{...account,id:"33333333-3333-4333-8333-333333333333",assets:[],state:{...account.state,positions:[]}}]:[loadedAccount],canWrite:true,ordering:[],trades});
+    if(options.method==='POST') {const request=JSON.parse(options.body);sent.push(request);if(pendingOther||!postFailure)return Response.json({status:request.mutation?'created':'committed'});if(loseResponse){if(request.mutation)throw new Error('lost_response');return Response.json({status:'committed'});}return Response.json({error:postFailure.error,issue:postFailure.issue},{status:postFailure.status});}
+    const body={serverNow,sessionKey:'a'.repeat(64),accounts:pendingOther||otherAccount?[loadedAccount,{...account,id:"33333333-3333-4333-8333-333333333333",assets:[],state:{...account.state,positions:[]}}]:[loadedAccount],canWrite:true,ordering:[],trades};
+    return ledgerRead ? ledgerRead(body,options) : Response.json(body);
   });
   const h=hooks();const [view]=await importUiWithPorts([entry],{...ports,react:h.react});
-  const render=()=>{h.begin();return elements(view.NativeLedgerView({compact,embedded,entrySheet,reportingCurrency,initialSelection:{accountId,assetId,action}}));};
+  const render=()=>{h.begin();return elements(view.NativeLedgerView({compact,embedded,entrySheet,reportingCurrency,initialSelection,parkedEntries,scopedAccountId,onSaved,onBusyChange}));};
   render();h.effect();await new Promise(resolve=>setImmediate(resolve));
   const findTime=()=>render().find(e=>e.props?.name==='at');
-  const trade=render().find(e=>typeof e.props?.edit==='function');if(!pendingOther && !opening){trade.props.edit('quantity','1');trade.props.edit('price','100');}
+  const trade=render().find(e=>typeof e.props?.edit==='function');if(prefill && !pendingOther && !opening){trade.props.edit('quantity','1');trade.props.edit('price','100');}
   return {render,findTime,sent,advance(){monotonic+=5000;serverNow='2026-09-27T07:16:53.000Z';},
+    persist(){render();h.persist();},
+    remount:async next=>{render();h.remount();if(next){initialSelection=next;scopedAccountId=next.accountId;}render();h.effect();await new Promise(resolve=>setImmediate(resolve));},
     submit:async(controls=[])=>{render().find(e=>e.type==='form').props.onSubmit({preventDefault(){},currentTarget:{elements:controls}});await new Promise(resolve=>setImmediate(resolve));}};
 }
+
+function settledHoldings(body) {
+  const copy=structuredClone(body);
+  const row=copy.accounts[0];
+  row.state.sequence=1;
+  row.state.positions[0].quantity=row.assets[0].quantity='12';
+  return Response.json(copy);
+}
+const receipt={status:'committed',operationId:'77777777-7777-4777-8777-777777777777',accountId,sequence:1,revision:0};
+for (const alreadyCurrent of [false,true]) it('reconciles a pending two-share purchase with its own receipt, already current='+alreadyCurrent,async t=>{
+  let reads=0;
+  const h=await harness(t,0,{pendingResult:receipt,prefill:false,ledgerRead:body=>{
+    if(++reads===1 && !alreadyCurrent)return Response.json(body);
+    return settledHoldings(body);
+  }});
+  const input=h.render().find(e=>typeof e.props?.edit==='function').props;
+  assert.equal(input.quantity,'12');
+  assert.ok(!input.fields.quantity);
+  assert.equal(reads,alreadyCurrent?1:2);
+  assert.deepEqual(h.sent,[{sessionKey:'a'.repeat(64),operationId:receipt.operationId}]);
+});
+
+it('keeps the form unavailable after a confirmed operation until a fresh read succeeds',async t=>{
+  let reads=0;
+  const h=await harness(t,0,{pendingResult:receipt,prefill:false,ledgerRead:body=>{
+    if(++reads===2)return Response.json({error:'unavailable'},{status:503});
+    return reads<4?Response.json(body):settledHoldings(body);
+  }});
+  for(const count of [2,3]){
+    assert.equal(reads,count);
+    assert.ok(!h.render().some(e=>e.type==='form'));
+    assert.ok(h.render().some(e=>e.type==='p'&&/Saved, but/.test(e.props.children)));
+    h.render().find(e=>e.props?.children==='Review latest holdings').props.onClick();
+    await new Promise(resolve=>setImmediate(resolve));
+  }
+  assert.equal(h.render().find(e=>typeof e.props?.edit==='function').props.quantity,'12');
+  assert.deepEqual(h.sent,[{sessionKey:'a'.repeat(64),operationId:receipt.operationId}]);
+});
+
+it('does not use another account receipt to confirm or retry a pending purchase',async t=>{
+  const h=await harness(t,0,{pendingResult:{...receipt,accountId:'33333333-3333-4333-8333-333333333333'},prefill:false,otherAccount:true});
+  assert.ok(!h.render().some(e=>e.type==='form'));
+  assert.ok(localStorage.getItem('cairn:pending-trade:v1:'+'a'.repeat(64)));
+  assert.equal(h.sent.length,1);
+  assert.equal(h.sent[0].mutation,undefined);
+});
+
+function draftStorage(t) {
+  const drafts=new Map();
+  globalValue(t,'sessionStorage',{getItem:k=>drafts.get(k)??null,setItem:(k,v)=>drafts.set(k,v),removeItem:k=>drafts.delete(k)});
+  return drafts;
+}
+const session='a'.repeat(64), pendingKey='cairn:pending-trade:v1:'+session;
+const draftKey=(id,holding='new')=>'cairn:trade-entry:v1:'+session+':'+id+':'+holding+':buy';
+
+for (const mode of ['committed','cancelled','retire']) it('preserves the current account draft when an expired operation resolves via '+mode,async t=>{
+  const drafts=draftStorage(t);
+  const h=await harness(t,0,{scopedAccountId:accountId,lookup:request=>{
+    if (mode==='retire') return {status:request.action==='cancel'?'cancelled':'unconfirmed',operationId:request.operationId};
+    return {status:mode,operationId:request.operationId};
+  }});
+  const input=()=>h.render().find(e=>typeof e.props?.edit==='function').props;
+  input().edit('quantity','3');
+  localStorage.setItem(pendingKey,JSON.stringify({sessionKey:session,expired:true,operationId:receipt.operationId,savedAt:Date.now()-90000000}));
+  await h.remount();
+  if(mode==='retire'){
+    h.render().find(e=>e.props?.children==='Close an unsaved request').props.onClick();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(h.sent.at(-1).action,'cancel');
+  }
+  h.persist();
+  assert.equal(input().fields.quantity,'3');
+  assert.equal(JSON.parse(drafts.get(draftKey(accountId,assetId))).fields.quantity,'3');
+  assert.equal(localStorage.getItem(pendingKey),null);
+  assert.ok(h.sent.every(row=>!row.mutation));
+});
+
+it('detaches a dispatched draft before a lost response and keeps another account draft through recovery',async t=>{
+  const drafts=draftStorage(t);
+  const other='33333333-3333-4333-8333-333333333333';
+  const h=await harness(t,0,{scopedAccountId:accountId,otherAccount:true,loseResponse:true});
+  const input=()=>h.render().find(e=>typeof e.props?.edit==='function').props;
+  drafts.set(draftKey(other),JSON.stringify({at:Date.now(),accountId:other,kind:'buy',
+    fields:{assetId:'new',ticker:'DIFFERENT',currency:'USD',quantity:'3',price:'1',inputMode:'execution'}}));
+  h.persist();
+  assert.ok(drafts.has(draftKey(accountId,assetId)));
+  await h.submit();
+  const operationId=h.sent[0].mutation.operationId;
+  assert.equal(JSON.parse(localStorage.getItem(pendingKey)).mutation.operationId,operationId);
+  assert.ok(!drafts.has(draftKey(accountId,assetId)));
+  await h.remount({accountId:other,action:'buy'});
+  assert.equal(input().fields.quantity,'3');
+  assert.equal(input().fields.ticker,'DIFFERENT');
+  assert.deepEqual(h.sent[1],{sessionKey:session,operationId});
+  assert.equal(localStorage.getItem(pendingKey),null);
+  await h.remount({accountId,assetId,action:'buy'});
+  assert.ok(!input().fields.quantity);
+  assert.equal(JSON.parse(drafts.get(draftKey(other))).fields.quantity,'3');
+  assert.equal(h.sent.length,2);
+});
+
+it('persists the editable draft again after a definitive conflict',async t=>{
+  const drafts=draftStorage(t);
+  const h=await harness(t,0,{scopedAccountId:accountId});
+  h.persist();await h.submit();h.persist();
+  assert.equal(localStorage.getItem(pendingKey),null);
+  assert.equal(JSON.parse(drafts.get(draftKey(accountId,assetId))).fields.quantity,'1');
+  await h.remount();
+  assert.equal(h.render().find(e=>typeof e.props?.edit==='function').props.fields.price,'100');
+  assert.equal(h.sent.length,1);
+});
+
+it('keeps the two trade sides distinct when returning from the mobile method picker', async t=>{
+  draftStorage(t);
+  const parkedEntries={current:[]};
+  const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',initialSelection:{accountId,action:'buy'},
+    scopedAccountId:accountId,parkedEntries,prefill:false});
+  const input=()=>h.render().find(e=>typeof e.props?.edit==='function').props;
+  const side=name=>h.render().find(e=>e.props?.children===name && 'aria-pressed' in e.props).props;
+  input().edit('assetId',assetId);
+  input().edit('quantity','3');
+  side('Sell').onClick();
+  assert.ok(!input().fields.quantity);
+  input().edit('quantity','2');
+  h.persist();
+  await h.remount();
+  assert.equal(side('Sell')['aria-pressed'],true);
+  assert.equal(input().fields.quantity,'2');
+  side('Buy').onClick();
+  assert.equal(input().fields.quantity,'3');
+  h.persist();
+  await h.remount();
+  side('Sell').onClick();
+  assert.equal(input().fields.quantity,'2');
+  assert.equal(h.sent.length,0);
+});
+
+it('never restores another session, account, currency or removed holding when switching sides',async t=>{
+  draftStorage(t);
+  const sale={sessionKey:'a'.repeat(64),unit:'USD',at:Date.now(),accountId,kind:'sell',switchedSide:true,
+    fields:{assetId,quantity:'9',currency:'USD'}};
+  const parkedEntries={current:[
+    {...sale,sessionKey:'b'.repeat(64)}, {...sale,accountId:'different'},
+    {...sale,unit:'KRW'}, {...sale,fields:{...sale.fields,assetId:'removed'}},
+    {...sale,at:Date.now()-86_500_000}, {...sale,switchedSide:false},
+  ]};
+  const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',initialSelection:{accountId,action:'buy'},
+    scopedAccountId:accountId,parkedEntries,prefill:false});
+  const input=()=>h.render().find(e=>typeof e.props?.edit==='function').props;
+  input().edit('assetId',assetId);
+  h.render().find(e=>e.props?.children==='Sell' && 'aria-pressed' in e.props).props.onClick();
+  assert.ok(!input().fields.quantity);
+  assert.equal(parkedEntries.current.some(entry=>entry.sessionKey!==sale.sessionKey),false);
+  assert.equal(h.sent.length,0);
+});
+
+it('restores a parked holding after leaving manual entry and clears the dialog drafts after saving',async t=>{
+  const drafts=new Map();
+  globalValue(t,'sessionStorage',{getItem:k=>drafts.get(k)??null,setItem:(k,v)=>drafts.set(k,v),removeItem:k=>drafts.delete(k)});
+  const parkedEntries={current:[]};
+  const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',initialSelection:{accountId,action:'buy'},
+    scopedAccountId:accountId,parkedEntries,prefill:false,postFailure:null});
+  const input=()=>h.render().find(e=>typeof e.props?.edit==='function').props;
+  input().edit('assetId',assetId);
+  input().edit('quantity','3');
+  input().edit('price','25.555');
+  input().edit('assetId','new');
+  assert.ok(!input().fields.quantity);
+  await h.remount();
+  assert.equal(input().fields.assetId,'new');
+  input().edit('assetId',assetId);
+  assert.equal(input().fields.quantity,'3');
+  assert.equal(input().fields.price,'25.555');
+  h.persist();
+  await h.submit();
+  assert.equal(h.sent[0].mutation.event.quantity,'3');
+  assert.equal(parkedEntries.current.length,0);
+  assert.equal(drafts.size,0);
+});
+
+it('hands a committed trade to the refreshing parent without a redundant ledger read', async t => {
+  let reads=0,saved=0;
+  const h=await harness(t,0,{postFailure:null,onSaved:()=>saved++,ledgerRead:body=>{
+    reads++;
+    return Response.json(body);
+  }});
+  await h.submit();
+  assert.equal(saved,1);
+  assert.equal(reads,1);
+  assert.equal(h.sent.length,1);
+});
+
+it('releases a confirmed save before its refresh, retries only the read and ignores duplicate clicks',async t=>{
+  let reads=0,finish;
+  const busy=[];
+  const h=await harness(t,0,{postFailure:null,onBusyChange:value=>busy.push(value),ledgerRead:(body,options)=>{
+    assert.ok(options.signal instanceof AbortSignal);
+    if(++reads===2)return new Promise(resolve=>{finish=resolve;});
+    return Response.json(body);
+  }});
+  await h.submit();
+  assert.deepEqual(busy,[true,false]);
+  assert.equal(reads,2);
+  assert.ok(!h.render().some(e=>e.type==='form'));
+  finish(Response.json({error:'unavailable'},{status:503}));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(h.render().some(e=>e.type==='p'&&/Saved, but/.test(e.props.children)));
+  const retry=h.render().find(e=>e.props?.children==='Review latest holdings');
+  retry.props.onClick();
+  retry.props.onClick();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(reads,3);
+  assert.equal(h.sent.length,1);
+  assert.ok(h.render().some(e=>e.type==='form'));
+  assert.ok(!h.render().find(e=>typeof e.props?.edit==='function').props.fields.quantity);
+});
+
+it('switches buy drafts by holding, account and new instrument without sharing prices or order confirmations',async t=>{
+  const other='33333333-3333-4333-8333-333333333333';
+  const another='22222222-2222-4222-8222-222222222222';
+  const h=await harness(t,0,{compact:false,otherAccount:true,ledgerRead:body=>{
+    const copy=structuredClone(body);
+    copy.accounts[0].assets.push({...account.assets[0],id:another,ticker:'KR',currency:'KRW'});
+    return Response.json(copy);
+  }});
+  const input=()=>h.render().find(e=>typeof e.props?.edit==='function').props;
+  const changeAsset=id=>input().edit('assetId',id);
+  const changeAccount=id=>h.render().find(e=>e.type==='select'&&[accountId,other].includes(e.props.value)).props.onChange({target:{value:id}});
+  input().edit('quantity','0.12345678');
+  input().edit('notInOpening','yes');
+  changeAsset(another);
+  assert.ok(!input().fields.quantity && !input().fields.price);
+  input().edit('quantity','5');
+  changeAsset(assetId);
+  assert.equal(input().fields.quantity,'0.12345678');
+  assert.equal(input().fields.price,'100');
+  assert.ok(!input().fields.notInOpening);
+  changeAccount(other);
+  assert.ok(!input().fields.quantity);
+  changeAccount(accountId);
+  assert.equal(input().fields.quantity,'0.12345678');
+  changeAsset(another);
+  assert.equal(input().fields.quantity,'5');
+  changeAsset('new');
+  const choose=ticker=>h.render().find(e=>e.props?.privateQuery&&e.props.onSelect).props.onSelect({ticker,name:ticker,currency:'USD',assetType:'stock'});
+  choose('NEW1');
+  input().edit('price','999.0001');
+  choose('NEW2');
+  assert.ok(!input().fields.price);
+  choose('NEW1');
+  assert.equal(input().fields.price,'999.0001');
+  input().edit('ticker','NEW2');
+  assert.ok(!input().fields.price);
+  input().edit('ticker','NEW1');
+  assert.equal(input().fields.price,'999.0001');
+  input().edit('assetType','etf');
+  assert.ok(!input().fields.price);
+  assert.equal(h.sent.length,0);
+});
 
 it('keeps the home sale context but no private execution amounts in the sign-in link after a 401', async t => {
   const h = await harness(t, 0, {

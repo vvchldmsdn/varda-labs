@@ -12,7 +12,7 @@ export default async function BetaPage({ searchParams }: { searchParams: Promise
   const params = await prepareBetaPageParams(raw, '/beta');
   const defaultHref=defaultHomeContributionHref(params);
   if(defaultHref)redirect(defaultHref);
-  const result=params.mode!==undefined?await readBetaHome(params,{domain:getBetaDomainRead}):undefined;
+  const result=params.mode!==undefined?await readBetaHome(params,{domain:(query,options)=>getBetaDomainRead(query,{...options,skipContribution:params.previewOrders!=="1"})}):undefined;
   const read=result?.read;
   return <BetaHome initialContext={read?.context ?? normalizeBetaContext(params)} read={read} />;
 }

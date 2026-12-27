@@ -22,3 +22,22 @@ export function saveTradeEntry(storage: StoragePort | null, key: string | null, 
   try { const value = JSON.stringify(draft); if (value.length > 16000) return false; storage.setItem(key, value); return true; } catch { return false; }
 }
 export function clearTradeEntry(storage: StoragePort | null, key: string | null) { if (key) try { storage?.removeItem(key); } catch { /* The pending-operation log remains authoritative. */ } }
+
+/** Called only after the immutable recovery log is verified. A correction may
+ * have displaced an unrelated, unfinished trade in the same storage slot. */
+export function detachSubmittedTradeEntry(storage: StoragePort | null, key: string | null,
+  submitted: Pick<TradeEntryDraft, "accountId" | "kind" | "fields">) {
+  if (!storage || !key) return;
+  const draft = readTradeEntry(storage, key);
+  if (!draft || draft.accountId !== submitted.accountId || draft.kind !== submitted.kind ||
+      Object.keys(draft.fields).length !== Object.keys(submitted.fields).length ||
+      Object.entries(draft.fields).some(([name, value]) => submitted.fields[name] !== value)) return;
+  const next = draft.suspended ? JSON.stringify({
+    at: draft.at, accountId: draft.accountId, kind: draft.suspended.kind, fields: draft.suspended.fields,
+  }) : null;
+  try {
+    if (next === null) storage.removeItem(key);
+    else storage.setItem(key, next);
+    if (storage.getItem(key) !== next) throw new Error();
+  } catch { throw new Error("recovery_storage_unavailable"); }
+}

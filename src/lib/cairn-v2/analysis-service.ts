@@ -20,6 +20,6 @@ export async function readBetaAnalysis(params: Record<string,string|string[]|und
   const args={scope:catalog.resolution.scope,tenantContext:session.tenantContext,serviceDate,analysisScopes:catalog.catalog.scopes};
   result.context={...context,scope:args.scope.key}; result.serviceDate=serviceDate;
   // Exactly one requested analysis; never called from the home/base read service.
-  return {...result,...(context.analysis==='holdings' ? adaptDirect(await ports.structure(args)) : adaptRisk(await ports.risk({...args,now,window})))};
+  return {...result,...(context.analysis==='holdings' ? adaptDirect(await ports.structure({...args,asOf:now})) : adaptRisk(await ports.risk({...args,now,window})))};
  } catch {return result;}
 }
