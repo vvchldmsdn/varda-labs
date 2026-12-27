@@ -35,7 +35,7 @@ export function BetaWorkspace({ kind, initialContext, read }: { kind: "history" 
       <details className={assets.more} data-tx-history={tension?"":undefined} onToggle={tension?revealSection:undefined}><summary>{t("평가액 이력","Valuation history")}</summary>{detail}</details></>
       : mobile && kind === "structure" ? <><MobileAssetWorkspace key={JSON.stringify([context.mode,context.scope,context.fixture,read?.displayBinding])} view={view} context={context} displayBinding={read?.displayBinding}
           onCurrency={currency=>setContext({...context,currency})}/>
-        {(!tension || context.mode === "domain") && <InfoDisclosure className={assets.more} summary={t("포트 구조 상세","Portfolio structure details")}>{detail}</InfoDisclosure>}</>
+        {(!tension || context.mode === "domain") && <InfoDisclosure className={assets.more} summary={tension ? t("가격 근거와 목표 편차","Price sources and target drift") : t("포트 구조 상세","Portfolio structure details")}>{detail}</InfoDisclosure>}</>
       : detail}</div>
   </BetaShell>;
 }

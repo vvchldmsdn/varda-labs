@@ -104,7 +104,8 @@ export function MobileHome({ view, currency, composition, context, amount, unit,
   }
   const tone = (change:number) => change === 0 ? "neutral" : change < 0 ? "negative" : "positive";
   function openToday(button: HTMLButtonElement) {
-    const trigger=tension && button.closest("[data-v38-mobile-home]")?.querySelector<HTMLElement>("[data-mobile-movement]");
+    // Live accounts need the dedicated daily detail, including realized profit.
+    const trigger=tension && !view.domain && button.closest("[data-v38-mobile-home]")?.querySelector<HTMLElement>("[data-mobile-movement]");
     if(trigger) onOverlay({kind:"movement",origin:{trigger,focusBack:button,rect:trigger.getBoundingClientRect()}});
     else open("today",button);
   }

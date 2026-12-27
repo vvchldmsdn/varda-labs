@@ -1,5 +1,6 @@
 "use client";
 
+import { useV42 } from "./v42/mobile";
 import { instrumentLabel } from "@/lib/instrument-display";
 import Link from "next/link";
 import { useI18n } from "@/components/i18n/locale-provider";
@@ -50,6 +51,8 @@ function StructureDetail({
   const displayMoney = (n: number | null, c: BetaContext["currency"], signed = false) =>
     displayReadMoney(view, n, c, signed);
   const { selected, setSelected, structureView, setStructureView } = useBetaPreferences();
+  const tension = useV42();
+  const evidenceOnly = tension && visualOnly && workspace;
   const currentRead = view.domain?.currentValuePresentation;
   const composition = currentRead ? originalCurrentComposition(currentRead, context.currency) : null;
   const compositionRequested = !!currentRead;
@@ -74,7 +77,7 @@ function StructureDetail({
   const activeEvidence = composition?.positions.find(row=>row.key===active?.key);
   const activePriceTime = activeEvidence ? compositionPriceTime(activeEvidence) : {label:"가격 관측",value:active?.priceAsOf};
   const mapRows = new Map(rows.map(row => [row.key, row]));
-  const mapRects = structureView === "map"
+  const mapRects = !evidenceOnly && structureView === "map"
     ? layoutPortfolioTreemap(rows.map(row => ({ key: row.key, value: row.weightPct })), 100, 100)
     : [];
   const target =
@@ -104,7 +107,7 @@ function StructureDetail({
   </>;
   return (
     <>
-      <div className={styles.structureHeading}>
+      {!evidenceOnly && <div className={styles.structureHeading}>
         <h3>자산 배분</h3>
         <div className={styles.textTabs} role="group" aria-label="포트 구조 보기">
           <button
@@ -122,7 +125,7 @@ function StructureDetail({
             비중 지도
           </button>
         </div>
-      </div>
+      </div>}
       {view.domain && (excluded.length > 0 || composition && !composition.complete) && (
         <p className={styles.muted}>
           확인 가능한 소계 {formatAmount(compositionRequested ? amount : view.domain.knownSubtotalKrw)}{" "}
@@ -152,7 +155,7 @@ function StructureDetail({
           <p className={styles.muted}>목표비중</p>
           <p>{view.domain ? view.domain.planning?.targets.state === "ready" ? "설정됨" : targetStatus : view.rows.length ? "가상 설정됨" : "없음"}</p>
         </aside>}
-        <div className={structureLayout.visual}>
+        {!evidenceOnly && <div className={structureLayout.visual}>
           {structureView === "ring" ? (
             <PortfolioAllocationRing
               showHint={!workspace}
@@ -190,7 +193,7 @@ function StructureDetail({
               );})}
             </div>
           )}
-        </div>
+        </div>}
         {workspace && !visualOnly && rows.length > 0 && <section className={structureLayout.holdings} aria-label="보유 목록">
           <h3>보유 자산</h3>
           {rows.map(row => <Fragment key={row.key}><button type="button" aria-pressed={row.key === active?.key} onClick={() => setSelected(row.key)}>
@@ -206,7 +209,7 @@ function StructureDetail({
           className={`${structureLayout.selected} ${evidence.surface} ${evidence.holdingEvidence}`}
         >
           <CairnSelect
-            label="상세 종목 선택"
+            label={evidenceOnly ? t("근거를 볼 종목", "Holding evidence") : "상세 종목 선택"}
             value={active?.key ?? ""}
             options={rows.map((row) => ({
               value: row.key,

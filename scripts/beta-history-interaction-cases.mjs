@@ -2,6 +2,19 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { expect } from "@playwright/test";
 
+export async function fulfillHistoryReturns(route) {
+  const params = new URL(route.request().url()).searchParams;
+  await route.fulfill({ headers: { "X-Cairn-Display-Binding": "b".repeat(64) }, json: {
+    status: "complete", currency: "KRW", basis: "invested_assets_excluding_cash",
+    range: { start: params.get("start"), end: params.get("end") },
+    points: [
+      { date: "2026-09-12", segment: "2026-04-02", returnPct: -1, dailyReturnPct: 0 },
+      { date: "2026-09-23", segment: "2026-04-02", returnPct: 2.35, dailyReturnPct: 0 },
+      { date: "2026-10-02", segment: "2026-04-02", returnPct: 3.1, dailyReturnPct: 0 },
+    ], gaps: [],
+  } });
+}
+
 async function contrastOf(label, { gradient = false } = {}) {
   let pixel = null;
   if (gradient) {
@@ -88,17 +101,45 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       });
       const beforeTrace = await traceReading();
       const before = await docY();
-      await returns.click();
-      await expect(returns).toHaveAttribute("aria-pressed","true");
-      await expect(value).toHaveAttribute("aria-pressed","true");
-      await expect.poll(traceReading).toEqual(beforeTrace);
-      assert.equal(await docY(), before, `${width}px: enabling returns keeps the next card in place`);
-      await value.click();
-      await expect(plot.locator("[data-history-series=value]")).toHaveCount(0);
-      await returns.click();
-      await expect(returns).toHaveAttribute("aria-pressed","true");
-      await value.click();
-      await returns.click();
+      const dashboard = page.locator("[data-home-dashboard]");
+      if (mobile && await dashboard.getAttribute("data-cairn-v42") !== null) {
+        const endpoint = "**/beta/api/history/period-attribution?*";
+        await page.route(endpoint, fulfillHistoryReturns);
+        try {
+          // Keep the fixture's return dates inside the mobile six-month window.
+          await page.clock.setSystemTime(new Date("2026-10-03T02:00:00Z"));
+          const returnTrace = plot.locator("[data-history-series=return] [data-history-trace]").first();
+          for (let press = 0; press < 2; press++) {
+            await returns.click();
+            await expect(returns).toHaveAttribute("aria-pressed", "true");
+            await expect(value).toHaveAttribute("aria-pressed", "false");
+            await expect(plot.locator("[data-history-series=value]")).toHaveCount(0);
+            await expect(returnTrace).toBeVisible();
+            assert.equal(await docY(), before, `${width}px: selecting returns keeps the next card in place`);
+          }
+          await value.click();
+          await expect(value).toHaveAttribute("aria-pressed", "true");
+          await expect(returns).toHaveAttribute("aria-pressed", "false");
+          await expect(plot.locator("[data-history-series=return]")).toHaveCount(0);
+          await expect.poll(traceReading).toEqual(beforeTrace);
+          assert.equal(await docY(), before, `${width}px: restoring value keeps the next card in place`);
+        } finally {
+          await page.unroute(endpoint, fulfillHistoryReturns);
+          await page.clock.setSystemTime(new Date());
+        }
+      } else {
+        await returns.click();
+        await expect(returns).toHaveAttribute("aria-pressed","true");
+        await expect(value).toHaveAttribute("aria-pressed","true");
+        await expect.poll(traceReading).toEqual(beforeTrace);
+        assert.equal(await docY(), before, `${width}px: enabling returns keeps the next card in place`);
+        await value.click();
+        await expect(plot.locator("[data-history-series=value]")).toHaveCount(0);
+        await returns.click();
+        await expect(returns).toHaveAttribute("aria-pressed","true");
+        await value.click();
+        await returns.click();
+      }
       await plot.scrollIntoViewIfNeeded();
       const box = await plot.boundingBox();
       let lastDate;
@@ -112,7 +153,6 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       await plot.press("Home");
       await expect(plot).toHaveAttribute("aria-valuenow","0");
       await history.screenshot({ path: path.join(output, `history-reading-${width}.png`) });
-      const dashboard = page.locator("[data-home-dashboard]");
       await page.getByRole("button", { name: "다크 모드로 전환" }).click();
       await expect(dashboard).toHaveAttribute("data-home-theme", "dark");
       if (width === 1440) {

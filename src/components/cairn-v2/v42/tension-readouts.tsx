@@ -52,7 +52,7 @@ export function WeekHeat({ view, days, period }: { view: BetaView; days: 7 | 14;
               aria-pressed={days === n}
               onClick={() => {
                 period(n);
-                if (index < dates.length - n) choose({ key: selected.key, date: dates[dates.length - 1] });
+                if (index < dates.length - n) choose({ key: selected.key, date: dates[dates.length - n] });
               }}
             >
               {n}
@@ -62,8 +62,9 @@ export function WeekHeat({ view, days, period }: { view: BetaView; days: 7 | 14;
         </div>
       </header>
       <div className="selection40" aria-live="polite">
-        <span>
-          {label(selected)} · {dates[index]}
+        <span className="heatIdentity">
+          <span title={label(selected)}>{label(selected)}</span>
+          <time dateTime={dates[index]}>{dates[index]}</time>
         </span>
         <strong data-tone={tone(value)}>{value == null ? unavailable : percent(value)}</strong>
       </div>
@@ -79,7 +80,7 @@ export function WeekHeat({ view, days, period }: { view: BetaView; days: 7 | 14;
             {week.map((date) => (
               <span key={date}>{date.slice(5).replace("-", "/").replace(/^0/, "")}</span>
             ))}
-            {identified.map((item) => (
+            {identified.map((item, rowIndex) => (
               <Fragment key={item.key}>
                 <b
                   title={label(item)}
@@ -95,7 +96,27 @@ export function WeekHeat({ view, days, period }: { view: BetaView; days: 7 | 14;
                       type="button"
                       aria-label={label(item) + " " + date + " " + (v == null ? unavailable : percent(v))}
                       aria-pressed={item === selected && date === dates[index]}
+                      data-heatmap-cell=""
+                      data-row-index={rowIndex}
+                      data-cell-index={from + k}
                       data-tone={tone(v)}
+                      onKeyDown={event => {
+                        const column = from + k;
+                        const next: Record<string, [number, number]> = {
+                          ArrowLeft: [rowIndex, column - 1], ArrowRight: [rowIndex, column + 1],
+                          ArrowUp: [rowIndex - 1, column], ArrowDown: [rowIndex + 1, column],
+                          Home: [rowIndex, 0], End: [rowIndex, dates.length - 1],
+                        };
+                        const target = next[event.key];
+                        if (!target) return;
+                        event.preventDefault();
+                        const [r, col] = target;
+                        if (!identified[r] || !dates[col]) return;
+                        choose({ key: identified[r].key, date: dates[col] });
+                        event.currentTarget.closest(".weeks40")?.querySelector<HTMLButtonElement>(
+                          '[data-row-index="' + r + '"][data-cell-index="' + col + '"]'
+                        )?.focus();
+                      }}
                       onClick={() => choose({ key: item.key, date })}
                       style={{ "--power": v == null ? 0 : Math.min(1, 0.13 + 0.43 * Math.abs(v)) } as CSSProperties}
                     >

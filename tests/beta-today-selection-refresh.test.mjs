@@ -67,11 +67,11 @@ it('includes an unchanged dated manual mark in the verified account value while 
     'src/components/cairn-v2/today-detail.tsx', 'src/components/cairn-v2/v38-movement-journey.tsx',
   ], {
     'next/link': { default: () => null },
-    '@/components/cairn-v2/beta-provider': { useBetaReadFreshness: () => null },
+    '@/components/cairn-v2/beta-provider': { useBetaReadFreshness: () => null, useBetaPreferences: () => ({reduceEffects:true}) },
     '@/components/cairn-v2/home-impact': { impactTypes: ['price', 'fx'], impactNames: { price: '가격', fx: '환율' } },
     '@/components/cairn-v2/use-mobile-card-flight': {useMobileCardFlight:()=>()=>{}},
     '@/components/cairn-v2/v16-home-flow': {HomeFlow:()=>null},
-    '@/components/cairn-v2/v16-home-summary': {rankedDailyMovements:()=>[]},
+    '@/components/cairn-v2/v16-home-summary': {rankedDailyMovements:()=>[],dailyMovements:()=>[]},
     '@/components/recovery/recovery-return': {RecoveryJourneyLink:()=>null},
   });
   const context = {...domainContext,currency:'USD'};
