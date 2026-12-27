@@ -9,7 +9,7 @@ import { investmentDay } from "@/lib/cairn-v2/investment-day";
 import type { BetaContext, BetaCurrency } from "@/lib/cairn-v2/navigation";
 import { ManualPriceNotes } from "./home-today-manual";
 import { MovementBreakdown } from "./movement-breakdown";
-import { movementExclusionLabel } from "./movement-exclusion-label";
+import { comparisonReason, movementExclusionLabel } from "./movement-exclusion-label";
 import { formatPercent } from "./ui/format";
 import styles from "./home-today.module.css";
 
@@ -24,6 +24,10 @@ export function HomeToday({ view, currency, context, onMobileDetail }: { view: B
   const unavailable = amount === "—";
   const excluded = market?.exclusions?.filter(row => row.subject !== "aggregate") ?? [];
   const hasLocalPriceEvidence = excluded.some(row => row.localPurchases);
+  const missingConversion = currency === "USD" && (change != null ||
+    domain?.state === "unavailable" && domain.valueState === "unavailable" && domain.moneyBasis.structure?.usdKrwRate === null);
+  const reason = unavailable && !market?.includedCount && domain && ["ready", "partial"].includes(domain.state)
+    && comparisonReason(domain.movementRead?.reasons, t);
   const factors = market;
   const showFactors = market ? market.includedCount > 0 : !domain && view.rows.length > 0 && change !== null;
   const notes: string[] = [];
@@ -47,7 +51,7 @@ export function HomeToday({ view, currency, context, onMobileDetail }: { view: B
       priceChangeKrw={domain ? factors?.priceChangeKrw ?? null : view.priceMoveKrw}
       fxChangeKrw={domain ? factors?.fxChangeKrw ?? null : view.fxMoveKrw}
 />}
-    {unavailable && <small>{change != null && currency === "USD" ? t("환산 환율 확인 필요","Conversion rate needed") : tension && market?.rows.length ? t("전체 손익 미확인 · 종목별 변동만 표시","Total P&L unavailable · holding changes only") : t("비교 근거 확인 전","Comparison unavailable")}</small>}
+    {unavailable && <small role="status">{missingConversion ? t("환산 환율 확인 필요","Conversion rate needed") : tension && market?.rows.length ? t("전체 손익 미확인 · 종목별 변동만 표시","Total P&L unavailable · holding changes only") : reason || t("비교 근거 확인 전","Comparison unavailable")}</small>}
     {scope === "partial" && market ? <small>{t("비교 " + market.includedCount + "종목 · 제외 " + market.excludedCount + "종목","Subtotal · " + market.includedCount + " included, " + market.excludedCount + " excluded")}</small> : null}
     {manualNotes && <small>{manualNotes}</small>}
     {market?.estimatedFx && <small>{t("체결 환율 추정","Estimated trade FX")}</small>}
@@ -56,7 +60,7 @@ export function HomeToday({ view, currency, context, onMobileDetail }: { view: B
   return <div className={styles.body} data-available={!unavailable}>
     <div className={styles.headline}>
       {unavailable
-        ? <p className={styles.unavailable} role="status">{change != null && currency === "USD" ? "환산할 환율 확인 전" : hasLocalPriceEvidence ? "원화 변동액 확인 전" : "비교 근거 확인 전"}</p>
+        ? <p className={styles.unavailable} role="status">{missingConversion ? t("환산할 환율 확인 전","Conversion rate needed") : hasLocalPriceEvidence ? t("원화 변동액 확인 전","KRW change unavailable") : reason || t("비교 근거 확인 전","Comparison unavailable")}</p>
         : <span aria-label={`오늘 투자손익 · ${currency}`} data-tone={change === 0 ? "neutral" : change !== null && change < 0 ? "negative" : "positive"}>{amount}<small>{currency === "KRW" ? "원" : "USD"}</small></span>}
       {rate != null && <strong data-daily-rate aria-label={scope==="partial" ? "소계 수익률 · KRW 기준" : scope==="estimated" ? "오늘 추정 수익률 · KRW 기준" : "오늘 변동률 · KRW 기준"} data-tone={rate === 0 ? "neutral" : rate > 0 ? "positive" : "negative"}>{scope==="estimated" ? "≈ " : ""}{formatPercent(rate, 2, true)}</strong>}
     </div>

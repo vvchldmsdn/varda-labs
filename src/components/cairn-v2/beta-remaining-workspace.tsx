@@ -55,6 +55,7 @@ export function BetaRemainingWorkspace({read,projection,reason,projectionOwner,u
  const budget=draft?.amount ?? (typeof context.cashAmountKrw==='string'?context.cashAmountKrw:'1,000,000');
  const allocation=draft && projection?.rows.some(row=>row.buyable && row.allocationKey===draft.allocation) ? draft.allocation : 'ratio';
  const budgetKrw=parseMoneyInput(budget,'KRW');
+ const contributionAmount = budgetKrw!==null && budgetKrw>0 && budgetKrw<=100_000_000_000 ? String(budgetKrw) : undefined;
  const journalLanding = useSyncExternalStore(subscribeToFragment,()=>location.hash==='#choose-record-account',()=>true);
  const selectLedgerAccount = choosingTradeAccount || (journalLanding && read.kind==='ledger' && !read.selection.accountId && !scopedAccountId);
  const entryLink=useSyncExternalStore(subscribeToFragment,()=>location.hash==='#beta-record-entry',()=>false);
@@ -70,7 +71,7 @@ export function BetaRemainingWorkspace({read,projection,reason,projectionOwner,u
   store?.begin(epoch);
   start(()=>router.replace(carryRecoveryFragment(remainingWorkspaceHref('ledger',context,epoch,read.selection),location.hash),{scroll:false}));
  };
- return <BetaShell workspace={read.kind} context={context} setContext={move} readView={shell} originalPath={read.kind==='ledger'?'/portfolio/ledger':'/plans'}>
+ return <BetaShell contributionAmount={read.kind==="plans" && ready ? contributionAmount : undefined} workspace={read.kind} context={context} setContext={move} readView={shell} originalPath={read.kind==='ledger'?'/portfolio/ledger':'/plans'}>
   <section className={styles.workspace} id={read.kind==='ledger'?'trade-ledger':'saved-plans'} data-remaining-kind={read.kind} data-remaining-state={blocked?'loading':read.state} aria-busy={blocked}>
    {!ready && <DetailHeader title={read.kind==='ledger'?'거래 기록':'저장된 투자계획'} actions={<Link prefetch={false} href={home}>홈으로</Link>} />}
    {refreshingSaved && read.state!=='unauthorized' && <CairnStatus as="p" tone="success" role="status"><T ko="기록했어요." en="Recorded." /></CairnStatus>}
@@ -93,8 +94,8 @@ export function BetaRemainingWorkspace({read,projection,reason,projectionOwner,u
       onAmountChange={amount => setProjectionDraft({key:draftKey,amount,allocation})}
       onAllocationChange={next => setProjectionDraft({key:draftKey,amount:budget,allocation:next})}
       reason={reason} unavailableHoldings={unavailableHoldings} context={context}/>
-     {budgetKrw!==null && budgetKrw>0 && budgetKrw<=100_000_000_000 && <ContributionNextSteps compact amountOnly
-      journey={{scope:context.scope,currency:'KRW',reportingCurrency:context.currency,beta:true,amount:String(budgetKrw)}}/>}
+     {contributionAmount && <ContributionNextSteps compact amountOnly
+      journey={{scope:context.scope,currency:'KRW',reportingCurrency:context.currency,beta:true,amount:contributionAmount}}/>}
     </>}/>
    </div>:<div key={generation} hidden={!ready} inert={!ready} aria-hidden={!ready}>
     {ready&&!selectLedgerAccount&&<div onInputCapture={()=>setSaved(null)}>

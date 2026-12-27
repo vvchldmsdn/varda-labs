@@ -12,9 +12,10 @@ import { V16QuoteButton } from "./v16-refresh";
 import type { CardKind } from "./card-definition";
 import css from "./v16-shell.module.css";
 
-type Destination = (typeof purposeDestinations)[number]["label"];
+type Destination = (typeof purposeDestinations)[number]["label"] | "투자 랩";
 const menu: Record<Destination, {icon: typeof Grid2X2; en: string; detail?: CardKind}> = {
   홈: {icon: Grid2X2, en: "Home"}, 자산: {icon: Wallet, en: "Assets", detail: "structure"},
+  "투자 랩": {icon: FlaskConical, en: "Investment lab"},
   분석: {icon: ChartNoAxesCombined, en: "Analysis", detail: "history"},
   계획: {icon: Leaf, en: "Plan", detail: "contribution"}, 기록: {icon: Clock3, en: "Records"},
 };
@@ -24,12 +25,30 @@ type Props = {
   onDetail?: (kind: CardKind, trigger: HTMLElement) => void;
   onHoldings?: (trigger: HTMLElement) => void;
   scopeLabel: string; currency: string; dark: boolean; toggleTheme: () => void;
-  settingsOpen: boolean; scopeOpen: boolean; settings: (button: HTMLButtonElement) => void; labHref: string;
+  settingsOpen: boolean; scopeOpen: boolean; settings: (button: HTMLButtonElement) => void;
   scope: (button: HTMLButtonElement) => void; tradeHref?: string; onTrade?: (trigger: HTMLElement) => void;
   researchTitle?: string;
 };
 
-export function V16Navigation({ pending, items, onDetail, onHoldings, scopeLabel, currency, dark, toggleTheme, settingsOpen, scopeOpen, settings, scope, tradeHref, onTrade, labHref, researchTitle }: Props) {
+export function WorkspaceLinks({ items, current, className, tradeHref, onTrade }: Pick<Props, "items" | "tradeHref" | "onTrade"> & {current?: Destination; className: string}) {
+  const { t } = useI18n();
+  return <>
+    {items.map(item => {
+      const { icon: Icon, en } = menu[item.label];
+      const label = item.label === "계획" ? t("추가 투자","Additional investment") : t(item.label,en);
+      return <div key={item.label}><Link className={className} href={item.href} prefetch={false}
+        aria-current={item.label === current ? "page" : undefined} title={label}>
+        <span><Icon size={16} aria-hidden/></span><span>{label}</span>
+      </Link></div>;
+    })}
+    {tradeHref && onTrade && <div><CairnButton variant="bare" className={className} type="button" aria-haspopup="dialog"
+      onClick={event => onTrade(event.currentTarget)}>
+      <span><Banknote size={16} aria-hidden/></span><span>{t("매수·매도 기록","Record a trade")}</span>
+    </CairnButton></div>}
+  </>;
+}
+
+export function V16Navigation({ pending, items, onDetail, onHoldings, scopeLabel, currency, dark, toggleTheme, settingsOpen, scopeOpen, settings, scope, tradeHref, onTrade, researchTitle }: Props) {
   const { t } = useI18n();
   const links = (pills: boolean) => items.map(item => {
     const {icon: Icon, en, detail: kind} = menu[item.label];
@@ -51,12 +70,9 @@ export function V16Navigation({ pending, items, onDetail, onHoldings, scopeLabel
       }}>{content}</Link>
       <CairnButton variant="bare" type="button" className={css.mobileAssetLink} aria-haspopup="dialog" onClick={event => onDetail("contribution", event.currentTarget)}>{content}</CairnButton>
     </Fragment>;
-    const link = pills && kind && onDetail
-      ? <CairnButton variant="bare" key={item.label} type="button" aria-haspopup="dialog" onClick={e => onDetail(kind, e.currentTarget)}>{content}</CairnButton>
-      : <Link key={item.label} className={!pills && item.label === "분석" ? css.desktopAnalysis : undefined} href={item.href} prefetch={false} aria-label={label} title={label} aria-current={item.label === "홈" && !researchTitle ? "page" : undefined}>{content}</Link>;
-    if (item.label !== "분석" || pills) return link;
-    const labLabel = t("투자 랩", "Investment lab");
-    return <Fragment key={item.label}>{link}<Link href={labHref} prefetch={false} aria-label={labLabel} title={labLabel} aria-current={researchTitle ? "page" : undefined}><FlaskConical size={16} aria-hidden="true"/><span>{labLabel}</span></Link></Fragment>;
+    return pills && kind && onDetail
+      ? <CairnButton variant="bare" key={item.label} type="button" title={label + t(" · 빠른 보기", " · Quick view")} aria-haspopup="dialog" onClick={e => onDetail(kind, e.currentTarget)}>{content}<ChevronDown aria-hidden size={12}/></CairnButton>
+      : <Link key={item.label} className={!pills && item.label === "분석" ? css.desktopAnalysis : undefined} href={item.href} prefetch={false} aria-label={label} title={label} aria-current={item.label === (researchTitle ? "투자 랩" : "홈") ? "page" : undefined}>{content}</Link>;
   });
   return <>
     <aside data-mobile-replaced="" className={css.rail} aria-label="목적별 내비게이션">

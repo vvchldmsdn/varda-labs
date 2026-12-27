@@ -157,6 +157,24 @@ describe("target-weight editing and navigation", () => {
     }
     assert.equal(["33.33", "33.33", "33.34"].reduce((sum, value) => sum + parseDisplayedTargetPercent(value), 0), 10_000);
   });
+  it("compares full current allocation with eligible targets and omits incomplete comparisons", async () => {
+    const [{ TargetPolicyEditor }, { LocaleProvider }] = await importUiWithPorts([
+      "src/components/cairn-v2/reused/target-policy-editor.tsx", "src/components/i18n/locale-provider.tsx",
+    ], {
+      "next/navigation": targetNavigationPort,
+      "next/link": { default: ({ children }) => children },
+    });
+    const render = value => renderToStaticMarkup(createElement(LocaleProvider, {initialLocale:"en"},
+      createElement(TargetPolicyEditor, {scopeKey:scope, accounts:[], approvalRevision:0, universeHash:"test",
+        action:async () => { throw new Error("render must not save"); },
+        rows:[
+          fixtureRow({assetId:"a",heldAssetId:"a",currentValueKrw:600000,editorTargetWeightBps:10000}),
+          fixtureRow({assetId:"b",heldAssetId:"b",currentValueKrw:value,editorTargetWeightBps:0,buyability:"not_buyable",ticker:null}),
+        ],
+      })));
+    assert.match(render(400000), /Now 60.00%.*Target 100%.*Now 40.00%.*Target 0%/s);
+    assert.doesNotMatch(render(null), /Now [0-9]/);
+  });
   it("does not create current weights from missing, invalid, or zero-total valuations", () => {
     for (const value of [null, NaN, -10, Infinity]) assert.deepEqual(currentTargetEditorWeights([fixtureRow(), fixtureRow({ currentValueKrw: value })]), [null, null]);
     assert.deepEqual(currentTargetEditorWeights([fixtureRow({ currentValueKrw: 0 })]), [null]);

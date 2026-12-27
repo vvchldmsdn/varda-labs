@@ -13,6 +13,10 @@
 .dock button{min-width:0;white-space:normal;border:0;background:none;color:inherit;font-family:var(--dock-font);cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .dock button:not(:disabled):is(:active,:hover){transform:none!important}
 .dock button:disabled{opacity:.35;cursor:default}
+[data-cairn-v42] :global(#lab-comparison)[data-inline-period] .dock[data-research-dock=past] button.main {
+  color:var(--mobile-muted);
+  min-height:44px;
+}
 .dock button:focus-visible{outline:2px solid var(--mobile-down);outline-offset:-4px;border-radius:16px}
 .dock[data-pressed]{transform:translateY(1px) scale(.985,.976);transition-duration:120ms}
 .top{display:flex;align-items:center;gap:12px;padding:6px 19px 4px}

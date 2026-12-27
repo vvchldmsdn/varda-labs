@@ -83,6 +83,6 @@ export function ResearchComparisonPlot({ rows, at, onSelect, width, height, read
     })}</g>
     <g className={styles.pastMarkers}><path d={`M${x(at)},${top}V${bottom}`} stroke="currentColor" strokeDasharray="2 5" opacity=".27"/>
     {series.map(s=><g key={s.key} fill={s.color}><circle cx={x(at)} cy={y(rows[at][s.key])} r={10} opacity=".12"/><circle cx={x(at)} cy={y(rows[at][s.key])} r={4.2} stroke="var(--mobile-solid)" strokeWidth={2.5}/></g>)}</g>
-    <g fill="var(--mobile-muted)" fontSize={12}><text x={left} y={height-6}>{dates[0].slice(5).replace("-",".")}</text><text x={right} y={height-6} textAnchor="end">{dates.at(-1)!.slice(5).replace("-",".")}</text></g>
+    <g data-plot-dates="" fill="var(--mobile-muted)" fontSize={12}><text x={left} y={height-6}>{dates[0].slice(5).replace("-",".")}</text><text x={right} y={height-6} textAnchor="end">{dates.at(-1)!.slice(5).replace("-",".")}</text></g>
   </svg>;
 }

@@ -24,16 +24,20 @@ export function BetaLoadingScreen({ checkingAccess = false }: { checkingAccess?:
     : pathname === "/beta/investment-lab/portfolio" ? "allocation" : null;
   const list = /^\/beta\/(history|portfolio\/(?!structure))/.test(pathname ?? "");
 
+  const editor = /\/portfolio\/(?:targets|groups|(?:holdings|accounts)\/(?:manage|new))$/.test(pathname ?? "");
+  const journal = pathname === "/beta/portfolio/ledger";
   const body = <>
     <div className={styles.progress} aria-hidden="true" />
     <LoadingStatus className={styles.status}>{checkingAccess
       ? <T ko="접속을 확인하고 있어요" en="Checking your session" />
+      : journal ? <T ko="거래 기록을 불러오고 있어요" en="Loading trades" />
+      : editor ? <T ko="저장된 설정을 확인하고 있어요" en="Loading saved settings" />
       : home ? <T ko="홈을 불러오고 있어요" en="Loading home" />
       : research === "allocation" ? <T ko="보유 비중을 확인하고 있어요" en="Loading holdings" />
       : research === "past" ? <T ko="과거 기록을 불러오고 있어요" en="Loading history" />
       : research === "future" ? <T ko="미래 경로를 준비하고 있어요" en="Preparing simulation" />
       : <T ko="화면을 불러오고 있어요" en="Loading your screen" />}</LoadingStatus>
-    <div className={styles.skeleton} aria-busy="true">
+    <div className={styles.skeleton} data-layout={editor ? "editor" : journal ? "journal" : research ?? undefined} aria-busy="true">
       <div className={styles.intro} aria-hidden="true"><i /><i /><i /></div>
       {home ? <div className={styles.homeCards} aria-hidden="true"><i /><i /><i /><i /></div>
         : list ? <div className={styles.rows} aria-hidden="true">{rowKeys.map(key => <div key={key}><i /><i /></div>)}</div>

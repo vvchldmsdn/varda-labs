@@ -80,7 +80,13 @@ export function TradeExecutionFields({ kind, fields, unit, quantity, historical 
       {consideration ? renderTradeAmount(consideration, t, fractional && consideration.currency === "USD" ? 2 : 0) : <strong>—</strong>}
       <span>{executionTotalMode || (paired && fields.executionTotal) ? t("입력한 체결금액 · 수수료·세금 제외", "Entered consideration · before fees and tax") : t("수량 × 단가 · 수수료·세금 제외", "Quantity × price · before fees and tax")}</span>
     </div> : null}
-    <details className={styles.options}>
+    <details className={styles.options} onToggle={v40 ? event => {
+      const details = event.currentTarget;
+      if (!details.open || !details.closest("[data-trade-scroll]")) return;
+      // Keep keyboard focus on the disclosure. Reveal the first optional field
+      // when expanding just above the review button.
+      details.querySelector("input")?.scrollIntoView({block:"nearest", behavior:"instant"});
+    } : undefined}>
       <summary>{detailsTitle}<span>{t("선택", "Optional")}</span></summary>
       {(unit === "USD" || fields.executionGrossKrw) && <>
         <CairnField>{t("원화 체결대금 · 비용 제외", "Gross execution in KRW")}

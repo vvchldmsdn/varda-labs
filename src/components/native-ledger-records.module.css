@@ -40,6 +40,14 @@
 .journal select,.journal aside button{min-height:44px;border:1px solid transparent;border-radius:23px / 20px;background:transparent;color:inherit;font:inherit;padding:8px 14px}
 .journal select,.journal aside button[aria-pressed=true]{background:var(--cairn-v2-surface,var(--paper));border-color:var(--cairn-v2-line,var(--line))}
 .days section+section{margin-top:24px}.days h3{font-size:16px;font-weight:500;margin:0 0 12px;padding-left:3px}
+.monthHeading,.monthMoves{display:flex;align-items:center}
+.monthHeading{justify-content:space-between;gap:8px;margin-bottom:8px}
+.monthHeading h3{margin:0;scroll-margin-top:80px;overflow-wrap:anywhere}
+.monthHeading small{margin-inline-start:4px;font-size:13px;font-weight:400}
+.monthMoves{flex:none;color:var(--mobile-muted,var(--muted))}
+.monthMoves button[data-cairn-button]{display:grid;place-items:center;min-width:44px;min-height:44px;padding:0;color:inherit}
+.journal .backToFilters[data-cairn-button]{display:flex;align-items:center;gap:8px;min-height:44px;margin:12px auto 0;color:inherit}
+.monthHeading h3:focus-visible,.monthMoves button:focus-visible,.journal .backToFilters:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .days ol{padding:0 16px;border:1px solid var(--cairn-v2-line,var(--line));border-radius:28px;background:var(--cairn-v2-surface,var(--paper))}
 .journalRow{position:relative;min-width:0}.journalRow+.journalRow{border-top:1px solid var(--cairn-v2-line,var(--line))}
 .journal .journalRow summary{display:flex;gap:10px;align-items:center;min-height:82px;padding:10px 0;list-style:none;cursor:pointer}
@@ -92,7 +100,13 @@
  .section[data-mobile-journal] .search form label:first-child{grid-column:1/-1}
  .section[data-mobile-journal] .search form input[type=date]{padding-inline:6px}
  .section[data-mobile-journal] .filterActions button[type=submit]{background:var(--mobile-control);color:var(--mobile-ink);border:1px solid var(--mobile-border);border-radius:18px}
- .section[data-mobile-journal] .journal aside{gap:8px;justify-content:space-between}
+ .section[data-mobile-journal]{scroll-margin-top:80px}
+ .section[data-mobile-journal] .journal aside{gap:8px;justify-content:space-between;margin-bottom:8px}
+ .section[data-mobile-journal] :is(.header,.pageInfo){margin-bottom:8px}
+ .section[data-mobile-journal] .journal .filters{gap:0}
+ .section[data-mobile-journal] .journal .filters button{min-width:44px;padding:8px clamp(8px,2.5vw,14px);font-size:14px}
+ .section[data-mobile-journal] .journal .monthFilter select{min-width:110px;padding-inline:8px 28px}
+ .section[data-mobile-journal] .days section+section{margin-top:16px}
  .journal .filters{order:-1;gap:5px}
  .journal .filters button{min-width:63px;padding:10px 17px;color:var(--mobile-muted)}
  .journal .filters button[aria-pressed=true]{background:var(--mobile-selected);border-color:var(--mobile-border);color:var(--mobile-ink)}

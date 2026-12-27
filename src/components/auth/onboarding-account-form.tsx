@@ -27,17 +27,27 @@ const messages = {
 
 export function OnboardingAccountForm({
   preview = false,
+  createAction = createFirstAccount,
 }: {
   preview?: boolean;
+  createAction?: typeof createFirstAccount;
 }) {
   const { t } = useI18n();
   const router = useRouter();
   const [name, setName] = useState("");
   const [state, action, pending] = useActionState(
-    createFirstAccount,
+    createAction,
     initialState,
   );
   const {formRef: actionFormRef, onReset: actionFormOnReset} = useActionFormReset(state);
+  // The beta action refreshes the account list in place. Keep a confirmed
+  // submission closed if that refresh cannot yet show the new account.
+  if (state.status === "success") {
+    return <div>
+      <p role="status">{t("계좌를 등록했어요. 목록을 다시 불러와 주세요.", "Account created. Reload the account list.")}</p>
+      <CairnButton variant="primary" type="button" onClick={() => router.refresh()}>{t("다시 불러오기", "Reload")}</CairnButton>
+    </div>;
+  }
   return (
     <CairnForm
       action={preview ? undefined : action}

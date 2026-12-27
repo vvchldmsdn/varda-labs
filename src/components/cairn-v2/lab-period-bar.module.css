@@ -22,4 +22,13 @@
 }
 .notice { display: flex; gap: 4px; flex-wrap: wrap; justify-content: space-between; padding-block: 6px; }
 .notice span { font-variant-numeric: tabular-nums; }
+.bar[data-immediate] [data-compact] > div:has(> button[aria-pressed]) {
+  justify-content:center;
+  gap:var(--c-tight);
+}
+.bar[data-immediate] [data-compact] button[data-cairn-button][aria-pressed] {
+  flex:0 1 4rem;
+  min-height:44px;
+  font-size:var(--c-meta);
+}
 @media (min-width: 761px) { .bar { margin-top: 12px; } }

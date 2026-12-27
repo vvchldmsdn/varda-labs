@@ -113,6 +113,16 @@
 .surface[data-mobile-reading=true] .fanControls [data-cairn-choice][data-appearance] > button[data-cairn-button]::after{inset-inline:0}
 
 .surface [data-fan-path-controls] label{position:relative}
+.surface[data-mobile-reading=true] .stageFan [data-fan-path-controls][data-has-path=false]:not(dialog *) > button {
+  width:auto;
+  min-height:44px;
+  padding-inline:10px 6px;
+  gap:4px;
+  border-radius:22px;
+  background:var(--mobile-selected);
+  color:var(--mobile-ink);
+  font:inherit;
+}
 .surface [data-fan-path-controls] [role=alert]{position:absolute;top:100%;left:0;min-width:180px;max-width:240px;background:var(--paper);padding:6px;z-index:2;white-space:normal}
 @media(max-width:760px) and (max-height:750px){
   .surface[data-mobile-reading=true] .mobileReading{min-height:0;margin-block:0;gap:1px}

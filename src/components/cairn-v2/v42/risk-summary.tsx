@@ -20,7 +20,34 @@ function Strip({ title, value, limit }: { title: string; value: number; limit: n
   </div>;
 }
 
-export function RiskSummary({ model, signed, setSigned, picker: Picker }: {
+export function RiskSummary({ model, partial }: { model: PortfolioRiskReadModel; partial: boolean }) {
+  const { t } = useI18n();
+  const { instruments, portfolio: p } = model.calculation;
+  if (!p || !instruments.length) return null;
+  const enb = p.riskContributionEnb.value;
+  const base = p.weightedAverageStandaloneVolatilityAnnualized, vol = p.volatilityAnnualized;
+  const limit = Math.max(base, vol), effect = p.diversificationBenefitPct.value;
+  return <>
+      <header><h3>{t("위험과 분산", "Risk and diversification")}</h3>
+        <small>{partial && t("일부 포함 · ", "Partial · ")}{t("전체 " + p.observationCount + "개 관측 기준", "All " + p.observationCount + " returns")}</small>
+      </header>
+      <p className={styles.explanation}>{valid(enb) ? t("위험을 " + num(enb,1) + "종목에 고르게 나눈 것과 같아요.", "Equivalent to spreading risk evenly across " + num(enb,1) + " holdings.")
+          : t("위험을 계산할 자료가 부족해요.", "Risk cannot be estimated.")}</p>
+      <div className="riskCompare">
+        <div className="pairLine"><span>{t("연환산 변동성", "Annualized volatility")}</span>
+          {valid(effect) && <b>{pct(Math.abs(effect))}{effect > 0 ? t(" 감소", " lower") : effect < 0 ? t(" 증가", " higher") : ""}</b>}
+        </div>
+        <Strip title={t("종목 가중평균", "Weighted")} value={base} limit={limit}/>
+        <Strip title={t("내 포트", "Portfolio")} value={vol} limit={limit}/>
+      </div>
+      <dl>
+        <Reading title={t("최대 낙폭", "Max drawdown")} value={pct(model.pathAnalytics.maximumDrawdownPct.value, 2)}
+          caption={t("고점에서 가장 깊게 하락한 폭", "Largest decline from a peak")}/>
+      </dl>
+  </>;
+}
+
+export function RiskDetails({ model, signed, setSigned, picker: Picker }: {
   model: PortfolioRiskReadModel; signed: boolean; setSigned: (v: boolean) => void; picker: typeof RiskPicker;
 }) {
   const { t, locale } = useI18n();
@@ -34,30 +61,11 @@ export function RiskSummary({ model, signed, setSigned, picker: Picker }: {
   const risk = (item: PortfolioRiskInstrumentMetrics) => signed ? item.signedRiskContributionPct : item.absoluteRiskSharePct;
   const sorted = instruments.toSorted((a,b) => (risk(b) ?? -Infinity) - (risk(a) ?? -Infinity));
   const top = Math.max(1, ...sorted.map(it => difference(risk(it))));
-  const base = p.weightedAverageStandaloneVolatilityAnnualized, vol = p.volatilityAnnualized;
-  const limit = Math.max(base, vol), effect = p.diversificationBenefitPct.value;
   const count = (n: number | null, places = 2) => valid(n) ? num(n, places) + t("개", "") : "—";
   const scales = [{ amount: effective, label: t("투자 비중", "Weights") }, { amount: enb, label: t("위험 기여", "Risk") }];
   return <>
-    <section className="riskStats">
-      <header><h3>{t("위험과 분산", "Risk and diversification")}</h3>
-        <small>{t("전체 " + p.observationCount + "개 관측 기준", "All " + p.observationCount + " returns")}</small>
-      </header>
-      <div className="riskCompare">
-        <div className="pairLine"><span>{t("연환산 변동성", "Annualized volatility")}</span>
-          {valid(effect) && <b>{pct(Math.abs(effect))}{effect > 0 ? t(" 감소", " lower") : effect < 0 ? t(" 증가", " higher") : ""}</b>}
-        </div>
-        <Strip title={t("종목 가중평균", "Weighted")} value={base} limit={limit}/>
-        <Strip title={t("내 포트", "Portfolio")} value={vol} limit={limit}/>
-      </div>
-      <dl>
-        <Reading title={t("최대 낙폭", "Max drawdown")} value={pct(path.maximumDrawdownPct.value, 2)}
-          caption={t("고점에서 가장 깊게 하락한 폭", "Largest decline from a peak")}/>
-        {valid(p.sharpe.value) && <Reading title={t("샤프 지수", "Sharpe ratio")} value={num(p.sharpe.value)}
-          caption={t("위험 한 단위당 초과수익", "Excess return per unit of risk")}/>}
-        {path.benchmarkBetas.map(b => <Reading key={b.id} title={b.label + t(" 베타", " beta")} value={num(b.beta.value)}
-          caption={t("지수 움직임에 대한 민감도", "Sensitivity to benchmark movements")}/>)}
-      </dl>
+    <details className={"riskMore " + styles.metrics}>
+      <summary>{t("분산과 위험 지표 · 계산 기준", "Diversification and risk metrics")}</summary>
       <div className="effectiveRisk">
         <div className="pairLine"><span>{t("실질 분산 종목 수", "Effective holdings")}</span>
           <small>{instruments.length}{t("종목 포함", " included")}</small></div>
@@ -67,10 +75,6 @@ export function RiskSummary({ model, signed, setSigned, picker: Picker }: {
             <i key={item.instrumentKey}><i style={{ width: Math.min(1, Math.max(0, amount - i)) * 100 + "%" }}/></i>)}</div>
           <b>{count(amount, 1)}</b>
         </div>)}
-        <p>{valid(enb) ? t("위험을 " + num(enb,1) + "종목에 고르게 나눈 것과 같아요.", "Equivalent to spreading risk evenly across " + num(enb,1) + " holdings.")
-          : t("위험을 계산할 자료가 부족해요.", "Risk cannot be estimated.")}</p>
-        <details className="riskMore">
-          <summary>{t("분산 지표 읽는 법", "Understanding diversification")}</summary>
           <dl>
             <Reading title={t("유효 종목 수", "Effective holdings")} value={count(effective)}
               caption={t("투자금이 얼마나 고르게 나뉘었는지 나타내요.", "How evenly the capital is invested.")}/>
@@ -78,11 +82,14 @@ export function RiskSummary({ model, signed, setSigned, picker: Picker }: {
               caption={t("종목별 위험 기여의 절댓값으로 계산해요.", "Based on absolute risk contributions.")}/>
             <Reading title={t("집중도 HHI", "HHI")} value={valid(hhi) ? Math.round(hhi * 10000).toLocaleString(locale) : "—"}
               caption={t("균등 비중 ", "Equal weights ") + Math.round(10000 / instruments.length).toLocaleString(locale) + t(" · 한 종목 10,000", " · One holding 10,000")}/>
+            {valid(p.sharpe.value) && <Reading title={t("샤프 지수", "Sharpe ratio")} value={num(p.sharpe.value)}
+              caption={t("위험 한 단위당 초과수익", "Excess return per unit of risk")}/>}
+            {path.benchmarkBetas.map(b => <Reading key={b.id} title={b.label + t(" 베타", " beta")} value={num(b.beta.value)}
+              caption={t("지수 움직임에 대한 민감도", "Sensitivity to benchmark movements")}/>)}
           </dl>
           {p.sharpe.reason === "risk_free_evidence_not_supplied" && <p>{t("무위험금리 자료가 없어 샤프 지수는 생략했어요.", "Sharpe ratio omitted because the risk-free rate is missing.")}</p>}
-        </details>
       </div>
-    </section>
+    </details>
     <section className="riskBars" data-signed={signed}>
       <header><h3>{t("위험 기여도", "Risk contribution")}</h3>
         <Picker choices={[t("절대 비중", "Absolute"), t("부호 포함", "Signed")]} value={signed} select={setSigned}

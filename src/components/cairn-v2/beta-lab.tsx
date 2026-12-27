@@ -97,7 +97,9 @@ export function BetaLab({read}:{read:LabRead}){
  const scopeLabel=visible.scopes.find(s=>s.key===context.scope)?.label??'현재 조회 범위';
  return <BetaShell workspace="lab" context={context} setContext={next=>startTransition(()=>router.push(labHref(next,{...p,run:undefined},freshness?.store.pendingEpoch()),{scroll:false}))} readView={shell} originalPath="/investment-lab">
  <MobileResearchTabs context={context} screen="past"/>
- <section className={styles.workspace} id="lab-comparison" data-lab-state={dirty?'dirty':visible.state} data-inline-period={inlinePeriod || undefined}><ResearchDock replayDisabled={dirty || !ready}>
+ <section className={styles.workspace} id="lab-comparison" data-lab-state={dirty?'dirty':visible.state} data-inline-period={inlinePeriod || undefined}
+   data-matching-period={inlinePeriod && ready && !dirty && first && latest &&
+     (values.start || observedDates[0]) === first.serviceDate && (values.end || observedDates.at(-1)) === latest.serviceDate || undefined}><ResearchDock replayDisabled={dirty || !ready}>
   {!ready && <header className={styles.heading}><h2>{t("KODEX 200을 샀다면?","What if I bought KODEX 200?")}</h2><p>{t("같은 기간 · 같은 매매 금액 · KRW","Same period and trade amounts · KRW")}</p></header>}
   <DraftPreservationNotice visible={draftNotPreserved} />
   <ResearchDisclosure slot="main" completed={ready ? read.readReceipt : visible.state === "loading" ? undefined : null}

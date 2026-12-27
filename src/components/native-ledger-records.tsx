@@ -4,7 +4,7 @@ import {useV42} from "./cairn-v2/v42/mobile";
 import { useEffect, useRef, useState } from "react";
 import { Button, Field, Form, Input, Select, SectionTitle, Status } from "@/components/cairn-ui";
 import { nativeRecordAmountLabel, nativeRecordNumber, nativeRecordTypeLabel, type NativeLedgerRecord, type NativeLedgerRecordsRead } from "@/lib/native-ledger-records";
-import { Plus } from "lucide-react";
+import { ArrowUp, ChevronDown, ChevronUp, Plus } from "lucide-react";
 import { useI18n } from "./i18n/locale-provider";
 import { useMobileTradeEntry } from "./cairn-v2/mobile-trade-entry-context";
 import styles from "./native-ledger-records.module.css";
@@ -133,10 +133,10 @@ export function NativeLedgerRecords({ accountId, accountName, sessionKey, refres
       {refreshButton}
     </Status> : visible.result && <>
       <div className={styles.pageInfo}>
-        <p aria-live="polite">{t(`${records.length}건 표시 · ${cursors.length+1}페이지`, `${records.length} shown · Page ${cursors.length+1}`)}</p>
+        <p aria-live="polite">{t(`${records.length}건 표시 · ${cursors.length+1}페이지`, `${records.length} shown · Page ${cursors.length+1}`)}{(visible.result.hasMore || cursors.length > 0) && t(" · 현재 페이지 내 필터"," · Filters apply to this page")}</p>
         {refreshButton}
       </div>
-      {journal ? <RecordJournal records={records} locale={locale} limited={visible.result.hasMore} reset={hasFilter ? reset : undefined}
+      {journal ? <RecordJournal records={records} locale={locale} limited={visible.result.hasMore || cursors.length > 0} reset={hasFilter ? reset : undefined}
         createAction={createAction(false)} onEdit={edit} editingDisabled={editingDisabled}/> : records.length===0 ? <p>{t("해당 조건의 거래가 없어요.", "No transactions found.")}</p> : <ol className={styles.list}>{records.map(record => <NativeRecordItem key={record.id} record={record} locale={locale} onEdit={edit} editingDisabled={editingDisabled} />)}</ol>}
       {(cursors.length > 0 || visible.result.hasMore) && <div className={styles.pages}>
         <Button variant="secondary" type="button" disabled={!cursors.length} onClick={()=>setPage({...page,cursors:cursors.slice(0,-1)})}>{t("이전 페이지","Previous page")}</Button>
@@ -371,18 +371,40 @@ function RecordJournal({records,locale,limited,createAction,onEdit,editingDisabl
     const entries=groups.get(group) ?? [];
     entries.push(record);groups.set(group,entries);
   }
+  const months = [...groups.keys()].sort().reverse();
+  const monthLabel = (month: string) => t(month.slice(0,4)+"년 "+Number(month.slice(5))+"월", month);
+  function jump(id: string) {
+    const target = document.getElementById(id);
+    target?.focus({preventScroll:true});
+    target?.scrollIntoView({block:"start", behavior:"instant"});
+  }
+  function monthMove(month: string | undefined, Icon: typeof ChevronUp) {
+    if (!month) return null;
+    return <Button variant="bare" type="button"
+      aria-label={t(monthLabel(month)+" 기록으로 이동","Go to "+month+" records")}
+      onClick={()=>jump("record-month-"+month)}><Icon size={18} aria-hidden="true"/></Button>;
+  }
   return <div className={styles.journal}>
-    <div className={styles.days}>{[...groups.keys()].sort().reverse().map(group=><section key={group}><h3><time dateTime={group}>{locale==="ko" ? group.slice(0,4)+"년 "+Number(group.slice(5))+"월" : group}</time> <small>{groups.get(group)!.length}{t("건"," records")}</small></h3>
+    <div className={styles.days}>{months.map((group,index)=><section key={group}>
+      <div className={styles.monthHeading}>
+        <h3 id={"record-month-"+group} tabIndex={-1}><time dateTime={group}>{monthLabel(group)}</time> <small>{groups.get(group)!.length}{t("건"," records")}</small></h3>
+        {months.length > 1 && <div className={styles.monthMoves}>
+          {monthMove(months[index-1], ChevronUp)}
+          {monthMove(months[index+1], ChevronDown)}
+        </div>}
+      </div>
       <ol className={styles.list}>{groups.get(group)!.map(record=><NativeRecordItem key={record.id} record={record} journal locale={locale} onEdit={onEdit} editingDisabled={editingDisabled}/>)}</ol>
     </section>)}{groups.size===0&&<div data-tx-empty="" className={styles.journalEmpty}>
       <svg className={styles.emptyStone} viewBox="0 0 90 80" fill="currentColor" aria-hidden="true">
         <path d="M13 49C16 31 29 22 47 23C68 23 80 34 79 49C78 65 62 69 43 67C24 65 10 61 13 49Z" opacity=".22"/>
         <path d="M26 23C29 11 39 6 49 9C60 10 68 18 64 27C60 35 43 37 31 32C26 30 24 27 26 23Z" opacity=".65"/>
       </svg>
-      <h3 role="status">{example && !reset ? t("기록된 거래가 없어요","No trades yet") : !reset ? t("첫 거래를 남겨보세요","Record your first trade") : t("이 조건의 기록이 없어요","No matching records")}</h3>
-      <p>{limited ? t("다음 페이지에서 더 이전 기록을 확인하세요.","See earlier records on the next page.") : example && !reset ? t("예시 공간은 실제 계좌와 연결되지 않아요.","The example is not linked to an account.") : !reset ? t("매수와 매도를 날짜별로 모아볼 수 있어요.","See your trades by date.") : t("선택한 기간이나 거래 종류를 바꾸면 다시 볼 수 있어요.", "Change the date range or transaction type to see more records.")}</p>
+      <h3 role="status">{example && !reset ? t("기록된 거래가 없어요","No trades yet") : !reset ? t("첫 거래를 남겨보세요","Record your first trade") : limited ? t("이 페이지에 일치하는 기록이 없어요","No matches on this page") : t("이 조건의 기록이 없어요","No matching records")}</h3>
+      <p>{limited ? t("다른 페이지도 확인해 주세요.","Check other pages too.") : example && !reset ? t("예시 공간은 실제 계좌와 연결되지 않아요.","The example is not linked to an account.") : !reset ? t("매수와 매도를 날짜별로 모아볼 수 있어요.","See your trades by date.") : t("선택한 기간이나 거래 종류를 바꾸면 다시 볼 수 있어요.", "Change the date range or transaction type to see more records.")}</p>
       {reset ? <Button variant="bare" type="button" className={styles.emptyAction}
         onClick={reset}>{t("필터 초기화", "Reset filters")}</Button> : createAction}
     </div>}</div>
+    {records.length > 8 && <Button className={styles.backToFilters} variant="bare" type="button"
+      onClick={()=>jump("native-records")}><><ArrowUp size={16} aria-hidden="true"/>{t("기록 필터로 돌아가기","Back to filters")}</></Button>}
   </div>;
 }

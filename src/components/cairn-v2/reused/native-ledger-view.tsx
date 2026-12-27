@@ -888,13 +888,14 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
       {onSwitchAccount && <CairnButton type="button" variant="secondary" onClick={()=>onSwitchAccount(account.id)}>{account.name} {t("기록 보기", "records")}</CairnButton>}
     </CairnStatus>;
   }
+  const snapshotStatus = account && !signedOut && compact && <TradeSnapshotStatus hideComplete={!!entrySheet} accountId={account.id} saved={success && !savedOpening && !incomeSaved} />;
   return <div data-journal-first={journalFirst || undefined} data-v40-sheet-entry={!!entrySheet || undefined} className={(compact ? styles.compact : styles.page) + (embedded ? " " + styles.embedded : "")}>{!compact && navigation?.(account?.id ?? initialSelection.accountId)}<section id={compact ? undefined : "varda-main-content"} className={styles.body}>
     {!compact && !embedded ? <div className={styles.heading}><CairnPageTitle>{t("거래 기록", "Trade records")}</CairnPageTitle><Link href={accountContextHref(homeHref ?? "/beta?currency=KRW", account?.id ?? initialSelection.accountId, reportingCurrency)}>{t("홈으로 →", "Home →")}</Link></div> : null}
     {account && !signedOut && !compact && <TradeSnapshotStatus hideComplete={journalFirst} accountId={account.id} saved={success && !savedOpening && !incomeSaved} />}
     {browsing && entryEdited && data?.canWrite && <a href="#beta-record-entry" className={styles.note}>{t("작성 중인 거래 이어서 입력", "Resume trade draft")}</a>}
     {success && incomeSaved && !signedOut && <CairnStatus as="p" tone="success" role="status">{incomeNote}</CairnStatus>}
     {!compact && data && account && !signedOut && <LedgerMonth
-      key={data.sessionKey + account.id} accountId={account.id} accountName={account.name}
+      key={data.sessionKey + account.id} accountId={account.id} accountName={account.name} journal={journalFirst}
       sessionKey={data.sessionKey} sequence={account.state?.sequence ?? 0}
       today={currentKstDate(new Date(data.serverNow))} locale={locale}
       selection={monthly?.identity === data.sessionKey + account.id ? monthly : null}
@@ -947,7 +948,7 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
       <div className={styles.entryBody} data-trade-scroll={inSheet || !!entrySheet || undefined} ref={inSheet || entrySheet ? observeTradeBody : undefined}>
       {incomeSheet && <p className={styles.editContext}>{account.name}</p>}
       {editing && inSheet && <p className={styles.editContext}>{account.name} · {instrumentLabel(asset ?? {})} · {kind === "buy" ? t("매수","Buy") : t("매도","Sell")}</p>}
-      {account && !signedOut && compact && <TradeSnapshotStatus accountId={account.id} saved={success && !savedOpening && !incomeSaved} />}
+      {!entrySheet && snapshotStatus}
       {inSheet && error && !(error === "opening_confirmation_required" && historyError) && <CairnStatus as="p" role="alert" tone="danger">{errorMessage(error)} {conflict && <CairnButton type="button" variant="secondary" onClick={() => void load(true)}>{t("최신 정보 확인","Review latest holdings")}</CairnButton>}</CairnStatus>}
       {editing && latestChanges && <CairnStatus as="div" role="status" tone="warning">
         {blocked ? t("다른 창에서 이 거래를 삭제했어요. 입력 내용은 그대로 두었어요.", "This trade was voided elsewhere. Your draft has been retained.") :
@@ -1102,6 +1103,7 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
           {issue.preceding.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}
         </CairnSelect></CairnField>}
       </CairnFieldset>
+      {entrySheet && snapshotStatus}
       {editing && reviewOpen && !voiding ? <>
         <section className={styles.changes} aria-live="polite">
           <h3 data-review-heading tabIndex={-1}>{t("수정 전 → 수정 후","Before → After")}</h3>

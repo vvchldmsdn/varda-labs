@@ -5,6 +5,7 @@ import { Button } from "@/components/cairn-ui";
 
 import { useSlidingNavigation } from "./use-sliding-navigation";
 import { ChevronLeft, Moon, Plus, Sun, UserRound } from "lucide-react";
+import { useSettingsBack } from "./profile-return";
 import { RecoveryBackLink } from "@/components/recovery/recovery-return";
 import { BetaNavigationLink as Link } from "./beta-navigation-link";
 import { useI18n } from "@/components/i18n/locale-provider";
@@ -24,20 +25,21 @@ const destinationGlyph = {
   assets: <path d="M19.5 7V5.5a2 2 0 0 0-2-2h-12a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1H5.5a1.5 1.5 0 0 1 0-3M20.5 11h-5a2.5 2.5 0 0 0 0 5h5M16 13.5h.01"/>,
 };
 
-export function MobileWorkspaceHeader({ pending, dark, onTheme, onMenu, expanded, mobile, screen, detail, demo }: { pending?: boolean; mobile: boolean;
-  screen: MobileDestination; demo: boolean;
+export function MobileWorkspaceHeader({ pending, dark, onTheme, onMenu, expanded, mobile, screen, detail, demo, pageTitle }: { pending?: boolean; mobile: boolean;
+  screen: MobileDestination; demo: boolean; pageTitle?: string;
   detail?: {title: string; href: string; editing: boolean};
   dark: boolean; onTheme: () => void; onMenu: (trigger: HTMLButtonElement) => void; expanded: boolean;
 }) {
   const {t} = useI18n();
+  const settingsBack = useSettingsBack("editor");
   const [,ko,en] = places.find(([key])=>key===screen)!;
   const home = screen === "home" && !detail;
   return <header className={css.header} data-workspace-bar="">
-    {detail && <RecoveryBackLink className={css.back} href={detail.href}>
+    {detail && <RecoveryBackLink className={css.back} href={detail.href} onNavigate={settingsBack}>
       {detail.editing ? t("취소","Cancel") : <><ChevronLeft size={23} aria-hidden/><span className={css.srOnly}>{t("뒤로가기","Back")}</span></>}
     </RecoveryBackLink>}
     {home ? <span className={css.wordmark}>cairn labs</span> :
-      <h1 tabIndex={-1}>{detail?.title ?? t(ko,en)}</h1>}
+      <h1 tabIndex={-1}>{detail?.title ?? pageTitle ?? t(ko,en)}</h1>}
     <div className={css.headerTools}>
       {!detail && <Button variant="bare" type="button" className={css.theme} aria-label={dark ? t("라이트 모드로 전환","Use light mode") : t("다크 모드로 전환","Use dark mode")} aria-pressed={dark} onClick={onTheme}><Sun size={17} aria-hidden/><Moon size={17} aria-hidden/></Button>}
       {!detail && <V16QuoteButton/>}

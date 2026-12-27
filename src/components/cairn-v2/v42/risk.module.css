@@ -1,4 +1,8 @@
 .scroll { max-width:100%; overflow-x:auto; overscroll-behavior-x:contain; }
+[data-cairn-v42] :global(.riskHome) p.explanation { margin-top:var(--c-gap); color:var(--mobile-ink); font-size:var(--c-label); }
+[data-cairn-v42] :global(.riskHome) .metrics :global(.effectiveRisk) { margin-top:0; }
+.metrics { border-top:1px solid var(--risk-hair); }
+.metrics[open] { padding-bottom:var(--c-row); }
 .scroll :global(.corrMap) { min-width:calc(var(--n) * 2rem); max-width:none; }
 .scroll :global(.corrTicker) { max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .name.name { min-width:0; max-width:9rem; overflow-wrap:anywhere; white-space:normal; }

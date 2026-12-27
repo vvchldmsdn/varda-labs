@@ -15,7 +15,7 @@ import { useBetaPreferences, useBetaReadFreshness } from "../beta-provider";
 import { HoldingReadStatus, type HoldingSummary } from "../v16-holding-read";
 import { AnalysisExclusions } from "../analysis-exclusions";
 import { useRiskRead, type RiskSessionProblem } from "./risk-read";
-import { RiskSummary, Exposure, Targets } from "./risk-summary";
+import { RiskSummary, RiskDetails, Exposure, Targets } from "./risk-summary";
 import styles from "./risk.module.css";
 
 export type RiskProps = {
@@ -153,16 +153,26 @@ export function RiskReport(props: RiskProps & { onBlocked: (problem: RiskSession
     : data.state === "partial" ? t("분석 가능한 종목과 관측만 포함했어요.", "Only eligible holdings and observations are included.")
     : data.state !== "ready" ? t("공통 수익률 자료가 부족하거나 확인할 수 없어요.", "Shared returns are insufficient or unavailable.") : null;
   const detail = { ...context, window: period === null ? undefined : String(period) };
-  const [size, setSize] = useState<number | null>(null);
+  const [size, setSize] = useState<{ matrix: number; summary: number } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const summary = useRef<HTMLElement>(null);
+  const loading = enabled && period !== null && !data && !failed;
+  const hasSummary = !!model?.calculation.portfolio && model.calculation.instruments.length > 0;
   useEffect(() => {
-    const node = panel.current;
-    if (!node || !model?.calculation.portfolio) return;
-    const observer = new ResizeObserver(() => setSize(node.offsetHeight));
+    const node = panel.current, stats = summary.current;
+    if (!node || !stats || !hasSummary) return;
+    const observer = new ResizeObserver(() => setSize({ matrix: node.offsetHeight, summary: stats.offsetHeight }));
     observer.observe(node);
+    observer.observe(stats);
     return () => observer.disconnect();
-  }, [model]);
+  }, [hasSummary]);
   return <div className="riskHome" data-analysis-state={data?.state ?? (failed ? "unavailable" : enabled ? "loading" : state)}>
+    {!requiresRefresh && <Exposure {...props}/>}
+    {(hasSummary || (loading && size)) && <section className="riskStats" ref={summary}
+      style={{ minHeight: loading ? size?.summary : undefined }} aria-busy={loading}>
+      {model ? <RiskSummary model={model} partial={data?.state === "partial"}/> :
+        <p>{t("위험과 분산을 다시 계산하고 있어요.", "Updating risk and diversification…")}</p>}
+    </section>}
     <section className="matrixArea matrixSeries" data-stress={down}>
       <header>
         <h2>{t("상관계수 행렬", "Correlation matrix")}</h2>
@@ -176,7 +186,7 @@ export function RiskReport(props: RiskProps & { onBlocked: (problem: RiskSession
             : t("원화 수익률 ", "KRW returns ") + (usable ?? "—") + " / " + (period ?? "—")}</span>
           <span><i/>{t("반대 방향", "Opposite")}<i/>{t("같은 방향", "Together")}</span>
         </div>}
-        <div ref={panel} style={{ minHeight: !data && !failed && size ? size : undefined }}>
+        <div ref={panel} style={{ minHeight: loading ? size?.matrix : undefined }}>
           {message && <p role="status">{message}</p>}
           {failed && <Button variant="bare" type="button" className={styles.retry} onClick={() => {
             if (requiresRefresh) router.refresh();
@@ -187,11 +197,6 @@ export function RiskReport(props: RiskProps & { onBlocked: (problem: RiskSession
         {!requiresRefresh && <ObservationRange {...query}/>}
       </>}
     </section>
-    {model && <RiskSummary model={model} signed={signed} setSigned={setSigned} picker={RiskPicker}/>}
-    {!requiresRefresh && <>
-      <Exposure {...props}/>
-      <Targets {...props}/>
-    </>}
     {p && model && <details className="riskMore">
       <summary>{t("관측과 제외 근거", "Observations and exclusions")}</summary>
       <p>{p.firstServiceDate ?? "—"} – {p.lastServiceDate ?? "—"} · {t("유효 관측 ", "Usable returns ")}{usable} / {p.requestedReturnObservations}</p>
@@ -199,6 +204,8 @@ export function RiskReport(props: RiskProps & { onBlocked: (problem: RiskSession
       <p>{t("포함 종목 ", "Included instruments ")}{p.includedInstrumentCount} · {t("제외 보유 ", "Excluded positions ")}{p.excludedHoldingCount}</p>
       <AnalysisExclusions rows={model.inputHealth.exclusions}/>
     </details>}
+    {model && <RiskDetails model={model} signed={signed} setSigned={setSigned} picker={RiskPicker}/>}
+    {!requiresRefresh && <Targets {...props}/>}
     {!requiresRefresh && <nav className={styles.links} aria-label={t("추가 분석", "More analysis")}>
       {context.mode === "domain" && period !== null && <>
         <Link prefetch={false} href={betaReadHref(betaHref("/beta/analysis", { ...detail, analysis: "risk" }), epoch)}>{t("위험·산출 근거", "Risk details")}</Link>

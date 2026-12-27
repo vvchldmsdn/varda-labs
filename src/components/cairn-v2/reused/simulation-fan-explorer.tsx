@@ -300,10 +300,13 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
             <>{"표시할 확률 경로가 없습니다."}</>{" "}</div>)}
       </div>
       {(mode === "paths" || mobileReading) && pathCount > 0 && !compact && !preview ? <div className={chartStyles.pathControls} data-fan-path-controls data-has-path={inline ? selectedPath !== null : undefined} aria-label={t("경로 선택", "Choose a path")}>
-        <CairnButton variant="ghost" type="button" disabled={selectedPath === 0} onClick={() => selectPath(selectedPath === null ? 0 : selectedPath - 1)} aria-label={t("이전 경로","Previous path")}><ChevronLeft size={14} aria-hidden="true"/></CairnButton>
-        {expansion || (PointSheet && !inline) ? <span>{focusedIdentity == null ? t("경로 선택", "Choose a path") : t(`경로 ${focusedIdentity + 1}`, `Path ${focusedIdentity + 1}`)}</span>
+        {(!inline || expansion || selectedPath !== null) && <CairnButton variant="ghost" type="button" disabled={selectedPath === null || selectedPath === 0} onClick={() => selectedPath !== null && selectPath(selectedPath - 1)} aria-label={t("이전 경로","Previous path")}><ChevronLeft size={14} aria-hidden="true"/></CairnButton>}
+        {expansion || (PointSheet && !inline) ? <span>{focusedIdentity == null ? t("경로 미선택", "No path selected") : t(`경로 ${focusedIdentity + 1}`, `Path ${focusedIdentity + 1}`)}</span>
           : <CairnField><span>{source.kind === "all" ? t("경로", "Path") : t("표본 순번", "Sample no.")}</span><PathNumber label={source.kind === "all" ? t("경로 번호", "Path number") : t("표본 순번", "Sample number")} path={selectedPath} count={pathCount} select={selectPath}/></CairnField>}
-        <CairnButton variant="ghost" type="button" disabled={selectedPath === pathCount - 1} onClick={() => selectPath(selectedPath === null ? 0 : selectedPath + 1)} aria-label={t("다음 경로","Next path")}><ChevronRight size={14} aria-hidden="true"/></CairnButton>
+        <CairnButton variant="ghost" type="button" disabled={selectedPath === pathCount - 1} onClick={() => selectPath(selectedPath === null ? 0 : selectedPath + 1)} aria-label={selectedPath === null ? t("첫 경로 보기","View first path") : t("다음 경로","Next path")}>
+          {inline && !expansion && selectedPath === null && t("첫 경로 보기", "View first path")}
+          <ChevronRight size={14} aria-hidden="true"/>
+        </CairnButton>
         {selectedPath !== null ? <CairnButton variant="ghost" data-clear-path={inline || undefined} type="button" onClick={() => selectPath(null)} aria-label={t("경로 선택 해제","Clear path selection")}><X size={13} aria-hidden="true"/></CairnButton> : null}
         <span className={chartStyles.pathCount} data-future-count={inline || undefined}>{t(`${source.kind === "all" ? "전체" : "표본"} ${pathCount.toLocaleString()}개`,`${source.kind === "all" ? "All" : "Sample"} · ${pathCount.toLocaleString()}`)}</span>
       </div> : null}

@@ -125,6 +125,21 @@ export function TradeEditSheet({ active, title, children, onCancel, locked, orig
       // In that case scroll the entire dialog, including its submit buttons.
       dialog?.toggleAttribute("data-scroll-whole", height <= 340);
     }
+    function revealField() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const input = document.activeElement;
+        if (!dialog?.open || dialog.inert || !(input instanceof HTMLElement) || !dialog.contains(input)
+          || !input.matches("input,select,textarea")) return;
+        const owner = dialog.hasAttribute("data-scroll-whole") ? dialog : input.closest<HTMLElement>("[data-trade-scroll]");
+        if (!owner) return;
+        const bounds = owner.getBoundingClientRect(), rect = input.getBoundingClientRect();
+        const label = input.closest("label")?.getBoundingClientRect();
+        const top = label && rect.bottom - label.top <= bounds.height - 24 ? label.top : rect.top;
+        if (rect.bottom > bounds.bottom - 12) owner.scrollTop += rect.bottom - bounds.bottom + 12;
+        else if (top < bounds.top + 12) owner.scrollTop += top - bounds.top - 12;
+      });
+    }
     function resize() {
       if (!dialog?.open) return;
       stopMotion();
@@ -136,22 +151,13 @@ export function TradeEditSheet({ active, title, children, onCancel, locked, orig
       if (atReviewStart && !dialog.hasAttribute("data-scroll-whole")) {
         dialog.querySelector<HTMLElement>("[data-trade-scroll]")?.scrollTo({top:0, behavior:"instant"});
       }
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const input = document.activeElement;
-        if (!dialog.open || dialog.inert || !(input instanceof HTMLElement) || !dialog.contains(input)
-          || !input.matches("input,select,textarea")) return;
-        const owner = dialog.hasAttribute("data-scroll-whole") ? dialog : input.closest<HTMLElement>("[data-trade-scroll]");
-        if (!owner) return;
-        const bounds = owner.getBoundingClientRect(), rect = input.getBoundingClientRect();
-        if (rect.bottom > bounds.bottom - 10) owner.scrollTop += rect.bottom - bounds.bottom + 10;
-        else if (rect.top < bounds.top + 10) owner.scrollTop += rect.top - bounds.top - 10;
-      });
+      revealField();
     }
     syncViewport();
     const unlock = acquireBodyScrollLock(document.body);
     const unlockRoot = acquireBodyScrollLock(document.documentElement);
     window.addEventListener("resize", resize);
+    dialog.addEventListener("focusin", revealField);
     document.addEventListener("visibilitychange", stopMotion);
     reduced.addEventListener("change", stopMotion);
     viewport?.addEventListener("resize", resize);
@@ -186,6 +192,7 @@ export function TradeEditSheet({ active, title, children, onCancel, locked, orig
       heading?.removeEventListener("blur", restoreTitle);
       motion.current?.cancel(); motion.current = null;
       window.removeEventListener("resize", resize);
+      dialog.removeEventListener("focusin", revealField);
       document.removeEventListener("visibilitychange", stopMotion);
       reduced.removeEventListener("change", stopMotion);
       viewport?.removeEventListener("resize", resize);

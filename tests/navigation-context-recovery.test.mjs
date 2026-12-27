@@ -7,6 +7,15 @@ import { importUiWithPorts } from './helpers/import-ui-with-ports.mjs';
 import { trackedCurrencyFixture } from '../src/lib/currency-tracked-fixture.ts';
 import { buildTrackedCurrencyPortfolio } from '../src/lib/currency-tracked-portfolio.ts';
 
+import { betaReadHref } from '../src/lib/cairn-v2/navigation.ts';
+
+it('preserves the read marker for settings but rejects unrecognized destinations', () => {
+  assert.equal(betaReadHref('/beta/profile?mode=domain&scope=all','fresh'),'/beta/profile?mode=domain&scope=all&_betaRead=fresh');
+  assert.equal(betaReadHref('/beta/profile','fresh'),'/beta/profile');
+  assert.throws(()=>betaReadHref('/beta/profile/unknown','fresh'));
+  assert.throws(()=>betaReadHref('//outside.test/beta/profile','fresh'));
+});
+
 const accountId = '11111111-1111-4111-8111-111111111111';
 const otherAccount = '22222222-2222-4222-8222-222222222222';
 const assetId = '33333333-3333-4333-8333-333333333333';

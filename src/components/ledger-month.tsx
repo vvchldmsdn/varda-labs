@@ -8,6 +8,7 @@ import { nativeRecordNumber } from "@/lib/native-ledger-records";
 import styles from "./ledger-month.module.css";
 
 type Props = {
+  journal?: boolean;
   accountId: string; accountName: string; sessionKey: string; sequence: number;
   today: string; locale: "ko" | "en"; importLink: ReactNode;
   selection: {month:string; open:boolean} | null;
@@ -33,11 +34,11 @@ export function LedgerMonth(props: Props) {
     date.setUTCMonth(date.getUTCMonth() + delta);
     setMonth(date.toISOString().slice(0, 7));
   }
-  return <section className={styles.card} aria-label={t("계좌별 결산", "Account review")}>
+  return <section className={styles.card} data-journal={props.journal || undefined} aria-label={t("계좌별 결산", "Account review")}>
     <InfoDisclosure open={open} onToggle={event => {
       if (event.currentTarget.open !== open) props.onSelect(month, event.currentTarget.open);
     }}
-      summary={<span className={styles.summary}>{t("월간 결산", "Monthly review")}<small>{props.accountName}</small></span>}>
+      summary={<span className={styles.summary}>{t("월간 결산", "Monthly review")}<small className={props.journal && !open ? "sr-only" : undefined}>{props.accountName}</small></span>}>
       {open && <>
         <div className={styles.calendar}>
           <Button type="button" variant="bare" disabled={month <= "1900-01"} aria-label={t("이전 달","Previous month")} onClick={()=>move(-1)}>‹</Button>

@@ -299,6 +299,22 @@ it('compact home movement preserves signed totals, independent factors and every
   assert.deepEqual(view, before);
 });
 
+it('names missing evidence on both layouts without claiming a job is pending', () => {
+  for (const [reason, label] of [
+    ['missing_baseline_snapshot', '비교 기준 기록 부족'],
+    ['stale_baseline_snapshot', '최신 마감 기록 확인 필요'],
+    ['missing_trade_fx', '체결 환율 확인 필요'],
+  ]) {
+    const view = movementView({ changeKrw: null, returnPct: null, rows: [], includedCount: 0, excludedCount: 0 });
+    view.domain.movementRead = { ready: false, reasons: ['coverage_below_threshold', reason] };
+    for (const onMobileDetail of [undefined, () => {}]) {
+      const html = renderToStaticMarkup(createElement(HomeToday, {view, currency: 'KRW', context: domainContext, onMobileDetail}));
+      assert.ok(html.includes(label));
+      assert.doesNotMatch(html, /반영 대기|재계산 중|0원|0\.00%/);
+    }
+  }
+});
+
 it('unavailable home movement has a concise status while preserving reasons without inventing zero', () => {
   const markup = homeMarkup(movementView({ changeKrw: null, returnPct: null, includedCount: 0, excludedCount: 1,
     exclusions: [{ subject: 'holding', assetName: 'VOO', reason: 'missing_previous_close_fallback' }] }));
@@ -320,7 +336,9 @@ it('unavailable USD translation retains the valid KRW rate and access guards dis
   assert.match(usd, /변동률은 KRW 기준/);
   assert.doesNotMatch(usd, /오늘 투자손익 · USD/);
   for (const state of ['loading', 'unauthorized']) {
-    const guarded = homeMarkup(movementView(movement, 1300, state));
+    const view = movementView(movement, 1300, state);
+    view.domain.movementRead = {ready: false, reasons: ["missing_trade_fx"]};
+    const guarded = homeMarkup(view);
     assert.match(guarded, /비교 근거 확인 전/);
     assert.doesNotMatch(guarded, /1,300|1\.00%|1,000원|300원/);
   }

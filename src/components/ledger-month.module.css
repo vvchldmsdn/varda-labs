@@ -21,3 +21,29 @@
 .receipts li { display: grid; gap: 3px 10px; grid-template-columns: minmax(0, 1fr) auto; padding: 10px 0; }
 .receipts small { grid-column: 1 / -1; }
 .receipts strong { color: var(--cairn-ui-ink, var(--ink)); }
+@media(max-width:760px),(max-width:1024px) and (max-height:500px) and (pointer:coarse) {
+  .card[data-journal] {
+    margin: 0 0 12px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--mobile-ink, var(--ink));
+  }
+  .card[data-journal] .actions {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    border: 0;
+    gap: 8px;
+  }
+  .card[data-journal] .actions :is(a,button) {
+    border-radius: 12px;
+    background: var(--mobile-control, var(--control));
+    border: 1px solid var(--mobile-border,var(--line));
+    text-align: center;
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+  }
+  .card[data-journal] .actions > :only-child { grid-column: 1 / -1; }
+}

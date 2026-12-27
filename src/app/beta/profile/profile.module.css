@@ -23,6 +23,13 @@
 .page header { min-height:54px; color:var(--quiet); font-size:14px; }
 .page header :is(a,button) { display:grid; place-items:center; width:44px; height:44px; border-radius:50%; margin-right:-10px; }
 .intro { display:contents; }
+.intro header button.welcomeTheme { grid-area:1 / 1; margin:0; color:var(--ink); }
+.firstAccount { --muted:var(--quiet); --surface:var(--mobile-control); --brand:var(--action); --faint:var(--quiet); --cairn-ui-danger:var(--alarm); }
+.firstAccount form { gap:12px; padding-bottom:12px; }
+.firstAccount details { margin:0; padding:0; }
+.firstAccount summary:focus-visible { outline:3px solid var(--action); outline-offset:2px; }
+.firstAccount button:is([type=submit],[type=button]) { background:var(--ink); color:var(--paper); min-height:50px; padding:12px 16px; }
+.firstAccount form p[role=alert] { color:var(--alarm); }
 .context { display:none; }
 .heading { margin:8px 0 22px; }
 .heading h1,.card h1,.dialog h2 { margin:0 0 10px; color:var(--ink); font:400 clamp(25px,6vw,32px)/1.22 Jua,SUIT,sans-serif; letter-spacing:-.025em; }

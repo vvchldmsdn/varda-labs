@@ -8,6 +8,7 @@ import { SignOutButton } from "@/components/auth/auth-transport-controls";
 import { BetaNavigationLink as Link } from "@/components/cairn-v2/beta-navigation-link";
 import { useBetaReadFreshness } from "@/components/cairn-v2/beta-provider";
 import { useHomeTheme } from "@/components/cairn-v2/use-home-theme";
+import { markSettingsEditor, markWelcomeEntry, ProfileReturn } from "@/components/cairn-v2/profile-return";
 import { useTransientBack } from "@/components/cairn-v2/use-transient-back";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { clearMemberData, type DraftKeys } from "@/lib/cairn-v2/clear-private-data";
@@ -36,6 +37,7 @@ export function MemberProfile({context, fallbackStorage, summary, receipt, epoch
   const observed = freshness?.observed;
   useLayoutEffect(() => { observed?.(receipt,epoch,displayBinding); },[observed,receipt,epoch,displayBinding]);
   const generation = freshness?.store.pendingEpoch();
+  const blocked = context.mode === "domain" && freshness?.store.blocked(receipt,epoch);
   const [open,setOpen] = useState(false);
   const [consent,setConsent] = useState(false);
   const [busy,setBusy] = useState<"delete"|"export"|null>(null);
@@ -55,16 +57,16 @@ export function MemberProfile({context, fallbackStorage, summary, receipt, epoch
     trigger.current?.focus({preventScroll:true});
     return true;
   };
-  const dismiss = useTransientBack(open,close);
+  const dismiss = useTransientBack(open && !blocked,close);
   const cancel = () => { if (!lock.current && !dismiss()) close(); };
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open || blocked) return;
     const element = dialog.current;
     element?.showModal();
     const overflow = document.body.style.overflow;
     document.body.style.overflow="hidden";
     return () => { element?.close(); document.body.style.overflow=overflow; };
-  },[open]);
+  },[open,blocked]);
 
   async function saveFile() {
     if (!summary || lock.current) return;
@@ -110,9 +112,15 @@ export function MemberProfile({context, fallbackStorage, summary, receipt, epoch
     finally { lock.current=false; setBusy(null); }
   }
 
+  if (blocked && !done) return <main className={`${mobile.palette} ${styles.page}`} data-dark={dark} data-beta-root="" data-read-mode="domain">
+    <div className={styles.card}>
+      <p role="status">{t("계정 정보를 확인하고 있어요.","Checking your account.")}</p>
+      <Button variant="bare" type="button" className={styles.row} onClick={()=>location.reload()}>{t("다시 불러오기","Reload")}</Button>
+    </div>
+  </main>;
   const home = betaReadHref(betaHref("/beta",context),generation);
   const row = (href:string,label:string,detail?:string) =>
-    <Link className={styles.row} href={href} prefetch={false}><span>{label}{detail && <small>{detail}</small>}</span><ChevronRight size={17} aria-hidden="true"/></Link>;
+    <Link className={styles.row} href={href} prefetch={false} onNavigate={()=>markSettingsEditor(href)}><span>{label}{detail && <small>{detail}</small>}</span><ChevronRight size={17} aria-hidden="true"/></Link>;
   const note = busy==="export" ? t("파일을 준비하는 중이에요…","Preparing your file…") : download;
   const stats = <dl className={styles.stats}>
     <div><dt>{t("보유 종목","Holdings")}</dt><dd>{summary ? <>{summary.holdings.toLocaleString(locale)}<small>{t("종목","positions")}</small></> : "—"}</dd></div>
@@ -135,7 +143,7 @@ export function MemberProfile({context, fallbackStorage, summary, receipt, epoch
         <a className={styles.row} href="/auth/sign-in">{t("로그인 화면으로","Go to sign in")}</a>
       </section> : <>
         <div className={styles.intro}>
-          <header><span>cairn labs</span><Link prefetch={false} href={home} aria-label={t("계정 및 설정 닫기","Close account and settings")}><X aria-hidden="true" size={21}/></Link></header>
+          <header><span>cairn labs</span><ProfileReturn page="profile" fallback={home} label={t("계정 및 설정 닫기","Close account and settings")}><X aria-hidden="true" size={21}/></ProfileReturn></header>
           <div className={styles.heading}><div>
             <h1>{t("계정 및 설정","Account and settings")}</h1>
             <p><strong className={styles.context}>{t("내 공간","My portfolio")}</strong>{summary ? t("내 모든 계좌의 투자 기록","Records across all my accounts") : t("개인 기록을 확인할 수 없어요.","Your records are unavailable.")}</p>
@@ -148,7 +156,10 @@ export function MemberProfile({context, fallbackStorage, summary, receipt, epoch
           {row(ownedManagementHref("holdings",context,generation),t("보유 자산 확인·수정","Review and edit holdings"))}
           {row(managementHref(context,generation),t("계좌 관리","Manage accounts"))}
           {row(targetEditorHref(context,generation),t("목표 비중 설정","Set target weights"))}
-          {row("/beta/welcome?"+new URLSearchParams({mode:"domain",scope:context.scope,currency:context.currency}),t("시작 안내 다시 보기","Revisit the introduction"))}
+          <Link className={styles.row} prefetch={false} onNavigate={markWelcomeEntry}
+            href={"/beta/welcome?"+new URLSearchParams({mode:"domain",scope:context.scope,currency:context.currency,from:"profile",...(generation ? {_betaRead:generation} : {})})}>
+            <span>{t("시작 안내 다시 보기","Revisit the introduction")}</span><ChevronRight size={17} aria-hidden="true"/>
+          </Link>
         </section>
         <section><h2>{t("화면","Display")}</h2>
           <Button variant="bare" type="button" className={styles.row} role="switch" aria-label={t("다크 모드","Dark mode")} aria-checked={dark} onClick={toggle}>

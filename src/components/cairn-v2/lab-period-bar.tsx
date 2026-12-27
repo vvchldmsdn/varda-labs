@@ -39,7 +39,7 @@ export function LabPeriodBar({ dates, observedDates, initial, draft, dirty, read
     setDraft(initial);
     requestAnimationFrame(() => bar.current?.querySelector<HTMLElement>("input:enabled,button:enabled")?.focus({ preventScroll: true }));
   };
-  return <div ref={bar} className={styles.bar} data-period-bar="" onKeyDown={event => {
+  return <div ref={bar} className={styles.bar} data-period-bar="" data-immediate={immediate || undefined} aria-busy={pending} onKeyDown={event => {
     if (event.key === "Escape" && dirty && !pending && !event.defaultPrevented) {
       event.preventDefault();
       discard();

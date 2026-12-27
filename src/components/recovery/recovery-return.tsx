@@ -32,9 +32,9 @@ function RecoveryReturnContent() {
     <Button type="button" variant="primary" onClick={back}>{t('입력 유지하고 돌아가기', 'Return with my inputs')}</Button>
   </aside>;
 }
-export function RecoveryBackLink({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
+export function RecoveryBackLink({ href, children, className, onNavigate }: { href: string; children: ReactNode; className?: string; onNavigate?: ComponentProps<typeof Link>["onNavigate"] }) {
   const recovered = useReturnHref(), router = useRouter();
-  return <Link prefetch={false} href={recovered ?? href} className={className} onClick={event => {
+  return <Link prefetch={false} href={recovered ?? href} onNavigate={recovered ? undefined : onNavigate} className={className} onClick={event => {
     if (!recovered || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     event.preventDefault(); router.push(freshRecoveryHref(recovered));
   }}>{children}</Link>;

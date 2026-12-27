@@ -65,8 +65,8 @@ function StructureDetail({
   }]) ?? [] : view.rows.map(row => ({...row,color:instrumentAllocationColor(row),amount:row.valueKrw,manuallyEntered:false}));
   const excluded = compositionRequested ? composition?.positions.filter(row=>row.value === null) ?? [] : view.domain?.excluded ?? [];
   const amount = compositionRequested ? composition?.amount ?? null : view.rows.length ? view.totalKrw : null;
-  const stateText = compositionRequested ? !composition ? "현재 평가를 불러오지 못했어요. 다시 조회해 주세요." : !composition.counts.positions ? "보유 자산 없음" : null
-    : readStateText(view.domain?.valueState, "보유 종목 없음");
+  const stateText = compositionRequested ? !composition ? t("현재 평가를 불러오지 못했어요. 다시 조회해 주세요.","Could not load current values. Try again.") : !composition.counts.positions ? t("보유 자산 없음","No assets") : null
+    : readStateText(view.domain?.valueState, t("보유 종목 없음","No holdings"));
   if (stateText)
     return (
       <p className={styles.empty} role="status">
@@ -74,6 +74,9 @@ function StructureDetail({
       </p>
     );
   const active = rows.find((r) => r.key === selected) ?? rows[0];
+  const emptyAllocation = (composition?.counts.positions ?? view.rows.length + excluded.length) > 0
+    ? t("비중을 계산할 수 있는 종목이 없어요.", "No holdings with calculable weights.")
+    : t("보유 종목 없음", "No holdings");
   const activeEvidence = composition?.positions.find(row=>row.key===active?.key);
   const activePriceTime = activeEvidence ? compositionPriceTime(activeEvidence) : {label:"가격 관측",value:active?.priceAsOf};
   const mapRows = new Map(rows.map(row => [row.key, row]));
@@ -108,55 +111,54 @@ function StructureDetail({
   return (
     <>
       {!evidenceOnly && <div className={styles.structureHeading}>
-        <h3>자산 배분</h3>
-        <div className={styles.textTabs} role="group" aria-label="포트 구조 보기">
+        <h3>{t("자산 배분","Allocation")}</h3>
+        {rows.length > 0 && <div className={styles.textTabs} role="group" aria-label={t("포트 구조 보기","Allocation view")}>
           <button
             type="button"
             aria-pressed={structureView === "ring"}
             onClick={() => setStructureView("ring")}
           >
-            원형
+            {t("원형","Ring")}
           </button>
           <button
             type="button"
             aria-pressed={structureView === "map"}
             onClick={() => setStructureView("map")}
           >
-            비중 지도
+            {t("비중 지도","Map")}
           </button>
-        </div>
+        </div>}
       </div>}
       {view.domain && (excluded.length > 0 || composition && !composition.complete) && (
         <p className={styles.muted}>
-          확인 가능한 소계 {formatAmount(compositionRequested ? amount : view.domain.knownSubtotalKrw)}{" "}
-          {context.currency} · 소계 내 비중 · 제외 {excluded.length}건
+          {t("확인 가능한 소계","Confirmed subtotal")} {formatAmount(compositionRequested ? amount : view.domain.knownSubtotalKrw)}{" "}
+          {context.currency} · {t("소계 내 비중 · 제외 "+excluded.length+"건","Weights in subtotal · "+excluded.length+" excluded")}
         </p>
       )}
-      {!!excluded.length && <details className={structureLayout.exclusions}><summary>제외된 보유 {excluded.length}건 확인</summary>{excluded.map((r, i) => (
+      {!!excluded.length && <details className={structureLayout.exclusions}><summary>{t("제외된 보유 "+excluded.length+"건 확인","Review excluded holdings ("+excluded.length+")")}</summary>{excluded.map((r, i) => (
         <p key={i} className={styles.muted}>
-          제외: {instrumentLabel(r)}{r.currency ? ` · ${r.currency}` : ""} · {dataIssueLabel(r.reason ?? "valuation_incomplete")}
+          {t("제외","Excluded")}: {instrumentLabel(r)}{r.currency ? ` · ${r.currency}` : ""} · {dataIssueLabel(r.reason ?? "valuation_incomplete")}
         </p>
       ))}</details>}
       <div className={`${structureLayout.layout} ${workspace ? structureLayout.workspace : ""}`}>
         {!visualOnly && <aside className={structureLayout.summary}>
           <p className={styles.muted}>
             {excluded.length || composition && !composition.complete
-              ? "확인 가능한 소계"
+              ? t("확인 가능한 소계","Confirmed subtotal")
               : view.domain
-                ? "전체 투자자산 평가액"
-                : "전체 자산 평가액"}
+                ? t("전체 투자자산 평가액","Total investment value")
+                : t("전체 자산 평가액","Total value")}
           </p>
           <p className={structureLayout.total}>
-            {formatAmount(amount)}{" "}
-            {context.currency === "KRW" ? "원" : "USD"}
+            {amount === null ? "—" : formatAmount(amount) + " " + unit}
           </p>
-          <p className={styles.muted}>보유 건수</p>
-          <p>{composition?.counts.positions ?? view.rows.length}건{composition && composition.counts.unidentifiedPositions === 0 ? ` · ${composition.counts.instruments}종목` : ""}</p>
-          <p className={styles.muted}>목표비중</p>
-          <p>{view.domain ? view.domain.planning?.targets.state === "ready" ? "설정됨" : targetStatus : view.rows.length ? "가상 설정됨" : "없음"}</p>
+          <p className={styles.muted}>{t("보유 건수","Holdings")}</p>
+          <p>{composition?.counts.positions ?? view.rows.length}{t("건","")}{composition && composition.counts.unidentifiedPositions === 0 ? ` · ${composition.counts.instruments}${t("종목"," instruments")}` : ""}</p>
+          <p className={styles.muted}>{t("목표비중","Target weights")}</p>
+          <p>{view.domain ? view.domain.planning?.targets.state === "ready" ? t("설정됨","Set") : targetStatus : view.rows.length ? t("가상 설정됨","Example targets") : t("없음","None")}</p>
         </aside>}
         {!evidenceOnly && <div className={structureLayout.visual}>
-          {structureView === "ring" ? (
+          {!rows.length ? <p role="status">{emptyAllocation}</p> : structureView === "ring" ? (
             <PortfolioAllocationRing
               showHint={!workspace}
               compositionOnly={!!view.domain}
@@ -173,7 +175,7 @@ function StructureDetail({
             <div
               className={structureLayout.map}
               role="group"
-              aria-label="비중 지도 · 면적이 비중에 비례"
+              aria-label={t("비중 지도 · 면적이 비중에 비례","Map sized by weight")}
             >
               {mapRects.map(rect => {
                 const r = mapRows.get(rect.key)!;
@@ -195,7 +197,7 @@ function StructureDetail({
           )}
         </div>}
         {workspace && !visualOnly && rows.length > 0 && <section className={structureLayout.holdings} aria-label="보유 목록">
-          <h3>보유 자산</h3>
+          <h3>{t("보유 자산","Holdings")}</h3>
           {rows.map(row => <Fragment key={row.key}><button type="button" aria-pressed={row.key === active?.key} onClick={() => setSelected(row.key)}>
             <i aria-hidden style={{background:row.color}} /><span>{instrumentLabel(row)}<small>{row.account}</small></span>
             <strong>{formatAmount(row.amount)}{formatAmount(row.amount) !== "—" && <small>{unit}</small>}</strong><span>{row.weightPct.toFixed(1)}%</span>
@@ -205,10 +207,10 @@ function StructureDetail({
           </div>}
           </Fragment>)}
         </section>}
-        <aside
+        {(active || evidenceOnly) && <aside
           className={`${structureLayout.selected} ${evidence.surface} ${evidence.holdingEvidence}`}
         >
-          <CairnSelect
+          {active && <CairnSelect
             label={evidenceOnly ? t("근거를 볼 종목", "Holding evidence") : "상세 종목 선택"}
             value={active?.key ?? ""}
             options={rows.map((row) => ({
@@ -216,8 +218,7 @@ function StructureDetail({
               label: (instrumentLabel(row)) + " · " + row.weightPct.toFixed(2) + "%",
             }))}
             onValueChange={setSelected}
-            disabled={!active}
-          />
+          />}
           {active ? (
             <>
               {!visualOnly && <h3>{instrumentLabel(active)}</h3>}
@@ -239,12 +240,12 @@ function StructureDetail({
               )}
             </>
           ) : (
-            <p className={styles.empty}>보유 종목 없음</p>
+            <p className={styles.empty}>{emptyAllocation}</p>
           )}
-        </aside>
+        </aside>}
       </div>
       {(view.domain || onTargetDrift) && (
-        <ActionGroup label="목표비중 더 살펴보기"><Link
+        <ActionGroup label={t("목표비중 더 살펴보기","Explore targets")}><Link
           data-structure-drift-link
           prefetch={false}
           href={betaReadHref(
@@ -260,7 +261,7 @@ function StructureDetail({
               : undefined
           }
         >
-          <ActionContent icon={<Target size={22}/>} title="목표와 얼마나 달라졌을까요?" description="종목별 목표 편차 보기"/>
+          <ActionContent icon={<Target size={22}/>} title={t("목표와 얼마나 달라졌을까요?","How far from target?")} description={t("종목별 목표 편차 보기","See drift by holding")}/>
         </Link></ActionGroup>
       )}
     </>

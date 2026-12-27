@@ -65,7 +65,7 @@ export function betaHref(path: "/beta/investment-lab/portfolio" | "/beta/portfol
 // This marker never supplies session or ownership authority.
 export function betaReadHref(href: string, epoch?: string | null) {
   const url = new URL(href, "https://beta.invalid");
-  if (!href.startsWith("/beta") || url.origin !== "https://beta.invalid" || !["/beta", "/beta/history", "/beta/portfolio/structure", "/beta/analysis", "/beta/simulation", "/beta/history/events", "/beta/history/snapshots", "/beta/history/position-snapshots", "/beta/etfs", "/beta/investment-lab", "/beta/investment-lab/portfolio", "/beta/portfolio/holdings", "/beta/portfolio/accounts", "/beta/portfolio/accounts/manage", "/beta/portfolio/holdings/manage", "/beta/portfolio/groups", "/beta/portfolio/holdings/new", "/beta/portfolio/targets", "/beta/portfolio/ledger", "/beta/plans"].includes(url.pathname)) throw new Error("Unknown beta destination");
+  if (!href.startsWith("/beta") || url.origin !== "https://beta.invalid" || !["/beta", "/beta/history", "/beta/portfolio/structure", "/beta/analysis", "/beta/simulation", "/beta/history/events", "/beta/history/snapshots", "/beta/history/position-snapshots", "/beta/etfs", "/beta/investment-lab", "/beta/investment-lab/portfolio", "/beta/portfolio/holdings", "/beta/portfolio/accounts", "/beta/portfolio/accounts/manage", "/beta/portfolio/holdings/manage", "/beta/portfolio/groups", "/beta/portfolio/holdings/new", "/beta/portfolio/targets", "/beta/portfolio/ledger", "/beta/plans", "/beta/profile"].includes(url.pathname)) throw new Error("Unknown beta destination");
   if (epoch && url.searchParams.get("mode") === "domain") url.searchParams.set("_betaRead", epoch);
   return url.pathname + url.search + url.hash;
 }

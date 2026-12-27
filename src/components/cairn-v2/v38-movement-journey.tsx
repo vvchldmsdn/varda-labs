@@ -15,7 +15,7 @@ import { movementDisplay } from "@/lib/cairn-v2/read-display";
 import { displayReadMoney, type BetaView } from "@/lib/cairn-v2/read-contract";
 import { instrumentLabel } from "@/lib/instrument-display";
 import type { ExpansionOrigin } from "./beta-dialog";
-import { movementExclusionLabel } from "./movement-exclusion-label";
+import { comparisonReason, movementExclusionLabel } from "./movement-exclusion-label";
 import { HomeFlow } from "./v16-home-flow";
 import { ManualPriceNotes } from "./home-today-manual";
 import { rankedDailyMovements,dailyMovements } from "./v16-home-summary";
@@ -142,7 +142,7 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
     {context.currency === "USD" && net != null && money(net) === "—" &&
       <p>{t("환산할 환율 확인 전", "Exchange rate unavailable")}</p>}
   </div>;
-  const empty = <p role="status">{unavailable && domain?.message ||
+  const empty = <p role="status">{unavailable && domain?.message || !unavailable && comparisonReason(domain?.movementRead?.reasons, t) ||
     t("비교할 기준이 없어 오늘 투자손익을 계산할 수 없어요.", "There is no comparable baseline for today’s investment P&L.")}</p>;
 
   return <dialog data-cairn-window="" ref={sheet} className={css.dialog} data-v38-movement aria-label={title}

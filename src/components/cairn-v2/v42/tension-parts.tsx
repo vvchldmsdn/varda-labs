@@ -190,6 +190,7 @@ export function LiquidButton({
         aria-label={[
           t("종목별 변동", "Holding changes"),
           ...counts,
+          ...(!items.length ? [t("비교 상태 보기", "View comparison status")] : []),
           ...items.map(
             (r) =>
               (r === left ? t("최저 ", "Lowest ") : t("최고 ", "Highest ")) + label(r) + " " + pct40(r.returnPct),
@@ -213,7 +214,7 @@ export function LiquidButton({
             </small>
           </span>
         ))}
-        {!items.length && <span>{t("비교 가능한 종목이 없어요", "No comparable holdings")}</span>}
+        {!items.length && <span>{t("비교 상태 보기", "View comparison status") + " ›"}</span>}
       </Button>
     </div>
   );

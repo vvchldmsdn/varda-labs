@@ -1325,3 +1325,6 @@ html:has([data-cairn-v42]):has(.firstScreen),body:has([data-cairn-v42]):has(.fir
 }
 
 [data-cairn-v42] .txHistoryLink{display:flex;align-items:center;justify-content:space-between;min-height:48px;border-top:1px solid var(--mobile-line);margin-top:16px;font:550 var(--c-label)/1.5 SUIT,sans-serif;color:var(--mobile-ink)}
+/* The inline date handles already label the ends of the applied series. */
+[data-cairn-v42] [data-matching-period] .pastStage40 [data-plot-dates] { display:none }
+[data-cairn-v42] .riskHome .riskMore > summary { min-height:44px; align-content:center }

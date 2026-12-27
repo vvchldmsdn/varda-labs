@@ -65,6 +65,11 @@
   border-bottom:1px solid var(--v16-line);
 }
 .rows i {height:12px;width:min(45%,170px)}
+.skeleton[data-layout=editor] .rows>div {min-height:76px;padding-inline:0}
+.skeleton[data-layout=editor] .rows i:nth-child(2) {width:32%;height:44px;border-radius:14px}
+.skeleton[data-layout=journal] .intro {display:flex;justify-content:space-between;align-items:center}
+.skeleton[data-layout=journal] .intro i:nth-child(2) {width:36%;height:40px}
+.skeleton:is([data-layout=past],[data-layout=future]) .intro {justify-items:center}
 .rows i:last-child {width:72px}
 .chart {display:grid;align-content:space-evenly;padding:0 22px}
 .chart i {height:1px}

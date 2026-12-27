@@ -318,6 +318,12 @@
   .editSheet .tradeSide::before{border-radius:11px}
   .editSheet .entryBody :is(.tradeEntryModes,.tradeSide,.tradeKinds) button[data-cairn-button][aria-pressed]{min-height:48px;border-radius:11px;font-size:15px}
   .editSheet .executionFields,.editSheet .tradeMainGrid{gap:14px}
+  .editSheet[open] [data-v40-sheet-entry] .entryBody{gap:12px;padding-block-start:12px}
+  .editSheet [data-v40-sheet-entry] :is(.executionFields,.tradeMainGrid,.tradeFields){gap:12px}
+  .editSheet [data-v40-sheet-entry] .entryBody label{gap:4px}
+  .editSheet [data-v40-sheet-entry] .entryBody :is(.tradeEntryModes,.tradeSide,.tradeKinds) button[data-cairn-button][aria-pressed]{min-height:44px;padding-block:8px}
+  .editSheet [data-v40-sheet-entry] .tradeFields .tradeHelp{font-size:13px;margin-top:-6px}
+  .editSheet .entryBody .options .grid>div{display:grid;gap:8px;min-width:0}
 }
 @media(max-width:430px){
   .editSheet :global(.cairn-timestamp)>div,.editSheet .tradeMainGrid,.editSheet .executionFields:has(.tradeNumber){grid-template-columns:minmax(0,1fr)}
