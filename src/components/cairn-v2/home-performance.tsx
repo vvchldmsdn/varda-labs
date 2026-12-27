@@ -8,7 +8,7 @@ import { formatLiveValuationTime, historyObservationDate, liveHistoryDate, valua
 import { HISTORY_BINDING_HEADER, homeHistoryGeneration } from "@/lib/cairn-v2/home-history-read";
 import type { BetaContext } from "@/lib/cairn-v2/navigation";
 import { MAX_PERFORMANCE_DAYS, type PeriodPerformance } from "@/lib/cairn-v2/period-performance";
-import { reviewedPerformance } from "@/lib/cairn-v2/reviewed-history-series";
+import { reviewedPerformance, reviewedSource, withinReview } from "@/lib/cairn-v2/reviewed-history-series";
 import type { BetaView, DomainRead } from "@/lib/cairn-v2/read-contract";
 import { historyWindowStart, type HistoryPeriod } from "@/lib/cairn-v2/read-presentation";
 import { currentKstDate } from "@/lib/current-kst-date";
@@ -62,11 +62,16 @@ export function nextPerformanceReadAt(now: Date, missingClose: boolean) {
   return [close + 5 * 60_000, close + 65 * 60_000].find(time => time > now.getTime()) ?? midnight;
 }
 
-function earliestPerformanceDate(view: BetaView, end: string) {
+export function earliestPerformanceDate(view: BetaView, end: string) {
   const domain = view.domain;
   if (!domain) return;
-  const reviewStart = domain.accountHistoryReview && valuationDateForCutoff(domain.accountHistoryReview.startDate);
-  const dates = [reviewStart, domain.recoveredReturn?.baseDate, ...view.history.map(row => row.date)];
+  // A review may start with an unpriced audit day. It cannot anchor the
+  // automatic window. Keep actual zero balances, other sources and interior gaps.
+  const review = domain.accountHistoryReview;
+  const firstMark = review?.points.find(point => point.valueKrw != null && withinReview(review, point.date));
+  const reviewStart = firstMark && valuationDateForCutoff(firstMark.date);
+  const dates = [reviewStart, domain.recoveredReturn?.baseDate,
+    ...view.history.map(row => row.source === reviewedSource && row.valueKrw == null ? undefined : row.date)];
   for (const row of domain.historyRecords) {
     const date = historyObservationDate(row);
     // Native 07:00 cutoffs can use the next calendar day's storage key.

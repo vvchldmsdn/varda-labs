@@ -76,6 +76,27 @@ it('reports a global event cap separately from selected-day missing evidence and
   assert.doesNotMatch(render([record,{...selected,evidenceStatus:'complete'}]),/근거를 확인해 주세요/);
 });
 
+it('anchors all-time returns at the first reviewed mark, keeping genuine gaps and independent sources', async () => {
+  const [ui, {reviewedValues}] = await importUiWithPorts([
+    'src/components/cairn-v2/home-performance.tsx', 'src/lib/cairn-v2/reviewed-history-series.ts',
+  ], {'@/components/cairn-v2/beta-provider': {useBetaPreferences: () => null}});
+  const points = [null, 0, null, 125].map((valueKrw, i) => ({date:'2024-05-1'+i, valueKrw}));
+  for (const materialized of [true, false]) {
+    const review = {materialized, startDate:points[0].date, endDate:points.at(-1).date, points};
+    const domain = {accountHistoryReview:review, historyRecords:[]};
+    const history = reviewedValues([], review);
+    const first = () => ui.earliestPerformanceDate({history, domain}, '2024-05-15');
+    assert.equal(first(), '2024-05-10');
+    assert.equal(ui.earliestPerformanceDate({history, domain}, '2024-05-09'), undefined);
+    domain.recoveredReturn = {baseDate:'2024-05-08'};
+    assert.equal(first(), '2024-05-08');
+    domain.historyRecords.push({source:'saved_source:native',snapshotDate:'2024-05-06'});
+    assert.equal(first(), '2024-05-05');
+    history.unshift({source:'daily',date:'2024-05-04',valueKrw:80});
+    assert.equal(first(), '2024-05-04');
+  }
+});
+
 it('refreshes a visible return chart after the Korean close with a bounded late-job retry', async () => {
   const [ui] = await importUiWithPorts(['src/components/cairn-v2/home-performance.tsx'], {
     '@/components/cairn-v2/beta-provider': {useBetaPreferences: () => null},

@@ -100,7 +100,7 @@ export function BetaLab({read}:{read:LabRead}){
  <section className={styles.workspace} id="lab-comparison" data-lab-state={dirty?'dirty':visible.state} data-inline-period={inlinePeriod || undefined}><ResearchDock replayDisabled={dirty || !ready}>
   {!ready && <header className={styles.heading}><h2>{t("KODEX 200을 샀다면?","What if I bought KODEX 200?")}</h2><p>{t("같은 기간 · 같은 매매 금액 · KRW","Same period and trade amounts · KRW")}</p></header>}
   <DraftPreservationNotice visible={draftNotPreserved} />
-  <ResearchDisclosure slot="main" cancel={tension ? ()=>setDraft(initial) : undefined} completed={ready ? read.readReceipt : visible.state === "loading" ? undefined : null}
+  <ResearchDisclosure slot="main" completed={ready ? read.readReceipt : visible.state === "loading" ? undefined : null}
     title={t("비교 기간 변경","Edit comparison period")} buttonLabel={inlinePeriod ? t("날짜 직접 입력","Exact dates") : periodLabel ?? (initial.start && initial.end ? initial.start+" — "+initial.end : t("기간 선택","Choose dates"))}
     caption={inlinePeriod ? undefined : t("비교 기간","Comparison period")}>
   <CairnForm className={styles.conditions+(tension?" pastExact":"")} onSubmit={e=>{
