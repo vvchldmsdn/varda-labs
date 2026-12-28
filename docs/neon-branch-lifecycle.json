@@ -4,17 +4,203 @@
     {
       "id": "solitary-meadow-01101808",
       "productionBranches": ["br-wild-fire-atbal64r"],
-      "protectedBranches": [],
-      "retainedBranches": ["br-purple-resonance-atv0qky6", "br-square-art-at3waagw"]
+      "protectedBranches": ["br-purple-resonance-atv0qky6", "br-autumn-bar-at6neuex", "br-shiny-wave-athe5ris"],
+      "protectedNames": ["preview/codex/reviewed-history-release", "preview/codex/v28-production-ux"],
+      "retainedBranches": ["br-square-art-at3waagw"]
     }
   ],
   "vercelProjects": [
     {
       "id": "prj_8WzGiqK2uSmJD6LQ4jMelJOkon9l",
       "teamId": "team_vODJkZTxYBio1jLMLrXu12Nm",
-      "integration": "unverified",
+      "integration": "vercel-managed",
+      "requiredAliases": ["varda-labs.vercel.app"],
+      "envFingerprint": "sha256:542ccb13e2d438e36c5abea6dabc6278d92fb7034b516561fcb52c7bb8c908d8",
       "productionBranch": "master"
     }
   ],
-  "records": []
+  "records": [
+    {
+      "origin": "preview",
+      "projectId": "solitary-meadow-01101808",
+      "branchId": "br-delicate-heart-atm7g2cg",
+      "branchName": "preview/codex/neon-lifecycle-read-oauth",
+      "parentId": "br-wild-fire-atbal64r",
+      "createdAt": "2026-12-10T13:50:33Z",
+      "creationSource": "vercel",
+      "gitRef": "codex/neon-lifecycle-read-oauth",
+      "pr": 284,
+      "headSha": "a4fb05a7b8b8bc679a230436e8a791a4b3a1ad80",
+      "vercelProjectId": "prj_8WzGiqK2uSmJD6LQ4jMelJOkon9l",
+      "deploymentIds": [
+        "dpl_HCjoT5frJ6k7r5WqcHhtgNzC7T7P"
+      ],
+      "reviewedAt": "2026-12-28T22:36:52Z",
+      "writtenBytes": 0,
+      "disposable": true,
+      "evidence": "preview-activity-20261229-pr-284"
+    },
+    {
+      "origin": "preview",
+      "projectId": "solitary-meadow-01101808",
+      "branchId": "br-gentle-recipe-atjeufl4",
+      "branchName": "preview/codex/v38-simulation-records",
+      "parentId": "br-wild-fire-atbal64r",
+      "createdAt": "2026-12-11T03:25:24Z",
+      "creationSource": "vercel",
+      "gitRef": "codex/v38-simulation-records",
+      "pr": 285,
+      "headSha": "addfd402d062557cd98795ff036e23f2be732cc0",
+      "vercelProjectId": "prj_8WzGiqK2uSmJD6LQ4jMelJOkon9l",
+      "deploymentIds": [
+        "dpl_FtAA7nN4fWvRZZqeYk85DKn67gYX",
+        "dpl_FKPnEP37BuAbVC1JymjE7oDGcNih",
+        "dpl_9WKq4ZJ7xT1uBf5BVEZ97zKZvTxf",
+        "dpl_WAbGonBbnVVDXiCtaD4mZZcQH1JY",
+        "dpl_C1y5bXGQEHCt6jd3MCMiF8MN4eqd"
+      ],
+      "reviewedAt": "2026-12-28T22:36:52Z",
+      "writtenBytes": 0,
+      "disposable": true,
+      "evidence": "preview-activity-20261229-pr-285"
+    },
+    {
+      "origin": "preview",
+      "projectId": "solitary-meadow-01101808",
+      "branchId": "br-quiet-lake-atq2agny",
+      "branchName": "preview/codex/v38-mobile-visual-parity",
+      "parentId": "br-wild-fire-atbal64r",
+      "createdAt": "2026-12-11T06:16:37Z",
+      "creationSource": "vercel",
+      "gitRef": "codex/v38-mobile-visual-parity",
+      "pr": 286,
+      "headSha": "fee29042818285f798994a0f1f0f777783c3a1af",
+      "vercelProjectId": "prj_8WzGiqK2uSmJD6LQ4jMelJOkon9l",
+      "deploymentIds": [
+        "dpl_Bbatg7LvJjfPSVriPhk5PLeAgygg",
+        "dpl_2qcfV95qePxjNpdw3jvnp58CczVM",
+        "dpl_Do22E8iWRdMetTzBpk3jwRqbUBeK",
+        "dpl_F5e6WBZrEXULH9KbcDNtbhmcVdQF",
+        "dpl_9t1n7SuhGBQ35b4KnkAt3PZLDToF",
+        "dpl_4hsDr5uFZfrDpeFxobA3J8pYgbMh",
+        "dpl_5AGSs4DZJqK57iiLuE4PaQ68j7M1"
+      ],
+      "reviewedAt": "2026-12-28T22:36:52Z",
+      "writtenBytes": 0,
+      "disposable": true,
+      "evidence": "preview-activity-20261229-pr-286"
+    },
+    {
+      "origin": "preview",
+      "projectId": "solitary-meadow-01101808",
+      "branchId": "br-mute-tree-at2hczzc",
+      "branchName": "preview/codex/v38-mobile-research-state",
+      "parentId": "br-wild-fire-atbal64r",
+      "createdAt": "2026-12-11T07:24:31Z",
+      "creationSource": "vercel",
+      "gitRef": "codex/v38-mobile-research-state",
+      "pr": 287,
+      "headSha": "5c52eaeee30b401972de881bc499840fceea22ef",
+      "vercelProjectId": "prj_8WzGiqK2uSmJD6LQ4jMelJOkon9l",
+      "deploymentIds": [
+        "dpl_2iiKAh7k583dWDzHwocXwLB4D7xq"
+      ],
+      "reviewedAt": "2026-12-28T22:36:52Z",
+      "writtenBytes": 0,
+      "disposable": true,
+      "evidence": "preview-activity-20261229-pr-287"
+    },
+    {
+      "origin": "preview",
+      "projectId": "solitary-meadow-01101808",
+      "branchId": "br-fragrant-forest-atjw1hdd",
+      "branchName": "preview/codex/v38-ui-ux-polish",
+      "parentId": "br-wild-fire-atbal64r",
+      "createdAt": "2026-12-11T08:41:09Z",
+      "creationSource": "vercel",
+      "gitRef": "codex/v38-ui-ux-polish",
+      "pr": 288,
+      "headSha": "1b3fcbe0cfd8425b6924e81b70b3c8b1bdeacd07",
+      "vercelProjectId": "prj_8WzGiqK2uSmJD6LQ4jMelJOkon9l",
+      "deploymentIds": [
+        "dpl_CConBwmwrpt288DHPkgeUcxA81bT",
+        "dpl_5BrMgpyaiPBHmTfp4MP6cZXsakey"
+      ],
+      "reviewedAt": "2026-12-28T22:36:52Z",
+      "writtenBytes": 0,
+      "disposable": true,
+      "evidence": "preview-activity-20261229-pr-288"
+    },
+    {
+      "origin": "preview",
+      "projectId": "solitary-meadow-01101808",
+      "branchId": "br-lively-boat-atog9eko",
+      "branchName": "preview/codex/v40-trade-parity",
+      "parentId": "br-wild-fire-atbal64r",
+      "createdAt": "2026-12-12T06:21:39Z",
+      "creationSource": "vercel",
+      "gitRef": "codex/v40-trade-parity",
+      "pr": 289,
+      "headSha": "ae684cad2b7d4a82225827d6a8fa4cd24f87d0cc",
+      "vercelProjectId": "prj_8WzGiqK2uSmJD6LQ4jMelJOkon9l",
+      "deploymentIds": [
+        "dpl_B7UryUzbBqAb58SV2SPsThwsxNV1",
+        "dpl_HTc9GqPz9VLZFAR8apja6PH4H4rX",
+        "dpl_EaD455zWF87Jmy4n6uTPRXtovxPQ",
+        "dpl_AyWA5cEepPzHxVekTso6psLJ8qDs"
+      ],
+      "reviewedAt": "2026-12-28T22:36:52Z",
+      "writtenBytes": 0,
+      "disposable": true,
+      "evidence": "preview-activity-20261229-pr-289"
+    },
+    {
+      "origin": "preview",
+      "projectId": "solitary-meadow-01101808",
+      "branchId": "br-restless-star-atb5nr8x",
+      "branchName": "preview/codex/fractional-trade-corrections",
+      "parentId": "br-wild-fire-atbal64r",
+      "createdAt": "2026-12-12T17:16:07Z",
+      "creationSource": "vercel",
+      "gitRef": "codex/fractional-trade-corrections",
+      "pr": 290,
+      "headSha": "a096686e2665c058c14372960fa45b55057f82c7",
+      "vercelProjectId": "prj_8WzGiqK2uSmJD6LQ4jMelJOkon9l",
+      "deploymentIds": [
+        "dpl_Ht934EkUf3gymVyjr1AAjDUQPwdS",
+        "dpl_7xMFeiMthCgscJoDQ7YB4xv19fbt"
+      ],
+      "reviewedAt": "2026-12-28T22:36:52Z",
+      "writtenBytes": 0,
+      "disposable": true,
+      "evidence": "preview-activity-20261229-pr-290"
+    },
+    {
+      "origin": "preview",
+      "projectId": "solitary-meadow-01101808",
+      "branchId": "br-winter-cake-atblkkcd",
+      "branchName": "preview/codex/cairn-trade-history-repair",
+      "parentId": "br-wild-fire-atbal64r",
+      "createdAt": "2026-12-12T23:36:55Z",
+      "creationSource": "vercel",
+      "gitRef": "codex/cairn-trade-history-repair",
+      "pr": 291,
+      "headSha": "04361c2831c2e91c799a3bf6c5d3ce88715028ea",
+      "vercelProjectId": "prj_8WzGiqK2uSmJD6LQ4jMelJOkon9l",
+      "deploymentIds": [
+        "dpl_5jYLMKT1mzhevH8KoNdYrtzQaLhS",
+        "dpl_2VUHfmtnpNx4LnWF8g8odEP4sQbB",
+        "dpl_5jCN7h4aGVg3deE52nLsFRt45Qpp",
+        "dpl_ARpSt75G1vDYL792PbxPZoN2wrQP",
+        "dpl_Pt7Jqq9VXyUXbNwfyJpSFEQEeF8S",
+        "dpl_BTbneZL3aFjpvkVbU6f6JgZqjUDw",
+        "dpl_6eg1mZmG6i6gx7ZVyVVq4opqDQbY",
+        "dpl_5EZbydo92TCfQKPYHQjAkmvi3aVq"
+      ],
+      "reviewedAt": "2026-12-28T22:36:52Z",
+      "writtenBytes": 0,
+      "disposable": true,
+      "evidence": "preview-activity-20261229-pr-291"
+    }
+  ]
 }

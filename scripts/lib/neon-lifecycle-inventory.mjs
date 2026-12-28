@@ -175,20 +175,16 @@ function addNeonProjectInventory(project, projectBranches, endpoints, annotation
 }
 
 async function neonInventory(call, policy, productionPins) {
-  const orgRows = await neonPages(call, "users/me/organizations", "organizations");
-  const orgs = uniqueRows(orgRows, row => row.id, "Neon organizations");
-  const projectsById = new Map();
-  for (const organization of orgs.length ? orgs : [null]) {
-    const suffix = organization ? "&org_id=" + part(organization.id) : "";
-    const rows = await neonPages(call, "projects?limit=100" + suffix, "projects");
-    for (const project of uniqueRows(rows, row => row.id, "Neon projects")) {
-      projectsById.set(project.id, { id: project.id, name: project.name, organizationId: project.org_id ?? organization?.id ?? null });
+  // Project-scoped credentials must not require access to unrelated projects or organizations.
+  const result = { projects: [], branches: [], pinned: [], organizations: [] };
+  for (const { id } of policy.projects) {
+    const projectPath = "projects/" + part(id);
+    const { data } = await call(projectPath);
+    if (data?.project?.id !== id) throw new InventoryError("Unexpected Neon project identity");
+    const project = { id, name: data.project.name, organizationId: data.project.org_id ?? null };
+    if (project.organizationId && !result.organizations.some(org => org.id === project.organizationId)) {
+      result.organizations.push({ id: project.organizationId });
     }
-  }
-  if (policy.projects.some(project => !projectsById.has(project.id))) throw new InventoryError("An allowlisted Neon project is outside the readable inventory");
-  const result = { projects: [], branches: [], pinned: [], organizations: orgs.map(row => ({ id: row.id, plan: row.plan ?? null })) };
-  for (const project of projectsById.values()) {
-    const projectPath = "projects/" + part(project.id);
     const annotations = [];
     const [projectBranches, endpoints] = await Promise.all([
       cursorPages(call, neonBase, projectPath + "/branches?limit=100", "branches", "neon", page => {
@@ -252,7 +248,9 @@ async function vercelInventory(call, configured, github) {
     const route = "v10/projects/" + part(project.id);
     const [{ data }, env, deployments, aliases] = await Promise.all([
       call("v9/projects/" + part(project.id) + (scope ? "?" + scope : "")),
-      vercelPages(call, route + "/env?decrypt=false" + extra, "envs"),
+      cursorPages(call, vercelBase, route + "/env?decrypt=false" + extra, "envs", "vercel", page => {
+        if (page.hiddenProductionEnvCount) throw new InventoryError("Vercel hides production metadata");
+      }),
       vercelPages(call, "v6/deployments?limit=100&projectId=" + part(project.id) + extra, "deployments"),
       vercelPages(call, "v4/aliases?limit=100&projectId=" + part(project.id) + extra, "aliases"),
     ]);
@@ -319,11 +317,15 @@ export function inventoryReader({ policy, env, productionPins, request, includeU
     const production = new Set([...expected, ...(neon?.pinned ?? [])]);
     const retained = new Set(policy.projects.flatMap(project => project.retainedBranches.map(id => project.id + "/" + id)));
     const productionVerified = neon?.pinned.length === 1 && expected.has(neon.pinned[0]) &&
+      neon.branches.some(row => row.default && !row.expiresAt && row.projectId + "/" + row.id === neon.pinned[0]) &&
       [...production, ...retained].every(ref => neon.branches.some(row => row.projectId + "/" + row.id === ref));
     checks.production = productionVerified ? "ok" : "pinned Production endpoint or protected branch references unverified";
     const environmentsVerified = vercel?.length && vercel.every(project => {
       const expectedEnv = policy.vercelProjects.find(item => item.id === project.id);
-      return expectedEnv && expectedEnv.integration !== "unverified" && project.productionBranch === expectedEnv.productionBranch &&
+      return expectedEnv && (expectedEnv.requiredAliases ?? []).every(host =>
+        project.aliases.some(alias => alias.hostname === host && project.deployments.some(deployment =>
+          deployment.id === alias.deploymentId && deployment.target === "production" && deployment.state === "READY"))) &&
+        expectedEnv.integration !== "unverified" && project.productionBranch === expectedEnv.productionBranch &&
         project.envFingerprint === expectedEnv.envFingerprint;
     });
     checks.environments = environmentsVerified ? "ok" : "Vercel environment attestation missing or changed";
@@ -363,6 +365,7 @@ async function branchUsage(call, neon, policy, now) {
     const rows = await neonPages(call, "consumption_history/v2/projects?" + params, "projects");
     for (const row of uniqueRows(rows, row => row.project_id, "Neon consumption")) {
       const config = policy.projects.find(project => project.id === row.project_id);
+      if (!config) continue;
       const roots = neon.branches.filter(branch => branch.projectId === row.project_id && !branch.parentId).length;
       const childAllowance = config?.includedBranches != null && roots > 0 ? Math.max(0, config.includedBranches - roots) : null;
       let childHours = 0;

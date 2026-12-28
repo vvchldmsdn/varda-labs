@@ -25,8 +25,7 @@ jobs:
     if: >-
       github.repository == 'vvchldmsdn/varda-labs' && github.ref == 'refs/heads/master' &&
       (github.event_name != 'pull_request_target' || github.event.repository.default_branch == 'master') &&
-      inputs.mode != 'APPLY' &&
-      (github.event_name != 'schedule' || vars.NEON_LIFECYCLE_SCHEDULE_APPLY != '1' || vars.NEON_LIFECYCLE_APPLY_ENABLED != '1')
+      (github.event_name != 'pull_request_target' || github.event.pull_request.base.ref == 'master')
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     environment: neon-lifecycle-read
@@ -43,10 +42,16 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           NEON_LIFECYCLE_MCP_READ_TOKEN: ${{ secrets.NEON_LIFECYCLE_MCP_READ_TOKEN }}
           VERCEL_LIFECYCLE_OAUTH_READ_TOKEN: ${{ secrets.VERCEL_LIFECYCLE_OAUTH_READ_TOKEN }}
-          LIFECYCLE_MODE: ${{ inputs.mode || 'DRY_RUN' }}
-        run: node --no-warnings scripts/neon-branch-lifecycle.mjs --mode "$LIFECYCLE_MODE" --usage
+          NEON_LIFECYCLE_READ_TOKEN: ${{ secrets.NEON_LIFECYCLE_READ_TOKEN }}
+          VERCEL_LIFECYCLE_READ_TOKEN: ${{ secrets.VERCEL_LIFECYCLE_READ_TOKEN }}
+          LIFECYCLE_MODE: ${{ inputs.mode == 'AUDIT' && 'AUDIT' || 'DRY_RUN' }}
+        run: node --no-warnings scripts/neon-branch-lifecycle.mjs --mode "$LIFECYCLE_MODE"
+      - name: Refuse disabled manual apply
+        if: inputs.mode == 'APPLY' && vars.NEON_LIFECYCLE_APPLY_ENABLED != '1'
+        run: exit 1
 
   apply:
+    needs: read
     if: >-
       github.repository == 'vvchldmsdn/varda-labs' && github.ref == 'refs/heads/master' &&
       vars.NEON_LIFECYCLE_APPLY_ENABLED == '1' &&
@@ -68,6 +73,9 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           NEON_LIFECYCLE_READ_TOKEN: ${{ secrets.NEON_LIFECYCLE_READ_TOKEN }}
           VERCEL_LIFECYCLE_READ_TOKEN: ${{ secrets.VERCEL_LIFECYCLE_READ_TOKEN }}
+          NEON_LIFECYCLE_MCP_READ_TOKEN: ${{ secrets.NEON_LIFECYCLE_MCP_READ_TOKEN }}
+          VERCEL_LIFECYCLE_OAUTH_READ_TOKEN: ${{ secrets.VERCEL_LIFECYCLE_OAUTH_READ_TOKEN }}
+          NEON_LIFECYCLE_SCHEDULE_APPLY: ${{ vars.NEON_LIFECYCLE_SCHEDULE_APPLY }}
           NEON_LIFECYCLE_DELETE_TOKEN: ${{ secrets.NEON_LIFECYCLE_DELETE_TOKEN }}
           NEON_LIFECYCLE_APPLY_ENABLED: ${{ vars.NEON_LIFECYCLE_APPLY_ENABLED }}
         run: node --no-warnings scripts/neon-branch-lifecycle.mjs --mode APPLY

@@ -21,9 +21,22 @@ export function classifyBranch(branch, inventory, now) {
     return result("PROTECTED", "parent_branch");
   }
   if (references.retained.has(key)) return result("PROTECTED", "retained_environment");
+  // A name can veto deletion but is never evidence that a branch is disposable.
+  const previewRef = branch.name?.startsWith("preview/") ? branch.name.slice(8) : null;
+  if (project?.protectedNames?.includes(branch.name)) return result("PROTECTED", "reserved_environment_name");
+  if (record?.origin === "temporary" && (previewRef || branch.providerGitRef || branch.creationSource === "vercel")) {
+    return result("REVIEW_REQUIRED", "temporary_scope_unverified");
+  }
+  if (record?.origin === "preview" && previewRef && previewRef !== record.gitRef) {
+    return result("REVIEW_REQUIRED", "preview_ref_changed");
+  }
   if (!project || !record) {
-    if (branch.providerGitRef && github.pulls.some(pr => pr.head.repo?.full_name === REPOSITORY &&
-        pr.head.ref === branch.providerGitRef && pr.state === "open")) return result("ACTIVE", "open_pr_from_provider_annotation");
+    const refs = [branch.providerGitRef, previewRef].filter(Boolean);
+    if (vercel.some(item => item.deployments.some(d => refs.includes(d.gitRef)))) {
+      return result("ACTIVE", "linked_deployment");
+    }
+    if (github.pulls.some(pr => pr.head.repo?.full_name === REPOSITORY &&
+        refs.includes(pr.head.ref) && pr.state === "open")) return result("ACTIVE", "open_pr");
     if (instant(branch.expiresAt) <= now) return result("REVIEW_REQUIRED", "expired_without_verified_origin");
     if (branch.providerGitRef && !github.branches.some(head => head.name === branch.providerGitRef)) {
       return result("REVIEW_REQUIRED", "git_ref_missing_without_verified_origin");
@@ -51,6 +64,7 @@ export function classifyBranch(branch, inventory, now) {
     if (!pr || pr.base.ref !== DEFAULT_BRANCH || pr.state !== "closed" || pr.head.sha !== record.headSha) {
       return result("REVIEW_REQUIRED", "pr_mapping_unverified");
     }
+    if (!Number.isFinite(instant(pr.merged_at))) return result("ACTIVE", "unmerged_pr");
     const head = github.branches.find(item => item.name === record.gitRef);
     if (head && (head.protected || head.commit.sha !== record.headSha || !pr.merged_at)) {
       return result("ACTIVE", "git_branch_retained_or_changed");

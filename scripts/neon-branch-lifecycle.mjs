@@ -46,8 +46,17 @@ async function main() {
     env.GITHUB_WORKFLOW_REF === REPOSITORY + "/.github/workflows/neon-branch-lifecycle.yml@refs/heads/" + DEFAULT_BRANCH &&
     ["workflow_dispatch", "schedule"].includes(env.GITHUB_EVENT_NAME);
   const enabled = trusted && env.NEON_LIFECYCLE_APPLY_ENABLED === "1" && !!env.NEON_LIFECYCLE_DELETE_TOKEN && !values.config &&
-    env.NEON_LIFECYCLE_DELETE_TOKEN !== env.NEON_LIFECYCLE_READ_TOKEN;
+    (env.GITHUB_EVENT_NAME !== "schedule" || env.NEON_LIFECYCLE_SCHEDULE_APPLY === "1") &&
+    ![env.NEON_LIFECYCLE_READ_TOKEN, env.NEON_LIFECYCLE_MCP_READ_TOKEN,
+      env.VERCEL_LIFECYCLE_READ_TOKEN, env.VERCEL_LIFECYCLE_OAUTH_READ_TOKEN].includes(env.NEON_LIFECYCLE_DELETE_TOKEN);
   if (apply && !enabled) throw new Error("APPLY disabled or outside the trusted workflow");
+  if (apply) {
+    const check = api("https://console.neon.tech/api/v2/", { token: env.NEON_LIFECYCLE_DELETE_TOKEN });
+    for (const project of policy.projects) {
+      const { data } = await check("projects/" + encodeURIComponent(project.id));
+      if (data?.project?.id !== project.id) throw new Error("Delete credential project mismatch");
+    }
+  }
   const inventory = inventoryReader({
     policy, env, productionPins: NEON_DATABASE_TARGET_PINNING, includeUsage: values.usage && !apply,
     expectedHead: apply ? env.GITHUB_SHA : undefined,
@@ -78,7 +87,7 @@ async function main() {
     remove: apply ? deleteClient(env.NEON_LIFECYCLE_DELETE_TOKEN) : undefined,
   });
   await saveReport(report);
-  if (apply && (!report.complete || report.actions.some(action => action.status === "halted"))) process.exitCode = 1;
+  if (!report.complete || report.actions.some(action => action.status === "halted")) process.exitCode = 1;
 }
 
 main().catch(() => {

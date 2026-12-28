@@ -14,6 +14,8 @@ export function validatePolicy(policy) {
   }
   for (const project of policy.projects) {
     if (![project.productionBranches, project.protectedBranches, project.retainedBranches].every(ids) ||
+        (project.protectedNames !== undefined && (!Array.isArray(project.protectedNames) ||
+          project.protectedNames.some(name => typeof name !== "string" || !name.trim()))) ||
         (project.scratchParentId != null && (!safeId(project.scratchParentId) ||
           !project.protectedBranches.includes(project.scratchParentId) || project.productionBranches.length || project.retainedBranches.length)) ||
         (project.includedBranches != null && (!Number.isInteger(project.includedBranches) || project.includedBranches < 1)) ||
@@ -23,6 +25,8 @@ export function validatePolicy(policy) {
   }
   for (const project of policy.vercelProjects) {
     if ((project.teamId != null && !safeId(project.teamId)) ||
+        (project.requiredAliases !== undefined && (!Array.isArray(project.requiredAliases) ||
+          !project.requiredAliases.length || project.requiredAliases.some(host => typeof host !== "string" || !/^[a-z0-9.-]+$/i.test(host)))) ||
         !["vercel-managed", "neon-managed", "manual", "unverified"].includes(project.integration) ||
         (project.integration !== "unverified" && (typeof project.productionBranch !== "string" || !project.productionBranch ||
           !/^sha256:[a-f0-9]{64}$/.test(project.envFingerprint)))) {

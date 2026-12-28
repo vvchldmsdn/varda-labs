@@ -51,7 +51,7 @@ test("merged exact head qualifies regardless of commit topology", () => {
   data.github.pulls[0].merged_at = null;
   assert.equal(status(data), "ACTIVE");
   data.github.branches = [];
-  assert.equal(status(data), "DELETE_CANDIDATE");
+  assert.equal(status(data), "ACTIVE");
 });
 
 for (const [name, edit, expected] of [
@@ -60,6 +60,16 @@ for (const [name, edit, expected] of [
   ["Production reference", data => data.references.production.add("project-a/br-preview"), "PROTECTED"],
   ["Neon protected flag", data => { data.branches[1].protected = true; }, "PROTECTED"],
   ["explicit denylist", data => data.policy.projects[0].protectedBranches.push("br-preview"), "PROTECTED"],
+  ["recreated recovery environment", data => { data.policy.projects[0].protectedNames = ["preview/feature"]; }, "PROTECTED"],
+  ["Preview mislabeled as scratch", data => {
+    Object.assign(data.policy.records[0], { origin: "temporary", isolated: true, endedAt: ended });
+    data.policy.projects[0].scratchParentId = "br-main";
+  }, "REVIEW_REQUIRED"],
+  ["name contradicts PR", data => { data.branches[1].name = data.policy.records[0].branchName = "preview/other"; }, "REVIEW_REQUIRED"],
+  ["unregistered live Preview", data => {
+    data.policy.records = [];
+    data.vercel[0].deployments.push({ id: "dpl_y", gitRef: "feature" });
+  }, "ACTIVE"],
   ["parent branch", data => data.branches.push({ ...data.branches[1], id: "br-child", parentId: "br-preview" }), "PROTECTED"],
   ["within 48 hours", data => { data.github.pulls[0].closed_at = "2026-12-07T01:00:00Z"; data.policy.records[0].reviewedAt = "2026-12-07T02:00:00Z"; }, "ACTIVE"],
   ["unknown mapping", data => { data.github.pulls[0].head.sha = "b".repeat(40); }, "REVIEW_REQUIRED"],
@@ -197,8 +207,7 @@ test("live adapter verifies actual endpoint ownership, provider identity and env
     if (p === "/repos/" + REPOSITORY) return Response.json({ id: 17, default_branch: "master", full_name: REPOSITORY });
     if (p.endsWith(REPOSITORY + "/branches")) return Response.json([...data.github.branches, { name: "master", protected: true, commit: { sha: head } }]);
     if (p.endsWith("/pulls")) return Response.json(data.github.pulls);
-    if (p.endsWith("/users/me/organizations")) return Response.json({ organizations: [{ id: "org1", plan: "launch" }] });
-    if (p.endsWith("/api/v2/projects")) return Response.json({ projects: data.projects });
+    if (p.endsWith("/api/v2/projects/project-a")) return Response.json({ project: data.projects[0] });
     if (p.endsWith("/endpoints")) return deny ? new Response(null, { status: 403 }) : Response.json({ endpoints: [endpoint] });
     if (p.endsWith("/project-a/branches")) return Response.json({ branches: data.branches.map(b => ({
       id: b.id, project_id: b.projectId, name: b.name, parent_id: b.parentId, default: b.default, protected: b.protected,
@@ -222,6 +231,19 @@ test("live adapter verifies actual endpoint ownership, provider identity and env
   assert.equal(report.actions[0].status, "would_delete");
   assert.equal(report.projects[0].estimatedSavingsUsdPerYear, 18);
   assert.doesNotMatch(JSON.stringify(report), /never-log|ep-prod/);
+  data.policy.vercelProjects[0].requiredAliases = ["production.example"];
+  assert.equal((await inventory()).complete, false);
+  delete data.policy.vercelProjects[0].requiredAliases;
+  data.policy.projects[0].retainedBranches = ["absent"];
+  assert.equal((await inventory()).complete, false);
+  data.policy.projects[0].retainedBranches = [];
+  data.policy.projects[0].protectedBranches = ["absent"];
+  assert.equal((await inventory()).complete, true);
+  data.branches[0].default = false;
+  data.branches[1].default = true;
+  assert.equal((await inventory()).complete, false);
+  data.branches[0].default = true;
+  data.branches[1].default = false;
   reviewedEnv.updatedAt++;
   assert.equal((await inventory()).complete, false);
   deny = true;
