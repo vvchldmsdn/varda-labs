@@ -65,7 +65,7 @@ function hooks() {
 }
 // Real view event handlers with only browser/network ports substituted. Remote
 // authenticated browser QA separately covers the actual provider/session/writer.
-async function harness(t,offset,{entry='src/components/native-ledger-view.tsx',compact=true,embedded=false,action='buy',reportingCurrency,entrySheet,recordLookup=null,trades=[],opening=false,loseResponse=false,pendingOther=false,pendingResult,otherAccount=false,snapshotAt,postFailure={error:'conflict',status:409},onSaved,onBusyChange,ledgerRead,initialSelection={accountId,assetId,action},parkedEntries,scopedAccountId,prefill=true,lookup}={}) {
+async function harness(t,offset,{entry='src/components/native-ledger-view.tsx',compact=true,embedded=false,action='buy',reportingCurrency,mobileEntry,entrySheet,recordLookup=null,trades=[],opening=false,loseResponse=false,pendingOther=false,pendingResult,otherAccount=false,snapshotAt,postFailure={error:'conflict',status:409},onSaved,onBusyChange,ledgerRead,initialSelection={accountId,assetId,action},parkedEntries,scopedAccountId,prefill=true,lookup}={}) {
   deviceClock(t,offset);let monotonic=1000,serverNow=SERVER;const sent=[];
   const loadedAccount=opening?{...account,state:null}:snapshotAt?{...account,state:{...account.state,at:snapshotAt}}:account;
   t.mock.method(performance,'now',()=>monotonic);
@@ -104,7 +104,7 @@ async function harness(t,offset,{entry='src/components/native-ledger-view.tsx',c
     return ledgerRead ? ledgerRead(body,options) : Response.json(body);
   });
   const h=hooks();const [view]=await importUiWithPorts([entry],{...ports,react:h.react});
-  const render=()=>{h.begin();return elements(view.NativeLedgerView({compact,embedded,entrySheet,reportingCurrency,initialSelection,parkedEntries,scopedAccountId,onSaved,onBusyChange}));};
+  const render=()=>{h.begin();return elements(view.NativeLedgerView({compact,embedded,mobileEntry,entrySheet,reportingCurrency,initialSelection,parkedEntries,scopedAccountId,onSaved,onBusyChange}));};
   render();h.effect();await new Promise(resolve=>setImmediate(resolve));
   const findTime=()=>render().find(e=>e.props?.name==='at');
   const trade=render().find(e=>typeof e.props?.edit==='function');if(prefill && !pendingOther && !opening){trade.props.edit('quantity','1');trade.props.edit('price','100');}
@@ -247,6 +247,42 @@ it('keeps the two trade sides distinct when returning from the mobile method pic
   await h.remount();
   side('Sell').onClick();
   assert.equal(input().fields.quantity,'2');
+  assert.equal(h.sent.length,0);
+});
+
+it('mobile side changes seed only a new draft with the selected mode and preserve parked modes',async t=>{
+  const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',
+    mobileEntry:true, entrySheet:{current:{acceptsSubmission:()=>true}}, parkedEntries:{current:[]},prefill:false});
+  const input=()=>h.render().find(e=>typeof e.props?.edit==='function').props;
+  const select=name=>h.render().find(e=>e.props?.children===name && 'aria-pressed' in e.props).props.onClick();
+  select('Fractional');
+  input().edit('orderAmountKrw','10000');
+  select('Sell');
+  assert.equal(input().fields.tradeKind,'fractional');
+  assert.ok(!input().fields.orderAmountKrw);
+  select('General');
+  input().edit('quantity','3');
+  select('Buy');
+  assert.equal(input().fields.tradeKind,'fractional');
+  assert.equal(input().fields.orderAmountKrw,'10000');
+  select('Sell');
+  assert.equal(input().fields.tradeKind,'general');
+  assert.equal(input().fields.quantity,'3');
+  assert.equal(h.sent.length,0);
+});
+
+it('mobile trade entry and review use grams only for the bound KRX gold instrument',async t=>{
+  const h=await harness(t,0,{entry:'src/components/cairn-v2/reused/native-ledger-view.tsx',
+    mobileEntry:true,entrySheet:{current:{acceptsSubmission:()=>true}},ledgerRead:body=>{
+      const data=structuredClone(body);
+      Object.assign(data.accounts[0].assets[0],{name:'금현물',ticker:null,assetType:'commodity',market:'korea',currency:'KRW'});
+      data.accounts[0].state.positions[0].currency='KRW';
+      return Response.json(data);
+    }});
+  assert.equal(h.render().find(e=>typeof e.props?.edit==='function').props.mobileLayout.quantityUnit,'g');
+  await h.submit();
+  const summary=h.render().find(e=>e.type==='section' && e.props['aria-live']==='polite' && text(e).includes('Review trade'));
+  assert.match(text(summary),/Executed quantity1 g/);
   assert.equal(h.sent.length,0);
 });
 

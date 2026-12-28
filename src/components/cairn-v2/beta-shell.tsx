@@ -4,6 +4,7 @@ import {useWorkspaceScroll} from "./use-workspace-scroll";
 import {useV42} from "./v42/mobile";
 import "./v42/tension.css";
 import "./v42/tension-glass.css";
+import "./v42/mobile-v43.css";
 import { TradeSnapshotStatus } from "@/components/trade-snapshot-status";
 import { Check, Moon, Sun } from "lucide-react";
 import { T } from "@/components/i18n/localized-text";
@@ -316,7 +317,7 @@ export function BetaShell({ pending = false, contributionAmount, children, conte
       writable={context.mode === "domain" && existingCrudAvailable && readView?.domain?.state !== "unauthorized" && readView?.domain?.state !== "loading"}
       onClosed={()=>setTrade(null)} onSaved={refreshTrade}/>}
     {popover?.kind === "menu" && <BetaDialog v16 homeMotion label={t("조회 범위와 메뉴","Scope and menu")} origin={popover.origin} onClosed={()=>setPopover(null)}>
-      <div className={mobile.tools}>
+      <div className={mobile.tools} data-workspace-menu>
         {context.mode==="domain" && <Link prefetch={false} onNavigate={markProfileEntry} href={readHref("/beta/profile?"+new URLSearchParams({mode:"domain",scope:context.scope,currency:context.currency}))} replace><T ko="계정 및 설정" en="Account and settings"/></Link>}
         {!workspace && <V16WealthRefresh backStepRef={menuBack}/>}
         <CairnButton type="button" variant="secondary" data-menu-item="scope" onClick={()=>setPopover({kind:"scope",origin:popover.origin,fromMenu:true})}><span>{t("조회 범위","Scope")}</span><strong>{selectedScope.label} · {context.currency}</strong></CairnButton>

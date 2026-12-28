@@ -9,6 +9,7 @@ import { tradePhotoImportHref, type TradeRecordHint } from "@/lib/trade-record-i
 import { TradeEditSheet, type TradeEditSheetHandle } from "./reused/trade-edit-sheet";
 import { betaLedgerNavigation } from "./reused/native-ledger-navigation";
 import type { ParkedEntry } from "./reused/native-trade-switch";
+import { useV42 } from "./v42/mobile";
 import css from "./mobile-workspace.module.css";
 
 const NativeTrade = lazy(() => import("./reused/native-ledger-view").then(module => ({default:module.NativeLedgerView})));
@@ -20,6 +21,7 @@ type Props = {
 
 export function MobileTradeEntry({origin, context, hint, writable, scopes, onClosed, onSaved}:Props) {
   const {t} = useI18n();
+  const mobileBeta = useV42();
   const [direct,setDirect] = useState(!!hint);
   const [picked, setPicked] = useState("");
   const [busy, setBusy] = useState(false);
@@ -44,11 +46,11 @@ export function MobileTradeEntry({origin, context, hint, writable, scopes, onClo
     requestAnimationFrame(() => (direct ? manual : accountInput).current?.focus({ preventScroll:true }));
   } : null;
   return <TradeEditSheet ref={sheet} backStep={previous} active transient choice={choosing} locked={busy} title={t("매수/매도 기록","Trade entry")} origin={origin} onCancel={onClosed}>
-    <div className={css.entry}>
+    <div className={css.entry} data-mobile-entry={mobileBeta || undefined}>
       <header data-trade-titlebar>
         {hasPrevious && <DismissButton back label={t("이전 화면","Back")} disabled={busy} onClick={()=>sheet.current?.back()}/>}
         <div><h2 data-edit-title tabIndex={-1}>{t("매수·매도 기록","Trade entry")}</h2></div>
-        {choosing ? <DismissButton label={t("닫기","Close")} disabled={busy} onClick={()=>sheet.current?.cancel()}/>
+        {choosing || mobileBeta ? <DismissButton label={choosing ? t("닫기","Close") : t("취소","Cancel")} disabled={busy} onClick={()=>sheet.current?.cancel()}/>
           : <Button variant="bare" type="button" disabled={busy} onClick={()=>sheet.current?.cancel()}>{t("취소","Cancel")}</Button>}
       </header>
       {selected && <p className={css.entryAccount}>{selected.label}</p>}
@@ -58,7 +60,7 @@ export function MobileTradeEntry({origin, context, hint, writable, scopes, onClo
           <Button ref={manual} variant="bare" type="button" onClick={e=>{e.currentTarget.closest("dialog")?.querySelector<HTMLElement>("[data-edit-title]")?.focus();setDirect(true);}}>{t("직접 입력","Enter manually")}</Button>
         </div>
         : selected ? <Suspense fallback={<p role="status">{t("기록 입력을 준비하고 있어요…","Preparing trade entry…")}</p>}>
-          <NativeTrade key={selected.key} compact scopedAccountId={requested} initialSelection={selection} reportingCurrency={context.currency}
+          <NativeTrade key={selected.key} compact mobileEntry={mobileBeta} scopedAccountId={requested} initialSelection={selection} reportingCurrency={context.currency}
             {...betaLedgerNavigation(context, undefined, selection)} onBusyChange={setBusy} onSaved={onSaved} entrySheet={sheet} parkedEntries={parkedEntries}/>
         </Suspense>
         : requested || !accounts.length ? <p role="status">{t("거래를 기록할 수 있는 계좌를 확인하지 못했어요.","No eligible account is available for this trade.")}</p>

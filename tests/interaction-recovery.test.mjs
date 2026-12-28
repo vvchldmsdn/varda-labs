@@ -250,6 +250,30 @@ test('beta trade sheet separates orders, consideration and fees without managing
   }
 });
 
+test('mobile trade entry leads with execution evidence and keeps missing FX distinct from an order budget', async () => {
+  const [ui] = await importUiWithPorts(['src/components/cairn-v2/reused/native-trade-fields.tsx'], i18n);
+  const render = fields => renderToStaticMarkup(createElement(ui.NativeTradeFields, {
+    entrySheet:true, mobileLayout:{quantityUnit:'주',holding:'종목 선택', date:'체결일'}, kind:'sell', unit:'USD', quantity:'2', edit(){}, fields,
+  }));
+  const execution = {tradeKind:'fractional',orderAmountKrw:'30000',quantity:'0.125',price:'80'};
+  const main = render(execution).split('<details')[0];
+  assert.match(main, /매도 금액.*\$10\.00.*환율 미확인.*종목 선택.*name="orderAmountKrw".*name="quantity".*name="price".*체결일/);
+  assert.doesNotMatch(main, /30,000원/);
+  assert.match(render({...execution, reportedFxRate:'1300'}), /\$10\.00.*13,000원/);
+  assert.match(render({...execution, price:''}), /매도 금액.*미확인/);
+  assert.match(render({quantity:'2', inputMode:'execution_total', executionTotal:'20'}), /\$20\.00.*단가 미확인/);
+});
+
+test('mobile gold sales display grams in holdings, quantity entry and oversold guidance', async () => {
+  const [ui] = await importUiWithPorts(['src/components/cairn-v2/reused/native-trade-fields.tsx'], i18n);
+  const html = renderToStaticMarkup(createElement(ui.NativeTradeFields, {
+    entrySheet:true, mobileLayout:{quantityUnit:'g',holding:'금현물', date:'체결일'}, kind:'sell', unit:'KRW',
+    quantity:'2', edit(){}, fields:{quantity:'3',price:'100000'},
+  }));
+  assert.match(html, /현재 보유.*2 g.*aria-label="체결 수량 · g".*<small aria-hidden="true">g<\/small>.*현재 수량은 2g/);
+  assert.doesNotMatch(html, /2 ?주/);
+});
+
 test('sell all uses the exact current quantity, while past-sale availability remains unconfirmed',async()=>{
   const h=hooks(),changes=[];
   const [ui]=await importUiWithPorts(['src/components/native-trade-fields.tsx'],{...i18n,react:h.react});

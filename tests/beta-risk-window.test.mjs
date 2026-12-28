@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { composePortfolioRiskReadModel } from "../src/lib/portfolio-risk-read-model.ts";
 import { parseBetaRiskWindow } from "../src/lib/beta-risk-window.ts";
 import { riskController } from "../src/lib/mobile-v42.ts";
 import { loadPreselectedPortfolioRiskReadModel, normalizePortfolioRiskWindow } from "../src/lib/portfolio-risk-read-loader.ts";
 import { resolveSnapshotCycle } from "../src/lib/snapshots/market-calendar.ts";
 import { portfolioRiskReadModelFixture } from "./fixtures/portfolio-risk-read-model.mjs";
 import { importWithPorts } from "./helpers/import-with-ports.mjs";
+import { importUiWithPorts } from "./helpers/import-ui-with-ports.mjs";
 
 const scope = { kind: "account", key: "account:11111111-1111-4111-8111-111111111111", label: "A" };
 const tenantContext = { ownerUserId: "test-owner", role: "member" };
@@ -15,6 +19,34 @@ const context = { mode: "domain", scope: scope.key, analysis: "risk", currency: 
 const query = { mode: "domain", scope: scope.key, analysis: "risk", currency: "USD" };
 const now = new Date("2026-07-10T01:00:00Z");
 const session = async () => ({ ok: true, tenantContext });
+
+test("mobile portfolio analysis presents the matrix and observation control before the risk report", async () => {
+  const risk = composePortfolioRiskReadModel(portfolioRiskReadModelFixture({ observationCount: 117 }));
+  const [{ RiskReport }] = await importUiWithPorts(["src/components/cairn-v2/v42/tension-matrix.tsx"], {
+    "next/link": { default: ({ href, children }) => createElement("a", { href }, children) },
+    "next/navigation": { useRouter: () => ({}) },
+    "@/components/i18n/locale-provider": { useI18n: () => ({ t: (_, english) => english, locale: "en" }) },
+    "../beta-provider": { useBetaPreferences: () => ({ positions: {} }), useBetaReadFreshness: () => null },
+    "../v16-holding-read": { HoldingReadStatus: () => null },
+    "./risk-read": { useRiskRead: () => ({ enabled: true, period: 117, data: { risk, state: "ready" } }) },
+  });
+  const view = { domain: { state: "ready" } };
+  const html = renderToStaticMarkup(createElement(RiskReport, {
+    context, view, read: { context, view }, state: "ready", rows: [], markets: [], onBlocked() {},
+  }));
+  const labels = ["Correlation matrix", "117 observations", "Risk and diversification",
+    "Effective holdings", "Metrics and calculations", "Risk contribution", "Concentration and exposure", "Target vs current"];
+  let previous = -1;
+  for (const label of labels) {
+    const current = html.indexOf(label);
+    assert.ok(current > previous, label);
+    previous = current;
+  }
+  const definitions = html.match(/<details([^>]*)><summary>Metrics and calculations<\/summary>(.*?)<\/details>/);
+  assert.ok(definitions);
+  assert.doesNotMatch(definitions[1], /\bopen\b/);
+  assert.match(definitions[2], /ENB.*HHI/);
+});
 
 function repository(observations) {
   const data = portfolioRiskReadModelFixture({ observationCount: observations });

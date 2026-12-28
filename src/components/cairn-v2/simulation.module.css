@@ -10,6 +10,26 @@
 .model small{color:var(--mobile-muted);font:400 13px/1.5 SUIT,sans-serif}
 .model b{font:600 16px/1.4 SUIT,sans-serif}
 .model>button{min-height:48px}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .model [data-simulation-model-selector] > button[data-cairn-button] {
+  padding-inline:8px;
+  border-radius:0;
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .model [data-simulation-model-selector] > button + button {
+  border-top:1px solid var(--hairline43);
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .model [data-simulation-model-selector] > button[aria-pressed=true] {
+  background:transparent;
+  box-shadow:none;
+}
+[data-cairn-v42] .workspace :global(.futureInline) {
+  width:calc(100% - 2 * var(--c-inset));
+}
+[data-cairn-v42] .workspace :global(.futureWhen) {
+  flex-wrap:wrap;
+  row-gap:0;
+  color:var(--mobile-muted);
+}
+[data-cairn-v42] .workspace :global(.futureWhen) strong { color:var(--mobile-ink); }
 .intro,.previous,.blocked { margin:0; color:var(--cairn-v2-muted); font-size:14px; line-height:1.7; }
 .previous,.blocked { margin-bottom:16px; }
 .blocked button { margin-top:8px; }

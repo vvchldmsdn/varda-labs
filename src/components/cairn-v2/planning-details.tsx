@@ -235,7 +235,7 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
   return <div ref={panelRef} className={tension ? "tiSurface "+mobile.body : mobileSheet ? mobile.body : `${styles.planningDetail} ${presentation.surface}`} data-invest-view={mobileSheet ? showForm ? "settings" : "result" : undefined} data-v16-receipt-body={v16 || undefined} data-contribution-state={pending ? "loading" : dirty ? "edited" : read?.state ?? view.domain?.state}>
     {showForm && !pending && <CairnForm id={inputId + "-form"} className={mobileSheet ? mobile.form : presentation.form} noValidate onSubmit={calculate}>
       {tension && shared ? <>
-        <InvestmentInputs id={inputId} text={shared.text} floor={floor} savedFloor={savedFloor ?? read?.result?.effectiveMinimumRatioPct}
+        <InvestmentInputs id={inputId} text={shared.text} floor={floor} savedFloor={submittedFloor ? undefined : calculatedFloor ?? read?.result?.effectiveMinimumRatioPct}
           invalid={invalid} invalidFloor={invalidFloor}
           onAmount={text=>{shared.setText(text);edit(wonFromManwon(text)??"",excludedSales);}}
           onFloor={value=>edit(amount,excludedSales,value)}/>

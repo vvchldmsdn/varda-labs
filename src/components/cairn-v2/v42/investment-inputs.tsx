@@ -71,7 +71,7 @@ export function InvestmentInputs({
           aria-describedby={invalidFloor ? id + "-floor-help" : undefined}
           onChange={(e) => onFloor(e.target.value)}
         />
-        <span>%</span>
+        <span>{floor || savedFloor != null ? "%" : null}</span>
       </Field>
       {invalid && (
         <p role="alert" id={id + "-error"}>

@@ -1,4 +1,5 @@
 "use client";
+import { useV42 } from "./v42/mobile";
 import { Button } from "@/components/cairn-ui";
 
 import { ChevronDown } from "lucide-react";
@@ -214,7 +215,8 @@ export function ContributionRuleReceipt({result, basis, showAccount, formatWon, 
   drill?: HoldingDrill;
 }) {
   const { t } = useI18n();
-  const {strategy, rows, sizing, settlementPrincipalKrw} = useContributionOrderResult(result, basis);
+  const compact = useV42() && mobileSheet;
+  const {strategy, rows, sizing, sales, settlementPrincipalKrw} = useContributionOrderResult(result, basis);
   const showTiming = (sizing?.principalKrw ?? 0) > 0 && settlementPrincipalKrw > 0;
   const isActive = ({row, plannedPrincipalKrw}: ContributionOrderRow) =>
     row.strategicAllocationKrw > 0 || row.allocationKrw > 0 || (plannedPrincipalKrw ?? 0) > 0;
@@ -228,11 +230,25 @@ export function ContributionRuleReceipt({result, basis, showAccount, formatWon, 
   const heading = t("종목별 예상 매수", "Estimated buys by holding");
   const selected = drill?.asset ? rows.find(({row}) => row.allocationKey === drill.asset) : undefined;
   if (selected) return renderHolding(selected);
-  return <section className={styles.receipt} aria-label={heading}>
-    <h3>{heading}</h3>
-    {strategy.minimumExecutionSatisfied === false &&
-      <p className={styles.note}>{t("보충 가능한 종목의 매수 한도까지 배분했어요.", "Eligible holdings have reached their top-up capacity.")}</p>}
-    <div className={styles.holdings}>{active.map(renderHolding)}</div>
-    {other.length > 0 && <details className={styles.other}><summary>{t(`매수 배분이 없는 종목 ${other.length}개`, `Holdings without buys (${other.length})`)}</summary>{other.map(renderHolding)}</details>}
-  </section>;
+  const saleQuotes = compact && sales.length ? new Map(basis?.rows.map(row => [row.key, row])) : null;
+  return <>
+    {saleQuotes && <section className="tiTrades">
+      <h3>{t("매도", "Sales")} <small>{t("수수료 차감 전", "Before fees")}</small></h3>
+      {sales.map(sale => {
+        const quote = saleQuotes.get(sale.key);
+        return <div className="tiLine" key={sale.key}>
+          <b>{quote ? instrumentLabel(quote) : t("종목 미확인", "Unknown holding")}{showAccount && quote && <small>{quote.accountName}</small>}</b>
+          <span>{!quote ? "—" : quote.unit === "gram" ? sale.quantity+"g" : sale.quantity+t("주"," shares")}</span>
+          <b>{formatWon(sale.principalKrw)}</b>
+        </div>;
+      })}
+    </section>}
+    <section className={compact ? styles.receipt+" tiTrades" : styles.receipt} aria-label={heading}>
+      <h3>{compact ? t("매수","Purchases") : heading}</h3>
+      {strategy.minimumExecutionSatisfied === false &&
+        <p className={styles.note}>{t("보충 가능한 종목의 매수 한도까지 배분했어요.", "Eligible holdings have reached their top-up capacity.")}</p>}
+      <div className={styles.holdings}>{active.map(renderHolding)}</div>
+      {other.length > 0 && <details className={styles.other}><summary>{t(`매수 배분이 없는 종목 ${other.length}개`, `Holdings without buys (${other.length})`)}</summary>{other.map(renderHolding)}</details>}
+    </section>
+  </>;
 }

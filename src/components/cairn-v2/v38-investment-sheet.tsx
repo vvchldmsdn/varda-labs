@@ -49,14 +49,14 @@ export function MobileInvestmentSheet({origin, onClosed, calculateOnOpen, backSt
       <header className={css.header}>
         {!tension && <DismissButton back data-dialog-close onClick={goBack} label={t("이전 화면으로 돌아가기","Back to previous screen")}/>}
         <h2>{t("추가 투자", "Additional investment")}</h2>
-        {detail.context.mode !== "domain" && <span>{t("예시","Demo")}</span>}
+        {detail.context.mode !== "domain" ? <span>{t("예시","Demo")}</span> : tension && <span data-invest-scope>{detail.view.scopeLabel}</span>}
       </header>
       <div className={css.investContent} data-beta-panel-scroll>
-        <p className={css.scope}>
+        {!tension && <p className={css.scope}>
           <span className={s.settingsCaption}>{t("금액 설정", "Amount settings")}</span>
           <span className={s.resultCaption}>{t("계산 결과", "Calculation result")}</span>
           {detail.context.mode === "domain" && " · " + detail.view.scopeLabel}
-        </p>
+        </p>}
         <ContributionDetail {...detail} v16 mobileSheet={{footer,calculateOnOpen,backStepRef}}/>
       </div>
       <footer className={s.footer} ref={setFooter}/>

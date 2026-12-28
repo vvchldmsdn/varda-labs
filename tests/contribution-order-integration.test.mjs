@@ -509,6 +509,26 @@ test("migrates sell-only, buy-only and dual device preferences into one capabili
   assert.deepEqual(restore({kind:"whole",fractionalSell:true},{...share,unit:"gram"}),{});
 });
 
+test("mobile order choices keep fractional trading and sale exclusions separate by account", async () => {
+  const [{ContributionOrderOptions}] = await importUiWithPorts([
+    "src/components/cairn-v2/contribution-order-options.tsx",
+  ], {});
+  const share = {ticker:"ABC", label:"ABC", market:"us", unit:"share", currency:"USD", canBuy:true, canSell:true};
+  const options = ["East","West"].map(key => ({...share, key, accountName:key, walletKey:key+":USD"}));
+  options.push({...share, ticker:null, label:"Gold", market:"korea", unit:"gram", currency:"KRW", key:"gold", accountName:"East", walletKey:"East:KRW"});
+  const settings = {...defaultContributionOrderSettings, rules:{East:withFractionalOrders(defaultContributionOrderRule,true)}};
+  const html = renderToStaticMarkup(h(ContributionOrderOptions, {options, settings, excluded:["West"], tension:true}));
+  const list = html.split("</section>")[0];
+  assert.doesNotMatch(list, /role="switch"/);
+  const inputs = list.match(/<input[^>]*type="checkbox"[^>]*>/g);
+  assert.equal(inputs.length,5);
+  assert.deepEqual(inputs.map(tag => tag.includes("checked=")),[true,false,false,true,false]);
+  assert.match(inputs[0],/East/);
+  assert.match(inputs[3],/West/);
+  assert.match(inputs[4],/name="excludeSell"/);
+  assert.match(list,/1g/);
+});
+
 test("home and detail render the same executable orders from the shared calculation, including persisted fractional lots", async () => {
   const tooExpensive = allocation("WHOLE-EXPENSIVE", 310_000, {baseNeedKrw:310_000});
   const whole = allocation("WHOLE", 315_000, {baseNeedKrw:360_000});

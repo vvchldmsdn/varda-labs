@@ -73,7 +73,7 @@ export function ContributionOrderOptions({options, settings, excluded, onSetting
     if(names.has(label))duplicates.add(label);
     names.add(label);
   }
-  return <div className={tension?undefined:styles.options}>
+  return <div className={styles.options} data-invest-options={tension || undefined}>
     {tension ? <>
       <section className="tiGlass tiList" aria-label={t("종목별 거래 설정","Trading by holding")}>
         <header className="tiRow"><h3>{t("보유 종목","Holdings")}</h3><span>{t("소수점 거래","Fractional")}</span><span>{t("매도 제외","No sales")}</span></header>
@@ -86,12 +86,12 @@ export function ContributionOrderOptions({options, settings, excluded, onSetting
           return <div className="tiRow" key={key}>
             <b title={identity} style={{overflowWrap:"anywhere"}}>{label}{option.unit==="gram"&&" · 1g"}{duplicates.has(label)&&<small style={{display:"block"}}>{option.accountName}</small>}</b>
             {canUseFractionalOrders(option)?<Field presentation="bare" className="tiSwitch">
-              <Input presentation="bare" type="checkbox" role="switch" aria-label={identity+" "+t("소수점 거래","fractional trading")}
+              <Input presentation="bare" type="checkbox" aria-label={identity+" "+t("소수점 거래","fractional trading")}
                 checked={rule.kind!=="whole"} onChange={event=>updateRule(key,withFractionalOrders(rule,event.target.checked))}/>
               <span aria-hidden="true"/>
             </Field>:<span style={{textAlign:"center"}}>—</span>}
             {option.canSell?<Field presentation="bare" className="tiSwitch" data-locked>
-              <Input presentation="bare" type="checkbox" role="switch" name="excludeSell" value={key} aria-label={identity+" "+t("매도 제외","exclude from sales")} checked={skip}
+              <Input presentation="bare" type="checkbox" name="excludeSell" value={key} aria-label={identity+" "+t("매도 제외","exclude from sales")} checked={skip}
                 disabled={!skip&&excludedKeys.size>=SALE_EXCLUSION_LIMIT}
                 onChange={event=>onExclude(event.target.checked?[...excluded,key].sort():excluded.filter(selected=>selected!==key))}/>
               <span aria-hidden="true"/>
@@ -102,7 +102,6 @@ export function ContributionOrderOptions({options, settings, excluded, onSetting
         {clear}
         {searchField}
       </section>
-      {hint}
     </> : <details className={styles.picker}>
       <summary>
         <span className={styles.summaryBody}><strong>{t("종목별 거래 설정", "Trading by holding")}</strong>
@@ -135,6 +134,7 @@ export function ContributionOrderOptions({options, settings, excluded, onSetting
     {editable.length > 0 && <details className={styles.advanced}>
       <summary><SlidersHorizontal size={15} aria-hidden="true" /><span>{t("주문 단위·수수료", "Order increments and fees")}</span><ChevronDown size={16} aria-hidden="true" /></summary>
       <div className={styles.content}>
+        {tension && hint}
         {active && activeRule && <>
           <Field className={styles.field}>{t("주문 조건을 조정할 종목", "Holding to configure")}
             <Select value={active.key} onChange={event => setAdvancedKey(event.target.value)}>

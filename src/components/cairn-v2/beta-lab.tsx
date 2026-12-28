@@ -116,15 +116,15 @@ export function BetaLab({read}:{read:LabRead}){
     if (reset) resetDates(); else applyDates();
    }}>
    <div className={styles.preciseDates}>
-     <CairnField>{t("시작일 직접 입력","Exact start date")}<CairnInput aria-label={t("과거 비교 시작일","Comparison start date")} type="date" required={!!values.end} max={isRiskDate(values.end)?shiftRiskDate(values.end,-1):undefined} value={values.start} onChange={e=>setDraft({...values,start:e.target.value})}/></CairnField>
-     <CairnField>{t("종료일 직접 입력","Exact end date")}<CairnInput aria-label={t("과거 비교 종료일","Comparison end date")} type="date" required={!!values.start} min={isRiskDate(values.start)?shiftRiskDate(values.start,1):undefined} value={values.end} onChange={e=>setDraft({...values,end:e.target.value})}/></CairnField>
+     <CairnField>{tension ? t("시작일","Start date") : t("시작일 직접 입력","Exact start date")}<CairnInput aria-label={t("과거 비교 시작일","Comparison start date")} type="date" required={!!values.end} max={isRiskDate(values.end)?shiftRiskDate(values.end,-1):undefined} value={values.start} onChange={e=>setDraft({...values,start:e.target.value})}/></CairnField>
+     <CairnField>{tension ? t("종료일","End date") : t("종료일 직접 입력","Exact end date")}<CairnInput aria-label={t("과거 비교 종료일","Comparison end date")} type="date" required={!!values.start} min={isRiskDate(values.start)?shiftRiskDate(values.start,1):undefined} value={values.end} onChange={e=>setDraft({...values,end:e.target.value})}/></CairnField>
    </div>
-   <CairnButton variant="primary" className={styles.primary} type="submit" disabled={pending}>{pending?t("비교 확인 중…","Checking…"):t("과거 비교 실행","Run comparison")}</CairnButton>
-   <CairnButton variant="secondary" type="submit" formNoValidate value="reset" disabled={pending}>{t("기본 기간 선택","Use default period")}</CairnButton>
+   <CairnButton variant="primary" className={styles.primary} type="submit" disabled={pending}>{pending?t("비교 확인 중…","Checking…"):tension ? t("기간 적용","Apply dates") : t("과거 비교 실행","Run comparison")}</CairnButton>
+   <CairnButton variant="secondary" type="submit" formNoValidate value="reset" disabled={pending}>{tension ? t("전체 기간","All dates") : t("기본 기간 선택","Use default period")}</CairnButton>
   </CairnForm>
   {values.start && values.end && values.start>=values.end && <p role="alert">{t("종료일은 시작일보다 늦어야 해요.","End date must be after start date.")}</p>}
   {dirty && <>
-    <p role="status">{t("새 기간을 적용하려면 과거 비교를 실행해 주세요.","Run the comparison to apply these dates.")}</p>
+    <p role="status">{tension ? t("기간 적용을 누르면 새 날짜로 비교해요.", "Select Apply dates to compare this period.") : t("새 기간을 적용하려면 과거 비교를 실행해 주세요.","Run the comparison to apply these dates.")}</p>
     <CairnButton type="button" variant="bare" data-close-research="" disabled={pending}
       onClick={()=>setDraft(initial)}>{t("기간 수정 취소","Discard date changes")}</CairnButton>
   </>}

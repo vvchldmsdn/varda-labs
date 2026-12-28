@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { betaHref, type BetaContext } from '@/lib/cairn-v2/navigation';
 import { BetaShell } from "./beta-shell";
+import { useV42 } from "./v42/mobile";
 import { MobileResearchTabs } from "./mobile-research-tabs";
 import { ResearchDisclosure, ResearchDock, ResearchPending, ResearchAlternatives } from "./research-disclosure";
 import { useBetaContext } from "./use-beta-context";
@@ -39,6 +40,7 @@ export function BetaSimulation({ read: payload, chart, samples, economicEvidence
   const read = useMemo(() => unpackSimulationChart(payload, chart, samples), [payload, chart, samples]);
   const { t } = useI18n();
   const [context, setContext] = useBetaContext(read.context);
+  const tension = useV42();
   const freshness = useBetaReadFreshness();
   const router = useRouter();
   const crudAvailable = useBetaExistingCrudAvailable();
@@ -117,10 +119,8 @@ export function BetaSimulation({ read: payload, chart, samples, economicEvidence
     setContext(target, { simulationDraft: JSON.stringify(draft) });
   }
 
-  const endField = <CairnField>{t("시장 기준일 · 선택", "Market end date · optional")}
-          <CairnInput disabled={visible.state === "loading"} type="date" name="end" max={read.serviceDate??undefined}
-            value={edited.end} onChange={event => setEdited({...edited, key, end:event.currentTarget.value})} />
-        </CairnField>;
+  const endInput = <CairnInput disabled={visible.state === "loading"} type="date" name="end" max={read.serviceDate??undefined}
+    value={edited.end} onChange={event => setEdited({...edited, key, end:event.currentTarget.value})} />;
 
   return <BetaShell context={context} setContext={preview}
     readView={shell} workspace="simulation" originalPath="/simulation">
@@ -139,7 +139,7 @@ export function BetaSimulation({ read: payload, chart, samples, economicEvidence
       <DraftPreservationNotice visible={notPreserved} />
       <ResearchDisclosure slot="settings" completed={hasResult ? read.readReceipt : visible.state === "loading" ? undefined : null}
         title={t("시뮬레이션 조건", "Simulation settings")} buttonLabel={t("조건","Settings")} cancel={()=>{if(dirty)setEdited(applied);}}>
-      <CairnForm key={key} className={styles.conditions} aria-label="연구 조건" aria-describedby="simulation-condition-help"
+      <CairnForm key={key} className={styles.conditions} aria-label={t("연구 조건", "Research settings")} aria-describedby="simulation-condition-help"
         onSubmit={event => {
           event.preventDefault();
           if (hasResult && !dirty && (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value")!=="rerun") {
@@ -150,12 +150,12 @@ export function BetaSimulation({ read: payload, chart, samples, economicEvidence
           const next = { ...context, recordPeriod:String(data.get("recordPeriod")), marketSteps:String(data.get("marketSteps")), horizon: String(data.get("horizon")), end: String(data.get("end")) || undefined, run: "1" };
           startRun(() => { if (simulationKey(next) === key) router.refresh(); else setContext(next); });
         }}>
-        <CairnField>{t("내 기록 · 비교용", "Personal records · reference")}
+        <CairnField>{tension ? t("비교할 내 기록", "My records") : t("내 기록 · 비교용", "Personal records · reference")}
           <CairnSelect disabled={visible.state === "loading"} name="recordPeriod" value={recordPeriod} onChange={event => setEdited({...edited, key, recordPeriod:event.currentTarget.value})}>
             {RECORD_PERIODS.map(period => <option key={period} value={period}>{recordLabel(period)}</option>)}
           </CairnSelect>
         </CairnField>
-        <CairnField>{t("과거 시장 자료 · 모형 계산용", "Market data · model input")}
+        <CairnField>{tension ? t("과거 수익률 표본", "Return sample") : t("과거 시장 자료 · 모형 계산용", "Market data · model input")}
           <CairnSelect disabled={visible.state === "loading"} name="marketSteps" value={marketSteps} onChange={event => setEdited({...edited, key, marketSteps:event.currentTarget.value})}>
             {SIMULATION_MARKET_PERIOD_POLICY.allowedSteps.map(steps => <option key={steps} value={steps}
               disabled={(economic && steps !== ECONOMIC_MARKET_STEPS || policy && steps!==POLICY_MARKET_STEPS) && String(steps) !== marketSteps}>
@@ -163,14 +163,19 @@ export function BetaSimulation({ read: payload, chart, samples, economicEvidence
             </option>)}
           </CairnSelect>
         </CairnField>
-        <CairnField>{t("미래 생성 기간", "Future horizon")}
+        <CairnField>{tension ? t("가상 구간", "Horizon") : t("미래 생성 기간", "Future horizon")}
           <CairnSelect disabled={visible.state === "loading"} name="horizon"
             value={String(horizonLabel)} onChange={event => setEdited({...edited, key, horizon:event.currentTarget.value})}>
             {SIMULATION_RESEARCH_HORIZON_POLICY.allowedHorizons.map(horizon =>
               <option key={horizon} value={horizon}>{t(`${horizon}단계`, `${horizon} steps`)}</option>)}
           </CairnSelect>
         </CairnField>
-        {endField}
+        <CairnField>{tension ? t("시장 기준일 · 선택", "End date (optional)") : t("시장 기준일 · 선택", "Market end date · optional")}
+          {tension ? <span className="futureDateField">
+            {endInput}
+            <span aria-hidden="true">{edited.end || t("기준일 자동 선택", "Automatic")}</span>
+          </span> : endInput}
+        </CairnField>
         <p id="simulation-condition-help">
           {!edited.end && t("최근 공통 자료 사용 · ", "Latest common data · ")}
           {policy ? t("원화 기준 · 252구간 중 경제지표 변화 189개 이상 필요. 참고환율은 경제 상태에만 사용합니다.", "KRW · 189 complete transitions out of 252 required. Reference FX is for state changes only.")

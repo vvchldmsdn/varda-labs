@@ -1,0 +1,271 @@
+/* v43 · Cairn mobile. Keep the optical treatment on the floating controls. */
+[data-cairn-v42][data-beta-root][data-mobile-v38] {
+  --hairline43:color-mix(in srgb,var(--rule) 65%,transparent);
+  --sheet43:var(--mobile-solid);
+  --gutter43:clamp(16px,5.6vw,26px);
+  --reading43:linear-gradient(140deg,color-mix(in srgb,var(--face) 76%,transparent),color-mix(in srgb,var(--back) 66%,transparent))
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] nav[data-elastic]{
+  box-shadow:inset 0 1px 1px var(--rim),0 3px 13px color-mix(in srgb,var(--shadow-color) 72%,transparent)
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] nav[data-elastic]::before{
+  box-shadow:inset 0 1px 1px var(--rim),0 1px 4px color-mix(in srgb,var(--shadow-color) 72%,transparent)
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] nav[data-elastic]>button>span:first-child{
+  background:none;box-shadow:none;transform:none;width:52px;height:42px;overflow:visible;
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] nav[data-elastic]>button{gap:3px}
+[data-cairn-v42][data-beta-root][data-mobile-v38] nav[data-elastic] .cairnStack43{
+  width:51px;height:43px;transform:none;display:block;overflow:visible;stroke:none
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .cairnStack43 .csFoot{fill:var(--ctrl)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .cairnStack43 .csMid{fill:var(--mobile-down)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .cairnStack43 .csTop{fill:var(--mobile-up)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .cairnStack43 .csPlus{stroke:var(--on-ctrl)}
+@media(prefers-reduced-motion:no-preference){
+  [data-cairn-v42][data-beta-root][data-mobile-v38][data-reduced=false] .cairnStack43 path{transform-origin:26px 40px;transition:transform .23s cubic-bezier(.2,.8,.3,1.2)}
+  [data-cairn-v42][data-beta-root][data-mobile-v38][data-reduced=false] button:active .cairnStack43 path{transform:scale(1.04,.91)}
+  [data-cairn-v42][data-beta-root][data-mobile-v38][data-reduced=false] button:active .cairnStack43 .csTop{transform:translate(1px,4px)}
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .firstScreen #beta-mobile-contribution{
+  box-shadow:inset 0 1px 1px var(--sheen);
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .firstScreen .runCalc{
+  box-shadow:inset 0 1px 1px var(--button-shine);background:var(--ctrl)
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .edge{opacity:.76}
+/* Settings and distribution share a single reading surface. */
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-beta-panel-scroll]:has(>.tiSurface){
+  padding:0 var(--gutter43) 20px;scroll-padding-top:50px;overscroll-behavior:contain;background:var(--sheet43)
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface[data-invest-view] .tiGlass{
+  box-shadow:none;background:none;border:0;border-radius:0;padding:0;margin:0
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiInputs{padding:18px 0 12px}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiInputs .tiAmount input{font-size:clamp(17px,calc((100cqi - 128px) * 1.42 / var(--len,1)),36px);padding-inline:0 2px}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiInputs .tiAmount,[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiInputs .tiFloor{column-gap:5px}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiInputs .tiQuick{padding:6px 0 10px;gap:0}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiQuick button{
+  position:relative;background:none;padding:0;min-height:46px;isolation:isolate;box-shadow:none;
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiQuick button[aria-pressed=true]::before{
+  content:"";position:absolute;inset:6px 1px;border-radius:28px;z-index:-1;
+  background:color-mix(in srgb,var(--mobile-down) 15%,transparent)
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiInputs .tiFloor{border-top:1px solid var(--hairline43);padding-top:6px}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiInputs .tiFloor input{font:400 22px/1.35 Jua,SUIT,sans-serif}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiList>.tiRow{padding-inline:0;min-height:47px;grid-template-columns:minmax(0,1fr) repeat(2,29%)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiList header.tiRow{
+  background:var(--sheet43);border-top:1px solid var(--rule);border-radius:0;min-height:48px;font-weight:600;box-shadow:0 1px var(--rule)
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiList div.tiRow{border-color:var(--hairline43)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiList div.tiRow b{font-weight:590}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiList .tiSwitch{height:46px}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiList .tiSwitch span{
+  width:21px;height:21px;display:grid;place-items:center;box-shadow:inset 0 0 0 1.3px color-mix(in srgb,var(--muted) 68%,transparent);
+  background:none;padding:0;border:0
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiList .tiSwitch span::before{
+  width:6px;height:11px;border:solid white;border-width:0 2px 2px 0;border-radius:0;
+  background:none;box-shadow:none;transform:translateY(-1px) rotate(42deg) scale(0);
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiList .tiSwitch input:checked+span{background:var(--loss-text);box-shadow:none}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiList .tiSwitch[data-locked]:not([data-locked=false]) input:checked+span{background:var(--gain-text)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiList .tiSwitch input:checked+span::before{transform:translateY(-1px) rotate(42deg) scale(1)}
+[data-cairn-v42][data-beta-root][data-mobile-v38][data-home-theme=dark] .tiSurface .tiList .tiSwitch span::before{border-color:var(--mobile-solid)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiSummary{padding:22px 0 0}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiSummary h3{font-size:var(--c-label);font-weight:540;color:var(--muted)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiSummary strong{margin:4px 0 16px;overflow-wrap:anywhere;font-size:clamp(23px,9.5cqi,34px)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiSummary .tiLine{min-height:35px;border:0}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiSummary strong+.tiLine{border-top:1px solid var(--rule);min-height:42px;padding-top:6px}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiSummary .tiLine[data-total] :is(span,b){font-weight:700;color:var(--ink);font-size:var(--c-value)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiTrades{margin-top:18px}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiTrades h3{margin:0;padding-bottom:10px;border-bottom:1px solid var(--rule)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiTrades .tiLine{border:0;min-height:43px;display:grid;grid-template-columns:var(--trade-columns);gap:4px}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiTrades .tiLine+.tiLine{border-top:1px solid var(--hairline43)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiTrades .tiLine span{overflow-wrap:anywhere}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiTrades .tiLine b:last-child{font-weight:620}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface[data-invest-view=result]>p{margin:18px 0 0;font-size:var(--c-meta)}
+@media(forced-colors:active){
+ [data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiList .tiSwitch span{display:none}
+ [data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiQuick button[aria-pressed=true]{outline:1px solid SelectedItem}
+}
+
+
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiList .tiSwitch input:not(:checked)+span{background:none}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiInputs p[role=alert],[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiSummary p{margin:8px 0 0}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiInputs input:focus-visible{outline-offset:0}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .riskHome .effectiveRow b{font-size:var(--c-value);font-weight:630}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .riskHome .riskMore summary{margin-top:4px}
+[data-cairn-v42][data-beta-root][data-mobile-v38] main :is(.explore:not([data-count="0"]) .positions,.pastInline,.futureInline>section){
+  background:var(--reading43);box-shadow:none;border-color:transparent;
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] main :is(.explore .positions,.pastInline,.futureInline>section) :is(td,th,summary){
+  border-color:var(--hairline43)
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38][data-reduced=true]{
+  --reading43:var(--mobile-solid);--sheet43:var(--mobile-solid)
+}
+@media (prefers-reduced-transparency:reduce) {
+ [data-cairn-v42][data-beta-root][data-mobile-v38]{--reading43:var(--mobile-solid);--sheet43:var(--mobile-solid)}
+}
+
+
+/* Secondary settings use label / value rows, with native pickers. */
+[data-cairn-v42][data-beta-root][data-mobile-v38] dialog:is([data-mobile-surface=conditions],[data-mobile-surface=choice]:has([data-simulation-model-selector])),[data-cairn-v42][data-beta-root][data-mobile-v38] [data-beta-panel]:has([data-workspace-menu]){
+  background:var(--sheet43);border-radius:26px 26px 0 0
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] :is([data-mobile-surface=conditions] form:has(select[name=horizon]),[data-workspace-menu]){
+  gap:0;
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] :is([data-mobile-surface=conditions] form:has(select[name=horizon]),[data-workspace-menu])>label:has(select,.futureDateField){
+  display:grid;grid-template-columns:minmax(94px,auto) minmax(0,1fr);gap:10px;align-items:center;
+  min-height:60px;border-bottom:1px solid var(--rule);color:var(--muted);font-size:var(--c-label);font-weight:550;
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] :is([data-mobile-surface=conditions] form:has(select[name=horizon]),[data-workspace-menu])>label select{
+  display:block;min-width:0;margin:0;height:46px;width:100%;background-color:transparent;background-position:right 4px center;
+  border:none;border-radius:8px;box-shadow:none;padding:0 30px 0 0;cursor:pointer;text-align:right;text-align-last:right;color:var(--ink);font:620 var(--c-label)/1.3 SUIT,sans-serif
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] :is([data-mobile-surface=conditions],[data-beta-panel-scroll]) select option{background-color:var(--mobile-solid);color:var(--ink)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-mobile-surface=conditions] .futureDateField input{
+  margin:0;min-width:0;height:46px;padding:0 3px;background:transparent;border:none;box-shadow:none;text-align:right;
+  font:600 var(--c-label)/1.3 SUIT,sans-serif
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-mobile-surface=conditions] .futureDateField span{
+  left:auto;right:30px;font:620 var(--c-label)/1.3 SUIT,sans-serif;text-align:right
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] #simulation-condition-help{margin:15px 0 22px;font-size:var(--c-meta)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-workspace-menu]>:is(a,button){
+  display:flex;align-items:center;min-height:54px;gap:9px;padding:0 5px 0 0;justify-content:flex-start;text-align:left;
+  color:var(--ink);border:0;border-bottom:1px solid var(--rule);border-radius:0;background:none;box-shadow:none;
+  font:600 var(--c-label)/1.4 SUIT,sans-serif
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-workspace-menu]>button>span{font-weight:550}
+[data-cairn-v42][data-beta-root][data-mobile-v38] button[data-menu-item] strong{margin-left:auto;font-size:var(--c-label);font-weight:620}
+[data-cairn-v42][data-beta-root][data-mobile-v38] :is(button[data-menu-item],[data-workspace-menu]>a)::after{
+ content:"";height:7px;width:7px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(-45deg)
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] button[data-menu-item=settings]::after{margin-left:auto}
+[data-cairn-v42][data-beta-root][data-mobile-v38] :is([data-mobile-surface=conditions],[data-beta-panel-scroll]) :is(select,input[type=date]):focus-visible{
+  outline:2px solid var(--down);outline-offset:0
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-tx-assets] [data-tx-rows]{
+ background:var(--reading43);box-shadow:none;border-color:transparent
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-tx-assets] details[open]:has([data-tx-sub]>p:first-child) summary [data-asset-full-name]{
+  display:none
+}
+
+
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-simulation-model-selector]>button{
+  background:none;box-shadow:none;border:0;border-radius:0;text-align:left;
+  padding:14px 8px;min-height:68px;
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-simulation-model-selector]>button+button{border-top:1px solid var(--hairline43)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-simulation-model-selector]>button[aria-pressed=true] b{color:var(--loss-text);font-weight:720}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-scope-content] button[data-variant=selection]{
+  justify-content:space-between;padding:11px 0;background:none;border-radius:0;box-shadow:none;text-align:left;gap:12px
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-scope-content] button[data-variant=selection] span:first-child{
+  text-align:left;align-items:start;display:grid;gap:3px;
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-scope-content] [data-scope-currency]{
+  background:none;gap:6px;padding:0
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-scope-content] [data-scope-currency] button[aria-pressed=true]{
+ background:color-mix(in srgb,var(--down) 15%,transparent);color:var(--ink);box-shadow:none
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .pastExact>div:first-child{gap:0}
+[data-cairn-v42][data-beta-root][data-mobile-v38] form.pastExact label{
+ display:grid;align-items:center;grid-template-columns:auto 1fr;gap:14px;border-bottom:1px solid var(--rule);
+ min-height:60px;font-size:var(--c-label);color:var(--muted)
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] form.pastExact input[type=date]{
+ justify-self:end;background:none;border:0;box-shadow:none;padding:0 4px;
+ color:var(--ink);max-width:164px;text-align:right;font:620 var(--c-label)/1.35 SUIT,sans-serif
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] form.pastExact button[data-variant=primary]{
+ background:var(--ctrl);color:var(--on-ctrl);border-radius:24px
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] form.pastExact button[data-variant=secondary]{
+ background:none;box-shadow:none;color:var(--muted)
+}
+
+
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-workspace-menu]>button[aria-haspopup=dialog]>span{
+  margin-right:auto
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-workspace-menu]>button[aria-haspopup=dialog]>svg{
+  margin-left:auto
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] dialog[data-mobile-surface=sheet] [data-beta-panel]:has([data-scope-content],[data-settings-content]){
+  background:var(--sheet43);border-radius:26px 26px 0 0
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-scope-content] button[data-variant=selection] small{font-size:var(--c-meta)}
+@media(max-width:340px){
+ [data-cairn-v42][data-beta-root][data-mobile-v38] dialog[data-mobile-surface=conditions] form:has(select[name=horizon])>label:has(.futureDateField){
+  grid-template-columns:max-content 1fr;gap:2px;font-size:var(--c-meta)
+ }
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiList .tiSwitch input:disabled+span{opacity:.45}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-cairn-entry-modes="new"]{display:flex;gap:16px;background:none;border:0;padding:0;box-shadow:none}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-cairn-entry-modes="new"] button{position:relative;background:none;box-shadow:none;min-height:44px;min-width:44px;color:var(--muted);padding-inline:6px}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-cairn-entry-modes="new"] button[aria-pressed=true]{background:none;color:var(--ink);font-weight:720;box-shadow:none}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-cairn-entry-modes="new"] button[aria-pressed=true]::after{content:"";position:absolute;inset:auto 6px 1px;height:3px;background:var(--down);border-radius:60%}
+/* Use the same columns for confirmed sale sizes and interactive buy receipts. */
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiTrades {
+  --trade-columns: minmax(0, 1fr) minmax(0, 1.28fr) minmax(0, 1.48fr);
+  font-variant-numeric: tabular-nums;
+  gap: 0;
+  overflow-wrap: anywhere;
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiTrades .tiLine b:first-child {font-weight: 550}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiTrades small {display:block;color:var(--muted);font-size:var(--c-meta)}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiTrades [data-v16-asset-link] {
+  grid-template-columns:var(--trade-columns);
+  grid-template-rows:auto;
+  gap:4px;
+  min-height:46px;
+  padding:8px 0;
+  border-color:var(--hairline43);
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiTrades [data-v16-asset-link] > span:first-child {
+  grid-row:1;
+  padding-left:0;
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiTrades [data-v16-asset-link] > span:first-child::before,
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiTrades [data-v16-asset-link] > i {display:none}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiTrades [data-v16-asset-link] strong {font:550 var(--c-label)/1.4 SUIT,sans-serif}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiTrades [data-v16-asset-link] > span:nth-of-type(2) {
+  grid-area:1/3;
+  font-size:var(--c-label);
+  font-weight:620;
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiTrades [data-v16-asset-link] > [data-order-quantity] {
+  grid-area:1/2;
+  text-align:start;
+  font-size:var(--c-meta);
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiList .tiSwitch span {pointer-events:none}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-workspace-menu] button[data-menu-item] strong {
+  min-width:0;
+  text-align:end;
+  overflow-wrap:anywhere;
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-workspace-menu] button[data-menu-item]::after {flex:none}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-tx-sub] > p:first-child {
+  overflow-wrap:anywhere;
+  white-space:normal;
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-workspace-menu]>a::after {margin-left:auto;flex:none}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-invest-scope] {
+  min-width:0;
+  max-width:100%;
+  padding-right:6px;
+  line-height:1.35;
+  overflow-wrap:anywhere;
+}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-invest-options] {border-top:0}
+[data-cairn-v42][data-beta-root][data-mobile-v38] [data-invest-options] summary {min-height:48px}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiTrades h3 small {float:right; font-weight:450}
+[data-cairn-v42][data-beta-root][data-mobile-v38] .tiSurface .tiInputs .tiFloor input {text-align:right}

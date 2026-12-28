@@ -328,3 +328,146 @@
 @media(max-width:430px){
   .editSheet :global(.cairn-timestamp)>div,.editSheet .tradeMainGrid,.editSheet .executionFields:has(.tradeNumber){grid-template-columns:minmax(0,1fr)}
 }
+
+/* Mobile beta entry only. Keep the account, review actions and scroll owner
+   outside the fields, including when a software keyboard is open. */
+dialog.editSheet[open]:has(> [data-mobile-entry]){
+  --trade-gutter:clamp(16px,5.7vw,24px);
+  border-radius:28px 28px 0 0;
+}
+dialog.editSheet[open]:not([data-trade-choice],[data-scroll-whole]):has(> [data-mobile-entry]){
+  --trade-top:0px;
+  top:auto;
+  bottom:calc(100dvh - var(--visible-top,0px) - var(--visible-height,100dvh));
+  height:min(748px,calc(var(--visible-height,100dvh) - max(12px,env(safe-area-inset-top,0px))));
+}
+.editSheet[open] [data-mobile-entry] [data-trade-titlebar]{
+  border-bottom:0;
+}
+.editSheet[open] [data-mobile-entry] [data-trade-titlebar]>button[data-cairn-dismiss=close]{
+  grid-area:1/3;
+  justify-self:end;
+}
+.editSheet[open] [data-mobile-entry] [data-trade-titlebar]>button[data-cairn-dismiss=back]{
+  grid-area:1/1;
+  justify-self:start;
+}
+.editSheet [data-mobile-entry] [data-trade-titlebar]+p{
+  margin-top:0;
+  text-align:center;
+  font-size:13px;
+}
+.entrySwitches{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:4px 12px;
+  flex-wrap:wrap;
+}
+.editSheet .entrySwitches .tradeSide{
+  display:flex;
+  gap:16px;
+  padding:0;
+  background:none;
+}
+.entrySwitches .tradeSide::before{content:none}
+.editSheet .entryBody .entrySwitches .tradeSide button[data-cairn-button][aria-pressed]{
+  min-width:44px;
+  padding-inline:6px;
+  color:var(--muted);
+}
+.editSheet .entryBody .entrySwitches .tradeSide button[data-cairn-button][aria-pressed=true]{
+  color:var(--ink);
+  font-weight:720;
+}
+.entrySwitches .tradeSide button[aria-pressed=true]::after{
+  content:"";
+  position:absolute;
+  inset:auto 8px 2px;
+  height:3px;
+  border-radius:60%;
+  background:var(--mobile-down,var(--accent));
+}
+.entryTotal{
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  text-align:center;
+  gap:6px;
+  padding:12px 0 16px;
+  font:550 13px/1.5 SUIT,sans-serif;
+  color:var(--muted);
+  font-variant-numeric:tabular-nums;
+}
+.entryTotal>strong{
+  color:var(--ink);
+  font-size:clamp(32px,10vw,38px);
+  line-height:1.15;
+  letter-spacing:-.035em;
+}
+.editSheet [data-mobile-entry] .tradeFields:has(.entryTotal) .executionFields{
+  grid-template-columns:minmax(0,1fr);
+  gap:0;
+}
+.entryHolding{border-top:1px solid var(--line)}
+.editSheet [data-mobile-entry] .tradeFields:has(.entryTotal) :is(.entryHolding>label,.executionFields>label,label:has([name=orderAmountKrw]),label:has([name=tradeDate]),.editIdentity){
+  display:grid;
+  grid-template-columns:fit-content(38%) minmax(0,1fr);
+  align-items:center;
+  gap:4px 10px;
+  min-height:58px;
+  padding-block:4px;
+  border-bottom:1px solid var(--line);
+  color:var(--ink);
+  font-size:14px;
+  font-weight:600;
+  word-break:keep-all;
+}
+.entryHolding .editIdentity>span{grid-column:auto}
+.entryHolding .editIdentity>strong{text-align:end}
+.entryHolding .editIdentity>small{grid-column:2;text-align:end}
+.entryHolding+.executionFields{margin-top:-12px}
+.editSheet [data-mobile-entry] .entryBody[data-trade-scroll] .tradeFields:has(.entryTotal)
+  :is(.executionFields input,.entryHolding select,input[name=orderAmountKrw],input[name=tradeDate])[data-cairn-control]{
+  padding:6px 2px;
+  min-height:46px;
+  text-align:end;
+  text-align-last:end;
+  font-size:21px;
+  font-weight:670;
+  font-variant-numeric:tabular-nums;
+  border:1px solid transparent;
+  border-radius:9px;
+  background-color:transparent;
+}
+.editSheet [data-mobile-entry] .entryBody[data-trade-scroll] .tradeFields:has(.entryTotal) .entryHolding select[data-cairn-control]{
+  font-size:16px;
+  padding-inline-end:26px;
+  background-position:right center;
+  text-overflow:ellipsis;
+}
+.editSheet [data-mobile-entry] .entryBody[data-trade-scroll] .tradeFields:has(.entryTotal) input[name=tradeDate][data-cairn-control]{
+  font-size:16px;
+}
+.editSheet [data-mobile-entry] .tradeFields:has(.entryTotal) .tradeNumber{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(30px,max-content);
+  align-items:center;
+  gap:8px;
+}
+.editSheet [data-mobile-entry] .tradeNumber>small{
+  position:static;
+  transform:none;
+  font-size:13px;
+  text-align:end;
+}
+.editSheet [data-mobile-entry] .entryBody[data-trade-scroll] .tradeFields:has(.entryTotal) :is(input,select)[data-cairn-control]:focus-visible{
+  outline:2px solid var(--field-focus);
+  outline-offset:0;
+}
+.editSheet [data-mobile-entry] .entryBody[data-trade-scroll] .tradeFields:has(.entryTotal) :is(input,select)[data-cairn-control][aria-invalid=true]{
+  border-color:var(--field-error);
+  outline-color:var(--field-error);
+}
+.editSheet [data-mobile-entry] .tradeFields:has(.entryTotal) label>span:last-child:not(.tradeNumber):has([role=alert]),
+.entryHolding label>span:last-child,
+.editSheet [data-mobile-entry] label:has([name=tradeDate])>span:last-child{grid-column:1/-1}

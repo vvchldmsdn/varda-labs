@@ -1,4 +1,5 @@
 "use client";
+import { useV42 } from "./v42/mobile";
 import {useElasticTab} from "./v42/tension-effects";
 
 import { Button } from "@/components/cairn-ui";
@@ -57,6 +58,7 @@ export function MobileWorkspaceNavigation({ active, hrefs, tradeOpen, onTrade, o
   const {t} = useI18n();
   const {nav,grip,gestures,edge,settle}=useSlidingNavigation();
   useElasticTab(nav,active);
+  const tension = useV42();
   const links = places.map(([key, ko, en]) =>
     <Link key={key} prefetch={false} href={hrefs[key]} onNavigate={()=>onNavigate?.(key)} aria-current={key === active ? "page" : undefined}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{destinationGlyph[key]}</svg><span>{t(ko,en)}</span>
@@ -74,8 +76,17 @@ export function MobileWorkspaceNavigation({ active, hrefs, tradeOpen, onTrade, o
       data-edge={edge??undefined} inert={!!edge} {...gestures} onDragStart={e=>e.preventDefault()}>
     {links.slice(0,2)}
     <Button variant="bare" type="button" className={css.trade} aria-label={t("매수 또는 매도 기록 입력","Record a buy or sell")} aria-haspopup="dialog" aria-expanded={tradeOpen} disabled={!onTrade} onClick={event=>onTrade?.(event.currentTarget)}>
-      <span className={css.pebble}><Plus size={22} aria-hidden/></span><span>{t("매수/매도","Buy / sell")}</span>
+      <span className={css.pebble}>{tension ? <CairnTradeMark43/> : <Plus size={22} aria-hidden/>}</span><span>{t("매수/매도","Buy / sell")}</span>
     </Button>
     {links.slice(2)}
   </nav></>;
+}
+
+function CairnTradeMark43() {
+  return <svg className="cairnStack43" viewBox="0 0 52 44" width="52" height="44" aria-hidden="true" fill="none">
+    <path className="csTop" d="M23.1 7.6c-2.5-.3-3.3-2.1-1.5-4C23.4 1.8 26 .8 29 1.2c2.5.3 5 2.4 4.6 4.6-.2 1.6-2.5 2.3-5 2.1Z"/>
+    <path className="csMid" d="M15 17.8c-3-.4-4.1-2.6-2.1-5 2.9-3.2 7.9-3.8 12.6-3.6 5.3.2 11.8 3 11.7 6.8 0 2.5-3.2 2.7-6.2 2.5Z"/>
+    <path className="csFoot" d="M4 34.6c.3-4.9 4.5-10.1 10.5-12.3 5-1.9 14.3-2.8 21.9-1.1 6.8 1.5 11.5 7.4 11.6 13.1.1 5.7-5.7 7.3-10.9 7.6-7.2.6-19.8 1-26.6-.4C6 40.6 3.8 38.3 4 34.6Z"/>
+    <path className="csPlus" d="M20.5 31.5h11M26 26v11" strokeWidth="1.8" strokeLinecap="round" />
+  </svg>
 }
