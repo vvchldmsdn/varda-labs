@@ -67,3 +67,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - 변경한 화면의 모바일 스크롤, 입력 보존, 오류 회복, 뒤로가기와 필수 행동 접근을 확인한다.
 - UI 변경마다 검토역은 같은 역할의 공통 요소 재사용과 상태별 피드백, 정보의 우선순위를 다른 화면과 대조한다. 각 진입점에서 시스템 뒤로가기와 화면 내 뒤로가기의 예상 도착지, 실제 도착지, 복원된 상태를 확인한다.
 - 결함은 위치, 재현 조건, 기대/실제 결과와 근거를 포함한다. 검토자의 찬성 수는 검증 근거가 아니다.
+
+## Cairn UI 디자인 작업
+
+- UI 디자인·비평·개선 시 PRODUCT.md와 DESIGN.md를 먼저 읽고 .agents/skills/impeccable/SKILL.md를 사용한다. 기존 cairn-ui-qa와 검토역 규칙을 함께 적용한다. 비UI 작업은 제외한다.
+- 검토만 요청받으면 critique로 개선 우선순위를 보고한다. 구현은 요청 범위에서 polish 후 실제 화면을 검증한다. 테스트와 운영을 구분한다.
+- Impeccable 4.13.21 출처 https://github.com/pbakaus/impeccable/tree/6e7765487e0753ba4ac7fd9cd8af6b6086e7d78a/.agents/skills/impeccable . 업데이트는 명시적으로 요청할 때만 한다. 실행기가 없으면 두 가이드와 해당 reference 문서를 직접 읽고 자동 검사 미실행을 표시한다. 실제 계좌 데이터나 인증 자료를 외부 도구에 보내지 않는다.
