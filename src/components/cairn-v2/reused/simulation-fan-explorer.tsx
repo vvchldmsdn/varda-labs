@@ -384,7 +384,7 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
         {timeline}
         <div className="chartOptions46">
           <div className="fanChoices44">
-            <label>
+            <CairnField presentation="bare">
               {mode === "paths" ? <span>{source.kind === "all" ? t("전체", "All") : t("표본","Sample")}<span className="suffix46">{t(" 경로"," paths")}</span></span> : t("분포","Band")}
               <ChevronDown size={14} aria-hidden/>
               <CairnSelect presentation="bare" aria-label={t("경로 표시","Path display")} value={mode}
@@ -392,20 +392,20 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
                 <option value="paths">{pathLabel}</option>
                 <option value="band">{t("분포 구간","Distribution")}</option>
               </CairnSelect>
-            </label>
-            <label>{unit === "return" ? t("수익률","Return") : t("시작값 100","Base 100")}
+            </CairnField>
+            <CairnField presentation="bare">{unit === "return" ? t("수익률","Return") : t("시작값 100","Base 100")}
               <ChevronDown size={14} aria-hidden/>
               <CairnSelect presentation="bare" aria-label={t("차트 단위","Chart unit")} value={unit}
                 onChange={event=>setUnit(event.target.value === "return" ? "return" : "index")}>
                 <option value="return">{t("수익률","Return")}</option>
                 <option value="index">{t("시작값 100","Base 100")}</option>
               </CairnSelect>
-            </label>
+            </CairnField>
           </div>
           <div data-fan-path-controls data-has-path={selectedPath !== null}>
             <CairnButton variant="bare" type="button" disabled={!selectedPath} onClick={()=>selectPath((selectedPath ?? 1)-1)}
               aria-label={t("이전 경로","Previous path")}><ChevronLeft size={16} aria-hidden/></CairnButton>
-            <label><span>{t("경로","Path")}</span><PathNumber label={source.kind === "all" ? t("경로 번호","Path number") : t("표본 순번","Sample number")} path={selectedPath} count={pathCount} select={selectPath}/></label>
+            <CairnField presentation="bare"><span>{t("경로","Path")}</span><PathNumber label={source.kind === "all" ? t("경로 번호","Path number") : t("표본 순번","Sample number")} path={selectedPath} count={pathCount} select={selectPath}/></CairnField>
             <CairnButton variant="bare" type="button" disabled={selectedPath===pathCount-1} onClick={()=>selectPath((selectedPath ?? -1)+1)}
               aria-label={selectedPath===null ? t("첫 경로 보기","View first path") : t("다음 경로","Next path")}><ChevronRight size={16} aria-hidden/></CairnButton>
             {selectedPath !== null && <CairnButton variant="bare" type="button" data-clear-path onClick={()=>selectPath(null)}
