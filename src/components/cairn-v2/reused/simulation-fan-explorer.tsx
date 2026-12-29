@@ -4,7 +4,9 @@ import { Button as CairnButton, Field as CairnField, Input as CairnInput, Select
 import { PercentileSummary } from "../research-summary";
 import { PositionContext } from "../research-position";
 import { useContext, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { Expand } from "lucide-react";
+import { InlineFutureTools } from "../research-dock-context";
+import { SimulationTimeline } from "../v42/simulation-timeline";
+import { ChevronDown, Expand } from "lucide-react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { InspectSimulationPath, SimulationPathHandle, SimulationPathDetailNotice } from "@/lib/simulation-path-detail";
 import { pagePathReader, storedPathReader } from "@/lib/cairn-v2/page-path-reader";
@@ -130,6 +132,10 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
         }
         setSelectedPath(path === null ? null : Math.max(0, Math.min(pathCount - 1, path)));
     }
+    function changeMode(next: "band" | "paths") {
+        if (inline && next === "band") selectPath(null);
+        setMode(next);
+    }
     function inspectPoint(point: DOMPoint, commit: boolean) {
         const next = Math.max(0, Math.min(execution.assumptions.horizon,
             Math.round(((point.x - left) / Math.max(1, right - left)) * execution.assumptions.horizon)));
@@ -175,7 +181,7 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
     function openExpansion(origin: HTMLButtonElement, inspect: boolean) {
         cancelMove();
         leave();
-        setShowInspector(inspect || !mobileReading || (inline && selectedPath !== null));
+        setShowInspector(inspect || !mobileReading || inline);
         setExpansion({ origin, height: inlineChart.current?.offsetHeight ?? 0, detailHeight: inlineDetails.current?.offsetHeight ?? 0 });
     }
     function inspectWithKeyboard(event: KeyboardEvent<SVGSVGElement>) {
@@ -201,12 +207,12 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
         }
     }
     const figure = <figure className={`${large ? styles.stageFan : "min-w-0"}`} data-research-fan-chart={execution.id} data-fan-mode={mode} data-fan-path-coverage={source.kind}>
-      {!preview && <div className={styles.fanControls} data-fan-toolbar aria-label={t("그래프 표시 설정","Chart display settings")}>
+      {!preview && (!inline || expansion) && <div className={styles.fanControls} data-fan-toolbar aria-label={t("그래프 표시 설정","Chart display settings")}>
         <ChoiceGroup label="경로 표시">
           {([
             { key: "band", label: "분포 구간", en: "Distribution", icon: AreaChart },
             { key: "paths", label: source.kind === "all" ? "전체 경로" : "표본 경로", en: source.kind === "all" ? "All paths" : "Sample paths", icon: ChartNoAxesCombined },
-        ] as const).map(({ key, label, icon: Icon }) => (<CairnButton variant="ghost" key={key} type="button" aria-pressed={mode === key} onClick={() => setMode(key)} className="flex items-center gap-2">
+        ] as const).map(({ key, label, icon: Icon }) => (<CairnButton variant="ghost" key={key} type="button" aria-pressed={mode === key} onClick={() => changeMode(key)} className="flex items-center gap-2">
               <Icon size={14} aria-hidden="true"/>
               <>{t(label, key === "paths" ? (source.kind === "all" ? "All paths" : "Sample paths") : "Distribution")}</>
             </CairnButton>))}
@@ -299,7 +305,7 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
           </svg>) : (<div className="flex h-full items-center justify-center text-sm text-[var(--muted)]">
             <>{"표시할 확률 경로가 없습니다."}</>{" "}</div>)}
       </div>
-      {(mode === "paths" || mobileReading) && pathCount > 0 && !compact && !preview ? <div className={chartStyles.pathControls} data-fan-path-controls data-has-path={inline ? selectedPath !== null : undefined} aria-label={t("경로 선택", "Choose a path")}>
+      {(!inline || expansion) && (mode === "paths" || mobileReading) && pathCount > 0 && !compact && !preview ? <div className={chartStyles.pathControls} data-fan-path-controls data-has-path={inline ? selectedPath !== null : undefined} aria-label={t("경로 선택", "Choose a path")}>
         {(!inline || expansion || selectedPath !== null) && <CairnButton variant="ghost" type="button" disabled={selectedPath === null || selectedPath === 0} onClick={() => selectedPath !== null && selectPath(selectedPath - 1)} aria-label={t("이전 경로","Previous path")}><ChevronLeft size={14} aria-hidden="true"/></CairnButton>}
         {expansion || (PointSheet && !inline) ? <span>{focusedIdentity == null ? t("경로 미선택", "No path selected") : t(`경로 ${focusedIdentity + 1}`, `Path ${focusedIdentity + 1}`)}</span>
           : <CairnField><span>{source.kind === "all" ? t("경로", "Path") : t("표본 순번", "Sample no.")}</span><PathNumber label={source.kind === "all" ? t("경로 번호", "Path number") : t("표본 순번", "Sample number")} path={selectedPath} count={pathCount} select={selectPath}/></CairnField>}
@@ -339,6 +345,8 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
       [visibleInspector, source, pathCount, t]);
 
     if (!canExpand) return <div className={styles.surface} data-preview={preview || undefined}>{figure}</div>;
+    const timeline = inline && <SimulationTimeline step={displayedStep} horizon={execution.assumptions.horizon}
+      select={inspectStep} median={!selected} path={focusedIdentity ?? 0} t={t}/>;
     const inspector = selected && <SimulationPointDetail key={receipt ?? execution.id} {...(PointSheet && {openAssets,
         toggleAsset:(key:string,open:boolean)=>setOpenAssets(previous=>{
             if (previous.has(key)===open) return previous;
@@ -348,7 +356,7 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
         })})} handle={pathDetail} notice={pathDetailNotice}
         {...(assetComparison && {assetComparison})}
         {...(modeledCurrentValueKrw !== undefined && {modeledCurrentValueKrw, fixedHolding, reader})}
-        {...(inline && { onStep: inspectStep, horizon: execution.assumptions.horizon, reader })}
+        {...(inline && { inline, reader })}
         pathIndex={focusedIdentity ?? null} step={displayedStep} indexValue={pathPoint.indexValue}/>;
     return <div className={styles.surface} data-mobile-reading={mobileReading || undefined}>
       {mobileReading && band && <div className={styles.mobileReading} data-fan-readout>
@@ -373,10 +381,48 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
       </CairnButton>}
       {inline && expansion && <div aria-hidden="true" style={{height: expansion.detailHeight}}/>}
       {inline && !expansion && pathCount > 0 && <div ref={inlineDetails} className="futureInline">
+        {timeline}
+        <div className="chartOptions46">
+          <div className="fanChoices44">
+            <label>
+              {mode === "paths" ? <span>{source.kind === "all" ? t("전체", "All") : t("표본","Sample")}<span className="suffix46">{t(" 경로"," paths")}</span></span> : t("분포","Band")}
+              <ChevronDown size={14} aria-hidden/>
+              <CairnSelect presentation="bare" aria-label={t("경로 표시","Path display")} value={mode}
+                onChange={event=>changeMode(event.target.value === "band" ? "band" : "paths")}>
+                <option value="paths">{pathLabel}</option>
+                <option value="band">{t("분포 구간","Distribution")}</option>
+              </CairnSelect>
+            </label>
+            <label>{unit === "return" ? t("수익률","Return") : t("시작값 100","Base 100")}
+              <ChevronDown size={14} aria-hidden/>
+              <CairnSelect presentation="bare" aria-label={t("차트 단위","Chart unit")} value={unit}
+                onChange={event=>setUnit(event.target.value === "return" ? "return" : "index")}>
+                <option value="return">{t("수익률","Return")}</option>
+                <option value="index">{t("시작값 100","Base 100")}</option>
+              </CairnSelect>
+            </label>
+          </div>
+          <div data-fan-path-controls data-has-path={selectedPath !== null}>
+            <CairnButton variant="bare" type="button" disabled={!selectedPath} onClick={()=>selectPath((selectedPath ?? 1)-1)}
+              aria-label={t("이전 경로","Previous path")}><ChevronLeft size={16} aria-hidden/></CairnButton>
+            <label><span>{t("경로","Path")}</span><PathNumber label={source.kind === "all" ? t("경로 번호","Path number") : t("표본 순번","Sample number")} path={selectedPath} count={pathCount} select={selectPath}/></label>
+            <CairnButton variant="bare" type="button" disabled={selectedPath===pathCount-1} onClick={()=>selectPath((selectedPath ?? -1)+1)}
+              aria-label={selectedPath===null ? t("첫 경로 보기","View first path") : t("다음 경로","Next path")}><ChevronRight size={16} aria-hidden/></CairnButton>
+            {selectedPath !== null && <CairnButton variant="bare" type="button" data-clear-path onClick={()=>selectPath(null)}
+              aria-label={t("경로 선택 해제","Clear path selection")}><X size={15} aria-hidden/></CairnButton>}
+          </div>
+        </div>
+        <InlineFutureTools/>
         {selected ? inspector : <p className="futureHint">{mode === "paths"
           ? t("선을 눌러 시점별 평가액과 경제지표를 보세요.", "Tap a line to see its holdings and indicators.")
           : t("경로 보기에서 선을 선택하세요.", "Switch to paths and select a line.")}</p>}
-        {band && <details className="futureDistribution" open={showDistribution} onToggle={event => setShowDistribution(event.currentTarget.open)}>
+        {!selected && band && <section className="median44">
+          <h3>{t("전체 분포","Distribution")}<small>{unit === "return" ? t("수익률","Return") : t("시작값 100","Base 100")}</small></h3>
+          <div><span>{t("하위 10%","P10")}</span><b>{format(band.p10)}</b></div>
+          <div><span>{t("중앙값","Median")}</span><b>{format(band.p50)}</b></div>
+          <div><span>{t("상위 10%","P90")}</span><b>{format(band.p90)}</b></div>
+        </section>}
+        {selected && band && <details className="futureDistribution" open={showDistribution} onToggle={event => setShowDistribution(event.currentTarget.open)}>
           <summary>{t("전체 경로 · " + displayedStep + "단계 분포", "Distribution at step " + displayedStep)}</summary>
           <PercentileSummary title={unit === "return" ? t("수익률", "Return") : t("시작값 100", "Base 100")}
             values={[format(band.p10), format(band.p50), format(band.p90)]}/>
@@ -405,6 +451,7 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
         stepLabel={unit === "index" ? `${pointLabel} · ${t("지수","Index")}` : pointLabel} canInspect={pathCount > 0}
         onToggle={() => setShowInspector(!showInspector)}
         inspector={visibleInspector && <>
+          {timeline}
           <CairnField className={landscape.picker} label={pathLabel}><CairnSelect aria-label={t("살펴볼 경로","Path to inspect")} value={selectedPath ?? ""} onChange={event => selectPath(event.target.value==="" ? null : Number(event.target.value))}>
             <option value="">{t("경로 선택","Choose a path")}</option>{pathOptions}</CairnSelect></CairnField>
           {selected ? inspector : <p>{t("경로를 선택해 주세요.","Choose a path.")}</p>}
@@ -420,7 +467,7 @@ function PathNumber({label,path,count,select}:{
   const error=useId();
   return <>
     <CairnInput aria-label={label} type="number" inputMode="numeric" min={1} max={count} step={1}
-      value={invalid ?? (path===null ? "" : path+1)} placeholder={`1 – ${count}`}
+      value={invalid ?? (path===null ? "" : path+1)} placeholder={`1–${count}`}
       aria-invalid={invalid!==null} aria-describedby={invalid!==null ? error : undefined}
       onBlur={()=>setInvalid(null)}
       onChange={event=>{

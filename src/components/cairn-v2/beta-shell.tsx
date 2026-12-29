@@ -1,10 +1,13 @@
 "use client";
 import {markProfileEntry} from "./profile-return";
-import {useWorkspaceScroll} from "./use-workspace-scroll";
+import {useWorkspaceScroll, workspaceScrollKey} from "./use-workspace-scroll";
 import {useV42} from "./v42/mobile";
 import "./v42/tension.css";
 import "./v42/tension-glass.css";
 import "./v42/mobile-v43.css";
+import "./v42/mobile-v46.css";
+import "./v42/lab-v46.css";
+import { MobileResearchMenu } from "./mobile-research-tabs";
 import { TradeSnapshotStatus } from "@/components/trade-snapshot-status";
 import { Check, Moon, Sun } from "lucide-react";
 import { T } from "@/components/i18n/localized-text";
@@ -200,7 +203,7 @@ export function BetaShell({ pending = false, contributionAmount, children, conte
     assets: readHref(betaHref("/beta/portfolio/structure",context)),
   };
   const [trade, setTrade] = useState<{origin: HTMLElement; hint?: TradeRecordHint; identity: string} | null>(null);
-  const identity = JSON.stringify([pathname,context.mode,context.scope,context.currency]);
+  const identity = workspaceScrollKey(pathname, context);
   useWorkspaceScroll(rootRef,positions,identity,pathname,mobileWorkspace,workspace==="ledger" && context.mode==="domain",pending);
   const showingTrade = trade?.identity === identity;
   const openTrade = (origin: HTMLElement, hint?: TradeRecordHint) => setTrade({origin, hint, identity});
@@ -247,8 +250,9 @@ export function BetaShell({ pending = false, contributionAmount, children, conte
       label:"투자 랩" as const, href:context.mode === "domain" ? mobileHrefs.lab : originalHref("/investment-lab",context),
     }] : [link];
   });
+  const labView = pathname === "/beta/investment-lab/portfolio" ? "allocation" : pathname === "/beta/investment-lab" ? "past" : pathname === "/beta/simulation" ? "future" : null;
   const mobileHeader = <MobileWorkspaceHeader dark={dark} onTheme={toggle} onMenu={openMobileMenu} expanded={popover?.kind === "menu"} mobile={isMobile} pending={pending}
-    screen={mobileWorkspace} pageTitle={pageLabels[pathname]} detail={detail} demo={context.mode!=="domain"}/>;
+    screen={mobileWorkspace} researchTitle={tension && labView ? <MobileResearchMenu key={labView} context={context} screen={labView}/> : undefined} pageTitle={pageLabels[pathname]} detail={detail} demo={context.mode!=="domain"}/>;
   const shell = <div ref={rootRef} className={`${mobile.root} ${styles.scope} ${tokens.scope} ${v28 || isMobile ? v16.frame : [styles.shell, styles.workspaceShell, homeNavigation.shell, homeDesign.shell, controls.workspaceFrame].join(" ")}`} data-home-theme={dark ? "dark" : "light"} data-cairn-v42={tension ? "" : undefined} data-mobile-v38="" data-mobile-workspace={mobileWorkspace} data-beta-workspace={workspace} data-home-dashboard={!workspace || undefined} data-v28-research={research || undefined} data-reduced={reduceEffects} data-read-mode={pending ? undefined : context.mode ?? "demo"} data-beta-root data-navigation-pending={pending || undefined}>
     {!v28 && <aside className={styles.navigation} data-mobile-replaced="" aria-label="목적별 내비게이션">
       <Link prefetch={context.mode === "domain" ? false : undefined} className={styles.brand} href={readHref(betaHref("/beta", context))}><BrandLogo /></Link>

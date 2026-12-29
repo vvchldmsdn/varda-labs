@@ -21,7 +21,9 @@ export async function benchmarkBetaNavigation({page, url, output, bridge, enforc
     await nav.waitFor();
     const go = async (route, round) => {
       const target = '/beta'+route;
-      const link = (route==='/investment-lab'||route==='/simulation' ? root : nav)
+      const inLab = route==='/investment-lab'||route==='/simulation';
+      if (inLab) await root.locator('[data-research-title]').click();
+      const link = (inLab ? root : nav)
         .locator('a[href^="'+target+'?"]:visible').first();
       await link.waitFor();
       const before = queries;
@@ -58,7 +60,10 @@ export async function benchmarkBetaNavigation({page, url, output, bridge, enforc
           if(value) return /\d/.test(value.textContent) ? 'value' : 'no-value';
         } else if (route==='/portfolio/ledger') {
           const list=visible('#native-records[aria-busy="false"]');
-          if(list) return list.querySelector('[role=alert]') ? 'error' : list.querySelector('summary') ? 'rows' : 'settled-no-row';
+          if(list) {
+            if(list.querySelector('li summary')) return 'rows';
+            return list.querySelector('[data-tx-empty]') ? 'settled-no-row' : 'error';
+          }
         } else if (route==='/portfolio/structure') {
           if(visible('[data-tx-assets] [data-tx-head]')) return 'holdings';
         } else if (route==='/investment-lab/portfolio') {
@@ -172,7 +177,8 @@ async function verifyWorkspace(page, nav, root, output, checks) {
     await root.waitFor();
   };
   const tab = route=>nav.locator('a[href^="/beta'+route+'?"]').first();
-  const research = page.locator('nav[data-research-tabs]:visible').first();
+  const title = root.locator('[data-research-title]');
+  const research = root.locator('.labPick45 nav:visible');
   const lab='/beta/investment-lab/portfolio';
   await page.setViewportSize({width:390,height:480});
   await tab('/investment-lab/portfolio').click();
@@ -180,7 +186,16 @@ async function verifyWorkspace(page, nav, root, output, checks) {
   await page.waitForTimeout(600);
   const y=await page.evaluate(()=>{window.scrollTo(0,210);return scrollY;});
   if (y<20) throw new Error('Short viewport was not scrollable');
-  await research.locator('a').nth(1).click();
+  // Playwright auto-scrolls sticky locators before a click. Hit their visible
+  // centers directly so the measured scroll offset is the user's position.
+  const clickPinned = async target => {
+    await target.waitFor({state:'visible'});
+    const box=await target.boundingBox();
+    if(!box) throw new Error('Research menu item is missing');
+    await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+  };
+  await clickPinned(title);
+  await clickPinned(research.locator('a').nth(1));
   await ready('/beta/investment-lab');
   await page.goBack();
   await ready(lab);
@@ -196,6 +211,7 @@ async function verifyWorkspace(page, nav, root, output, checks) {
   };
   await page.route('**/beta/simulation?*',hold);
   try {
+    await title.click();
     await research.locator('a').nth(2).click();
     await page.waitForTimeout(350);
     checks.pendingNav=await nav.isVisible();
@@ -224,10 +240,14 @@ async function verifyWorkspace(page, nav, root, output, checks) {
   await shot('restored-ledger');
   await tab('/investment-lab/portfolio').click();
   await ready(lab);
-  await research.locator('a').first().press('ArrowRight');
+  await title.press('ArrowDown');
+  await page.waitForSelector('.labPick45 a[aria-current="page"]:focus');
+  await page.keyboard.press('ArrowDown');
+  await page.waitForSelector('.labPick45 a[href^="/beta/investment-lab?"]:focus');
+  await page.keyboard.press('Enter');
   await ready('/beta/investment-lab');
   await page.waitForTimeout(450);
-  checks.keyboardTab=await research.evaluate(node=>node.querySelector('[aria-current="page"]')===document.activeElement);
+  checks.keyboardTab=await title.evaluate(node=>node===document.activeElement && node.getAttribute('aria-expanded')==='false');
   await tab('/portfolio/ledger').click();
   await journal.waitFor();
   // A slow Home response must leave an explicit pending signal and an

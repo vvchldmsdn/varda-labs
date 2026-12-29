@@ -57,6 +57,7 @@ function hooks() {
   const state=[],refs=[],effects=[];let s=0,r=0;
   return {begin(){s=0;r=0;effects.length=0;},effect(){effects[0]();},persist(){effects[1]();},
     remount(){effects[1]();state.length=0;refs.length=0;},react:{
+    useSyncExternalStore:(_subscribe,_read,server)=>server(),
     useId:()=>'ledger-confirmation',
     useEffect:callback=>{effects.push(callback);},
     useState:initial=>{const i=s++;if(!(i in state))state[i]=typeof initial==='function'?initial():initial;return [state[i],next=>{state[i]=typeof next==='function'?next(state[i]):next;}];},

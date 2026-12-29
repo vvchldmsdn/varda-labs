@@ -78,6 +78,13 @@ export function BetaLab({read}:{read:LabRead}){
  const periodLabel = first && latest ? first.serviceDate.replaceAll("-", ".") + " — " +
    latest.serviceDate.slice(first.serviceDate.slice(0,4)===latest.serviceDate.slice(0,4) ? 5 : 0).replaceAll("-", ".") : undefined;
  const viewKey=JSON.stringify([read.displayBinding,context.scope,context.currency,initial.baseStart,initial.baseEnd]);
+ const periodBar=inlinePeriod && <LabPeriodBar key={viewKey} dates={dates} observedDates={observedDates}
+   initial={initial} draft={tension ? initial : values} dirty={!tension && dirty} ready={ready} pending={pending}
+   immediate={tension}
+   setDraft={tension ? next=>{
+     if(next.start && next.end) nav({...p,start:next.start,end:next.end,run:"1"});
+     else resetDates();
+   } : setDraft} apply={applyDates} reset={resetDates} />;
  const savedDate=positions?.past?.key===viewKey ? positions.past.date : null;
  const restored=savedDate ? c?.rows.findIndex(row=>row.serviceDate===savedDate) ?? -1 : -1;
  const index = ready && c ? (selection && selection.rows===c.rows ? Math.min(selection.at,c.rows.length-1) : restored>=0 ? restored : c.rows.length-1) : -1;
@@ -153,14 +160,10 @@ export function BetaLab({read}:{read:LabRead}){
        "Raw and adjusted KODEX 200 closes differ. The adjustment may include distributions, so only values are shown and return comparison is unavailable.")}</p>}
    {c?.returns?.blockers.some(reason => reason === "price_basis_unavailable") &&
      <p role="note" className={styles.caution}>{t("비교 기간의 종가 기준을 확인할 수 없어 수익률 비교를 보류했어요.", "Return comparison is unavailable because the closing price basis could not be verified.")}</p>}
-   {ready&&c?.rows.length?<LabComparisonResult example={context.mode!=="domain"} key={key} rows={c.rows} estimated={estimated} selectedIndex={index} previous={dirty} onSelect={chooseDay} />:model.observedHistory.segments.length>0?<div className={`${styles.chart} ${styles.observedChart}`} tabIndex={0} role="region" aria-label="분절된 저장 관측 이력"><ObservedHistoryChart segments={model.observedHistory.segments}/></div>:<p className={styles.empty}>전략 비교에 사용할 평가 기록이 부족해요.</p>}
-   {inlinePeriod && <LabPeriodBar key={viewKey} dates={dates} observedDates={observedDates}
-     initial={initial} draft={tension ? initial : values} dirty={!tension && dirty} ready={ready} pending={pending}
-     immediate={tension}
-     setDraft={tension ? next=>{
-       if(next.start && next.end) nav({...p,start:next.start,end:next.end,run:"1"});
-       else resetDates();
-     } : setDraft} apply={applyDates} reset={resetDates} />}
+   {ready&&c?.rows.length?<LabComparisonResult example={context.mode!=="domain"} key={key} rows={c.rows}
+     estimated={estimated} selectedIndex={index} previous={dirty} onSelect={chooseDay} mobilePeriod={periodBar} />
+     :model.observedHistory.segments.length>0?<div className={`${styles.chart} ${styles.observedChart}`} tabIndex={0} role="region" aria-label="분절된 저장 관측 이력"><ObservedHistoryChart segments={model.observedHistory.segments}/></div>:<p className={styles.empty}>전략 비교에 사용할 평가 기록이 부족해요.</p>}
+   {(!tension || !ready || !c?.rows.length) && periodBar}
 
    <ResearchDisclosure enabled={ready && !tension} title={t("차이와 매매 일정","Difference and trades")} buttonLabel={t("포트 − KODEX 200","Portfolio − KODEX 200")} caption={current ? compactMoney(-current.differenceKrw,true) : undefined}>
    <ComparisonBody inline={tension}>

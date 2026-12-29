@@ -1,7 +1,12 @@
 "use client";
 
 import {useEffect, type RefObject} from "react";
+import type { BetaContext } from "@/lib/cairn-v2/navigation";
 import type {ResearchPosition} from "./research-position";
+
+export function workspaceScrollKey(pathname: string, context: Pick<BetaContext, "mode" | "scope" | "currency">) {
+  return JSON.stringify([pathname,context.mode,context.scope,context.currency]);
+}
 
 export function useWorkspaceScroll(rootRef:RefObject<HTMLDivElement|null>, positions:ResearchPosition | undefined,
   identity:string, pathname:string, mobileWorkspace:string, ledger:boolean, pending:boolean) {

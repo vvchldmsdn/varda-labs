@@ -1,7 +1,8 @@
 "use client";
 
 import {useV42} from "./v42/mobile";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { DockContext, type Slot } from "./research-dock-context";
+import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight, RotateCcw, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
@@ -24,9 +25,6 @@ function subscribeWide(listener:()=>void) {
 }
 const isWide = () => matchMedia(wideQuery).matches;
 const compact = () => false;
-type Slot = "main" | "settings" | "point" | "results";
-const DockContext = createContext<Record<Slot, HTMLElement | null> & { desktop:boolean; future:boolean } | null>(null);
-
 export function ResearchDock({ children, future = false, replayDisabled=false, positionKey="" }: { children: ReactNode; positionKey?:string; future?: boolean; replayDisabled?: boolean }) {
   const mobile = useV38Mobile();
   const desktop = useSyncExternalStore(subscribeWide,isWide,compact) && !mobile;
@@ -36,6 +34,7 @@ export function ResearchDock({ children, future = false, replayDisabled=false, p
   const [point, setPoint] = useState<HTMLDivElement | null>(null);
   const tension = useV42();
   const dock = useRef<HTMLDivElement>(null);
+  const [inlineHost, setInlineHost] = useState<HTMLDivElement|null>(null);
   const { t } = useI18n();
   const { reduceEffects, positions } = useBetaPreferences();
   useEffect(() => {
@@ -62,7 +61,7 @@ export function ResearchDock({ children, future = false, replayDisabled=false, p
     for(const event of ["pointerup","pointercancel","keyup","blur","scroll","pagehide"]) window.addEventListener(event,clear,opts);
     document.addEventListener("visibilitychange",clear,opts);
     return ()=>{controller.abort();clear();};
-  },[tension,future]);
+  },[tension,future,inlineHost]);
   function replay() {
     const chart = dock.current?.parentElement?.querySelector<HTMLElement>("[data-research-plot], [data-fan-plot]");
     if (!chart || reduceEffects || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -79,10 +78,11 @@ export function ResearchDock({ children, future = false, replayDisabled=false, p
   }
   // Only move the tools. Keep the same content subtree (open details and loaded evidence) across breakpoints.
   const toolsFirst = tension && future;
-  return <DockContext.Provider value={{desktop,main,settings,point,results,future}}>
-    {toolsFirst && <div ref={dock} className="futureTools" role="group" aria-label={t("경로 모형과 조건","Path model and settings")}>
+  const tools = <div ref={dock} className="futureTools" role="group" aria-label={t("경로 모형과 조건","Path model and settings")}>
       <div ref={setMain}/><div ref={setSettings}/><div ref={setResults}/>
-    </div>}
+    </div>;
+  return <DockContext.Provider value={{desktop,main,settings,point,results,future,setInlineHost}}>
+    {toolsFirst && (inlineHost ? createPortal(tools, inlineHost) : tools)}
     <PositionContext.Provider value={{memory:positions,key:positionKey}}><div className={card.content}>{children}</div></PositionContext.Provider>
     {!toolsFirst && <div ref={dock} className={card.dock} data-panel={desktop || undefined} data-research-dock={future?"future":"past"} data-motion-off={reduceEffects || undefined}>
       <div className={card.top}><div ref={setMain}/>{future && <div ref={setSettings}/>}</div>

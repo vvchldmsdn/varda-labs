@@ -5,8 +5,8 @@
 import {test,expect} from "@playwright/test"
 const views=['home','lab','past','future','records','assets']
 const ref=process.env.REFERENCE_BASE
-for(const [width,height] of [[320,568],[351,680],[402,864],[430,932]]) {
-  test.describe('mobile '+width,()=>{
+for(const [width,height] of [[320,568],[320,640],[351,680],[390,844],[402,864],[430,932]]) {
+  test.describe('mobile '+width+'x'+height,()=>{
     test.use({viewport:{width,height},deviceScaleFactor:1,hasTouch:true,isMobile:true,locale:'ko-KR',timezoneId:'Asia/Seoul',colorScheme:'light'})
     for(const view of views) for(const dark of [false,true]){
       test(view+(dark?' dark':' light'),async({page})=>{
@@ -24,7 +24,7 @@ for(const [width,height] of [[320,568],[351,680],[402,864],[430,932]]) {
         await page.evaluate(()=>document.fonts.ready)
         expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
         const compare=async (state:string)=>{
-          await expect.soft(page).toHaveScreenshot([String(width),view+'-'+(dark?'dark':'light')+'-'+state+'.png'],{
+          await expect.soft(page).toHaveScreenshot([width+"x"+height,view+'-'+(dark?'dark':'light')+'-'+state+'.png'],{
             animations:'disabled',threshold:0.1,maxDiffPixelRatio:0.005,timeout:ref ? 10000 : 2500
           })
         }
@@ -61,7 +61,7 @@ test.describe('small mobile path controls', () => {
     await expect(shell).toContainText('예시 공간')
     await page.evaluate(() => document.fonts.ready)
     await shell.locator('[data-fan-path-controls] button').last().tap()
-    const bar = shell.locator('.futureScrub')
+    const bar = shell.locator('.futureInline .scrub46')
     await expect(bar).toBeVisible()
     const path = await bar.locator('strong').first().textContent()
     const range = bar.locator('input[type=range]')
@@ -69,11 +69,15 @@ test.describe('small mobile path controls', () => {
     await expect(range).toHaveValue('0')
     await range.press('End')
     await expect(range).toHaveValue(await range.getAttribute('max') ?? '')
+    await range.fill('9')
+    await expect(range).toHaveValue('9')
+    await expect(bar.locator('strong')).toHaveText(path ?? '')
+    await range.press('End')
     const distribution = shell.locator('details.futureDistribution')
     await distribution.locator('summary').tap()
     await page.evaluate(() => scrollTo({top:document.body.scrollHeight,behavior:'instant'}))
     await expect.poll(() => bar.evaluate(el => el.getBoundingClientRect().top -
-      document.querySelector('[data-research-tabs]')!.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(-1)
+      document.querySelector('[data-workspace-bar]')!.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(-1)
     const back = bar.locator('.futureBack')
     const rect = await back.boundingBox()
     if (!rect) throw Error('Graph button is outside the viewport')
@@ -84,7 +88,7 @@ test.describe('small mobile path controls', () => {
     await expect(expand).toBeInViewport({ratio:1})
     await expect.poll(() => page.evaluate(() => {
       const plot = document.querySelector('[data-fan-plot]')!.getBoundingClientRect()
-      const tabs = document.querySelector('[data-research-tabs]')!.getBoundingClientRect()
+      const tabs = document.querySelector('[data-workspace-bar]')!.getBoundingClientRect()
       return plot.top >= tabs.bottom && plot.bottom <= innerHeight
     })).toBe(true)
     const before = await page.evaluate(async () => {

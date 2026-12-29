@@ -139,3 +139,94 @@
  .section .journal .journalRow .journalAmount strong>span{max-width:100%;width:max-content;overflow-wrap:anywhere;word-break:keep-all;white-space:normal}
  .journalRow .journalAmount strong{font-size:.875rem;font-variant-numeric:tabular-nums}
 }
+
+.section[data-mobile-journal] .calendar {
+  display:flex;flex-direction:column;justify-content:space-evenly;align-items:center;
+  min-height:clamp(352px,calc(100svh - 387px - env(safe-area-inset-bottom,0px)),645px);
+  gap:clamp(10px,2svh,22px);padding:0 0 14px;color:var(--mobile-ink);
+  font-family:SUIT,"Cairn Sans",sans-serif;font-variant-numeric:tabular-nums;
+}
+.calendarTitle{display:grid;justify-items:center;gap:5px;text-align:center;color:var(--mobile-muted);font-size:14px;line-height:1.4}
+.calendarTitle strong{color:var(--mobile-ink);font-size:clamp(33px,10vw,40px);font-weight:700;line-height:1.15;letter-spacing:-.035em}
+.calendarTitle strong small{font-size:.52em;font-weight:600;margin-left:4px}
+.calendarMonth{display:flex;align-items:center;gap:5px;position:relative;font-weight:550}
+.calendarMonth select[data-cairn-control]{position:absolute;inset:-12px -16px auto;width:calc(100% + 32px);height:44px;opacity:0;cursor:pointer;font-size:16px}
+.calendarMonth:focus-within{outline:2px solid currentColor;outline-offset:4px;border-radius:5px}
+.calendarKey,.calendarKey span{display:flex;align-items:center;justify-content:center;gap:16px}
+.calendarKey span{gap:6px;font-size:13px;font-weight:500}
+.dot{display:block;flex:none;width:6px;height:6px;border-radius:50%;background:var(--mobile-muted)}
+.dot[data-kind=buy]{background:var(--mobile-up)}
+.dot[data-kind=sell]{background:var(--mobile-down)}
+.calendarGrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));width:min(100%,440px);row-gap:clamp(1px,.6svh,6px);text-align:center}
+.calendarGrid small{padding-bottom:6px;color:var(--mobile-muted);font-size:12px;line-height:1.35}
+.calendarGrid button[data-cairn-button] {
+  position:relative;display:grid;place-items:center;justify-self:center;cursor:pointer;
+  width:100%;max-width:46px;min-width:0;height:clamp(44px,5.5svh,52px);min-height:44px;
+  padding:0;border:0;background:transparent;color:inherit;font:750 15px/1.2 SUIT,sans-serif;
+  border-radius:18px;font-variant-numeric:tabular-nums;
+}
+.calendarGrid button[data-cairn-button]:disabled{color:var(--mobile-muted);font-size:14px;font-weight:450;opacity:1;cursor:default}
+.calendarGrid button[aria-pressed=true]{background:var(--ctrl,var(--mobile-ink));color:var(--on-ctrl,var(--mobile-solid))}
+.calendarGrid button>span{display:flex;position:absolute;bottom:3px;gap:3px}
+.calendarGrid .dot{width:5px;height:5px}
+.calendarGrid button[aria-pressed=true] .dot{background:currentColor}
+.section[data-mobile-journal] .journal[data-record-bar]{position:sticky;top:var(--bar-height,56px);z-index:7}
+.journal[data-record-bar][data-pinned]{background:var(--mobile-solid);border-radius:14px}
+.section[data-mobile-journal] .journal[data-record-bar] aside {
+  display:flex;flex-wrap:nowrap;gap:0;min-height:52px;padding:0;align-items:center;
+  margin:0;border-bottom:1px solid var(--mobile-line);
+}
+.section[data-mobile-journal] .journal[data-record-bar] .filters{flex:0 1 auto;gap:0;flex-wrap:nowrap}
+.section[data-mobile-journal] .journal[data-record-bar] aside button[data-cairn-button] {
+  border:none;background:none;box-shadow:none;min-height:44px;min-width:44px;padding:0 5px;
+  border-radius:0;font:500 13px SUIT,sans-serif;color:var(--mobile-muted);
+}
+.journal[data-record-bar] .recent{margin-left:auto;display:flex;justify-content:center;align-items:center;gap:4px;white-space:nowrap}
+.journal[data-record-bar] .find{display:grid;place-content:center;margin:0 -9px 0 0}
+.section[data-mobile-journal] .journal[data-record-bar] aside .filters button[aria-pressed=true] {
+  font-weight:720;color:var(--mobile-ink);box-shadow:inset 0 -2px currentColor;
+}
+.section[data-mobile-journal] .journal[data-record-bar]+.search:not([open]),
+.section[data-mobile-journal] .journal[data-record-bar]+.search>summary{display:none}
+.section[data-mobile-journal] .journal[data-record-bar]+.search{border-top:0}
+.section[data-mobile-journal] .journal[data-record-bar]+.search input{scroll-margin-block:120px 100px}
+.section[data-mobile-journal] .journal[data-record-bar]~.journal .days ol{padding-inline:0;background:none;border:0;border-radius:0;box-shadow:none}
+.section[data-mobile-journal]:has(.calendar):not(:has(.applied)) .days section:only-child .monthHeading {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);
+}
+.section[data-mobile-journal] .journal[data-record-bar]~.journal .monthHeading h3{font-size:14px;font-weight:600;scroll-margin-top:120px}
+.section[data-mobile-journal] .journal[data-record-bar]~.journal .journalRow{padding:0;border-color:var(--mobile-line)}
+.section[data-mobile-journal] .journalRow details summary.compactRow {
+  min-height:60px;display:grid;grid-template-columns:44px minmax(0,1fr) fit-content(45%) 14px;
+  column-gap:8px;align-items:center;padding:6px 0;cursor:pointer;scroll-margin-block:120px 100px;
+  font:560 14px/1.55 SUIT,sans-serif;color:var(--mobile-ink);font-variant-numeric:tabular-nums;
+}
+.section[data-mobile-journal] .journalRow[data-editable] details summary.compactRow{padding-inline-end:50px}
+.section[data-mobile-journal] .journalRow:has(.compactRow) .editButton{top:8px;scroll-margin-block:120px 100px}
+.journalRow summary.compactRow:after{display:none}
+.journalRow .compactRow :is(time,small){color:var(--mobile-muted);font:500 12px SUIT,sans-serif;display:block}
+.journalRow .compactRow>span{gap:0}
+.journalRow .compactRow strong{font:inherit}
+.journalRow .compactValue{text-align:end;overflow-wrap:anywhere}
+.journalRow .compactValue strong>span{display:block}
+.journalRow .compactRow small[data-kind=buy]{color:var(--gain-text,var(--mobile-up))}
+.journalRow .compactRow small[data-kind=sell]{color:var(--loss-text,var(--mobile-down))}
+.journalRow details[open]>.compactRow svg{transform:rotate(180deg)}
+.journalRow .compactRow svg{color:var(--mobile-muted)}
+@media(max-height:710px) {
+  .section[data-mobile-journal] .calendar{min-height:clamp(315px,calc(100svh - 323px),395px);gap:9px;padding-bottom:8px}
+  .calendarGrid{row-gap:1px}
+}
+@media(max-width:350px) {
+  .section[data-mobile-journal] .journalRow details summary.compactRow{grid-template-columns:36px minmax(0,1fr) fit-content(44%) 14px;column-gap:5px}
+}
+
+.accountTools { flex:1; min-width:0; color:var(--mobile-ink); }
+.accountTools > summary {
+  display:flex; align-items:center; gap:6px; min-height:44px; cursor:pointer; list-style:none;
+  font:600 14px/1.4 SUIT,sans-serif; overflow-wrap:anywhere;
+}
+.accountTools > summary::-webkit-details-marker { display:none }
+.accountTools > summary svg { flex:none; color:var(--mobile-muted) }
+.accountTools[open] > summary svg { transform:rotate(180deg) }
+.section[data-mobile-journal] .header:has(.accountTools) { align-items:start; margin-bottom:0 }

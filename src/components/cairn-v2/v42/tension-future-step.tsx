@@ -1,67 +1,7 @@
 "use client";
-import { Button, Input } from "@/components/cairn-ui";
-
-import { ChevronLeft, ChevronRight, ArrowUp } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { formatNumber } from "../ui/format";
 import type { SimulationPathDetail } from "@/lib/simulation-path-detail";
-
-export function FutureStep({ step, horizon, select, path }: {
-  step: number; horizon: number; select: (value: number) => void; path: number;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const { t } = useI18n();
-  useLayoutEffect(() => {
-    const bar = ref.current;
-    if (!bar || bar.closest("dialog")) return;
-    const main = bar.closest("main");
-    const top = main?.querySelector<HTMLElement>("[data-workspace-bar]");
-    const tabs = main?.querySelector<HTMLElement>('[data-research-tabs]');
-    if (!top || !tabs) return;
-    const panel = bar.closest<HTMLElement>(".futureInline");
-    const update = () => {
-      const height = top.offsetHeight + tabs.offsetHeight;
-      bar.style.setProperty("--future-header", height + "px");
-      panel?.style.setProperty("--pinned-asset-top", height + bar.offsetHeight + "px");
-    };
-    const observer = new ResizeObserver(update);
-    observer.observe(top);
-    observer.observe(tabs);
-    observer.observe(bar);
-    update();
-    return () => observer.disconnect();
-  }, []);
-  const portion = 100 * step / Math.max(1, horizon) + "%";
-  const stepName = step === 0 ? t("시작", "Start") : t(step + "단계", "Step " + step);
-  const label = t("가상 " + step + "단계", "Simulated step " + step);
-  function toChart() {
-    const root = ref.current?.closest("[data-mobile-reading]");
-    const el = root?.querySelector("[data-fan-readout]");
-    if (!el) return;
-    const still = el.closest("[data-reduced=true]") || matchMedia("(prefers-reduced-motion:reduce)").matches;
-    root?.querySelector<SVGSVGElement>("[data-fan-plot] svg")?.focus({ preventScroll: true });
-    el.scrollIntoView({ block: "start", behavior: still ? "instant" : "smooth" });
-  }
-  return <div className="futureScrub" ref={ref} role="group" aria-label={t("가상 시점 이동", "Move through the selected path")}>
-    <div className="futureWhen">
-      <strong>{t("경로 ", "Path ")}{path + 1}</strong>
-      <span>{label}</span>
-    </div>
-    <Button variant="bare" className="futureBack" type="button" onClick={toChart} aria-label={t("선택한 시점의 그래프로 이동", "Back to selected point on chart")}>
-      <ArrowUp size={14} aria-hidden="true"/>{t("그래프", "Chart")}
-    </Button>
-    <div className="futureStepTrack">
-      <Button variant="bare" type="button" disabled={step <= 0} onClick={() => select(step - 1)} aria-label={t("이전 시점", "Previous step")}><ChevronLeft size={17}/></Button>
-      <div className="corrTrack">
-        <div className="corrRail" aria-hidden="true"><i style={{ width: portion }}/><b style={{ left: portion }}>{stepName}</b></div>
-        <Input presentation="bare" type="range" min={0} max={horizon} step={1} aria-label={t("경로 시점", "Path step")}
-          aria-valuetext={label} value={step} onChange={event => select(event.currentTarget.valueAsNumber)}/>
-      </div>
-      <Button variant="bare" type="button" disabled={step >= horizon} onClick={() => select(step + 1)} aria-label={t("다음 시점", "Next step")}><ChevronRight size={17}/></Button>
-    </div>
-  </div>;
-}
 
 export function FutureEconomy({ factors, step }: {
   factors: Array<SimulationPathDetail["factors"][number] & { value: number }>; step: number;

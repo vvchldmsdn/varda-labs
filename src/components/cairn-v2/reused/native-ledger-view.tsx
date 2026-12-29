@@ -21,6 +21,7 @@ import { tradeInputFromFields } from "./native-trade-input";
 import { fieldsAfterLedgerSave, resolveTradeRecordSelection, tradePhotoImportHref } from "../../../lib/trade-record-intent";
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 
+import { useV42 } from "../v42/mobile";
 import { MoneyInput } from "./money-input";
 import { useI18n } from "./native-locale";
 import { Decimal, isCurrency, moneyMinor, type Currency } from "../../../lib/money";
@@ -887,12 +888,24 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
   const journalFirst = embedded && !initialSelection.action;
   // Always keep correction and recovery flows reachable. Fresh trades open in the + sheet.
   const browsing = recordsOnly && journalFirst && !incomeSheet && !editing && !uncertain && !conflict && !expiredOperation && !photoOpen;
+  const calendarFirst = useV42() && browsing && !success;
   const journalAsset = journalFirst && initialSelection.accountId === account?.id ? initialSelection.assetId : undefined;
   function expireLedger() {
     clearVisibleIdentity();
     setError("account_changed");
   }
+  const review = !compact && data && account && !signedOut && <LedgerMonth
+      key={data.sessionKey + account.id} accountId={account.id} accountName={account.name} journal={journalFirst}
+      sessionKey={data.sessionKey} sequence={account.state?.sequence ?? 0}
+      today={currentKstDate(new Date(data.serverNow))} locale={locale}
+      selection={monthly?.identity === data.sessionKey + account.id ? monthly : null}
+      onSelect={(month,open)=>setMonthly({identity:data.sessionKey + account.id, month, open})}
+      onIdentityChange={expireLedger}
+      onRefresh={() => { if (!lock.current) void load(true); }}
+      importLink={data.canWrite && journalFirst ? photoImport : null}
+      onRecord={data.canWrite && recordsOnly && journalFirst && !editing && !conflict && !uncertain && !busy && !loading && !recordLookupBusy ? beginIncome : undefined} />;
   const records = !compact && account && data && !signedOut && <NativeLedgerRecords
+    review={journalFirst ? review : null}
     key={JSON.stringify([data.sessionKey,account.id,journalAsset])} accountId={account.id} accountName={account.name} initialAssetId={journalAsset}
     sessionKey={data.sessionKey} refreshKey={`${account.state?.sequence ?? 0}:${account.revision ?? 0}`} journal={embedded}
     onIdentityChange={expireLedger} onEdit={data.canWrite ? editRecord : undefined} editingDisabled={recordLookupBusy || busy || uncertain || conflict}
@@ -904,23 +917,16 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
       {onSwitchAccount && <CairnButton type="button" variant="secondary" onClick={()=>onSwitchAccount(account.id)}>{account.name} {t("기록 보기", "records")}</CairnButton>}
     </CairnStatus>;
   }
+  const accountProgress = account && !signedOut && !compact && <TradeSnapshotStatus hideComplete={journalFirst} accountId={account.id} saved={success && !savedOpening && !incomeSaved} />;
   const snapshotStatus = account && !signedOut && compact && <TradeSnapshotStatus hideComplete={!!entrySheet} accountId={account.id} saved={success && !savedOpening && !incomeSaved} />;
   return <div data-journal-first={journalFirst || undefined} data-v40-sheet-entry={!!entrySheet || undefined} className={(compact ? styles.compact : styles.page) + (embedded ? " " + styles.embedded : "")}>{!compact && navigation?.(account?.id ?? initialSelection.accountId)}<section id={compact ? undefined : "varda-main-content"} className={styles.body}>
     {!compact && !embedded ? <div className={styles.heading}><CairnPageTitle>{t("거래 기록", "Trade records")}</CairnPageTitle><Link href={accountContextHref(homeHref ?? "/beta?currency=KRW", account?.id ?? initialSelection.accountId, reportingCurrency)}>{t("홈으로 →", "Home →")}</Link></div> : null}
-    {account && !signedOut && !compact && <TradeSnapshotStatus hideComplete={journalFirst} accountId={account.id} saved={success && !savedOpening && !incomeSaved} />}
+    {!calendarFirst && accountProgress}
     {browsing && entryEdited && data?.canWrite && <a href="#beta-record-entry" className={styles.note}>{t("작성 중인 거래 이어서 입력", "Resume trade draft")}</a>}
     {success && incomeSaved && !signedOut && <CairnStatus as="p" tone="success" role="status">{incomeNote}</CairnStatus>}
-    {!compact && data && account && !signedOut && <LedgerMonth
-      key={data.sessionKey + account.id} accountId={account.id} accountName={account.name} journal={journalFirst}
-      sessionKey={data.sessionKey} sequence={account.state?.sequence ?? 0}
-      today={currentKstDate(new Date(data.serverNow))} locale={locale}
-      selection={monthly?.identity === data.sessionKey + account.id ? monthly : null}
-      onSelect={(month,open)=>setMonthly({identity:data.sessionKey + account.id, month, open})}
-      onIdentityChange={expireLedger}
-      onRefresh={() => { if (!lock.current) void load(true); }}
-      importLink={data.canWrite && journalFirst ? photoImport : null}
-      onRecord={data.canWrite && recordsOnly && journalFirst && !editing && !conflict && !uncertain && !busy && !loading && !recordLookupBusy ? beginIncome : undefined} />}
+    {!journalFirst && review}
     {journalFirst && records}
+    {calendarFirst && accountProgress}
     {recordLookupBusy && <p role="status">{t("거래 원본 확인 중…","Loading the original trade…")}</p>}
     {!browsing && !entrySheet && <p hidden={photoOpen} className={styles.note}>{t("증권사에서 체결한 내역을 기록해요.", "Record an executed brokerage trade.")}</p>}
     {!browsing && !compact && !account?.state && !editing && <InfoDisclosure summary={t("입력 방식 변경", "Change entry method")}>{photoImport}</InfoDisclosure>}

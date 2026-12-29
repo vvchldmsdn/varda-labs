@@ -26,8 +26,8 @@ const destinationGlyph = {
   assets: <path d="M19.5 7V5.5a2 2 0 0 0-2-2h-12a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1H5.5a1.5 1.5 0 0 1 0-3M20.5 11h-5a2.5 2.5 0 0 0 0 5h5M16 13.5h.01"/>,
 };
 
-export function MobileWorkspaceHeader({ pending, dark, onTheme, onMenu, expanded, mobile, screen, detail, demo, pageTitle }: { pending?: boolean; mobile: boolean;
-  screen: MobileDestination; demo: boolean; pageTitle?: string;
+export function MobileWorkspaceHeader({ pending, dark, onTheme, onMenu, expanded, mobile, screen, detail, demo, pageTitle, researchTitle }: { pending?: boolean; mobile: boolean;
+  screen: MobileDestination; demo: boolean; pageTitle?: string; researchTitle?: React.ReactNode;
   detail?: {title: string; href: string; editing: boolean};
   dark: boolean; onTheme: () => void; onMenu: (trigger: HTMLButtonElement) => void; expanded: boolean;
 }) {
@@ -40,7 +40,7 @@ export function MobileWorkspaceHeader({ pending, dark, onTheme, onMenu, expanded
       {detail.editing ? t("취소","Cancel") : <><ChevronLeft size={23} aria-hidden/><span className={css.srOnly}>{t("뒤로가기","Back")}</span></>}
     </RecoveryBackLink>}
     {home ? <span className={css.wordmark}>cairn labs</span> :
-      <h1 tabIndex={-1}>{detail?.title ?? pageTitle ?? t(ko,en)}</h1>}
+      (researchTitle ?? <h1 tabIndex={-1}>{detail?.title ?? pageTitle ?? t(ko,en)}</h1>)}
     <div className={css.headerTools}>
       {!detail && <Button variant="bare" type="button" className={css.theme} aria-label={dark ? t("라이트 모드로 전환","Use light mode") : t("다크 모드로 전환","Use dark mode")} aria-pressed={dark} onClick={onTheme}><Sun size={17} aria-hidden/><Moon size={17} aria-hidden/></Button>}
       {!detail && <V16QuoteButton/>}
