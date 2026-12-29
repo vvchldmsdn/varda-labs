@@ -894,18 +894,19 @@ export function useNativeLedgerForm({ initialSelection = {}, reportingCurrency =
     clearVisibleIdentity();
     setError("account_changed");
   }
+  const selectedMonth = data && account && monthly?.identity === data.sessionKey + account.id ? monthly : null;
   const review = !compact && data && account && !signedOut && <LedgerMonth
       key={data.sessionKey + account.id} accountId={account.id} accountName={account.name} journal={journalFirst}
       sessionKey={data.sessionKey} sequence={account.state?.sequence ?? 0}
       today={currentKstDate(new Date(data.serverNow))} locale={locale}
-      selection={monthly?.identity === data.sessionKey + account.id ? monthly : null}
+      selection={selectedMonth}
       onSelect={(month,open)=>setMonthly({identity:data.sessionKey + account.id, month, open})}
       onIdentityChange={expireLedger}
       onRefresh={() => { if (!lock.current) void load(true); }}
       importLink={data.canWrite && journalFirst ? photoImport : null}
       onRecord={data.canWrite && recordsOnly && journalFirst && !editing && !conflict && !uncertain && !busy && !loading && !recordLookupBusy ? beginIncome : undefined} />;
   const records = !compact && account && data && !signedOut && <NativeLedgerRecords
-    review={journalFirst ? review : null}
+    review={journalFirst ? review : null} reviewOpen={selectedMonth?.open}
     key={JSON.stringify([data.sessionKey,account.id,journalAsset])} accountId={account.id} accountName={account.name} initialAssetId={journalAsset}
     sessionKey={data.sessionKey} refreshKey={`${account.state?.sequence ?? 0}:${account.revision ?? 0}`} journal={embedded}
     onIdentityChange={expireLedger} onEdit={data.canWrite ? editRecord : undefined} editingDisabled={recordLookupBusy || busy || uncertain || conflict}

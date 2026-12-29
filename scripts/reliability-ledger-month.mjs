@@ -9,12 +9,21 @@ export async function runLedgerMonthCases({ page, check, url, output, setIdentit
   const fit = async () => assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   const screen = async name => page.screenshot({ path:path.join(output, 'ledger-' + name + '.png') });
   const ledger = url + '/beta/portfolio/ledger?' + new URLSearchParams({mode:'domain', scope:'account:'+accountId, currency:'KRW',accountId});
+  const accountMenu = page.locator('#native-records summary').filter({hasText:'월간 결산과 계좌 메뉴'});
+  const review = page.getByRole('region',{name:'계좌별 결산'});
+  async function openAccountMenu() {
+    await page.goto(ledger);
+    await expect(accountMenu).toBeVisible();
+    await expect(review).toBeHidden();
+    await accountMenu.click();
+    await expect(review).toBeVisible();
+  }
   await check('fullapp-mobile-net-distribution-follows-payment-month-without-cash', async () => {
     await setIdentity(token);
     await page.context().addCookies([{name:'varda-locale',value:'ko',url}]);
     await page.setViewportSize({ width:360, height:760 });
     const before = await read();
-    await page.goto(ledger);
+    await openAccountMenu();
     const add = button('배당 · 분배금 기록');
     await expect(add).toBeVisible();
     await fit();
@@ -50,7 +59,15 @@ export async function runLedgerMonthCases({ page, check, url, output, setIdentit
     assert.deepEqual(after.cash, before.cash);
     assert.deepEqual(after.positions, before.positions);
     await expect(page.getByText("수령액을 지급월에 기록했어요.",{exact:true})).toBeVisible();
+    await expect(review).toBeVisible();
     await expect(page.locator('input[type=month]')).toHaveValue('2026-08');
+    await expect(report).toHaveAttribute('data-monthly-review','2026-08');
+    await expect(report).toContainText('12.34 USD');
+    await accountMenu.press('Enter');
+    await expect(review).toBeHidden();
+    await expect(accountMenu).toBeFocused();
+    await accountMenu.press('Enter');
+    await expect(review).toBeVisible();
     await expect(report).toHaveAttribute('data-monthly-review','2026-08');
     await expect(report).toContainText('12.34 USD');
     await report.locator('summary').filter({hasText:'세후 수령액'}).click();
@@ -63,13 +80,14 @@ export async function runLedgerMonthCases({ page, check, url, output, setIdentit
     for (const width of [320, 390, 1366]) {
       await page.setViewportSize({width,height:780});
       await fit();
-      const review = page.getByRole('region',{name:'계좌별 결산'});
       await review.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
       await expect(review).toBeInViewport();
       await expect(report).toContainText('12.34 USD');
       await page.screenshot({ path:path.join(output,'ledger-summary-'+width+'.png'), animations:'disabled' });
     }
     await page.setViewportSize({width:360,height:760});
+    await expect(accountMenu).toBeVisible();
+    await expect(review).toBeVisible();
     await button('이전 달').click();
     await expect(report).toHaveAttribute('data-monthly-review','2026-07');
     await expect(report).not.toContainText('12.34 USD');
@@ -82,8 +100,8 @@ export async function runLedgerMonthCases({ page, check, url, output, setIdentit
     await expect(page.getByRole('region',{name:'계좌별 결산'})).toHaveCount(0);
     await setIdentity(token);
     await page.context().addCookies([{name:'varda-locale',value:'ko',url}]);
-    await page.goto(ledger);
-    await page.locator('summary').filter({hasText:'월간 결산'}).first().click();
+    await openAccountMenu();
+    await review.locator('summary').filter({hasText:'월간 결산'}).click();
     await page.locator('input[type=month]').fill('2026-08');
     await expect(report).toContainText('12.34 USD');
     await setIdentity(null);
@@ -93,7 +111,7 @@ export async function runLedgerMonthCases({ page, check, url, output, setIdentit
     await expect(report).toHaveCount(0);
     await setIdentity(token);
     await page.context().addCookies([{name:'varda-locale',value:'ko',url}]);
-    await page.goto(ledger);
+    await openAccountMenu();
   });
   await check('fullapp-mobile-csv-atomic-purchase-and-sale', async () => {
     const before = await read();

@@ -222,11 +222,13 @@
 }
 
 .accountTools { flex:1; min-width:0; color:var(--mobile-ink); }
+/* Only the title shares a row with the add button. The review needs the full width. */
 .accountTools > summary {
-  display:flex; align-items:center; gap:6px; min-height:44px; cursor:pointer; list-style:none;
+  display:flex; align-items:center; gap:6px; margin-inline-end:59px; min-height:46px; cursor:pointer; list-style:none;
   font:600 14px/1.4 SUIT,sans-serif; overflow-wrap:anywhere;
 }
 .accountTools > summary::-webkit-details-marker { display:none }
 .accountTools > summary svg { flex:none; color:var(--mobile-muted) }
 .accountTools[open] > summary svg { transform:rotate(180deg) }
-.section[data-mobile-journal] .header:has(.accountTools) { align-items:start; margin-bottom:0 }
+.section[data-mobile-journal] .header:has(.accountTools) { position:relative; align-items:start; margin-bottom:0 }
+.accountTools + .mobileHeading { position:absolute; inset-block-start:0; inset-inline-end:0 }

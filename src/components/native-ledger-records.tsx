@@ -43,12 +43,14 @@ function useRecordFilters(initialAssetId?: string) {
     month, setMonth, day, setDay, assetId, setAssetId, side, setSide, reset };
 }
 
-export function NativeLedgerRecords({ review, accountId, accountName, sessionKey, refreshKey = "", locale = "ko", journal = false, entryHref, initialAssetId, onEdit, editingDisabled, onIdentityChange }: {
+export function NativeLedgerRecords({ review, reviewOpen, accountId, accountName, sessionKey, refreshKey = "", locale = "ko", journal = false, entryHref, initialAssetId, onEdit, editingDisabled, onIdentityChange }: {
+  reviewOpen?: boolean;
   onIdentityChange?: () => void;
   review?: React.ReactNode; accountId: string; accountName?: string; sessionKey: string; journal?: boolean; initialAssetId?: string; refreshKey?: string | number; locale?: "ko" | "en"; entryHref?: string; onEdit?: EditRecord; editingDisabled?: boolean;
 }) {
   const [retry, setRetry] = useState(0), [state, setState] = useState<ReadState | null>(null);
   const calendarView = useV42() && journal && !!review;
+  const accountTools = useRef<HTMLDetailsElement>(null);
   const filters = useRecordFilters(initialAssetId);
   const [page, setPage] = useState<{ cursors: number[]; sequence?: number; refresh?: string | number }>({cursors:[]});
   const cursors = page.refresh === refreshKey ? page.cursors : [];
@@ -70,6 +72,10 @@ export function NativeLedgerRecords({ review, accountId, accountName, sessionKey
     if (window.location.hash === "#native-records") document.getElementById("native-records")?.scrollIntoView({ block: "start" });
   }, []);
   useEffect(()=>{ expire.current = onIdentityChange; }, [onIdentityChange]);
+  // Reloading the ledger after a receipt remounts the menu around the selected month.
+  useEffect(() => {
+    if (calendarView && reviewOpen && accountTools.current) accountTools.current.open = true;
+  }, [calendarView, reviewOpen]);
   useEffect(() => {
     const controller = new AbortController(); let active = true;
     void (async () => {
@@ -130,7 +136,7 @@ export function NativeLedgerRecords({ review, accountId, accountName, sessionKey
   </div>;
   return <>{!calendarView && review}<section id="native-records" tabIndex={-1} className={styles.section} data-mobile-journal={journal || undefined} aria-busy={!visible} aria-label={t("직접 기록한 거래", "Recorded transactions")}>
     <header className={styles.header}>
-      {calendarView ? <details className={styles.accountTools}>
+      {calendarView ? <details ref={accountTools} className={styles.accountTools}>
         <summary>
           {visible?.result?.account.name ?? accountName ?? t("계좌", "Account")}<span className="sr-only">{t(" · 월간 결산과 계좌 메뉴"," · Monthly review and account menu")}</span><ChevronDown size={16} aria-hidden/>
         </summary>

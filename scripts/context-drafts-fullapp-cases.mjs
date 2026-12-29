@@ -126,11 +126,19 @@ export async function runContextLabDraftCases({ page, check, account, url, outpu
       if (beta) {
         const views = page.getByRole('navigation', { name: '투자 랩 화면', exact: true });
         const past = views.getByRole('link', { name: '과거 비교', exact: true });
+        const pastMenu = page.getByRole('button', { name: '과거 비교', exact: true });
+        await expect(pastMenu).toHaveAttribute('aria-expanded', 'false');
+        await pastMenu.click();
+        await expect(views).toBeVisible();
         await expect(past).toHaveAttribute('aria-current', 'page');
         const sizes = await views.getByRole('link').evaluateAll(links => links.map(link => [link.offsetWidth, link.offsetHeight]));
         assert.equal(sizes.length, 3);
         assert.ok(sizes.every(([width,height]) => width >= 44 && height >= 44 && height <= 48));
+        await pastMenu.press('Escape');
+        await expect(views).toBeHidden();
+        await expect(pastMenu).toBeFocused();
         await page.getByRole('navigation', { name: '주요 화면' }).getByRole('link', { name: '투자 랩', exact: true }).click();
+        await page.getByRole('button', { name: '포트 분석', exact: true }).click();
         await expect(views.getByRole('link', { name: '포트 분석' })).toHaveAttribute('aria-current', 'page');
         await past.click();
         await opener.click();
