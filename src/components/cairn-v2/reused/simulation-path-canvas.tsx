@@ -7,11 +7,12 @@ import {
   simulationFanPathCount,
   type SimulationFanPathSource,
 } from "./simulation-presentation";
+import { endTone, type EndSummary } from "./terminal-paths";
 import styles from "./simulation-path-chart.module.css";
 
 /** A single bitmap for the complete ensemble; pointer movement only changes the SVG overlay. */
 export const SimulationPathCanvas = memo(function SimulationPathCanvas({
-  source, width, height, x, y, neutralPaths = false,
+  source, width, height, x, y, neutralPaths = false, terminalSummary,
 }: {
   source: SimulationFanPathSource;
   width: number;
@@ -19,6 +20,7 @@ export const SimulationPathCanvas = memo(function SimulationPathCanvas({
   x: (step: number) => number;
   y: (value: number) => number;
   neutralPaths?: boolean;
+  terminalSummary?: EndSummary;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -31,8 +33,8 @@ export const SimulationPathCanvas = memo(function SimulationPathCanvas({
       if (!context) return;
       const ratio = Math.min(window.devicePixelRatio || 1, 3);
       const tokens = getComputedStyle(canvas);
-      const positive = tokens.getPropertyValue("--accent").trim() || "#de6946";
-      const negative = tokens.getPropertyValue("--negative").trim() || "#648bb0";
+      const positive = tokens.getPropertyValue(terminalSummary ? "--mobile-up" : "--accent").trim() || "#de6946";
+      const negative = tokens.getPropertyValue(terminalSummary ? "--mobile-down" : "--negative").trim() || "#648bb0";
       const neutral = tokens.getPropertyValue("--muted").trim() || "#777777";
       const palette = JSON.stringify([ratio,positive,negative,neutral]);
       if (painted===palette) return;
@@ -46,7 +48,10 @@ export const SimulationPathCanvas = memo(function SimulationPathCanvas({
       context.lineWidth = count >= 40 ? 0.8 : 0.9;
       context.lineJoin = "round";
       for (let path = 0; path < count; path += 1) {
-        if (neutralPaths) context.strokeStyle = negative;
+        if (terminalSummary) {
+          const tone = endTone(terminalSummary.ends[path]);
+          context.strokeStyle = tone === "gain" ? positive : tone === "loss" ? negative : neutral;
+        } else if (neutralPaths) context.strokeStyle = negative;
         else {
           const terminal = nearestSimulationFanPathPoint(source, path, Number.MAX_SAFE_INTEGER)?.indexValue ?? 100;
           context.strokeStyle = terminal > 102 ? positive : terminal < 98 ? negative : neutral;
@@ -80,6 +85,6 @@ export const SimulationPathCanvas = memo(function SimulationPathCanvas({
       colorScheme.removeEventListener("change", schedule);
       window.removeEventListener("resize", schedule);
     };
-  }, [source, width, height, x, y, neutralPaths]);
+  }, [source, width, height, x, y, neutralPaths, terminalSummary]);
   return <canvas ref={ref} className={styles.canvas} aria-hidden="true" data-simulation-path-canvas data-rendered-path-count={simulationFanPathCount(source)} />;
 });

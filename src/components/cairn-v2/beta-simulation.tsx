@@ -1,4 +1,5 @@
 "use client";
+import { ResearchTool } from "./v54/research-tool";
 import { HoldingAnalysisRecovery } from "@/components/holding-analysis-recovery";
 import { RecoveryNotice } from '@/components/recovery/recovery-notice';
 import { simulationRecoveryReasons } from '@/lib/cairn-v2/simulation-recovery';
@@ -122,7 +123,8 @@ export function BetaSimulation({ read: payload, chart, samples, economicEvidence
   const endInput = <CairnInput disabled={visible.state === "loading"} type="date" name="end" max={read.serviceDate??undefined}
     value={edited.end} onChange={event => setEdited({...edited, key, end:event.currentTarget.value})} />;
 
-  return <BetaShell context={context} setContext={preview}
+  return <BetaShell researchAction={anchor => <ResearchTool anchor={anchor} kind="verify" key={JSON.stringify([read.displayBinding,context.scope,epoch])}
+    read={visible} name={selected ? names[selected] : undefined} change={preview}/>} context={context} setContext={preview}
     readView={shell} workspace="simulation" originalPath="/simulation">
     <MobileResearchTabs context={context} screen="future" />
     <section className={styles.workspace} data-simulation-state={visible.state} data-simulation-model={selected} data-result-identity={visible.resultIdentity}><ResearchDock future positionKey={JSON.stringify([

@@ -11,7 +11,8 @@ import { useTransientBack } from "./use-transient-back";
 import styles from "./research-sheet.module.css";
 
 import {useV42} from "./v42/mobile";
-export function ResearchSheet({ title, trigger, focusLauncher, onClosed, children, completed, cancel, surface:kind="page" }: {
+export function ResearchSheet({ localPreview = false, title, trigger, focusLauncher, onClosed, children, completed, cancel, surface:kind="page" }: {
+  localPreview?: boolean;
   focusLauncher?: () => void;
   surface?: "choice" | "conditions" | "page";
   cancel?: () => void; title: string; completed?: string | null; trigger: HTMLElement; onClosed: () => void; children: ReactNode;
@@ -115,6 +116,10 @@ export function ResearchSheet({ title, trigger, focusLauncher, onClosed, childre
     window.addEventListener("pagehide",complete,opts);
     sheet.addEventListener("close",nativeClose,opts);
     return () => {
+      const path = location.pathname;
+      if (localPreview && focusLauncher) requestAnimationFrame(() => {
+        if (location.pathname === path && document.activeElement === document.body && !document.querySelector("dialog[open]")) focusLauncher();
+      });
       sheet.removeEventListener("researchdismiss",dismiss);
       controller.abort();
       stopFollowing();
@@ -131,7 +136,7 @@ export function ResearchSheet({ title, trigger, focusLauncher, onClosed, childre
         focusLauncher?.();
       }
     };
-  }, [trigger, focusLauncher, reduceEffects]);
+  }, [trigger, focusLauncher, reduceEffects, localPreview]);
 
   return <dialog ref={dialog} aria-labelledby={titleId} className={styles.sheet} data-mobile-surface={kind}
     onClickCapture={event => {
@@ -143,7 +148,7 @@ export function ResearchSheet({ title, trigger, focusLauncher, onClosed, childre
         event.stopPropagation();
         return;
       }
-      submitted.current = { receipt: completed };
+      if (!localPreview) submitted.current = { receipt: completed };
     }}
     onChangeCapture={() => { submitted.current = null; }}
     onCancel={event => {

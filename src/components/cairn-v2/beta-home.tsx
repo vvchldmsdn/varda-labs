@@ -17,11 +17,13 @@ import { MobileInvestmentSheet } from "./v38-investment-sheet";
 import { useV38Mobile } from "./use-v38-mobile";
 import { useTransientBack } from "./use-transient-back";
 import { HomeFlow } from "./v16-home-flow";
+import { DailyMovement } from "./daily/DailyMovement";
+import daily from "./daily/daily.module.css";
 
 import { V16InvestmentCard } from "./v16-investment-card";
 import { ContributionOrderProvider } from "./contribution-order-context";
 
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { HomeCard as Card } from "./home-card";
 import { cardTitles, cardEnglishTitles, type CardKind } from "./card-definition";
@@ -52,6 +54,42 @@ import { useBetaContext } from "./use-beta-context";
 import styles from "./beta.module.css";
 import { instrumentAllocationColor } from "@/components/portfolio/allocation-colors";
 
+const historyKeys = { mobile: "cairn:mobile:history-series:v1", desktop: "cairn:desktop:history-series:v1" };
+const returnOnly: HistorySeries = { value: false, return: true };
+const bothSeries: HistorySeries = { value: true, return: true };
+const noHistoryPreference = (): HistorySeries | null => null;
+
+function readHistoryPreference(key: string): HistorySeries | null {
+  try {
+    const pair: unknown = JSON.parse(window.localStorage.getItem(key) ?? "null");
+    if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(v => typeof v === "boolean")) return null;
+    return pair[0] ? (pair[1] ? bothSeries : initialHistorySeries) : pair[1] ? returnOnly : null;
+  } catch { return null; }
+}
+
+function subscribeHistoryPreference(notify: () => void) {
+  const changed = (event: StorageEvent) => {
+    if (!event.key || Object.values(historyKeys).includes(event.key)) notify();
+  };
+  window.addEventListener("storage", changed);
+  return () => window.removeEventListener("storage", changed);
+}
+
+function useHistorySelection(screen: keyof typeof historyKeys, base: HistorySeries) {
+  const key = historyKeys[screen];
+  const stored = useSyncExternalStore(subscribeHistoryPreference, () => readHistoryPreference(key), noHistoryPreference);
+  const [local, setLocal] = useState<Partial<Record<keyof typeof historyKeys,HistorySeries>>>({});
+  const series = local[screen] ?? stored ?? base;
+  function toggle(name: keyof HistorySeries) {
+    const next = toggleHistorySeries(series, name);
+    if (next === series) return;
+    setLocal(current => ({...current, [screen]: next}));
+    try { window.localStorage.setItem(key, JSON.stringify([next.value, next.return])); }
+    catch { /* Selection still works when device storage is unavailable. */ }
+  }
+  return [series, toggle] as const;
+}
+
 export function BetaHome({
   initialContext,
   read,
@@ -63,10 +101,10 @@ export function BetaHome({
   const [context, setContext] = useBetaContext(initialContext);
   const mobile = useV38Mobile();
   const { selected, setSelected, period, metric } = useBetaPreferences();
-  const [series, setSeries] = useState<HistorySeries>(() => metric === "return" ? { value:false, return:true } : initialHistorySeries);
   const tension = useV42();
-  const toggleSeries = (name: keyof HistorySeries) => setSeries(current => tension ? {value:name==="value",return:name==="return"} : toggleHistorySeries(current, name));
+  const [series, toggleSeries] = useHistorySelection(mobile === false ? "desktop" : "mobile", metric === "return" ? returnOnly : mobile === false ? bothSeries : initialHistorySeries);
   const [expanded, setExpanded] = useState<{ kind: CardKind; weighted?: boolean; fromStructure?:boolean; entry?: "settings"; investmentAmount?: string; origin: ExpansionOrigin } | null>(null);
+  const [slide, selectSlide] = useState(0);
   const [mobileOverlay, setMobileOverlay] = useState<MobileOverlay | null>(null);
   const [investment, setInvestment] = useState<{origin: ExpansionOrigin; entry?: "settings" | "calculate"; amount?: string} | null>(null);
   const [holdingsOrigin, setHoldingsOrigin] = useState<ExpansionOrigin | null>(null);
@@ -74,6 +112,7 @@ export function BetaHome({
   const [overlayBinding,setOverlayBinding] = useState(binding);
   if (overlayBinding !== binding) {
     setOverlayBinding(binding);
+    selectSlide(0);
     setInvestment(null);
     setMobileOverlay(null);
     if (expanded?.kind === "contribution") setExpanded(null);
@@ -97,6 +136,10 @@ export function BetaHome({
       holdingsBack.current();
       return false;
     }
+    if (expanded && parentCard) {
+      setExpanded({...expanded, kind:parentCard});
+      return false;
+    }
     if (mobileOverlay && (holdingsOrigin || expanded)) {
       const childTrigger = (holdingsOrigin ?? expanded?.origin)?.trigger;
       setHoldingsOrigin(null);
@@ -104,11 +147,11 @@ export function BetaHome({
       requestAnimationFrame(() => childTrigger?.focus({preventScroll:true}));
       return false;
     }
-    if (expanded && parentCard) {
-      setExpanded({...expanded, kind:parentCard});
+    if (mobileOverlay?.kind === "brief" && mobileOverlay.child) {
+      setMobileOverlay({...mobileOverlay, child: undefined});
       return false;
     }
-    const trigger = mobileOverlay?.origin.focusBack ?? (mobileOverlay?.origin ?? expanded?.origin ?? holdingsOrigin ?? investment?.origin)?.trigger;
+    const trigger = (mobileOverlay?.origin ?? expanded?.origin ?? holdingsOrigin ?? investment?.origin)?.trigger;
     setInvestment(null);
     setMobileOverlay(null);
     setExpanded(null);
@@ -121,8 +164,9 @@ export function BetaHome({
     setHoldingsOrigin({ trigger, rect: trigger.getBoundingClientRect() });
   }
   const longWindow = period === "ALL" || period === "1Y";
-  const needsFullHistory = longWindow || expanded?.kind === "history" ||
-    (series.return || metric === "return") && !context.scope.startsWith("portfolio:");
+  const chartActive = mobile === false || slide === 1 || expanded?.kind === "history" || expanded?.kind === "heatmap";
+  const needsFullHistory = chartActive && (longWindow || expanded?.kind === "history" ||
+    (series.return || metric === "return") && !context.scope.startsWith("portfolio:"));
   const base = useBetaView(context, read, true);
   const history = useHomeHistoryRead(base, read, context, needsFullHistory);
   const view = history.view;
@@ -158,20 +202,20 @@ export function BetaHome({
     const fragment = location.hash;
     if (fragment === "#beta-today" || fragment === "#beta-contributors" || fragment === "#beta-movement") {
       const today = fragment === "#beta-today";
-      const selector = mobile
+      const selector = tension ? '[data-home-action="today"]' : mobile
         ? today ? "[data-mobile-daily] > button" : "[data-mobile-movement]"
         : today ? '[data-beta-card="today"] [data-expand]' : '[data-beta-card="today-contributors"] h2 button';
       const trigger = document.querySelector<HTMLElement>(selector);
       if (trigger) {
         window.history.replaceState(window.history.state, "", location.pathname + location.search);
         trigger.focus({ preventScroll: true });
-        if (mobile && !today) setMobileOverlay({ kind: "movement", origin: { trigger, rect: trigger.getBoundingClientRect() } });
+        if (mobile && (tension || !today)) setMobileOverlay({ kind: "movement", origin: { trigger, rect: trigger.getBoundingClientRect() } });
         else open(today ? "today" : "contributors", trigger);
       }
       return;
     }
     if (location.hash === '#beta-target-drift') {
-      const trigger = Array.from(document.querySelectorAll<HTMLElement>('[data-beta-card="structure"] [data-expand], [data-mobile-structure]')).find(element => element.getClientRects().length);
+      const trigger = Array.from(document.querySelectorAll<HTMLElement>('[data-beta-card="structure"] [data-expand], [data-mobile-structure], [data-home-action="contribution"]')).find(element => element.getClientRects().length);
       if (trigger) {
         window.history.replaceState(window.history.state, "", location.pathname + location.search);
         trigger.focus({ preventScroll: true });
@@ -188,7 +232,8 @@ export function BetaHome({
       setContext(context, { replace:true, previewOrders:true, resumeContribution:true });
       return;
     }
-    const card = document.querySelector<HTMLElement>('[data-v38-mobile-home] [data-mobile-calculate]')?.getClientRects().length
+    const card = tension ? document.querySelector<HTMLElement>('[data-home-action="contribution"]')
+      : document.querySelector<HTMLElement>('[data-v38-mobile-home] [data-mobile-calculate]')?.getClientRects().length
       ? document.getElementById('beta-mobile-contribution') : document.getElementById('beta-contribution');
     if (!card) return;
     const trigger = card.querySelector<HTMLElement>('button[type="submit"]:enabled, [data-mobile-calculate]') ?? card;
@@ -217,7 +262,7 @@ export function BetaHome({
       ? `${dayScope==="partial" ? t("오늘 소계","Today subtotal") : dayScope==="estimated" || dayMarket?.estimatedFx ? t("오늘 추정","Today estimate") : t("오늘", "Today")} ${todayReturn > 0 ? "+" : ""}${todayReturn.toFixed(2)}%` : null,
   };
   const historyChart = (mobileHome: boolean) => <>
-      <V28History mobileHome={mobileHome} view={chartView} currency={context.currency} series={series} onToggle={toggleSeries} onExpand={button => open("history", button)} />
+      <V28History evidence={mobileHome ? {context, read} : undefined} mobileHome={mobileHome} view={chartView} currency={context.currency} series={series} onToggle={toggleSeries} onExpand={button => open("history", button)} />
             {history.error && <CairnStatus as="div" role="status">
                 <p>{history.error === 'session' ? t("계좌 연결이 바뀌었어요. 화면을 새로고침해 주세요.", "Account connection changed. Refresh to continue.") : t("전체 이력을 불러오지 못했어요.", "Could not load the full history.")}</p>
                 <CairnButton type="button" variant="bare" onClick={() => history.error === 'session' ? window.location.reload() : history.retry()}>{history.error === 'session' ? t("새로고침", "Refresh") : t("다시 조회", "Try again")}</CairnButton>
@@ -232,15 +277,20 @@ export function BetaHome({
         result={view.domain?.planning?.contribution?.result}
         options={view.domain?.planning?.contribution?.orderOptions} basis={view.domain?.planning?.contribution?.orderBasis}>
       <HomeImpactProvider read={view.domain?.heatmap} review={view.domain?.accountHistoryReview} reviewed={view.domain?.reviewedDailyImpact}>
-      <HomePerformanceProvider view={view} context={context} read={read} showReturn={series.return || (expanded?.kind === "history" && expanded.weighted)}>
+      <HomePerformanceProvider enabled={chartActive} view={view} context={context} read={read} showReturn={series.return || (expanded?.kind === "history" && expanded.weighted)}>
 
       <V16InvestmentDraftProvider key={context.scope + ":" + context.currency} committed={context.cashAmountKrw ?? (mobile && context.mode !== "domain" ? "1000000" : undefined)}>
       {mobile !== false && <MobileHome key={context.mode+":"+context.scope+":"+context.currency} view={view} currency={context.currency} composition={composition} context={context} read={read}
         amount={formattedValue} unit={unit} balance={homeSummary.balance}
         partial={!!originalValue && !originalValue.complete && originalValue.amount !== null || !originalValue && view.domain?.valueState==="partial"}
-        history={historyChart(true)} open={open} onAllHoldings={openHoldings}
+        slide={slide} selectSlide={selectSlide} history={historyChart(true)} open={open} onAllHoldings={openHoldings}
         overlay={mobileOverlay} onOverlay={setMobileOverlay}/>}
       {mobile !== true && <div className={v16.dashboard} data-desktop-home>
+        <section className={daily.lead} aria-label={t("자산 추이와 오늘의 브리핑","Value history and daily briefing")}>
+          <div className={v16.column} data-beta-card="history">{historyChart(false)}</div>
+          <DailyMovement view={view} currency={context.currency} briefing open={open}/>
+        </section>
+        <DailyMovement key={binding} view={view} currency={context.currency} tableOnly/>
         <section className={v16.overview} aria-label={t("자산 요약", "Portfolio overview")}>
           <div className={v16.wealth}>
             <Card onOpen={open} kind="value" className={v16.value} controls={<Wallet aria-hidden/>}>
@@ -267,7 +317,7 @@ export function BetaHome({
           <div className={v16.quote}><V16WealthRefresh/></div>
           <PerformanceStrip view={view} currency={context.currency} context={context}/>
         </section>
-        <section className={v16.middle} aria-label={t("투자와 히스토리", "Portfolio and history")}>
+        <section aria-label={t("투자와 포트 구성", "Investment and allocation")}>
           <div className={v16.column}>
             <div className={v16.sectionHeading}><h2>{t("나의 포트폴리오", "My portfolio")} {homeSummary.count !== null && <small>{homeSummary.count}</small>}</h2></div>
             <div className={v16.features}>
@@ -281,9 +331,6 @@ export function BetaHome({
                   compositionRequested && !composition ? t("현재 평가를 불러오지 못했어요.", "Could not load the current valuation.") :
                   !compositionRequested && view.domain?.excluded.length ? t(`소계 내 비중 · 제외 ${view.domain.excluded.length}건`, `Weights in subtotal · ${view.domain.excluded.length} excluded`) : null}/>
             </div>
-          </div>
-          <div className={v16.column} data-beta-card="history">
-            {historyChart(false)}
           </div>
         </section>
         <section className={v16.flow} data-beta-card="heatmap" aria-label={t("홈 종목 흐름", "Holding performance preview")}>

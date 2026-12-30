@@ -400,6 +400,7 @@ dialog.editSheet[open]:not([data-trade-choice],[data-scroll-whole]):has(> [data-
 }
 .entryTotal>strong{
   color:var(--ink);
+  font-weight:590;
   font-size:clamp(32px,10vw,38px);
   line-height:1.15;
   letter-spacing:-.035em;
@@ -432,8 +433,8 @@ dialog.editSheet[open]:not([data-trade-choice],[data-scroll-whole]):has(> [data-
   min-height:46px;
   text-align:end;
   text-align-last:end;
-  font-size:21px;
-  font-weight:670;
+  font-size:20px;
+  font-weight:540;
   font-variant-numeric:tabular-nums;
   border:1px solid transparent;
   border-radius:9px;

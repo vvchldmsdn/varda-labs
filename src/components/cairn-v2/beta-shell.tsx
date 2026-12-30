@@ -7,6 +7,7 @@ import "./v42/tension-glass.css";
 import "./v42/mobile-v43.css";
 import "./v42/mobile-v46.css";
 import "./v42/lab-v46.css";
+import "./v54/surface.css";
 import { MobileResearchMenu } from "./mobile-research-tabs";
 import { TradeSnapshotStatus } from "@/components/trade-snapshot-status";
 import { Check, Moon, Sun } from "lucide-react";
@@ -39,7 +40,7 @@ import { BetaDialog, type ExpansionOrigin } from "./beta-dialog";
 import { useResearchNavigation } from "./use-research-navigation";
 import { useBetaPreferences, useBetaReadFreshness, useBetaExistingCrudAvailable } from "./beta-provider";
 import { BrandLogo } from "@/components/brand-logo";
-import { V16QuoteProvider, V16WealthRefresh } from "./v16-refresh";
+import { formatQuoteTime, V16QuoteProvider, V16WealthRefresh } from "./v16-refresh";
 import { V16Navigation, WorkspaceLinks } from "./v16-navigation";
 import { MobileWorkspaceHeader, MobileWorkspaceNavigation, type MobileDestination } from "./mobile-workspace-navigation";
 import { MobileTradeEntryContext } from "./mobile-trade-entry-context";
@@ -87,7 +88,8 @@ const primaryTitles: Readonly<Record<string, string>> = {
 };
 
 /* eslint-disable @next/next/no-img-element -- Figma SVG assets retain their own root dimensions. */
-export function BetaShell({ pending = false, contributionAmount, children, context, setContext, readView, workspace, fixedAnalysisCurrency, homeSummary, onHomeDetail, onHomeHoldings, originalPath = "/", entryComplete = false }: {
+export function BetaShell({ researchAction, pending = false, contributionAmount, children, context, setContext, readView, workspace, fixedAnalysisCurrency, homeSummary, onHomeDetail, onHomeHoldings, originalPath = "/", entryComplete = false }: {
+  researchAction?: (anchor: HTMLElement | null) => ReactNode;
   pending?: boolean;
   entryComplete?: boolean;
   onHomeDetail?: (kind: CardKind, trigger: HTMLElement) => void;
@@ -190,6 +192,7 @@ export function BetaShell({ pending = false, contributionAmount, children, conte
   const tradeHref = !pending && workspace !== "ledger" && context.mode === "domain" && existingCrudAvailable
     ? readHref(remainingWorkspaceHref("ledger", context, undefined, { accountId: ledgerAccount, action: "buy" })) : undefined;
   const tension = useV42();
+  const [toolHost, setToolHost] = useState<HTMLSpanElement | null>(null);
   const isMobile = useV38Mobile() === true;
   useEffect(()=>{
     if (pending || !isMobile || !workspace || location.hash || document.activeElement !== document.body) return;
@@ -251,8 +254,24 @@ export function BetaShell({ pending = false, contributionAmount, children, conte
     }] : [link];
   });
   const labView = pathname === "/beta/investment-lab/portfolio" ? "allocation" : pathname === "/beta/investment-lab" ? "past" : pathname === "/beta/simulation" ? "future" : null;
+  const launcher = researchAction ? <span className="toolHost54" ref={setToolHost}/> : null;
+  // These shortcuts resolve only to the current page's authenticated tool.
+  useEffect(() => {
+    if (!toolHost || isMobile || pending) return;
+    const kind = labView === "past" ? "experiment" : labView === "future" ? "verify" : "structure";
+    const launch = () => {
+      if (location.hash !== "#tool-" + kind) return;
+      const button = toolHost.querySelector<HTMLButtonElement>('[data-launch54]');
+      if (button?.dataset.launch54 !== kind || button.disabled) return;
+      history.replaceState(history.state, "", location.pathname + location.search);
+      button.click();
+    };
+    launch();
+    window.addEventListener("hashchange", launch);
+    return () => window.removeEventListener("hashchange", launch);
+  }, [toolHost, labView, isMobile, pending]);
   const mobileHeader = <MobileWorkspaceHeader dark={dark} onTheme={toggle} onMenu={openMobileMenu} expanded={popover?.kind === "menu"} mobile={isMobile} pending={pending}
-    screen={mobileWorkspace} researchTitle={tension && labView ? <MobileResearchMenu key={labView} context={context} screen={labView}/> : undefined} pageTitle={pageLabels[pathname]} detail={detail} demo={context.mode!=="domain"}/>;
+    screen={mobileWorkspace} researchAction={isMobile ? launcher : null} researchTitle={tension && labView ? <MobileResearchMenu key={labView} context={context} screen={labView}/> : undefined} pageTitle={pageLabels[pathname]} detail={detail} demo={context.mode!=="domain"}/>;
   const shell = <div ref={rootRef} className={`${mobile.root} ${styles.scope} ${tokens.scope} ${v28 || isMobile ? v16.frame : [styles.shell, styles.workspaceShell, homeNavigation.shell, homeDesign.shell, controls.workspaceFrame].join(" ")}`} data-home-theme={dark ? "dark" : "light"} data-cairn-v42={tension ? "" : undefined} data-mobile-v38="" data-mobile-workspace={mobileWorkspace} data-beta-workspace={workspace} data-home-dashboard={!workspace || undefined} data-v28-research={research || undefined} data-reduced={reduceEffects} data-read-mode={pending ? undefined : context.mode ?? "demo"} data-beta-root data-navigation-pending={pending || undefined}>
     {!v28 && <aside className={styles.navigation} data-mobile-replaced="" aria-label="목적별 내비게이션">
       <Link prefetch={context.mode === "domain" ? false : undefined} className={styles.brand} href={readHref(betaHref("/beta", context))}><BrandLogo /></Link>
@@ -275,6 +294,14 @@ export function BetaShell({ pending = false, contributionAmount, children, conte
         <CairnButton variant="bare" className={controls.mobileSettingsTrigger} type="button" aria-label="화면 설정" aria-haspopup="dialog" aria-expanded={!!settingsOrigin} onClick={e=>openSettings(e.currentTarget)}><img src="/cairn-v2/figma/75-319-0ad84.svg" alt="" /></CairnButton>
         </div>
       </header> : <V16Navigation pending={pending} items={items}
+        shortcuts={[
+          { title:t("홈","Home"), href:mobileHrefs.home, active:!workspace },
+          { title:t("포트 구성","Structure"), href:mobileHrefs.lab+"#tool-structure", active:labView==="allocation" },
+          { title:t("비중 실험","Weights"), href:readHref(researchNav.past)+"#tool-experiment", active:labView==="past" },
+          { title:t("예측 검증","Validation"), href:readHref(researchNav.future)+"#tool-verify", active:labView==="future" },
+        ]}
+        onShortcut={() => toolHost?.querySelector<HTMLButtonElement>("[data-launch54]")?.click()}
+        stamp={readView?.domain?.refreshedAt ? formatQuoteTime(readView.domain.refreshedAt) : undefined}
         dark={dark} toggleTheme={toggle} onDetail={onHomeDetail} onHoldings={onHomeHoldings} scope={openScope} settings={openSettings}
         scopeLabel={selectedScope.label} currency={context.currency} scopeOpen={!!scopeOrigin} settingsOpen={!!settingsOrigin} tradeHref={tradeHref} onTrade={tradeHref ? openTrade : undefined}
         researchTitle={research ? context.mode !== "domain" ? t("투자 랩 · 예시","Investment lab · Example") : t("투자 랩","Investment lab") : undefined} />}
@@ -284,14 +311,16 @@ export function BetaShell({ pending = false, contributionAmount, children, conte
         onClick={() => context.scope === "all" ? router.refresh() : setContext({ ...context, scope: "all" })}>
         {context.scope === "all" ? "접근 다시 확인" : "전체 계좌로 다시 보기"}
       </CairnButton>}
-      {research && <nav data-mobile-replaced="" className={v16.researchSections} aria-label="투자 랩 메뉴">
+      {research && <nav data-lab-routes="" data-mobile-replaced="" className={v16.researchSections} aria-label="투자 랩 메뉴">
         {subnav.filter(sub => sub.beta && sub.href).map(sub => <Link key={sub.label} prefetch={false} href={readHref(sub.href!)}
           onClick={event => {
             if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
             if (currentLink(sub.href!)) event.preventDefault();
             else researchNav.rememberInputs();
           }} aria-current={currentLink(sub.href!)}>{translateLabel(sub.label)}</Link>)}
+        {!isMobile && launcher}
       </nav>}
+      {researchAction?.(toolHost)}
       {workspace && !research && <details data-mobile-replaced="" className={controls.mobileMenu}>
         <summary>{translateLabel(presentation?.menuLabel ?? '작업 메뉴')}<span aria-hidden>⌄</span></summary>
         <nav aria-label={translateLabel(presentation?.menuLabel ?? '작업 메뉴')}>{subnav.map(sub => sub.beta && sub.href ? <Link key={sub.label} prefetch={false} href={readHref(sub.href)} aria-current={currentLink(sub.href)} onClick={e=>{const menu=e.currentTarget.closest('details');menu?.removeAttribute('open');menu?.querySelector('summary')?.focus({preventScroll:true});}}>{translateLabel(sub.label)}</Link> : 'note' in sub ? <span key={sub.label}>{translateLabel(sub.label)}</span> : <a key={sub.label} href={sub.href}>{translateLabel(sub.label)}</a>)}</nav>

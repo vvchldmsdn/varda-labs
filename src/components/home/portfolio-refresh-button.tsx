@@ -14,7 +14,7 @@ import type { QuoteRefreshResponse } from "@/lib/market-data/quote-refresh-progr
 import { readRefreshOperation, retainRefreshOperation, type QuoteRefreshOperation } from "@/lib/market-data/quote-refresh-operation";
 
 
-type SyncState = "idle" | "syncing" | "fresh" | "partial" | "cooldown" | "queued" | "waiting" | "reconnecting" | "error";
+type SyncState = "idle" | "syncing" | "fresh" | "partial" | "cooldown" | "queued" | "waiting" | "reconnecting" | "error" | "access";
 type SyncResponse = QuoteRefreshResponse;
 
 let activeSyncRequest: { promise: Promise<SyncResponse>; controller: AbortController } | null = null;
@@ -47,7 +47,13 @@ export function usePortfolioQuoteRefresh(designPreview: boolean, homeToolbar: bo
       // the current owner and the frozen target set. This never admits new work.
       void requestLivePriceSync(stored, resumeController.signal).then(result => {
         if (!lifetime.active || attempt.current !== resumeAttempt || manualGeneration !== resumeGeneration) return;
-        if (result.state === "operation_ended") { try { if (JSON.stringify(readRefreshOperation(sessionStorage)) === JSON.stringify(stored)) retainRefreshOperation(sessionStorage, null); } catch {} setSyncState("waiting"); return; }
+        if (result.state === "operation_ended" || result.state === "access") {
+          try { if (JSON.stringify(readRefreshOperation(sessionStorage)) === JSON.stringify(stored)) retainRefreshOperation(sessionStorage, null); } catch {}
+          setReceipt(null);
+          setOperation(undefined);
+          setSyncState(result.state === "access" ? "access" : "waiting");
+          return;
+        }
         setReceipt(result); setStartedAt(result.startedAt); setOperation(result.operation);
         setSyncState(result.state === "queued" ? "queued" : result.state === "partial" ? "partial" : ["fresh", "synced", "empty"].includes(result.state ?? "") ? "fresh" : "error");
         startTransition(() => router.refresh());
@@ -63,7 +69,11 @@ export function usePortfolioQuoteRefresh(designPreview: boolean, homeToolbar: bo
     };
   }, [designPreview, router]);
   const progressChanged = useCallback((data: SyncResponse) => {
-    if (data.state === "operation_ended") { setReceipt(null); setOperation(undefined); setSyncState("waiting"); }
+    if (data.state === "operation_ended" || data.state === "access") {
+      setReceipt(null);
+      setOperation(undefined);
+      setSyncState(data.state === "access" ? "access" : "waiting");
+    }
     else setReceipt(data);
   }, []);
   const followCollection = syncState !== "waiting" && (syncState === "queued" || Boolean(receipt?.progress?.pending) || Boolean(receipt?.comparison?.pending));
@@ -73,7 +83,7 @@ export function usePortfolioQuoteRefresh(designPreview: boolean, homeToolbar: bo
   // The latest item receipt outranks an earlier completion, but cannot reopen
   // a stopped polling window or replace an active manual request/error.
   const connectionLost = collectionState === "unavailable" || Boolean(receipt?.connectionUnavailable);
-  const displayState: SyncState = ["syncing", "error", "cooldown", "waiting"].includes(polledState) ? polledState
+  const displayState: SyncState = ["syncing", "error", "access", "cooldown", "waiting"].includes(polledState) ? polledState
     : connectionLost && receipt?.progress?.pending ? "reconnecting" : !receipt?.progress ? polledState
     : receipt.progress.pending > 0 ? "queued" : receipt.progress.failed > 0 ? "partial" : "fresh";
   const providerWaiting = displayState === "queued" && receipt?.progress?.items.some(item => item.state === "delayed") && !receipt.progress.items.some(item => item.state === "running");
@@ -91,6 +101,10 @@ export function usePortfolioQuoteRefresh(designPreview: boolean, homeToolbar: bo
       try {
         const result = await requestLivePriceSync();
         if (!lifetime.active) return;
+        if (result.state === "access") {
+          setSyncState("access");
+          return;
+        }
         setReceipt(result);
         setStartedAt(result.startedAt ?? new Date().toISOString());
         setOperation(result.operation);
@@ -171,9 +185,9 @@ export function PortfolioRefreshButton({ compact = false, designPreview = false,
         {confirmed && showCheck ? <Check size={15} strokeWidth={1.8} /> : <RefreshCw size={15} strokeWidth={1.5} />}
       </span>
       {homeToolbar && <span aria-live="polite">{busy ? t("조회 중", "Checking") : confirmed && showCheck ? t("반영됨", "Updated") : homeQuoteAt ? <time dateTime={homeQuoteAt} title={t("최근 가격 기준 · 한국시간", "Latest price as of · KST") + " " + formatTime(homeQuoteAt)}>{new Intl.DateTimeFormat("ko-KR", {month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit", hourCycle:"h23", timeZone:"Asia/Seoul"}).format(new Date(homeQuoteAt))}</time> : t("시세 갱신", "Refresh")}</span>}
-      {compact ? null : <span aria-live="polite">{<T ko={syncLabel(displayState)} en={displayState === "queued" ? "Refresh queued" : displayState === "waiting" ? "Pending · check again" : displayState === "reconnecting" ? "Connection lost · retrying" : translateHomeHistory(syncLabel(displayState))}/>}</span>}
+      {compact ? null : <span aria-live="polite">{<T ko={syncLabel(displayState)} en={displayState === "access" ? "Check price refresh access" : displayState === "queued" ? "Refresh queued" : displayState === "waiting" ? "Pending · check again" : displayState === "reconnecting" ? "Connection lost · retrying" : translateHomeHistory(syncLabel(displayState))}/>}</span>}
     </CairnButton>
-    {compact && !receipt?.progress && ["error", "cooldown", "waiting"].includes(displayState) && <span role="status" className="text-xs">{syncLabel(displayState)}</span>}
+    {compact && !receipt?.progress && ["error", "access", "cooldown", "waiting"].includes(displayState) && <span role="status" className="text-xs">{displayState === "access" ? t(syncLabel(displayState), "Check price refresh access") : syncLabel(displayState)}</span>}
     {receipt?.progress && <details className="text-xs">
       <summary className="cursor-pointer whitespace-nowrap py-2" aria-live="polite">
         {receipt.progress.completed}/{receipt.progress.total}{!homeToolbar && <> {t("조회", "checked")}</>}
@@ -213,7 +227,8 @@ function requestLivePriceSync(operation?: QuoteRefreshOperation, signal?: AbortS
     body: JSON.stringify(operation ? { reason: "poll", startedAt: operation.startedAt, operation } : { reason: "manual" }),
   })
     .then(async (response) => {
-      if (operation && [400, 401, 403, 409].includes(response.status)) return { state: "operation_ended" } as SyncResponse;
+      if (operation && [400, 409].includes(response.status)) return { state: "operation_ended" } as SyncResponse;
+      if (response.status === 401 || response.status === 403) return { state: "access" } as SyncResponse;
       const body = (await response.json()) as SyncResponse;
       if (!response.ok && body.state !== "cooldown") {
         throw new Error("Live price sync failed");
@@ -229,6 +244,7 @@ function requestLivePriceSync(operation?: QuoteRefreshOperation, signal?: AbortS
 }
 
 export function syncLabel(state: SyncState) {
+  if (state === "access") return "시세 갱신 권한을 확인해 주세요";
   if (state === "queued") return "시세 갱신 대기 중";
   if (state === "waiting") return "대기 중 · 다시 확인";
   if (state === "reconnecting") return "연결 재시도 중";

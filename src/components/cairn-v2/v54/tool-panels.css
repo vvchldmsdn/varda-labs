@@ -1,0 +1,139 @@
+/* ResearchSheet is also used for order inputs. Scope the lab layout to its three tools. */
+[data-beta-root][data-mobile-v38][data-home-theme] :is(dialog[data-mobile-surface=page]:has(.labTool54),.desktopResearch54) {
+  --tool-teal:var(--teal54);
+  --tool-wash:#edf0ef;
+  --tool-paper:#f9faf8;
+  color:var(--mobile-ink);
+  background:var(--tool-paper);
+  font:400 14px/1.5 var(--font-v54,SUIT),sans-serif;
+  font-synthesis:none;
+  font-variant-numeric:tabular-nums;
+  letter-spacing:-.018em;
+  overscroll-behavior:contain;
+}
+[data-beta-root][data-mobile-v38][data-home-theme=dark] :is(dialog[data-mobile-surface=page]:has(.labTool54),.desktopResearch54) {
+  --tool-wash:#282c30;
+  --tool-paper:#191b1e;
+  color-scheme:dark;
+}
+[data-beta-root] dialog[data-mobile-surface=page]:has(.labTool54)::backdrop {
+  background:#16233044;
+  backdrop-filter:blur(6px);
+}
+[data-beta-root][data-mobile-v38] dialog[data-mobile-surface=page]:has(.labTool54) > header {
+  display:grid;
+  grid-template-columns:1fr auto 1fr;
+  align-items:center;
+  min-height:58px;
+  padding:0 10px 0 20px;
+  gap:0;
+  text-align:left;
+  border-bottom:1px solid var(--line54);
+}
+[data-beta-root][data-mobile-v38] dialog[data-mobile-surface=page]:has(.labTool54) > header::before {display:none}
+[data-beta-root][data-mobile-v38] dialog[data-mobile-surface=page]:has(.labTool54) > header > div {display:contents}
+[data-beta-root][data-mobile-v38] dialog[data-mobile-surface=page]:has(.labTool54) > header small {
+  display:block;
+  font:inherit;
+  font-size:12px;
+  color:var(--mobile-muted);
+}
+[data-beta-root][data-mobile-v38] dialog[data-mobile-surface=page]:has(.labTool54) > header h2 {
+  margin:0;
+  font:inherit;
+  font-size:16px;
+  font-weight:590;
+  letter-spacing:-.025em;
+}
+[data-beta-root][data-mobile-v38] dialog[data-mobile-surface=page]:has(.labTool54) > header button[data-cairn-dismiss] {
+  order:1;
+  justify-self:end;
+  width:44px;
+  height:44px;
+  border-radius:50%;
+}
+[data-beta-root][data-mobile-v38] dialog[data-mobile-surface=page]:has(.labTool54) > header button[data-cairn-dismiss] > svg:first-child {
+  display:block;
+  width:23px;
+  height:23px;
+  stroke-width:1.35;
+}
+[data-beta-root] dialog[data-mobile-surface=page]:has(.labTool54) > header button > svg + svg {display:none}
+[data-beta-root] dialog[data-mobile-surface=page] > div:has(> .labTool54) {
+  padding:14px clamp(14px,5vw,22px) calc(32px + env(safe-area-inset-bottom,0px));
+  scrollbar-width:none;
+  scrollbar-gutter:auto;
+}
+[data-beta-root][data-mobile-v38] .labTool54 {
+  padding:0;
+  word-break:keep-all;
+  container:tool / inline-size;
+}
+[data-beta-root] .labTool54 :where(button,select,input,summary) {
+  font-family:inherit;
+  letter-spacing:inherit;
+  touch-action:manipulation;
+}
+[data-beta-root] .labTool54 :where(button,select,summary):not(:disabled) {cursor:pointer}
+[data-beta-root] dialog:has(.labTool54) :is(button,summary,input,select):focus-visible,
+[data-beta-root] .labTool54 .toolPicker54:has(select:focus-visible) {
+  outline:2px solid var(--tool-teal);
+  outline-offset:2px;
+}
+[data-beta-root] .labTool54 .toolPicker54 {
+  display:inline-flex;
+  position:relative;
+  align-items:center;
+  gap:5px;
+  min-height:44px;
+  min-width:44px;
+  max-width:100%;
+  justify-content:center;
+}
+[data-beta-root] .labTool54 .toolPicker54 > select[data-cairn-control] {
+  position:absolute;
+  inset:0;
+  opacity:0;
+  min-height:0;
+  width:100%;
+  height:100%;
+  padding:0;
+  border:0;
+  background:none;
+  appearance:none;
+  font-size:16px;
+}
+[data-beta-root] .labTool54 .toolPicker54:has(select:disabled) {color:var(--mobile-muted)}
+[data-beta-root] .labTool54 .toolPicker54 select option {color:var(--mobile-ink);background:var(--tool-paper)}
+[data-beta-root] .labTool54 .toolPicker54 select option:disabled {color:var(--mobile-muted)}
+[data-beta-root] .labTool54 .toolPicker54 > svg {flex:none;pointer-events:none}
+@media(max-width:760px) {
+  [data-beta-root][data-mobile-v38][data-home-theme] dialog[data-mobile-surface=page]:has(.labTool54) {
+    border:0;
+    box-shadow:none;
+    height:calc(var(--visible-height,100dvh) - max(20px,env(safe-area-inset-top,0px)));
+    max-height:calc(var(--visible-height,100dvh) - max(20px,env(safe-area-inset-top,0px)));
+  }
+}
+@media(min-width:761px) {
+  [data-beta-root][data-mobile-v38] dialog[data-mobile-surface=page]:has(.labTool54) {
+    width:min(1310px,96vw);
+    height:min(96dvh,1060px);
+    max-height:calc(100dvh - 24px);
+  }
+  [data-beta-root][data-mobile-v38] dialog[data-mobile-surface=page]:has(.labTool54) > header {
+    display:flex;
+    justify-content:space-between;
+    padding:20px clamp(22px,2.6vw,40px) 14px;
+    border:0;
+  }
+  [data-beta-root][data-mobile-v38] dialog[data-mobile-surface=page]:has(.labTool54) > header small {display:none}
+  [data-beta-root][data-mobile-v38] dialog[data-mobile-surface=page]:has(.labTool54) > header h2 {
+    font-size:23px;
+    font-weight:570;
+  }
+  [data-beta-root] dialog[data-mobile-surface=page] > div:has(> .labTool54) {
+    padding:0 clamp(22px,2.6vw,40px) 36px;
+    scrollbar-width:thin;
+  }
+}

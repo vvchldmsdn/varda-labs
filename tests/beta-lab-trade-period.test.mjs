@@ -99,6 +99,7 @@ async function comparisonComponents() {
   return importUiWithPorts([
     'src/components/cairn-v2/beta-lab.tsx', 'src/lib/cairn-v2/lab-contract.ts',
   ], {
+    'next/dynamic': { default: () => () => { throw Error('loaded a closed research panel'); } },
     'next/navigation': { usePathname: () => '/beta/investment-lab', useSearchParams: () => query, useRouter: () => ({ push() { throw Error('render navigated'); } }) },
     'next/link': { default: () => null, useLinkStatus: () => ({pending:false}) },
     '@/components/cairn-v2/beta-provider': { useBetaReadFreshness: () => null, useBetaExistingCrudAvailable: () => false, useBetaPreferences: () => ({ reduceEffects: true, researchTabs: {} }) },

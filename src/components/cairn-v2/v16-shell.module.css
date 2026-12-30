@@ -163,3 +163,18 @@
   .actions .refreshButton {min-width:100px}
   .welcome {margin-top:6px}
 }
+
+.menu54 {
+  position:fixed;inset:72px max(3vw,calc((100vw - 1240px)/2)) auto auto;
+  margin:0;padding:14px;width:min(350px,90vw);max-height:calc(100dvh - 90px);overflow:auto;
+  background:var(--face);color:var(--mobile-ink);border:1px solid var(--mobile-line);border-radius:20px;
+  box-shadow:0 12px 30px #15253614;
+}
+.menu54 nav {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.menu54 nav + nav, .menu54 > nav:last-child:not(:first-child){padding-top:10px;margin-top:10px;border-top:1px solid var(--mobile-line)}
+.menu54 :is(a,button):not(.mobileAssetLink) {
+  display:flex;align-items:center;justify-content:flex-start;gap:10px;width:100%;min-height:44px;
+  margin:0;padding:8px 12px;background:transparent;color:inherit;border:none;border-radius:12px;
+}
+.menu54 :is(a,button):hover{background:var(--mobile-selected)}
+.menu54 .mobileAssetLink {display:none}

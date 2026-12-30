@@ -28,11 +28,11 @@ test("mobile portfolio analysis presents the matrix and observation control befo
     "@/components/i18n/locale-provider": { useI18n: () => ({ t: (_, english) => english, locale: "en" }) },
     "../beta-provider": { useBetaPreferences: () => ({ positions: {} }), useBetaReadFreshness: () => null },
     "../v16-holding-read": { HoldingReadStatus: () => null },
-    "./risk-read": { useRiskRead: () => ({ enabled: true, period: 117, data: { risk, state: "ready" } }) },
   });
   const view = { domain: { state: "ready" } };
   const html = renderToStaticMarkup(createElement(RiskReport, {
-    context, view, read: { context, view }, state: "ready", rows: [], markets: [], onBlocked() {},
+    context, view, read: { context, view }, state: "ready", rows: [], markets: [],
+    query: { enabled: true, period: 117, data: { risk, state: "ready" } },
   }));
   const labels = ["Correlation matrix", "117 observations", "Risk and diversification",
     "Effective holdings", "Metrics and calculations", "Risk contribution", "Concentration and exposure", "Target vs current"];
@@ -95,7 +95,8 @@ test("beta analysis requests actual scope-specific returns plus their prior pric
       return loadPreselectedPortfolioRiskReadModel(repository(args.window), args);
     },
   };
-  for (const n of [30, 31, 90, 117, 251, 252]) {
+  const supported = [21, 30, 31, 90, 117, 251, 252];
+  for (const n of supported) {
     const value = await readBetaAnalysis({ ...query, window: String(n) }, ports);
     assert.equal(value.state, "ready");
     assert.equal(value.context.window, String(n));
@@ -110,7 +111,7 @@ test("beta analysis requests actual scope-specific returns plus their prior pric
     const value = await readBetaAnalysis({ ...query, window }, ports);
     assert.equal(value.state, "unauthorized");
   }
-  assert.equal(reads, 6);
+  assert.equal(reads, supported.length);
   const request = repo => readBetaAnalysis({ ...query, window: "117" }, {
     ...ports, risk: args => loadPreselectedPortfolioRiskReadModel(repo, args),
   });

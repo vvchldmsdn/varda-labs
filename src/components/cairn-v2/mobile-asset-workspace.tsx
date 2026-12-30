@@ -192,7 +192,7 @@ export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding
     remainingWorkspaceHref("ledger", { ...context, scope: "account:" + accountId }, freshness?.store.pendingEpoch(), { accountId, assetId, action });
   const settings = <div className={css.settings}>
       {editors && <>
-        <Link prefetch={false} onNavigate={rememberList} href={ownedManagementHref("groups",context,epoch)}>{t("그룹 관리","Manage groups")}</Link>
+        {(!tension || !hasValues || usdMissing) && <Link prefetch={false} onNavigate={rememberList} href={ownedManagementHref("groups",context,epoch)}>{t("그룹 관리","Manage groups")}</Link>}
         <Link prefetch={false} onNavigate={rememberList} href={targetEditorHref(context,epoch)}>{targetMissing ? t("목표 설정","Set targets") : t("목표 편집","Edit targets")}</Link>
       </>}
     </div>;
@@ -228,6 +228,9 @@ export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding
             {value === "holdings" ? t("보유","Holdings") : t("목표","Targets")}
           </Button>)}
         </div>
+        {editors && tension && !searchMode && <Link className={css.groupLink} prefetch={false}
+          onNavigate={rememberList} href={ownedManagementHref("groups",context,epoch)}
+          aria-label={t("그룹 관리","Manage groups")}>{t("그룹","Groups")}</Link>}
         <div data-tx-tools="" className={css.actions}>
         {tension && !searchMode && <Button type="button" variant="bare" className={css.money}
           aria-label={t(`자산 평가액 표시 통화 ${context.currency}, ${context.currency === "KRW" ? "USD" : "KRW"}로 전환`,
@@ -265,7 +268,7 @@ export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding
               if(expanded && row.key!==expanded) anchor.current={row:el,top:el.getBoundingClientRect().top};
               if(tension && row.key!==expanded) setSelected(row.key);
               setExpanded(row.key===expanded ? null : row.key);
-            }} aria-controls={panelId + "-asset-" + row.key}><i aria-hidden="true" className={css.stone}/><span className={css.rowTitle} data-tx-name=""><b>{row.name}{tension && (targetTab || context.mode === "domain") && !noAccounts && row.account && <span className="txAccount" aria-label={t("계좌 ","Account ")+row.account}> · {row.account}</span>}</b>
+            }} aria-controls={panelId + "-asset-" + row.key}><i aria-hidden="true" className={css.stone}/><span className={css.rowTitle} data-tx-name=""><b>{row.name}{tension && (targetTab || !context.scope.startsWith("account:")) && !noAccounts && row.account && <span className="txAccount" aria-label={t("계좌 ","Account ")+row.account}> · {row.account}</span>}</b>
               {targetTab ? target == null ? !allTargetsUnknown && <small>{targetStatus}</small> : <small>{gap}</small> : row.fullName!==row.name ? <small data-asset-full-name>{row.fullName}</small> : row.ticker && row.ticker!==row.name ? <small>{row.ticker}</small> : null}
               {(!tension || !row.account) && !noAccounts && <small>{row.account || t("계좌 정보 미제공","Account unavailable")}</small>}</span>
               {targetTab ? allTargetsUnknown ? <span>{percent(row.weight)}</span> : <span className={css.targetValues} data-tx-pair=""><span>{percent(row.weight)}</span><b>{percent(target)}</b></span> : <span className={css.rowValue} data-wide={row.amount.length>12 || undefined}><strong><Price amount={row.amount} unit={row.unit}/></strong><small>{percent(row.weight)}</small></span>}

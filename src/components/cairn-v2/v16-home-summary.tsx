@@ -25,7 +25,7 @@ import s from "./v16-home.module.css";
 
 type Open = (kind: CardKind, trigger: HTMLElement) => void;
 
-function costMetrics(view: BetaView, currency: BetaCurrency) {
+export function costMetrics(view: BetaView, currency: BetaCurrency) {
   const read = view.domain?.currentValuePresentation;
   if (read?.kind === "tracked") {
     const frame = read.reports[currency].current;

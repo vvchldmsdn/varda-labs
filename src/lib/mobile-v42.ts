@@ -56,7 +56,7 @@ export function riskController<T>(
   return {
     cancel,
     request(days:number, immediate=false) {
-      if(!isBetaRiskCount(days)) throw new RangeError("Expected 30–252 observations")
+      if(!isBetaRiskCount(days)) throw new RangeError("Expected 21 or 30-252 observations")
       cancel()
       const id=sequence
       publish({days,status:"loading"})

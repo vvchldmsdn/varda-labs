@@ -41,7 +41,7 @@ export function MobileInvestmentSheet({origin, onClosed, calculateOnOpen, backSt
     if (backStepRef.current) backStepRef.current();
     else close();
   }
-  return <dialog data-cairn-window="" ref={dialog} className={css.investDialog} aria-label={t("추가 투자", "Additional investment")}
+  return <dialog data-invest54={tension || undefined} data-cairn-window="" ref={dialog} className={css.investDialog} aria-label={t("추가 투자", "Additional investment")}
     onClick={event=>{if(tension && event.target===event.currentTarget)goBack();}}
     onCancel={event => {event.preventDefault(); goBack();}}>
     {tension && <Corner label={t("이전 화면으로 돌아가기","Back to previous screen")} action={goBack}/>}

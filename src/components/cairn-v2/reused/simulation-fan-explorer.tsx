@@ -19,6 +19,7 @@ import { useSimulationChartGeometry } from "../simulation-chart-geometry";
 import { nearestSimulationBand, forEachSimulationFanPathPoint, nearestSimulationFanPath, nearestSimulationFanPathPoint, prepareFanChart, simulationFanPathCount, simulationFanPathIdentity, simulationReturnLabel, type ResearchFanChartData, type ResearchFanChartValueDomain, } from "./simulation-presentation";
 import styles from "./simulation-fan.module.css";
 import chartStyles from "./simulation-path-chart.module.css";
+import { endTone, summarizeEnds } from "./terminal-paths";
 import { SimulationPathCanvas } from "./simulation-path-canvas";
 export function SimulationFanExplorer({ execution, prepared, valueDomain, large = false, compact = false, preview = false, mobileReading = false, initialMode, PointSheet,
     pathDetail, pathDetailNotice, inspectPathAction, receipt, pathModel = "bootstrap", modeledCurrentValueKrw, fixedHolding, assetComparison }: {
@@ -108,6 +109,11 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
     const displayedStep = pathPoint?.stepIndex ?? band?.stepIndex ?? execution.assumptions.horizon;
     const activeX = geometry.x(displayedStep);
     const focusedIdentity = focusedPath === null ? null : simulationFanPathIdentity(source, focusedPath);
+    const terminal = useMemo(() => inline ? summarizeEnds(source, execution.assumptions.horizon) : undefined,
+        [inline, source, execution.assumptions.horizon]);
+    const endValue = focusedPath == null ? null : terminal?.ends[focusedPath];
+    const tone = endTone(endValue);
+    const terminalColor = tone === "gain" ? "var(--mobile-up)" : tone === "loss" ? "var(--mobile-down)" : "var(--mobile-ink)";
     const selectedLine = useMemo(() => {
         if (focusedPath === null)
             return null;
@@ -231,7 +237,7 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
         {pathPoint ? <strong>{format(pathPoint.indexValue)}</strong> : <dl><div><dt>P10</dt><dd>{format(band.p10)}</dd></div><div><dt>P50</dt><dd>{format(band.p50)}</dd></div><div><dt>P90</dt><dd>{format(band.p90)}</dd></div></dl>}
       </div> : null}
       <div ref={ref} data-fan-plot className={`${large ? styles.fanPlot : "w-full"} ${chartStyles.plot}`} style={large || preview ? undefined : { height }}>
-        {execution.bands.length > 0 && mode === "paths" && pathCount > 0 ? <SimulationPathCanvas source={source} width={width} height={height} x={geometry.x} y={geometry.y} neutralPaths={detailed}/> : null}
+        {execution.bands.length > 0 && mode === "paths" && pathCount > 0 ? <SimulationPathCanvas source={source} width={width} height={height} x={geometry.x} y={geometry.y} neutralPaths={detailed} terminalSummary={terminal}/> : null}
         {execution.bands.length ? (<svg viewBox={`0 0 ${width} ${height}`} className={chartStyles.overlay} role="slider" tabIndex={0}
             aria-valuemin={0} aria-valuemax={execution.assumptions.horizon} aria-valuenow={displayedStep}
             aria-valuetext={`${t(`${displayedStep}단계`,`Step ${displayedStep}`)} · ${pathPoint ? format(pathPoint.indexValue) : band ? format(band.p50) : "—"}`}
@@ -272,9 +278,10 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
               <path d={`${geometry.upperArea} ${geometry.lowerArea}`} fill={`url(#${bandGradient})`}/>
               <path d={geometry.lower} fill="none" stroke="var(--negative)" strokeOpacity=".18"/>
               <path d={geometry.upper} fill="none" stroke="var(--negative)" strokeOpacity=".18"/>
-              <path d={geometry.median} fill="none" stroke="var(--accent)" strokeWidth={mobileReading ? 9 : 6} strokeOpacity=".12"/>
-              <path d={geometry.median} fill="none" stroke="var(--accent)" strokeWidth="2.1" strokeLinecap="round"/>
-              {selectedLine && <path d={selectedLine} fill="none" stroke="var(--negative)" strokeWidth="2.1" strokeLinecap="round" data-selected-simulation-path={focusedIdentity}/>}
+              <path d={geometry.median} fill="none" stroke={inline ? "var(--paper)" : "var(--accent)"} strokeWidth={inline ? 4.3 : mobileReading ? 9 : 6} strokeOpacity={inline ? .65 : .12}/>
+              <path d={geometry.median} fill="none" stroke={inline ? "var(--mobile-ink)" : "var(--accent)"} strokeWidth={inline ? 1.75 : 2.1} strokeLinecap="round"/>
+              {inline && selectedLine && <path d={selectedLine} fill="none" stroke="var(--paper)" strokeWidth="4.7" opacity=".8" pointerEvents="none"/>}
+              {selectedLine && <path d={selectedLine} fill="none" stroke={inline ? terminalColor : "var(--negative)"} strokeWidth="2.1" strokeLinecap="round" data-selected-simulation-path={focusedIdentity}/>}
             </> : <>
             {mode === "band" ? <>
               <path d={geometry.upperArea} fill="var(--accent)" opacity=".10"/>
@@ -298,8 +305,8 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
                   <line x1={activeX} x2={activeX} y1={geometry.y(band.p10)} y2={geometry.y(band.p90)} stroke="var(--negative)" strokeWidth="2" strokeOpacity=".22"/>
                   <circle cx={activeX} cy={geometry.y(band.p10)} r="3" fill="var(--negative)"/>
                   <circle cx={activeX} cy={geometry.y(band.p90)} r="3" fill="var(--negative)"/>
-                  <circle cx={activeX} cy={geometry.y(pathPoint?.indexValue ?? band.p50)} r="11" fill="var(--accent)" fillOpacity=".12"/>
-                  <circle cx={activeX} cy={geometry.y(pathPoint?.indexValue ?? band.p50)} r="4.2" fill="var(--accent)" stroke="var(--paper)" strokeWidth="2"/>
+                  <circle cx={activeX} cy={geometry.y(pathPoint?.indexValue ?? band.p50)} r="11" fill={inline ? terminalColor : "var(--accent)"} fillOpacity=".12"/>
+                  <circle cx={activeX} cy={geometry.y(pathPoint?.indexValue ?? band.p50)} r="4.2" fill={inline ? terminalColor : "var(--accent)"} stroke="var(--paper)" strokeWidth="2"/>
                 </> : pathPoint ? <line x1={activeX - 5} x2={activeX + 5} y1={geometry.y(pathPoint.indexValue)} y2={geometry.y(pathPoint.indexValue)} stroke="var(--ink)" strokeWidth="2"/> : null}
               </g>) : null}
           </svg>) : (<div className="flex h-full items-center justify-center text-sm text-[var(--muted)]">
@@ -369,6 +376,19 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
         aria-label={t("시뮬레이션 그래프 가로로 확대","Expand simulation chart in landscape")} aria-haspopup="dialog" aria-expanded={!!expansion}
         onClick={event => openExpansion(event.currentTarget, false)}><Expand size={19}/><span>{t("확대","Expand")}</span></CairnButton></div>
       <div ref={inlineChart} style={expansion ? { height: expansion.height } : undefined}>{!expansion && figure}</div>
+      {inline && !expansion && terminal && band && pathCount > 0 && <section data-outcome54="" className={chartStyles.outcome}>
+        {mode === "paths" && <div>
+          <span>{source.kind === "sample" ? t("표본 최종 결과","Sample results") : t("최종 결과","Final results")}</span>
+          <b style={{color:"var(--mobile-up)"}}>{t("수익 ","Gain ")}{terminal.counts.gain}{t("개","")}</b>
+          <b style={{color:"var(--mobile-down)"}}>{t("손실 ","Loss ")}{terminal.counts.loss}{t("개","")}</b>
+          {terminal.counts.flat > 0 && <span>{t("보합 ","Flat ")}{terminal.counts.flat}</span>}
+          {terminal.counts.missing > 0 && <span>{t("미확인 ","Missing ")}{terminal.counts.missing}</span>}
+          <span>{t("━ 중앙값","━ Median")}</span>
+        </div>}
+        {focusedIdentity != null && endValue != null ?
+          <p>{t("경로 ","Path ")}{focusedIdentity + 1} · {unit==="return"?t("최종 수익률 ","Final return "):t("최종 지수 ","Final index ")}<b style={{color:terminalColor}}>{format(endValue)}</b></p> :
+          <p>{displayedStep}{t("단계 · 가운데 80% 범위 "," steps · Middle 80% ")}<b>{format(band.p10)} ~ {format(band.p90)}</b></p>}
+      </section>}
       {!mobileReading && !expansion && canRead && !selected && <p className={styles.hint}>{mode === "band"
         ? t("‘전체 경로’에서 선을 누르면 종목별 평가액을 볼 수 있어요.", "Select a line in All paths to see asset values.")
         : t("선을 눌러 종목별 평가액과 수익률을 확인하세요.", "Select a line to see asset values and returns.")}</p>}

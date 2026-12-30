@@ -33,6 +33,7 @@ function holdings(view: BetaView, currency: BetaCurrency, composition: CurrentIn
       const time = compositionPriceTime(row);
       return {
         key: row.key,
+        assetClass: legacy?.assetType ?? null,
         assetId: legacy?.id ?? position?.id ?? null,
         accountId,
         name: instrumentLabel(row),
@@ -64,6 +65,7 @@ function holdings(view: BetaView, currency: BetaCurrency, composition: CurrentIn
       key: row.key,
       paletteIndex: view.domain ? undefined : ringColors.indexOf(row.color),
       assetId: null,
+      assetClass: null,
       accountId: null,
       name: instrumentLabel(row),
       fullName: row.name,

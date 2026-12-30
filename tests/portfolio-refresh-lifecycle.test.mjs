@@ -198,6 +198,16 @@ const continuationReceipt = (operation, state = "queued", completed = 3) => ({ s
   progress: { completed, total: 8, pending: 8 - completed, failed: 0, items: [] } });
 
 describe("quote operation navigation restoration", () => {
+  for (const status of [401, 403]) it(`shows an access issue after a rejected manual refresh (${status})`, async test => {
+    const h = await refreshHarness(test, { autoRespond: false });
+    h.mount().click();
+    h.respond(0, "forbidden", false, status);
+    await settle();
+    assert.equal(h.states.at(-1), "access");
+    assert.equal(h.refreshCount, 0);
+    assert.equal(h.requests.length, 1);
+  });
+
   it("restores a captured operation only through an authorized poll and does not render stored financial data", async test => {
     const h = await refreshHarness(test, { autoRespond: false }), operation = continuation(h.now);
     h.storage.set(REFRESH_OPERATION_KEY, JSON.stringify(operation));
@@ -286,6 +296,19 @@ describe("quote operation navigation restoration", () => {
     h.respond(0, { state: "operation_scope_changed" }, false, 409); await pending;
     assert.deepEqual(JSON.parse(h.storage.get(REFRESH_OPERATION_KEY)), newOperation);
     assert.deepEqual(progress, [{ state: "operation_ended" }]);
+    assert.equal(h.timeouts.size, 0);
+  });
+
+  for (const status of [401,403]) it("stops polling on access denial " + status, async test => {
+    const h = await refreshHarness(test, { autoRespond: false }), op = continuation(h.now);
+    h.storage.set(REFRESH_OPERATION_KEY, JSON.stringify(op));
+    const progress = [];
+    h.mountPolling(false, op.startedAt, value => progress.push(value), op);
+    const pending = h.runPollingInterval();
+    h.respond(0, {}, false, status);
+    await pending;
+    assert.deepEqual(progress, [{state:"access"}]);
+    assert.equal(h.storage.has(REFRESH_OPERATION_KEY), false);
     assert.equal(h.timeouts.size, 0);
   });
 

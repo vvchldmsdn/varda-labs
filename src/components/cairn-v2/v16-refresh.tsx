@@ -27,6 +27,8 @@ export function V16QuoteProvider({ children, enabled, asOf }: { children: ReactN
 
 function quoteStatus(live: Quote | undefined, t: ReturnType<typeof useI18n>["t"]) {
   if (!live) return t("시세 갱신 미연결", "Live refresh unavailable");
+  if (live.displayState === "access") return t("시세 갱신 권한을 확인해 주세요", "Check price refresh access");
+  if (live.displayState === "reconnecting") return t("연결 재시도 중", "Reconnecting");
   if (live.providerWaiting) return t("공급자 재시도 대기", "Waiting for the provider");
   if (live.displayState === "idle") return t("최근 가격 기준", "Latest prices");
   if (live.receipt?.state === "empty") return t("조회 대상 없음", "No quotes to refresh");
@@ -40,6 +42,19 @@ export function V16RefreshStones() {
   const { live } = useContext(QuoteContext);
   return <CairnMark className={css.stones}
     data-motion={live?.busy && !live.providerWaiting ? "stack" : live?.confirmed && live.showCheck ? "settle" : undefined} />;
+}
+
+export function HeaderQuoteStones({ className }: { className?: string }) {
+  const { live, asOf } = useContext(QuoteContext);
+  const { t } = useI18n();
+  const title = t("시세 갱신", "Refresh prices");
+  const waiting = !live || live.pending || live.busy || live.providerWaiting;
+  return <CairnButton className={className} type="button" variant="bare"
+    title={title + " · " + quoteStatus(live, t)} aria-label={title + " · " + quoteStatus(live, t) + (asOf ? " · " + formatQuoteTime(asOf) : "")} aria-busy={!!live?.busy} disabled={waiting}
+    data-home-refresh={live?.busy ? "busy" : live?.confirmed && live.showCheck ? "done" : "idle"}
+    onClick={() => { if (live && !waiting) void live.sync(); }}>
+    <V16RefreshStones />
+  </CairnButton>;
 }
 
 export function V16QuoteButton() {

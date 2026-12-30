@@ -3,9 +3,9 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useV42 } from "./v42/mobile";
 import { usePercent, WeekHeat } from "./v42/tension-readouts";
-import { useLiquid, Edge } from "./v42/tension-parts";
+import { DailyMovement } from "./daily/DailyMovement";
 import { movementPreview } from "@/lib/mobile-v42";
-import { X, ChevronDown } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { DismissButton, Button, InfoDisclosure, Select } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { RecoveryJourneyLink } from "@/components/recovery/recovery-return";
@@ -26,23 +26,21 @@ import tabs from "./mobile-view-tabs.module.css";
 
 const pages = ["overview", "heat", "drivers"] as const;
 type Page = typeof pages[number];
-type Props = {origin:ExpansionOrigin; view:BetaView; context:BetaContext; onClosed:()=>void};
+type Props = {origin:ExpansionOrigin; view:BetaView; context:BetaContext; onClosed:()=>void; drivers?: boolean; fromBrief?: boolean; hasEvidence?: boolean; onEvidence: (trigger: HTMLElement)=>void};
 const tone=(value:number|null)=>value===null||value===0?"neutral":value>0?"up":"down";
-export function MovementJourney({origin,view,context,onClosed}:Props) {
+export function MovementJourney({origin,view,context,onClosed,drivers,fromBrief,hasEvidence,onEvidence}:Props) {
   const tension=useV42();
   const percent=usePercent();
   const sheet=useRef<HTMLDialogElement>(null);
   const viewport=useRef<HTMLDivElement>(null);
   const { t, locale } = useI18n();
   const id = useId();
-  const [current, setCurrent] = useState<Page>("overview");
+  const [current, setCurrent] = useState<Page>(drivers ? "drivers" : "overview");
   const [showHeat, setShowHeat] = useState(false);
   const [days, setDays] = useState<7 | 14>(7);
   const [sort, setSort] = useState(tension?"rate":"value");
   const positions = useRef({overview: 0, heat: 0, drivers: 0});
-  const normalClose = useMobileCardFlight({dialog: sheet, origin, ready:!tension, onClosed});
-  const liquidClose = useLiquid({dialog:sheet,origin,enabled:tension,onClosed});
-  const close = tension ? liquidClose : normalClose;
+  const close = useMobileCardFlight({dialog: sheet, origin, onClosed});
   const labels = {
     overview: t("종목별", "Holdings"),
     heat: t("최근 흐름", "Recent trend"),
@@ -55,7 +53,11 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
     setCurrent(page);
   }
   useLayoutEffect(() => {
-    if (viewport.current) viewport.current.scrollTop = positions.current[current];
+    const region = viewport.current;
+    if (region) {
+      region.scrollTop = positions.current[current];
+      region.querySelector('[role="tab"]:focus-visible')?.scrollIntoView({block:"nearest"});
+    }
   }, [current]);
   const ranked=tension?movementPreview(dailyMovements(view)).sorted:rankedDailyMovements(view);
   const seen = new Set<string>(), repeated = new Set<string>();
@@ -113,9 +115,9 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
   const trendPeriod = dates.length > 1 ? dateLabel(dates[0]) + "–" + dateLabel(dates[dates.length - 1]) + " · KRW"
     : dates.length === 1 ? dateLabel(dates[0]) + " · KRW" : t("등락률 · KRW", "Returns · KRW");
   const caption=context.mode==="domain"?view.scopeLabel:t("예시","Demo");
-  const title = t("종목별 변동", "Holding changes");
+  const title = tension ? t("오늘 변동", "Today’s movement") : t("종목별 변동", "Holding changes");
   const summary = <div className={css.summary}>
-    <span>{partial ? t("오늘 투자손익 소계", "Today's P&L subtotal") : t("오늘 투자손익", "Today’s investment P&L")}</span>
+    <span>{market?.basis === "current_quantity_price_fx" ? t("현재 수량 기준 변동", "Fixed-quantity change") : partial ? t("오늘 투자손익 소계", "Today's P&L subtotal") : t("오늘 투자손익", "Today’s investment P&L")}</span>
     <div>
       <strong data-tone={tone(net)}>{amountWithUnit(net)}</strong>
       {rate != null && <b data-tone={tone(rate)}>{manualNames || market?.estimatedFx ? "≈ " : ""}{formatPercent(rate, 2, true)}</b>}
@@ -145,18 +147,7 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
   const empty = <p role="status">{unavailable && domain?.message || !unavailable && comparisonReason(domain?.movementRead?.reasons, t) ||
     t("비교할 기준이 없어 오늘 투자손익을 계산할 수 없어요.", "There is no comparable baseline for today’s investment P&L.")}</p>;
 
-  return <dialog data-cairn-window="" ref={sheet} className={css.dialog} data-v38-movement aria-label={title}
-    onClick={event=>{if(tension&&event.currentTarget===event.target)close();}}
-    onCancel={event => { event.preventDefault(); close(); }}>
-    {tension && <Button variant="bare" className="outsideX" data-dialog-close type="button" aria-label={t("홈으로 돌아가기","Back to home")} onClick={close}><X size={21} strokeWidth={1.7}/></Button>}
-    <div className={css.card} data-flight-card data-beta-panel>
-      {tension && <Edge/>}
-      <header className={css.header}>
-        {!tension && <DismissButton back label={t("홈으로 돌아가기", "Back to home")} onClick={close}/>}
-        <h2>{title}</h2>
-        {context.mode !== "domain" && <span>{caption}</span>}
-      </header>
-      <div className={`${tabs.strip} ${css.tabs}`} role="tablist" aria-label={t("변동 살펴보기", "Explore changes")}>
+  const navigation = <div className={`${tabs.strip} ${css.tabs}`} role="tablist" aria-label={t("변동 살펴보기", "Explore changes")}>
         {pages.map((page, index) =>
           <Button variant="bare" type="button" role="tab" key={page} id={id + "-tab-" + page}
             aria-selected={page === current} aria-controls={id + "-panel-" + page} tabIndex={page === current ? 0 : -1}
@@ -174,12 +165,30 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
               document.getElementById(id + "-tab-" + pages[next])?.focus({preventScroll:true});
             }}>{labels[page]}</Button>
         )}
-      </div>
-      <div ref={viewport} className={css.viewport} data-beta-panel-scroll role="region" aria-label={title} tabIndex={0}>
-        {context.mode === "domain" && <p className={css.scope}>{caption}</p>}
+      </div>;
+  return <dialog data-cairn-window="" ref={sheet} className={css.dialog} data-v38-movement data-v54-movement={tension || undefined} aria-label={title}
+    onClick={event=>{if(tension&&event.currentTarget===event.target)close();}}
+    onCancel={event => { event.preventDefault(); close(); }}>
+    <div className={css.card} data-flight-card data-beta-panel>
+      <header className={css.header}>
+        {!tension && <DismissButton back label={t("홈으로 돌아가기", "Back to home")} onClick={close}/>}
+        <h2>{title}</h2>
+        {context.mode !== "domain" && <span>{caption}</span>}
+        {tension && <DismissButton className="outsideX" data-dialog-close label={fromBrief ? t("브리핑으로 돌아가기", "Back to briefing") : t("홈으로 돌아가기","Back to home")} onClick={close}/>}
+      </header>
+      {!tension && navigation}
+      <div ref={viewport} className={css.viewport} data-beta-panel-scroll data-movement-page={current} role="region" aria-label={title} tabIndex={0}>
+        {context.mode === "domain" && (!tension || current !== "overview") && <p className={css.scope}>{caption}</p>}
         <section role="tabpanel" id={id + "-panel-overview"} aria-labelledby={id + "-tab-overview"} hidden={current !== "overview"}>
+          {tension ? <>
+            <DailyMovement view={view} currency={context.currency}/>
+            {manualMarks.length > 0 && <ManualPriceNotes marks={manualMarks} context={context} from="movement"/>}
+            <Button type="button" variant="bare" className={css.related} aria-haspopup="dialog" onClick={e=>onEvidence(e.currentTarget)}>
+              {hasEvidence ? t("거래 근거와 실현손익", "Trade evidence and realized P&L") : t("거래 근거", "Trade evidence")}
+            </Button>
+          </> : <>
           {summary}
-          {!tension && rows.length > 0 && <>
+          {rows.length > 0 && <>
             <svg className={css.landscape} viewBox="0 0 320 72" preserveAspectRatio="none" role="img" aria-label={t("종목별 오늘의 평가액 기여","Daily valuation change by holding")}>
               <path d="M3 36H317" />
               {rows.map(({row}, index) => {
@@ -216,8 +225,10 @@ export function MovementJourney({origin,view,context,onClosed}:Props) {
             </li>)}
           </ul>
           {!rows.length && empty}
+          </>}
           <RecoveryJourneyLink className={css.related} href={betaHref("/beta/history", context)}>{tension?t("거래 기록 보기","View trades"):t("내 거래 기록 보기", "View my trades")}</RecoveryJourneyLink>
         </section>
+        {tension && navigation}
         <section role="tabpanel" id={id + "-panel-heat"} aria-labelledby={id + "-tab-heat"} hidden={current !== "heat"}>
           {tension && view.domain?.heatmap?.history ? showHeat && <WeekHeat view={view} days={days} period={setDays}/> : <>
           <div className={css.heat}>

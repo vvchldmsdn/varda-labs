@@ -1,4 +1,5 @@
 "use client";
+import { ResearchTool } from "./v54/research-tool";
 import { Button as CairnButton, InfoDisclosure } from "@/components/cairn-ui";
 
 import Link from "next/link";
@@ -19,7 +20,9 @@ import { HoldingReadStatus, useHoldingRead } from "./v16-holding-read";
 import { MobileResearchTabs } from "./mobile-research-tabs";
 import { useV42 } from "./v42/mobile";
 import { RiskReport } from "./v42/tension-matrix";
-import type { RiskSessionProblem } from "./v42/risk-read";
+import { parseBetaRiskWindow } from "@/lib/beta-risk-window";
+import { useBetaPreferences } from "./beta-provider";
+import { useRiskRead, type RiskSessionProblem } from "./v42/risk-read";
 import card from "./research-summary.module.css";
 import styles from "./mobile-research.module.css";
 
@@ -54,15 +57,33 @@ export function MobilePortfolioResearch({ initialContext, read }: { initialConte
   const message = blocked === "stale"
     ? t("기준일 또는 계좌 정보가 바뀌었어요.", "The service date or account has changed.")
     : t("로그인과 계좌 조회 권한을 확인해 주세요.", "Check your sign-in and account access.");
-  return <BetaShell workspace="lab" context={context} setContext={setContext} readView={blocked ? blankDomainView("unauthorized", message) : view} originalPath="/investment-lab">
+  const eligible = context.mode === "domain" && read?.view === view && read.context.scope === context.scope &&
+    view.domain?.state !== "loading" && view.domain?.state !== "unauthorized" && !blocked;
+  const riskKey = JSON.stringify([read?.displayBinding, context.mode, context.scope, context.currency, read?.serviceDate, context.window]);
+  return <RiskBoundary key={JSON.stringify([riskKey, read?.readReceipt, read?.readEpoch, epoch, eligible])}
+    riskKey={riskKey} read={eligible && v42 ? read : undefined} onBlocked={onBlocked} window={context.window}>
+    {query => <BetaShell workspace="lab" researchAction={anchor => !blocked && <ResearchTool anchor={anchor} kind="structure" rows={rows} state={state}
+      read={eligible ? read : undefined} query={v42 ? query : undefined} onBlocked={onBlocked}/>} context={context} setContext={setContext} readView={blocked ? blankDomainView("unauthorized", message) : view} originalPath="/investment-lab">
     <MobileResearchTabs screen="allocation" context={context} />
     {blocked ? <section data-analysis-state="unauthorized"><p role="status">{message}</p>
       <CairnButton variant="secondary" type="button" onClick={() => router.refresh()}>{t("다시 조회", "Retry")}</CairnButton>
     </section> : v42 ? <RiskReport key={JSON.stringify([context.mode, context.fixture, context.scope, context.currency, context.window, read?.displayBinding,
       read?.serviceDate, read?.readEpoch, read?.readReceipt, epoch, view.domain?.state])}
-      context={context} read={read} view={view} rows={rows} state={state} markets={data.markets} onBlocked={onBlocked}/>
+      context={context} read={read} view={view} rows={rows} state={state} markets={data.markets} query={query}/>
       : <AllocationCanvas key={JSON.stringify([context.scope, context.currency, read?.displayBinding, state])} data={data} state={state} context={context}/>}
-  </BetaShell>;
+  </BetaShell>}
+  </RiskBoundary>;
+}
+
+function RiskBoundary({ read, riskKey, onBlocked, window, children }: {
+  read?: DomainRead; riskKey: string; onBlocked: (issue: RiskSessionProblem) => void;
+  window?: BetaContext["window"]; children: (query: ReturnType<typeof useRiskRead>) => React.ReactNode;
+}) {
+  const { positions } = useBetaPreferences();
+  const [initial] = useState(() => positions.risk?.key === riskKey ? positions.risk.period :
+    window === undefined ? 90 : parseBetaRiskWindow(window));
+  const query = useRiskRead(read, initial, onBlocked);
+  return children(query);
 }
 
 function AllocationCanvas({ data, state, context }: {

@@ -1,6 +1,7 @@
 "use client";
 import { ownsTransientEntry } from "./use-transient-back";
 import { domainQueryContext } from "@/lib/cairn-v2/read-service";
+import { homeSearchWithDefault } from "@/lib/cairn-v2/home-read";
 import { useBetaReadFreshness } from "./beta-provider";
 import { useEffect, useMemo, useCallback, useOptimistic, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -13,11 +14,22 @@ export function useBetaContext(initialContext: BetaContext) {
   const pathname = usePathname() as "/beta/investment-lab/portfolio" | "/beta" | "/beta/history" | "/beta/portfolio/structure" | "/beta/analysis" | "/beta/simulation";
   const search = useSearchParams();
   const query = search?.toString();
-  const context = useMemo(() => query === undefined ? initialContext : new URLSearchParams(query).has("mode") ? domainQueryContext(query) : normalizeBetaQuery(query), [query, initialContext]);
+  const context = useMemo(() => {
+    if (query === undefined) return initialContext;
+    const params = new URLSearchParams(query);
+    if (!params.has("mode")) return normalizeBetaQuery(query);
+    const home = pathname === "/beta" && homeSearchWithDefault(params);
+    return domainQueryContext(home ? home.toString() : query);
+  }, [pathname, query, initialContext]);
   const [optimisticContext, selectPendingContext] = useOptimistic(context, (_previous: BetaContext, next: BetaContext) => next);
   const [, startTransition] = useTransition();
   const href = betaHref(pathname, context);
   useEffect(() => {
+    if (pathname === "/beta" && location.pathname === pathname && query !== undefined) {
+      const current = new URLSearchParams(location.search);
+      const home = current.toString() === query && homeSearchWithDefault(current);
+      if (home) window.history.replaceState(window.history.state, "", pathname + "?" + home + location.hash);
+    }
     if (context.mode !== "domain" && query !== undefined && `${pathname}?${query}` !== href) router.replace(href, { scroll: false });
   }, [context.mode, href, pathname, query, router]);
   const setContext = useCallback((requested: BetaContext, options?: { replace?: boolean; simulationDraft?: string; previewOrders?: boolean; resumeContribution?: boolean }) => {

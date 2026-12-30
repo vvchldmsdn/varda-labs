@@ -459,11 +459,22 @@ test("the page transports all 1,000 paths losslessly and keeps exceptional value
 });
 
 test("home navigation avoids a redundant redirect, preserves invalid/duplicate input and keeps model selection on simulation only",async()=>{
-  const [{betaHref},{defaultHomeContributionHref},{resolveFrontendChoice}]=await importWithPorts([
+  const [{betaHref},{withHomeContributionDefault,homeSearchWithDefault},{resolveFrontendChoice}]=await importWithPorts([
     "src/lib/cairn-v2/navigation.ts","src/lib/cairn-v2/home-read.ts","src/lib/cairn-v2/frontend-choice.ts"],{});
   const context={mode:"domain",scope:"all",currency:"USD",fixture:"standard",model:"economic"};
   const home=ctx=>new URL(betaHref("/beta",ctx),"https://example.test").searchParams;
-  assert.equal(defaultHomeContributionHref(Object.fromEntries(home(context))),null);
+  assert.equal(homeSearchWithDefault(home(context)),null);
+  const short = new URLSearchParams('mode=domain&scope=all&scope=other&_betaRead=epoch');
+  const canonical = homeSearchWithDefault(short);
+  assert.equal(short.has('cashAmountKrw'),false);
+  assert.deepEqual(canonical.getAll('scope'),['all','other']);
+  assert.equal(canonical.get('_betaRead'),'epoch');
+  assert.equal(canonical.get('cashAmountKrw'),withHomeContributionDefault({mode:'domain'}).cashAmountKrw);
+  for (const params of [{mode:'domain',cashAmountKrw:['','1']},{mode:['domain','domain']},{mode:'sample'}]) {
+    assert.equal(withHomeContributionDefault(params),params);
+  }
+  assert.equal(homeSearchWithDefault(new URLSearchParams('mode=domain&mode=domain')),null);
+  assert.equal(homeSearchWithDefault(new URLSearchParams('mode=domain&cashAmountKrw=&cashAmountKrw=abc')),null);
   assert.equal(home(context).get("cashAmountKrw"),"1000000");
   assert.deepEqual(home({...context,cashAmountKrw:["", "broken"]}).getAll("cashAmountKrw"),["","broken"]);
   assert.equal(home(context).has("model"),false);

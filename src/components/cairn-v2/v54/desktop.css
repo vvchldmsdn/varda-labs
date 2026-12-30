@@ -1,0 +1,99 @@
+/* The regular desktop shell shares the page and live account controls with mobile. */
+@media(min-width:761px) {
+  [data-mobile-v38][data-beta-root][data-mobile-workspace][data-home-theme=light]:is([data-home-dashboard],[data-v28-research]){
+    --mobile-solid:#f9faf8;
+  }
+  [data-beta-root][data-mobile-v38][data-home-theme]:is([data-home-dashboard],[data-v28-research]){
+    --v16-ink:var(--mobile-ink);--v16-muted:var(--mobile-muted);
+    --v16-line:var(--mobile-line);--v16-surface:var(--mobile-selected);
+    --v16-rise:var(--mobile-up);--v16-fall:var(--mobile-down);
+    --v16-active:var(--mobile-ink);--v16-control:var(--mobile-selected);
+  }
+  [data-beta-root][data-mobile-v38]:is([data-home-dashboard],[data-v28-research])>main {
+    width:min(1240px,91%);margin:auto;padding:0 0 68px;max-width:none;
+  }
+  [data-beta-root] [data-top54]{
+    display:flex;align-items:center;gap:clamp(30px,6vw,115px);height:79px;
+    padding:0;margin:0;position:relative;
+  }
+  [data-top54]:after{
+    content:"";position:absolute;bottom:0;left:0;right:0;height:1px;
+    background:var(--mobile-line);box-shadow:0 0 0 100vw var(--mobile-line);
+    clip-path:inset(0 -100vw);
+  }
+  [data-beta-root][data-mobile-v38] [data-top54] [data-brand54]{font-size:26px!important;color:var(--mobile-ink)}
+  [data-beta-root] [data-top54] nav{display:flex;align-items:center;gap:clamp(16px,2.7vw,44px);height:100%}
+  [data-beta-root] [data-top54] nav > :is(a,button){
+    display:flex;align-items:center;height:100%;position:relative;font-size:14px;font-weight:470;
+    color:var(--mobile-muted);white-space:nowrap;border:0;background:none;padding:0;
+  }
+  [data-beta-root] [data-top54] nav > [aria-current=page] {font-weight:630;color:var(--mobile-ink)}
+  [data-top54] nav [aria-current]::after{position:absolute;content:"";left:10%;right:10%;height:2px;bottom:1px;background:currentColor;border-radius:5px}
+  [data-beta-root] [data-top54]>div{margin-left:auto;gap:2px;display:flex;align-items:center}
+  [data-beta-root] [data-top54]>div button {
+    display:flex;align-items:center;justify-content:center;width:42px;min-height:44px;border-radius:14px;border:none;
+    padding:0;background:none;color:var(--mobile-ink)
+  }
+  [data-beta-root] [data-top54]>div [popoverTarget]{font-size:13px;font-weight:440;gap:4px;width:auto;padding:0 8px;color:var(--mobile-muted)}
+  [data-beta-root] [data-top54]>div [data-home-refresh]{font-size:0;gap:0}
+  [data-beta-root] [data-top54]>div button:hover{background:var(--mobile-selected)}
+  [data-beta-root] [data-top54] nav > :is(button,a):hover {color:var(--teal54)}
+  [data-beta-root] section[data-title54]{
+    display:flex;align-items:center;justify-content:flex-start;margin:34px 0 23px;gap:22px;min-height:44px;
+  }
+  [data-beta-root] [data-title54] h1{font-size:22px;line-height:1.4;font-weight:590;color:var(--mobile-ink);letter-spacing:-.04em}
+  [data-beta-root] [data-title54] button[data-cairn-button]{
+    display:flex;align-items:center;gap:7px;border:0;border-radius:0;padding:0;
+    background:none;font-size:13px;font-weight:480;color:var(--mobile-ink);
+  }
+  [data-title54] button:before {content:"";height:22px;border-left:1px solid var(--mobile-line);margin-right:13px}
+  [data-title54]>small{margin-left:auto;color:var(--mobile-muted);font-size:12px}
+  [data-desktop-home]>section:first-child{
+    display:grid;grid-template-columns:minmax(0,1fr) max(260px,30%);gap:5%;padding:30px 0 36px;
+    border-block:1px solid var(--mobile-line);align-items:start;
+  }
+  [data-desktop-home]>section:first-child>section{margin:0;padding-left:clamp(20px,3vw,42px);border-left:1px solid var(--mobile-line)}
+  [data-desktop-home] [data-beta-card=history] {padding:0;min-width:0;background:none;box-shadow:none;border:0}
+  [data-desktop-home] [data-beta-card=history] [data-v28-history=home]{
+    --value-line:var(--mobile-up);--return-line:var(--mobile-down);--plot-label:var(--mobile-muted);
+    --plot-grid:var(--mobile-line);display:flex;flex-direction:column;gap:0;padding:0;border:0;background:none;
+  }
+  [data-desktop-home] [data-v28-history=home]>div:nth-child(2){display:contents}
+  [data-desktop-home] [data-v28-history=home]>div:nth-child(2)>div:first-child{
+    order:-1;min-height:56px;align-items:center;
+  }
+  [data-desktop-home] [data-v28-history=home]>div:nth-child(2)>div:first-child strong:not([data-return-reading]){
+    font-size:clamp(24px,3.15vw,40px);font-weight:565;letter-spacing:-.04em;
+  }
+  [data-desktop-home] [data-v28-history=home] [data-return-reading]{font-size:clamp(14px,1.5vw,18px);font-weight:540}
+  [data-desktop-home] [data-v28-history=home]>div:first-child h2{
+    position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden;
+  }
+  [data-desktop-home] [data-v28-history=home] [data-cairn-choice]{display:flex;padding:0;background:none;border:none;box-shadow:none;gap:2px}
+  [data-desktop-home] [data-v28-history=home] [data-cairn-choice] [data-cairn-button]{
+    display:inline-flex;align-items:center;justify-content:center;min-width:0;min-height:38px;
+    font-size:13px;font-weight:440;padding:0 8px;border:0;border-radius:12px;background:none;box-shadow:none;
+  }
+  [data-desktop-home] [data-v28-history=home] [data-cairn-choice] [aria-pressed=true]:not([data-history-metric]) {background:var(--mobile-selected)}
+  [data-desktop-home] [data-v28-history=home] [data-cairn-choice] button[data-history-metric]{padding:0 12px 0 0}
+  [data-desktop-home] [data-v28-history=home] [data-history-metric] i{width:17px}
+  [data-desktop-home] [data-v28-history=home] [data-expand]{margin-left:auto}
+  [data-desktop-home] [data-v28-history=home]>div:nth-child(2)>div:has(>svg){height:clamp(205px,25vh,280px)}
+}
+@media(min-width:761px) and (max-width:980px) {
+  [data-beta-root][data-mobile-v38]:is([data-home-dashboard],[data-v28-research])>main{width:94%}
+  [data-beta-root] [data-top54]{gap:28px}
+  [data-beta-root] [data-title54] h1 {font-size:21px}
+}
+
+.toolName54 {display:none}
+main:has(>.desktopResearch54) :is(.labName54,[data-lab-routes]),
+main>.desktopResearch54~:not(dialog):not([data-mobile-replaced=utilities]){display:none!important}
+main:has(>.desktopResearch54) .toolName54{display:inline}
+.desktopResearch54{position:relative;min-width:0;outline:none}
+.desktopResearch54>.leave54 {position:absolute;top:-67px;right:0;display:grid;place-items:center;width:44px;height:44px;border:none;background:none;color:var(--mobile-ink)}
+main:has(>.desktopResearch54) [data-title54] >small{margin-right:52px}
+[data-beta-root] .desktopResearch54 .labTool54 {padding:0;width:100%;max-width:none}
+@media(max-width:760px), (max-width:1024px) and (max-height:500px) and (pointer:coarse){
+  .desktopResearch54 >.leave54 {position:static;margin-left:auto}
+}

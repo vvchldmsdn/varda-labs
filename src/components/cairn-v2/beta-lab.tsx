@@ -1,4 +1,5 @@
 'use client';
+import { ResearchTool } from "./v54/research-tool";
 import {useV42} from "./v42/mobile";
 import { DraftPreservationNotice } from '@/components/recovery/draft-preservation-notice';
 import { useNavigationDraft } from '@/components/recovery/use-navigation-draft';
@@ -14,7 +15,7 @@ import {useResearchNavigation} from './use-research-navigation';
 import { LabObservations } from "./lab-observations";
 import { ActionGroup, ActionContent, FactList, InfoDisclosure } from '@/components/cairn-ui';
 import { betaReadHref } from '@/lib/cairn-v2/navigation';
-import {useLayoutEffect,useMemo,useRef,useState,useTransition,type ReactNode} from 'react';
+import {useCallback,useLayoutEffect,useMemo,useRef,useState,useTransition,type ReactNode} from 'react';
 import {useRouter,useSearchParams} from 'next/navigation';
 import {BetaShell} from './beta-shell';
 import {MobileResearchTabs} from './mobile-research-tabs';
@@ -53,7 +54,10 @@ export function BetaLab({read}:{read:LabRead}){
  const observed=freshness?.observed,epoch=freshness?.epoch;
  useLayoutEffect(()=>{observed?.(read.readReceipt,read.readEpoch,read.displayBinding)},[observed,epoch,read.readReceipt,read.readEpoch,read.displayBinding]);
  const dirty=values.start!==(typeof p.start==='string'?p.start:'')||values.end!==(typeof p.end==='string'?p.end:'');
- const visible=labVisible(read,key,pending,!!freshness?.store.blocked(read.readReceipt,read.readEpoch))?read:blankLab(p,'loading','현재 사용자·범위·기간을 확인하는 중');
+ const receipt=JSON.stringify([read.readReceipt,read.displayBinding,context.scope]);
+ const [denied, setDenied]=useState<string|null>(null);
+ const onBlocked=useCallback(()=>setDenied(receipt),[receipt]);
+ const visible=denied===receipt ? blankLab(p,'unauthorized',t("로그인이나 계좌가 바뀌었어요. 다시 조회해 주세요.","Sign-in or scope changed. Reload your account.")) : labVisible(read,key,pending,!!freshness?.store.blocked(read.readReceipt,read.readEpoch))?read:blankLab(p,'loading','현재 사용자·범위·기간을 확인하는 중');
  const model=visible.model,c=model?.comparison,ready=!!model&&['full','current_writer','selected'].includes(model.period.status)&&c?.status==='ready';
  const [lastScale, setLastScale] = useState<{identity:string; dates:readonly string[]} | null>(null);
  const identity=JSON.stringify([read.displayBinding,context.scope,context.currency,read.readEpoch,epoch]);
@@ -102,8 +106,9 @@ export function BetaLab({read}:{read:LabRead}){
  const compactMoney=(krw:number,signed=false)=>Math.abs(krw)<10000 ? money(krw,signed) :
    (krw/10000).toLocaleString("ko-KR",{maximumFractionDigits:1,signDisplay:signed?"exceptZero":"auto"})+t("만원"," × 10,000 KRW");
  const scopeLabel=visible.scopes.find(s=>s.key===context.scope)?.label??'현재 조회 범위';
- return <BetaShell workspace="lab" context={context} setContext={next=>startTransition(()=>router.push(labHref(next,{...p,run:undefined},freshness?.store.pendingEpoch()),{scroll:false}))} readView={shell} originalPath="/investment-lab">
+ return <BetaShell researchAction={anchor => denied!==receipt && <ResearchTool anchor={anchor} onBlocked={onBlocked} key={JSON.stringify([read.displayBinding,context.scope])} receipt={receipt} kind="experiment" scope={context.scope} displayBinding={context.mode==="domain" && visible.state!=="unauthorized" ? visible.displayBinding : undefined}/>} workspace="lab" context={context} setContext={next=>startTransition(()=>router.push(labHref(next,{...p,run:undefined},freshness?.store.pendingEpoch()),{scroll:false}))} readView={shell} originalPath="/investment-lab">
  <MobileResearchTabs context={context} screen="past"/>
+ {denied===receipt && <CairnButton type="button" variant="secondary" onClick={()=>router.refresh()}>{t("다시 조회","Reload")}</CairnButton>}
  <section className={styles.workspace} id="lab-comparison" data-lab-state={dirty?'dirty':visible.state} data-inline-period={inlinePeriod || undefined}
    data-matching-period={inlinePeriod && ready && !dirty && first && latest &&
      (values.start || observedDates[0]) === first.serviceDate && (values.end || observedDates.at(-1)) === latest.serviceDate || undefined}><ResearchDock replayDisabled={dirty || !ready}>

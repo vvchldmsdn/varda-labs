@@ -7,7 +7,9 @@ import { useI18n } from "@/components/i18n/locale-provider";
 import type { ReadState } from "@/lib/cairn-v2/read-contract";
 import { HoldingReadStatus, type HoldingSummary } from "../v16-holding-read";
 import type { dailyMovements } from "../v16-home-summary";
+import { compactHomeWon } from "../daily/compact-won";
 import { usePercent } from "./tension-readouts";
+import { instrumentAllocationColor } from "@/components/portfolio/allocation-colors";
 
 type Move = ReturnType<typeof dailyMovements>[number];
 
@@ -50,6 +52,7 @@ export function Positions({
   unit,
   state,
   partial,
+  onHolding,
 }: {
   rows: HoldingSummary[];
   movements: Move[];
@@ -58,6 +61,7 @@ export function Positions({
   unit: string;
   state: ReadState;
   partial: boolean;
+  onHolding: (key: string, trigger: HTMLButtonElement) => void;
 }) {
   const { t, locale } = useI18n();
   const percent = usePercent();
@@ -85,15 +89,10 @@ export function Positions({
         task = 0;
         const pin = pinAt(table);
         const k = clamp(window.scrollY / Math.max(1, hero.clientHeight - 35));
-        const fold = clamp(window.scrollY / 165);
-        root.style.setProperty("--seam", String(1 - fold * fold * (3 - 2 * fold)));
-        hero.style.setProperty("--shrinking", String(k));
         const y = table.getBoundingClientRect().top;
         table.dataset.pinned = String(y <= pin);
-        table.style.setProperty("--crop", Math.max(0, pin - y) + "px");
         setStuck(k >= 0.62);
         placeBar(first.closest("main")?.querySelector<HTMLElement>("[data-workspace-bar]") ?? null);
-        hero.inert = k > 0.9;
       });
     }
     onScroll();
@@ -103,8 +102,6 @@ export function Positions({
       cancelAnimationFrame(task);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
-      hero.inert = false;
-      hero.style.removeProperty("--shrinking");
     };
   }, []);
   const changes = indexedChanges(movements);
@@ -130,7 +127,7 @@ export function Positions({
             ? largestFirst(a.impact, b.impact)
             : largestFirst(a.row.rawValue, b.row.rawValue),
     );
-  const large = amount.length > 16 || rows.some((row) => row.amount.length > 16);
+  const shortAmount = compactHomeWon(amount, unit) ?? amount;
   const title = t("보유 종목", "Holdings");
   return (
     <div className="explore" ref={ref} data-count={list.length}>
@@ -150,10 +147,10 @@ export function Positions({
             aria-hidden={!stuck}
             tabIndex={stuck ? 0 : -1}
             data-active={stuck}
-            data-wide={amount.length > 12}
+            data-wide={shortAmount.length > 12}
             onClick={(e) => window.scrollTo({ top: 0, behavior: behaviour(e.currentTarget) })}
           >
-            {amount}
+            {shortAmount}
             {amount !== "—" && (
               <small>
                 {unit}
@@ -163,11 +160,12 @@ export function Positions({
           </Button>,
           bar,
         )}
-      <section className="positions" data-large={large} aria-label={title}>
-        <table>
+      <section className="positions" aria-label={title}>
+        <table aria-label={t("종목 · 비중, 평가액 · 오늘의 변동", "Holding and weight, value and daily change")}>
+          <colgroup><col style={{width:"43%"}}/><col/></colgroup>
           <thead>
             <tr>
-              <th colSpan={3}>
+              <th colSpan={2}>
                 <header>
                   <h2>
                     {title} <small>{list.length || (state === "empty" ? 0 : "—")}</small>
@@ -180,47 +178,38 @@ export function Positions({
                       <option value="name">{t("이름순", "Name")}</option>
                     </Select>
                     <svg viewBox="0 0 12 8" width="12" height="8" aria-hidden="true">
-                      <path d="M1 1L6 6L11 1" stroke="currentColor" strokeWidth="1.5" fill="none" />
+                      <path d="M2 2L6 6L10 2" stroke="currentColor" strokeWidth="1.2" fill="none" />
                     </svg>
                   </Field>
                 </header>
               </th>
             </tr>
-            <tr>
-              <th scope="col">
-                {state === "partial" ? t("소계 내 비중", "Subtotal wt.") : t("종목 · 비중", "Holding · wt.")}
-              </th>
-              <th scope="col">
-                {t("평가액", "Value")}
-                {large ? " · " + unit : ""}
-              </th>
-              <th scope="col">{t("오늘의 변동", "Today")}</th>
-            </tr>
           </thead>
           <tbody>
             {list.map(({ row, pct, change }) => {
               const value = row.amount.endsWith(row.unit) ? row.amount.slice(0, -row.unit.length) : row.amount;
+              const shortValue = compactHomeWon(value, unit);
               const delta = change == null ? "—" : money(change);
               return (
                 <tr key={row.key}>
-                  <th scope="row" style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>
-                    {row.name}
-                    {duplicates.has(row.name) && (
-                      <small>{row.account ?? t("계좌 미확인", "Unknown account")}</small>
-                    )}
+                  <th scope="row">
+                    <i aria-hidden style={{backgroundColor:instrumentAllocationColor({ticker:row.ticker,name:row.fullName,market:row.market,currency:row.nativeCurrency})}}/>
+                    <Button variant="bare" type="button" aria-haspopup="dialog"
+                      aria-label={[row.name,row.account,row.amount].filter(Boolean).join(" · ")}
+                      onClick={event=>onHolding(row.key,event.currentTarget)}>
+                      {row.name}
+                      {duplicates.has(row.name) && (
+                        <small>{row.account ?? t("계좌 미확인", "Unknown account")}</small>
+                      )}
+                    </Button>
                     <small>
                       {row.weight != null && Number.isFinite(row.weight) ? row.weight.toFixed(1) + "%" : "—"}
                     </small>
                   </th>
                   <td>
-                    {value}
-                    {value !== "—" && <span>{unit}</span>}
-                  </td>
-                  <td data-sign={pct != null && Number.isFinite(pct) ? Math.sign(pct) : undefined}>
-                    {percent(pct)}
-                    <small>
-                      {delta}
-                      {delta !== "—" && " " + unit}
+                    <span title={row.amount}>{shortValue ?? row.amount}</span>
+                    <small data-sign={change != null && Number.isFinite(change) ? Math.sign(change) : undefined}>
+                      {delta}{delta !== "—" && row.unit}{pct != null && <> ({percent(pct)})</>}
                     </small>
                   </td>
                 </tr>
@@ -229,6 +218,7 @@ export function Positions({
           </tbody>
         </table>
         {!list.length && <HoldingReadStatus state={state} className="emptyHome40" />}
+        {state === "partial" && <small>{t("확인된 소계 내 비중", "Weights in confirmed subtotal")}</small>}
         {unit === "USD" && <small>{t("등락률은 원화 기준", "Returns in KRW")}</small>}
       </section>
     </div>

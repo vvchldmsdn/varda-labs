@@ -20,7 +20,8 @@ function wakeCollection(startedAt?: string, operation?: QuoteRefreshOperation): 
     signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
     headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: "poll", ...(startedAt ? { startedAt } : {}), ...(operation ? { operation } : {}) }),
   }).then(async response => {
-    if (operation && [400, 401, 403, 409].includes(response.status)) {
+    if (response.status === 401 || response.status === 403) return { state: "access", signature: "access" };
+    if (operation && [400, 409].includes(response.status)) {
       return { state: "operation_ended", signature: "operation_ended", data: { state: "operation_ended" } };
     }
     if (!response.ok) return { state: "unavailable", signature: "unavailable" };
@@ -61,10 +62,10 @@ export function useMarketCollectionPolling(active: boolean, generation?: unknown
       count++;
       const { state, signature, data } = await wakeCollection(startedAt, operation);
       if (cancelled) return;
-      if (state === "operation_ended") {
+      if (state === "operation_ended" || state === "access") {
         // A late response from an old operation must never clear a newer one.
         try { if (JSON.stringify(readRefreshOperation(sessionStorage)) === JSON.stringify(operation)) retainRefreshOperation(sessionStorage, null); } catch {}
-        onProgress?.({ state }); recordOutcome("waiting"); return;
+        onProgress?.({ state }); recordOutcome(state === "access" ? "access" : "waiting"); return;
       }
       if (data) { lastData = data; onProgress?.(data); }
       else if (lastData) onProgress?.({ ...lastData, connectionUnavailable: true });

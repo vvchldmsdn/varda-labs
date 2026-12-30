@@ -1,4 +1,6 @@
 'use client';
+import { Select } from "@/components/cairn-ui";
+import { ChevronDown } from "lucide-react";
 import {useV42} from "./v42/mobile";
 import { metricStatus } from "@/lib/cairn-v2/metric-status";
 import { useState, type CSSProperties, type ReactNode } from 'react';
@@ -35,11 +37,28 @@ export function LabComparisonResult({example,rows,selectedIndex,onSelect,previou
   const benchmark = amount(row.scenarioMarketValueKrw) + unit;
   const delta = amount(-row.differenceKrw, true);
   const difference = delta + unit;
+  const relative = row.scenarioMarketValueKrw > 0
+    ? (row.actualMarketValueKrw - row.scenarioMarketValueKrw) / row.scenarioMarketValueKrw
+    : null;
+  const magnitude = relative == null ? null : Math.abs(relative).toLocaleString(locale, {
+    style:"percent", minimumFractionDigits:2, maximumFractionDigits:2,
+  });
   const plot = <ResearchComparisonPlot rows={rows} at={index} onSelect={select} width={width} height={Math.max(140,size.height || height)}
     mobileReading={tension} reading={[selected,t("포트","Portfolio")+" "+actual,"KODEX 200 "+benchmark,t("포트 − KODEX 200","Portfolio − KODEX 200")+" "+difference].join(" · ")}/>;
   if(tension) return <section className={styles.comparison+" pastCanvas"} aria-label={t('KRW 과거 비교 차트','Historical comparison in KRW')}>
+    <div className="benchmark54">
+      <Select presentation="bare" data-launch-origin="" aria-label={t("비교 방식", "Comparison mode")} value="market" onChange={event => {
+        if (event.currentTarget.value === "experiment") {
+          event.currentTarget.closest("[data-beta-root]")?.querySelector<HTMLButtonElement>('[data-launch54="experiment"]')?.click();
+        }
+      }}>
+        <option value="market">{t("시장과 비교","Market comparison")}</option>
+        <option value="experiment">{t("비중 실험","Weight experiment")}</option>
+      </Select>
+      <ChevronDown size={15} aria-hidden/>
+    </div>
     <div className="pastHero">
-      <small>{t("KODEX 200 대비 평가액 차이","Value vs KODEX 200")}{estimated && t(" · 추정"," · Est.")}</small>
+      <small>{t("내 포트와 KODEX 200의 평가액 차이","Value vs KODEX 200")}{estimated && t(" · 추정"," · Est.")}</small>
       <strong style={{ "--digits": delta.length } as CSSProperties}>{delta.replace(/^-/, "−")}<small>{unit}</small></strong>
       {(previous || row.hasPendingExecution) && <small role="status">{[
         previous && t('이전 기간 결과','Previous period'),
@@ -47,13 +66,17 @@ export function LabComparisonResult({example,rows,selectedIndex,onSelect,previou
       ].filter(Boolean).join(" · ")}</small>}
     </div>
     <div className={research.pastStage+" pastStage40"} ref={ref}>{plot}</div>
-    <div className="pastKey44"><span>{t("내 포트","Portfolio")}</span><span>KODEX 200</span></div>
-    {mobilePeriod}
-    <section className="pastRead44">
-      <h3>{t("평가액 비교","Valuations")}<small><time dateTime={row.serviceDate}>{selected}</time>{t(" 기준","")}</small></h3>
+    <div className="comparison54" aria-label={selected}>
       <div><span>{t("내 포트","Portfolio")}</span><b>{actual}</b></div>
       <div><span>KODEX 200</span><b>{benchmark}</b></div>
-    </section>
+    </div>
+    {relative != null && Number.isFinite(relative) && <p className="difference54">
+      {relative === 0 ? t("두 평가액이 같아요.","Both values are equal.") :
+        t("내 포트 평가액이 KODEX 200보다 ", "My portfolio is ")}
+      {relative !== 0 && <b data-sign={Math.sign(relative)}>{magnitude}
+        {relative > 0 ? t(" 높아요."," higher than KODEX 200.") : t(" 낮아요."," lower than KODEX 200.")}</b>}
+    </p>}
+    {mobilePeriod}
     <div className="pastBasis"><small>{t('같은 기간 · 같은 매매 금액','Same period and trade amounts')}{example && t(" · 예시", " · Example")}</small></div>
   </section>;
   return <section className={styles.comparison} aria-label={t('KRW 과거 비교 차트','Historical comparison in KRW')}>

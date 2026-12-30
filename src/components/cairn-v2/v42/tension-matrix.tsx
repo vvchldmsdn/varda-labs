@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, RotateCcw } from "lucide-react";
 import { useI18n } from "@/components/i18n/locale-provider";
-import { parseBetaRiskWindow } from "@/lib/beta-risk-window";
+
 import { betaHref, betaReadHref, type BetaContext } from "@/lib/cairn-v2/navigation";
 import type { BetaView, DomainRead, ReadState } from "@/lib/cairn-v2/read-contract";
 import type { Listing } from "@/lib/cairn-v2/research-allocation";
@@ -14,7 +14,7 @@ import type { PortfolioRiskReadModel } from "@/lib/portfolio-risk-read-model";
 import { useBetaPreferences, useBetaReadFreshness } from "../beta-provider";
 import { HoldingReadStatus, type HoldingSummary } from "../v16-holding-read";
 import { AnalysisExclusions } from "../analysis-exclusions";
-import { useRiskRead, type RiskSessionProblem } from "./risk-read";
+import type { useRiskRead } from "./risk-read";
 import { RiskSummary, RiskDetails, Exposure, Targets } from "./risk-summary";
 import { Dial46 } from "./simulation-timeline";
 import styles from "./risk.module.css";
@@ -40,10 +40,10 @@ function ObservationRange({ period, select, commit }: Pick<ReturnType<typeof use
   const preset = (n: number) => <Button variant="bare" type="button" aria-pressed={period === n}
     disabled={period === n} onClick={() => select(n, true)}>{t(n + "일", n + "D")}</Button>;
   return <div className="corrRange" role="group" aria-label={t("분석 기간 조절", "Adjust observation window")}>
-    {preset(30)}
-    {period !== null && <Dial46 min={30} max={252} value={period} calendar
+    {preset(period===21 ? 21 : 30)}
+    {period !== null && <Dial46 min={period===21 ? 21 : 30} max={252} value={period} calendar
       label={t("상관계수 분석 기간", "Correlation window")}
-      spoken={t(period + "일 관측", period + " observations")} onSelect={select} commit={commit}/>}
+      spoken={t(period + "일 관측", period + " observations")} onSelect={days => select(days > 21 && days < 30 ? 30 : days)} commit={commit}/>}
     {preset(252)}
   </div>;
 }
@@ -118,21 +118,18 @@ function Matrix({ model, down, pair, choose }: {
   </>;
 }
 
-export function RiskReport(props: RiskProps & { onBlocked: (problem: RiskSessionProblem) => void }) {
-  const { context, read, view, rows, state } = props;
+export function RiskReport(props: RiskProps & { query: ReturnType<typeof useRiskRead> }) {
+  const { context, read, rows, state } = props;
   const { t } = useI18n();
   const { positions } = useBetaPreferences();
   const epoch = useBetaReadFreshness()?.store.pendingEpoch();
   const router = useRouter();
   const key = JSON.stringify([read?.displayBinding, context.mode, context.scope, context.currency, read?.serviceDate, context.window]);
   const saved = positions.risk?.key === key ? positions.risk : undefined;
-  const [initial] = useState(() => saved?.period ?? (context.window === undefined ? 90 : parseBetaRiskWindow(context.window)));
   const [pair, choose] = useState(saved?.pair ?? []);
   const [down, setDown] = useState(saved?.down ?? false);
   const [signed, setSigned] = useState(saved?.signed ?? false);
-  const eligible = context.mode === "domain" && read?.view === view && read.context.scope === context.scope &&
-    view.domain?.state !== "loading" && view.domain?.state !== "unauthorized";
-  const query = useRiskRead(eligible ? read : undefined, initial, props.onBlocked);
+  const query = props.query;
   const { data, period, enabled, stale, denied, failed } = query;
   const requiresRefresh = stale || denied;
   const model = data?.risk, p = model?.provenance;

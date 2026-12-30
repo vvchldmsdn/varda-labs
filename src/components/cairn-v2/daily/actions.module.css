@@ -1,0 +1,14 @@
+.row {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); align-items:stretch;
+  width:min(84%,336px); margin:clamp(12px,2.1svh,20px) auto 0;
+}
+.row button {
+  appearance:none; min-width:0; min-height:60px; border:0; padding:4px 0;
+  display:flex; flex-direction:column; gap:7px; align-items:center; justify-content:center;
+  background:none; color:var(--mobile-muted); cursor:pointer; touch-action:manipulation;
+  font:inherit; font-size:.75rem; font-weight:410; line-height:1.35; letter-spacing:-.03em;
+}
+.row svg {flex-shrink:0;color:var(--mobile-ink)}
+.row span {overflow-wrap:anywhere; word-break:keep-all}
+.row button:active {opacity:.68}
+.row button:focus-visible {outline:2px solid currentColor;outline-offset:2px;border-radius:8px}
