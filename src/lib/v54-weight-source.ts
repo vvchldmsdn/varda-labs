@@ -20,10 +20,19 @@ type Mode = { monthly: null } | { monthly: number; anchor: string };
 // The selected universe is always derived from the server-authorized holdings.
 // A gap outside the experiment is harmless only when provenance is intact.
 // Never retry a missing observation under a different FX policy.
-async function market(selection: SimulationResearchUniverseSelection, endServiceDate: string,
-  assets: WeightAsset[], steps: WeightSteps, train: boolean) {
-  const returnStepCount = train && steps === 252 ? 504 : !train && steps === 63 ? 90 : 252;
-  const history = await getReadOnlyTenantRawHistory({selection, endServiceDate, returnStepCount});
+export type MarketCache = Map<string,Promise<{history:Awaited<ReturnType<typeof getReadOnlyTenantRawHistory>>;closes?:import("@/db/queries/tenant-simulation-history").CloseEvidence}>>;
+export async function market(selection: SimulationResearchUniverseSelection, endServiceDate: string,
+  assets: WeightAsset[], steps: WeightSteps | 90 | 504, train: boolean, cache?:MarketCache) {
+  const returnStepCount = steps === 504 || train && steps === 252 ? 504 : !train && steps <= 90 ? 90 : 252;
+  const key=JSON.stringify([selection.instruments,endServiceDate,returnStepCount]);
+  const request=cache?.get(key)??(async()=>{
+    let closes:import("@/db/queries/tenant-simulation-history").CloseEvidence|undefined;
+    const history=await getReadOnlyTenantRawHistory({selection,endServiceDate,returnStepCount,
+      ...(cache?{onCloses:(value:NonNullable<typeof closes>)=>{closes=value;}}:{})});
+    return {history,closes};
+  })();
+  cache?.set(key,request);
+  const {history,closes}=await request;
   if (history.status === "blocked" || !history.matrix || history.matrix.matrix.length !== returnStepCount ||
       history.requestedServiceDates.at(-1) !== endServiceDate) return null;
   const keys = assets.map(a => a.key);
@@ -32,7 +41,12 @@ async function market(selection: SimulationResearchUniverseSelection, endService
         row.instrumentKey === key && row.provenance?.status === "complete" &&
         (row.admissionStatus === "ready" || row.admissionStatus === "price_history_incomplete" ||
           row.admissionStatus === "fx_incomplete"))))) return null;
-  return weightExperimentSeries(history.matrix, keys, history.requestedServiceDates, steps, train);
+  const series=weightExperimentSeries(history.matrix, keys, history.requestedServiceDates, steps, train);
+  if(!series||!cache)return series;
+  if(!closes)return null;
+  const {closeBasis}=await import("./forecast/close-basis");
+  const basis=closeBasis(closes,history.matrix.matrix.slice(-steps),keys);
+  return basis?{...series,basis}:null;
 }
 
 async function oneTime(input: Scope, steps: WeightSteps): Promise<WeightResult> {
@@ -76,33 +90,10 @@ async function recurring(input: Scope, steps: WeightSteps, anchor: string, month
     scope: input.scope, tenantContext: input.tenantContext, includeEffectiveNativeTrades:true, personalOnly:true,
     period:{startServiceDate:anchor, endServiceDate:anchor},
   });
-  const point = evidence.personalHistory?.points.find(p => p.date === anchor);
-  const snapshots = evidence.snapshotRows.filter(row => row.snapshotDate === anchor);
-  if (!point || point.valueKrw === null || point.missing || !point.components.length ||
-      point.components.some(c => c.estimated || c.exclusions.length) || !snapshots.length ||
-      snapshots.some(row => row.totalMarketValue == null || !(Number(row.totalMarketValue) > 0))) return {status:"anchor"};
-  const basket = resolveInvestmentLabAnchorSelection({account:evidence.engineAccount, requestedAnchorDate:anchor,
-    serviceDates:[anchor, input.serviceDate], snapshotRows:snapshots, positionRows:evidence.anchorPositionRows});
-  if (basket.status !== "ready" || basket.selectedAnchorDate !== anchor) return {status:"anchor"};
-  const assets: WeightAsset[] = [];
-  for (const item of basket.instruments) {
-    if (item.valuationModel !== "listed_close" || !item.ticker || !/^[A-Z0-9][A-Z0-9._^-]{0,49}$/.test(item.ticker))
-      return {status:"anchor"};
-    assets.push({key:[item.market,item.currency,item.ticker].join("|"), name:item.label, ticker:item.ticker, valueKrw:item.storedMarketValueKrw});
-  }
-  const capital = assets.reduce((s,r) => s + r.valueKrw, 0);
-  if (Math.abs(capital - point.valueKrw) > .01 ||
-      Math.abs(capital - snapshots.reduce((s,r) => s + Number(r.totalMarketValue), 0)) > .01) return {status:"anchor"};
+  const start = historicalBasket(evidence, anchor);
+  if (!start) return {status:"anchor"};
+  const {selection, assets} = start;
   if (assets.length < 2) return {status:"single"};
-  const weights = allocateBasisPointsByValue(assets.map(a => ({key:a.key, value:a.valueKrw})));
-  if (!weights || assets.some(a => !weights.get(a.key))) return {status:"anchor"};
-  const selection: SimulationResearchUniverseSelection = {
-    status:"valid", rawValue:"server-derived-historical-basket", issues:[], totalWeightBps:10_000,
-    instruments:basket.instruments.map(({market,currency},i) => ({
-      instrumentKey:assets[i].key, market, currency, ticker:assets[i].ticker,
-      weightBps:weights.get(assets[i].key)!, classification:"listed_instrument" as const,
-    })),
-  };
   const markets = [...new Set(selection.instruments.map(i => i.market))];
   const limit = shiftRiskDate(anchor, steps * 2 + 14);
   const dates = simulationExpectedServiceDates(markets, shiftRiskDate(anchor,-1), limit < input.serviceDate ? limit : input.serviceDate);
@@ -110,6 +101,36 @@ async function recurring(input: Scope, steps: WeightSteps, anchor: string, month
   const series = await market(selection, dates[steps], assets, steps, false);
   if (!series || series.dates.at(-steps - 1) !== anchor) return {status:"missing"};
   return compareWeights({assets, series, steps, monthly, fountExcluded:evidence.fountAdjustment.status === "applied"});
+}
+
+export function historicalBasket(evidence: Awaited<ReturnType<typeof getReadOnlyTenantInvestmentLabAnalysisScopeEvidence>>, anchor: string) {
+  const point = evidence.personalHistory?.points.find(p => p.date === anchor);
+  const snapshots = evidence.snapshotRows.filter(row => row.snapshotDate === anchor);
+  if (!point || point.valueKrw === null || point.missing || !point.components.length ||
+      point.components.some(c => c.estimated || c.exclusions.length) || !snapshots.length ||
+      snapshots.some(row => row.totalMarketValue == null || !(Number(row.totalMarketValue) > 0))) return null;
+  const basket = resolveInvestmentLabAnchorSelection({includeQuantities:true,account:evidence.engineAccount, requestedAnchorDate:anchor,
+    serviceDates:[anchor, shiftRiskDate(anchor,1)], snapshotRows:snapshots, positionRows:evidence.anchorPositionRows});
+  if (basket.status !== "ready" || basket.selectedAnchorDate !== anchor) return null;
+  const assets: WeightAsset[] = [];
+  for (const item of basket.instruments) {
+    if (item.valuationModel !== "listed_close" || !item.ticker || !/^[A-Z0-9][A-Z0-9._^-]{0,49}$/.test(item.ticker))
+      return null;
+    assets.push({key:[item.market,item.currency,item.ticker].join("|"), name:item.label, ticker:item.ticker, valueKrw:item.storedMarketValueKrw, quantity:item.storedQuantity});
+  }
+  const capital = assets.reduce((s,r) => s + r.valueKrw, 0);
+  if (Math.abs(capital - point.valueKrw) > .01 ||
+      Math.abs(capital - snapshots.reduce((s,r) => s + Number(r.totalMarketValue), 0)) > .01) return null;
+  const weights = allocateBasisPointsByValue(assets.map(a => ({key:a.key, value:a.valueKrw})));
+  if (!weights || assets.some(a => !weights.get(a.key))) return null;
+  const selection: SimulationResearchUniverseSelection = {
+    status:"valid", rawValue:"server-derived-historical-basket", issues:[], totalWeightBps:10_000,
+    instruments:basket.instruments.map(({market,currency},i) => ({
+      instrumentKey:assets[i].key, market, currency, ticker:assets[i].ticker,
+      weightBps:weights.get(assets[i].key)!, classification:"listed_instrument" as const,
+    })),
+  };
+  return {selection, assets, capital};
 }
 
 export async function readWeightExperiment(input: Scope, steps: WeightSteps, mode: Mode) {

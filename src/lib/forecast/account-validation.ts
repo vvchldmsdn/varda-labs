@@ -1,6 +1,6 @@
 // Domain-only adapter. The server authenticates the owner, resolves an immutable
 // account snapshot and builds the market calendar. This file never reads "today".
-export type Horizon = 63 | 126;
+export type Horizon = 63 | 126 | 252;
 export type Lookback = 90 | 252 | 504;
 export type Kind = 'retrospective' | 'ex-ante';
 export type Window = Readonly<{
@@ -58,7 +58,7 @@ function ordered(axis:readonly string[]) {
   for(let i=0;i<axis.length;i++) if(!isoDay(axis[i])||(i>0&&axis[i-1]>=axis[i]))return false;
   return true;
 }
-const validPeriods=(h:Horizon,n:Lookback)=>[63,126].includes(h)&&[90,252,504].includes(n);
+const validPeriods=(h:Horizon,n:Lookback)=>[63,126,252].includes(h)&&[90,252,504].includes(n);
 
 // Return only full, non-overlapping outcome blocks ending at a specified completed service date.
 // One shared boundary snapshot is intentional. No calendar-day arithmetic or guessed holidays.

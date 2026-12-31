@@ -44,8 +44,9 @@ export const SimulationPathCanvas = memo(function SimulationPathCanvas({
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       context.clearRect(0, 0, width, height);
       const count = simulationFanPathCount(source);
-      context.globalAlpha = neutralPaths ? Math.min(.18, 3 / Math.sqrt(count)) : count > 100 ? 0.14 : count >= 40 ? 0.24 : 0.38;
-      context.lineWidth = count >= 40 ? 0.8 : 0.9;
+      context.globalAlpha = terminalSummary ? Math.max(.055, Math.min(.37, 1.9 / Math.sqrt(count)))
+        : neutralPaths ? Math.min(.18, 3 / Math.sqrt(count)) : count > 100 ? 0.14 : count >= 40 ? 0.24 : 0.38;
+      context.lineWidth = terminalSummary ? (count >= 40 ? .94 : 1) : count >= 40 ? 0.8 : 0.9;
       context.lineJoin = "round";
       for (let path = 0; path < count; path += 1) {
         if (terminalSummary) {

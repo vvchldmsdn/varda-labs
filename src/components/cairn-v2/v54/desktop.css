@@ -1,5 +1,6 @@
 /* The regular desktop shell shares the page and live account controls with mobile. */
 @media(min-width:761px) {
+  html:has([data-beta-root][data-mobile-v38]){scrollbar-gutter:auto}
   [data-mobile-v38][data-beta-root][data-mobile-workspace][data-home-theme=light]:is([data-home-dashboard],[data-v28-research]){
     --mobile-solid:#f9faf8;
   }
@@ -21,7 +22,7 @@
     background:var(--mobile-line);box-shadow:0 0 0 100vw var(--mobile-line);
     clip-path:inset(0 -100vw);
   }
-  [data-beta-root][data-mobile-v38] [data-top54] [data-brand54]{font-size:26px!important;color:var(--mobile-ink)}
+  [data-beta-root][data-mobile-v38] [data-top54] [data-brand54]{font-size:26px!important;letter-spacing:-.05em;color:var(--mobile-ink)}
   [data-beta-root] [data-top54] nav{display:flex;align-items:center;gap:clamp(16px,2.7vw,44px);height:100%}
   [data-beta-root] [data-top54] nav > :is(a,button){
     display:flex;align-items:center;height:100%;position:relative;font-size:14px;font-weight:470;
@@ -39,20 +40,21 @@
   [data-beta-root] [data-top54]>div button:hover{background:var(--mobile-selected)}
   [data-beta-root] [data-top54] nav > :is(button,a):hover {color:var(--teal54)}
   [data-beta-root] section[data-title54]{
-    display:flex;align-items:center;justify-content:flex-start;margin:34px 0 23px;gap:22px;min-height:44px;
+    display:flex;align-items:center;justify-content:flex-start;margin:38px 0 26px;gap:22px;min-height:36px;
   }
-  [data-beta-root] [data-title54] h1{font-size:22px;line-height:1.4;font-weight:590;color:var(--mobile-ink);letter-spacing:-.04em}
+  [data-beta-root] [data-title54] h1{font-size:24px;line-height:1.5;font-weight:610;color:var(--mobile-ink);letter-spacing:-.045em}
   [data-beta-root] [data-title54] button[data-cairn-button]{
+    min-height:36px;
     display:flex;align-items:center;gap:7px;border:0;border-radius:0;padding:0;
     background:none;font-size:13px;font-weight:480;color:var(--mobile-ink);
   }
   [data-title54] button:before {content:"";height:22px;border-left:1px solid var(--mobile-line);margin-right:13px}
   [data-title54]>small{margin-left:auto;color:var(--mobile-muted);font-size:12px}
   [data-desktop-home]>section:first-child{
-    display:grid;grid-template-columns:minmax(0,1fr) max(260px,30%);gap:5%;padding:30px 0 36px;
+    display:grid;grid-template-columns:minmax(0,1fr) max(260px,30%);gap:5%;padding:20px 0 36px;
     border-block:1px solid var(--mobile-line);align-items:start;
   }
-  [data-desktop-home]>section:first-child>section{margin:0;padding-left:clamp(20px,3vw,42px);border-left:1px solid var(--mobile-line)}
+  [data-desktop-home]>section:first-child>section{margin:10px 0 0;padding-left:clamp(22px,3vw,50px);border-left:1px solid var(--mobile-line)}
   [data-desktop-home] [data-beta-card=history] {padding:0;min-width:0;background:none;box-shadow:none;border:0}
   [data-desktop-home] [data-beta-card=history] [data-v28-history=home]{
     --value-line:var(--mobile-up);--return-line:var(--mobile-down);--plot-label:var(--mobile-muted);
@@ -60,20 +62,21 @@
   }
   [data-desktop-home] [data-v28-history=home]>div:nth-child(2){display:contents}
   [data-desktop-home] [data-v28-history=home]>div:nth-child(2)>div:first-child{
-    order:-1;min-height:56px;align-items:center;
+    order:-1;margin-top:10px;min-height:56px;align-items:center;
   }
   [data-desktop-home] [data-v28-history=home]>div:nth-child(2)>div:first-child strong:not([data-return-reading]){
-    font-size:clamp(24px,3.15vw,40px);font-weight:565;letter-spacing:-.04em;
+    font-size:clamp(24px,3.15vw,40px);font-weight:565;letter-spacing:-.04em;line-height:1.5;
   }
-  [data-desktop-home] [data-v28-history=home] [data-return-reading]{font-size:clamp(14px,1.5vw,18px);font-weight:540}
+  [data-desktop-home] [data-v28-history=home] [data-return-reading]{font-size:clamp(15px,1.5vw,18px);font-weight:570;letter-spacing:-.02em;line-height:1.5}
   [data-desktop-home] [data-v28-history=home]>div:first-child h2{
     position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden;
   }
   [data-desktop-home] [data-v28-history=home] [data-cairn-choice]{display:flex;padding:0;background:none;border:none;box-shadow:none;gap:2px}
   [data-desktop-home] [data-v28-history=home] [data-cairn-choice] [data-cairn-button]{
     display:inline-flex;align-items:center;justify-content:center;min-width:0;min-height:38px;
-    font-size:13px;font-weight:440;padding:0 8px;border:0;border-radius:12px;background:none;box-shadow:none;
+    font-size:13px;font-weight:440;padding:0 13px;border:0;border-radius:10px;background:none;box-shadow:none;
   }
+  [data-desktop-home] [data-v28-history=home] [data-cairn-choice] button[data-cairn-button][aria-pressed]:not([data-history-metric]) {font-weight:400;line-height:1.5;min-height:37.5px}
   [data-desktop-home] [data-v28-history=home] [data-cairn-choice] [aria-pressed=true]:not([data-history-metric]) {background:var(--mobile-selected)}
   [data-desktop-home] [data-v28-history=home] [data-cairn-choice] button[data-history-metric]{padding:0 12px 0 0}
   [data-desktop-home] [data-v28-history=home] [data-history-metric] i{width:17px}
@@ -83,13 +86,15 @@
 @media(min-width:761px) and (max-width:980px) {
   [data-beta-root][data-mobile-v38]:is([data-home-dashboard],[data-v28-research])>main{width:94%}
   [data-beta-root] [data-top54]{gap:28px}
-  [data-beta-root] [data-title54] h1 {font-size:21px}
+  [data-desktop-home]>section:first-child{gap:3%}
+  [data-desktop-home]>section:first-child>section{padding-left:20px}
+  [data-desktop-home] [data-v28-history=home] [data-cairn-choice] [data-cairn-button]{padding-inline:9px}
 }
 
 .toolName54 {display:none}
 main:has(>.desktopResearch54) :is(.labName54,[data-lab-routes]),
 main>.desktopResearch54~:not(dialog):not([data-mobile-replaced=utilities]){display:none!important}
-main:has(>.desktopResearch54) .toolName54{display:inline}
+main:has(>.desktopResearch54) [data-title54] h1 .toolName54{display:inline;color:var(--mobile-ink)}
 .desktopResearch54{position:relative;min-width:0;outline:none}
 .desktopResearch54>.leave54 {position:absolute;top:-67px;right:0;display:grid;place-items:center;width:44px;height:44px;border:none;background:none;color:var(--mobile-ink)}
 main:has(>.desktopResearch54) [data-title54] >small{margin-right:52px}

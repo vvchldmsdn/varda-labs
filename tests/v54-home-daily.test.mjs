@@ -5,6 +5,94 @@ import { dailyRead, dailyWon, sortMovements, contributionPct } from "../src/comp
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { importUiWithPorts } from "./helpers/import-ui-with-ports.mjs";
+import { compactHomeWon } from "../src/components/cairn-v2/daily/compact-won.ts";
+import { plannedTradeFields } from "../src/lib/cairn-v2/contribution-trade-draft.ts";
+import { contributionBrief } from "../src/lib/cairn-v2/contribution-brief.ts";
+import { normalizeTradeRecordHint, tradeRecordHref } from "../src/lib/trade-record-intent.ts";
+import { importWithPorts } from "./helpers/import-with-ports.mjs";
+
+test("배분안 주문 초안은 같은 계좌·종목·거래·통화에만 적용하고 체결가를 만들지 않음",()=>{
+  const selection = {accountId:"a",assetId:"b",action:"buy",currency:"USD",unit:"share"};
+  const draft = {key:"a:b",rule:"fractional-shares",phase:"immediate",currency:"USD",unit:"share",quantity:"0.12345678",principalMinor:4500};
+  assert.deepEqual(plannedTradeFields(draft,selection),{allocationPhase:"immediate",tradeKind:"fractional",quantity:"0.12345678"});
+  for(const mismatch of [{accountId:"x"},{assetId:"x"},{action:"sell"},{currency:"KRW"},{unit:"gram"}]){
+    assert.equal(plannedTradeFields(draft,{...selection,...mismatch}),null);
+  }
+  for(const quantity of [null,"0","-1","0.000000001","123456789012345"]){
+    assert.equal(plannedTradeFields({...draft,quantity},selection),null);
+  }
+  assert.deepEqual(plannedTradeFields({...draft,phase:"sale",quantity:1e-8},{...selection,action:"sell"}),
+    {allocationPhase:"sale",tradeKind:"fractional",quantity:"0.00000001"});
+  assert.deepEqual(plannedTradeFields({...draft,phase:"settlement",rule:"whole",quantity:"2"},selection),
+    {allocationPhase:"settlement",quantity:"2"});
+  assert.equal(normalizeTradeRecordHint({orderDraft:draft}).orderDraft,undefined);
+  assert.equal(tradeRecordHref({orderDraft:draft}),"/portfolio/ledger");
+});
+
+test("수량 미확정 금액 주문은 원화 주문액만 복사하고 평가환율로 역산하지 않음",()=>{
+  for (const currency of ["USD","KRW"]) {
+    const selection = {accountId:"a",assetId:"b",action:"buy",currency,unit:"share"};
+    const draft = {key:"a:b",rule:"fractional-amount",phase:"settlement",currency,unit:"share",quantity:null,principalMinor:3200};
+    const fields = plannedTradeFields(draft,selection);
+    assert.deepEqual(fields,{allocationPhase:"settlement",tradeKind:"fractional",...(currency === "KRW" ? {orderAmountKrw:"3200"} : {})});
+  }
+});
+
+test("브리핑은 배분안에 명시적으로 연결한 유효 매수만 종목별로 한 번 집계",()=>{
+  const quotes=[{key:"x",assetId:"one",currency:"USD"},{key:"y",assetId:"two",currency:"USD"}];
+  const comparison={status:"ready",ratio:{amounts:{x:100,y:50}},adjusted:{amounts:{x:110,y:40}}};
+  const saved={id:"p",tradeIds:["a","b"],document:{version:"contribution_effect_v1",accountId:"account",
+    capturedAt:"2026-07-01T00:00:00Z",quotes,comparison}};
+  const trade={accountId:"account",assetId:"one",type:"buy",at:"2026-07-02T00:00:00Z",currency:"USD"};
+  const trades = [{...trade,id:"a"},{...trade,id:"b"},{...trade,id:"c",assetId:"two"}];
+  const read = (patch={},rows=trades)=>contributionBrief("account",{...saved,...patch},rows);
+  assert.deepEqual(read(),{effectId:"p",scope:"account:account",recorded:1,total:2});
+  assert.equal(read({tradeIds:[]}).recorded,0);
+  assert.equal(read({tradeIds:["a","c"]}).recorded,2);
+  assert.equal(read({tradeIds:["missing"]}).recorded,null);
+  for (const invalid of [{accountId:"other"},{type:"sell"},{currency:"KRW"},{at:"2026-06-30T00:00:00Z"}]){
+    assert.equal(read({tradeIds:["a"]},[{...trades[0],...invalid}]).recorded,null);
+  }
+  assert.throws(()=>contributionBrief("other",saved,trades));
+  comparison.adjusted.amounts.y=0;
+  assert.equal(read().total,null);
+  assert.equal(read().recorded,1);
+});
+
+test("배분안 브리핑은 현재 세션·범위를 확인한 뒤 허용된 계좌만 조회",async()=>{
+  const ids=[];
+  const scopes=[{key:"account:a",kind:"account",accountId:"a"},{key:"account:b",kind:"account",accountId:"b"},{key:"all",kind:"all"}];
+  const [route]=await importWithPorts(["src/app/beta/api/contribution-brief/route.ts"],{
+    "@/lib/auth/current-tenant-context":{resolveCurrentTenantContext:async()=>({ok:true,tenantContext:{ownerUserId:"owner"}})},
+    "@/lib/cairn-v2/server-access":{requireBetaFixtureAccess:async()=>{}},
+    "@/lib/cairn-v2/display-session":{displayBindingForScopes:()=>"binding"},
+    "@/db/queries/portfolio-analysis-scopes":{getReadOnlyTenantPortfolioAnalysisScopeContext:async({scope})=>({
+      state:"ready",catalog:{scopes},resolution:{state:"resolved",scope:scopes.find(row=>row.key===scope)??scopes[2]},
+    })},
+    "@/db/queries/contribution-brief":{readContributionBrief:async(tenant,accounts)=>{ids.push([tenant.ownerUserId,accounts]);return null;}},
+  });
+  const get=(query,binding="binding")=>route.GET(new Request("https://example.test/beta/api/contribution-brief?"+query,{headers:{"X-Cairn-Display-Binding":binding}}));
+  for(const [query,binding,status] of [["scope=account:a&scope=account:b","binding",400],["scope=account:other","binding",403],["scope=all","stale",409],["scope=portfolio:g","binding",400]]){
+    assert.equal((await get(query,binding)).status,status);
+    assert.equal(ids.length,0);
+  }
+  const ok=await get("scope=account:b");
+  assert.equal(ok.status,200);
+  assert.match(ok.headers.get("Cache-Control"),/no-store/);
+  assert.deepEqual(await ok.json(),{latest:null});
+  await get("scope=all");
+  assert.deepEqual(ids,[["owner",["b"]],["owner",["a","b"]]]);
+});
+
+test("home display only shortens whole won, preserving direction, unknowns and the original unit", () => {
+  for (const [input, expected] of [
+    ["0", null], ["—", null], ["9,999", null], ["10,000", "1만"],
+    ["-12,345", "-1.2만"], ["+124,800", "+12만"], ["33,482,910", "3,348만"],
+    ["100,000,000", "1억"], ["1,234,567,890,000", "1.23조"],
+    ["9007199254740992", null], ["14,567.89", null],
+  ]) assert.equal(compactHomeWon(input, "원"), expected);
+  assert.equal(compactHomeWon("34,000", "USD"), null);
+});
 
 const domain = {state:"ready",snapshotDate:"2026-10-02"};
 const holding = {key:"a",ticker:"ABC",currency:"USD",accountLabel:"증권",identityStatus:"matched",

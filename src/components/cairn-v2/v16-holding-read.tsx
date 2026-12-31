@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { ringColors } from "@/lib/cairn-v2/fixtures";
+import { trackedHoldingTargets } from "@/lib/cairn-v2/asset-groups";
 import { instrumentLabel } from "@/lib/instrument-display";
 import { compositionPriceTime, type CurrentInvestmentComposition } from "@/lib/current-investment-composition";
 import { displayReadMoney, type BetaView, type ReadState } from "@/lib/cairn-v2/read-contract";
@@ -13,8 +14,10 @@ import { BetaDialog, type ExpansionOrigin } from "./beta-dialog";
 function holdings(view: BetaView, currency: BetaCurrency, composition: CurrentInvestmentComposition | null, t: ReturnType<typeof useI18n>["t"]) {
   const source = view.domain?.currentValuePresentation;
   const targets = view.domain?.planning?.targets;
-  const targetMap = new Map(
-    targets?.state === "ready" && (!source || (source.kind === "legacy" && composition?.complete))
+  const targetMap = source?.kind === "tracked"
+    ? trackedHoldingTargets(targets, source.evidence.current.positions, composition?.complete === true)
+    : new Map(
+    targets?.state === "ready" && (!source || composition?.complete)
       ? targets.rows.map((row) => [row.key, row.effectiveTargetPct])
       : [],
   );
@@ -127,7 +130,10 @@ export function useHoldingRead({view, currency, composition}: HoldingReadProps) 
   const state = holdingState(view, composition);
   const hasRead = state === "empty" || state === "ready" || state === "partial";
   const rows = useMemo(() => hasRead ? holdings(view, currency, composition, t)
-    .sort((a, b) => (b.rawValue ?? -1) - (a.rawValue ?? -1)) : [], [hasRead, view, currency, composition, t]);
+    .sort((a, b) => (b.rawValue ?? -1) - (a.rawValue ?? -1))
+    // Assign once in donut order so searching or sorting a list keeps its colors.
+    .map((row, index) => ({ ...row, paletteIndex: ("paletteIndex" in row ? row.paletteIndex : undefined) ?? index }))
+    : [], [hasRead, view, currency, composition, t]);
   // A structure-only partial read omits unvalued holdings from its rows.
   const count = !hasRead || (state === "partial" && !composition) ? null : rows.length;
   return { state, count, rows };

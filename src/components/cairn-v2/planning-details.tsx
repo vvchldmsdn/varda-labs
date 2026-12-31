@@ -1,6 +1,7 @@
 "use client";
 
 import { useBackStep, type BackStepRef } from "./use-transient-back";
+import { ChevronRight } from "lucide-react";
 import { minimumExecutionKrw } from "@/lib/minimum-execution";
 import { instrumentLabel } from "@/lib/instrument-display";
 import { RecoveryNotice } from '@/components/recovery/recovery-notice';
@@ -119,8 +120,9 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
     else if (focusAsset.current) {
       const trigger = Array.from(panelRef.current?.querySelectorAll<HTMLButtonElement>("[data-holding-key]") ?? [])
         .find(button => button.dataset.holdingKey === focusAsset.current);
-      const parent = trigger?.closest("details");
-      if (parent) parent.open = true;
+      for (let parent = trigger?.closest("details"); parent; parent = parent.parentElement?.closest("details")) {
+        parent.open = true;
+      }
       if (scroller) scroller.scrollTop = scrollBeforeDrill.current;
       trigger?.focus({preventScroll:true});
       focusAsset.current = null;
@@ -130,7 +132,11 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
   useEffect(() => {
     if (result && !showForm && (focusOnFirstResult.current || queryKey === focusAfterCalculate.current)) {
       const withinDialog = receiptRef.current?.closest("dialog");
-      if (!focusOnFirstResult.current || withinDialog?.querySelector("[data-dialog-close]") === document.activeElement) receiptRef.current?.focus();
+      if (!focusOnFirstResult.current || withinDialog?.querySelector("[data-dialog-close]") === document.activeElement) {
+        const scroller = panelRef.current?.closest("[data-beta-panel-scroll]");
+        if (scroller) scroller.scrollTop = 0;
+        receiptRef.current?.focus({preventScroll:!!scroller});
+      }
       focusOnFirstResult.current = false;
       focusAfterCalculate.current = null;
     }
@@ -221,7 +227,11 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
     onExclude={keys => edit(amount, keys)} />;
   function editInputs() {
     setEditorKey(queryKey);
-    requestAnimationFrame(() => document.getElementById(inputId)?.focus());
+    requestAnimationFrame(() => {
+      const scroller = panelRef.current?.closest("[data-beta-panel-scroll]");
+      if (scroller) scroller.scrollTop = 0;
+      document.getElementById(inputId)?.focus();
+    });
   }
   const receipt = result && <ContributionRuleReceipt mobileSheet={!!mobileSheet} result={result} basis={read?.orderBasis} showAccount={context.scope === "all"}
     formatWon={formatWon} drill={v16 ? {asset, select: key => {
@@ -236,11 +246,11 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
     {showForm && !pending && <CairnForm id={inputId + "-form"} className={mobileSheet ? mobile.form : presentation.form} noValidate onSubmit={calculate}>
       {tension && shared ? <>
         <InvestmentInputs id={inputId} text={shared.text} floor={floor} savedFloor={submittedFloor ? undefined : calculatedFloor ?? read?.result?.effectiveMinimumRatioPct}
+          read={read?.state === "ready" ? read : undefined} orders={orders} excludedSales={excludedSales}
           invalid={invalid} invalidFloor={invalidFloor}
           onAmount={text=>{shared.setText(text);edit(wonFromManwon(text)??"",excludedSales);}}
           onFloor={value=>edit(amount,excludedSales,value)}/>
         {setOrderOptions}
-        <p>{t("0원으로 보유자산만 재배분할 수 있어요. 최소 매수비율은 이번 신규 투자금에 적용해요.", "Enter zero to rebalance existing holdings. The minimum applies to this plan’s new funds.")}</p>
       </> : <>
       <CairnField htmlFor={inputId}>{mobileSheet ? t("이번에 더할 금액", "Amount to add") : t("얼마를 더 투자할까요?", "How much will you add?")}</CairnField>
       <div className={mobileSheet ? mobile.amount : presentation.amountInput}
@@ -310,18 +320,22 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
       : !read && v16 && view.domain?.state !== "loading" ? <RecoveryNotice beta allowResolve={available} kind="retry" scope={context.scope} />
       : (read?.state === "blocked" || read?.state === "unavailable") ? <RecoveryNotice beta allowResolve={available && context.mode === "domain"} scope={context.scope} reasons={read.blockers} kind={read.state === "unavailable" ? "retry" : undefined} returnHref={betaHref("/beta", { ...context, cashAmountKrw: amount, excludeSell: excludedSales }) + "#beta-contribution"} />
       : !dirty && !result && read?.state !== "idle" && <CairnStatus as="p" role="status" className={styles.muted}>{read?.message ?? t("계산 조건 확인 중", "Checking inputs")}</CairnStatus>}
-    {v16 && !pending && !showForm && !result && <CairnButton type="button" variant="secondary" onClick={() => {
-      setEditorKey(queryKey);
-      requestAnimationFrame(() => document.getElementById(inputId)?.focus());
-    }}>{t("금액·조건 변경", "Edit amount and settings")}</CairnButton>}
+    {v16 && !pending && !showForm && !result && (tension && mobileSheet?.footer
+      ? createPortal(<CairnButton type="button" variant="bare" className={mobile.edit} onClick={editInputs}>{t("금액·조건 변경", "Edit amount and settings")}</CairnButton>,mobileSheet.footer)
+      : <CairnButton type="button" variant="secondary" onClick={editInputs}>{t("금액·조건 변경", "Edit amount and settings")}</CairnButton>)}
 
     {!showForm && result && trades && <>
-      {mobileSheet ? <MobileInvestmentSummary headingRef={receiptRef} result={result} basis={read?.orderBasis} formatWon={formatWon}/> : <>
+      {mobileSheet ? <MobileInvestmentSummary headingRef={receiptRef} result={result} basis={read?.orderBasis} formatWon={formatWon}
+        showAccount={context.scope === "all"} canRecord={context.mode === "domain" && available}
+        tracked={view.domain?.currentValuePresentation?.kind === "tracked"}/> : <>
       <h3 ref={receiptRef} tabIndex={-1} data-v16-initial-focus={v16 || undefined} className={v16 ? undefined : styles.visuallyHidden}>{v16 ? t("계산 결과", "Calculation result") : t("매수 계획", "Purchase plan")}</h3>
       {v16 && <p data-v16-result-basis><span>{t("추가 투자", "New investment")} <b>{formatWon(result.cashAmountKrw)}</b></span>
         {calculatedFloor != null && <span>{t("최소 매수", "Minimum buy")} <b>{calculatedFloor}%</b></span>}</p>}
       <ContributionFundingBar result={result} basis={read?.orderBasis} /></>}
-      {receipt}
+      {tension && available && <RecoveryJourneyLink className={mobile.tracking} prefetch={false} href={contributionJourneyHref("tracking", journey)}>
+        {t("배분안 기록과 성과 보기", "View saved allocations and results")} <ChevronRight size={15} strokeWidth={1.5} aria-hidden/>
+      </RecoveryJourneyLink>}
+      {tension ? <details className={mobile.disclosure}><summary>{t("종목별 배분 규칙", "Allocation rules by holding")}</summary>{receipt}</details> : receipt}
       {mobileSheet && <details className={mobile.disclosure}><summary>{t("주문 시점과 자금 내역","Order timing and funding")}</summary><ContributionFundingBar result={result} basis={read?.orderBasis}/></details>}
 
       {mobileSheet ? mobileSheet.footer && createPortal(<CairnButton variant="bare" type="button" className={mobile.edit} onClick={editInputs}>{tension?t("금액·조건 변경","Edit amount and settings"):t("금액·비율 수정","Edit amount and ratio")}</CairnButton>,mobileSheet.footer) : <div className={presentation.conditions}>
@@ -360,14 +374,14 @@ export function ContributionDetail({view, context, onEdit, onCalculate, v16 = fa
         {view.domain?.planning?.targets.rows.some(row => row.plannedOnly) && <p>{t("미보유 계획 종목은 현재 보유액 0으로 계산합니다.", "Planned holdings start with zero current value.")}</p>}
       </details>
       {available && <nav className={presentation.resultActions} aria-label={t("투자 계획 이어가기", "Continue your plan")}>
-        <RecoveryJourneyLink className={presentation.primaryLink} prefetch={false} href={contributionJourneyHref("plan", journey)}>
+        {!tension && <RecoveryJourneyLink className={presentation.primaryLink} prefetch={false} href={contributionJourneyHref("plan", journey)}>
           {t("계획 편집기 열기", "Open plan editor")} <span aria-hidden="true">→</span>
-        </RecoveryJourneyLink>
+        </RecoveryJourneyLink>}
         <details>
           <summary>{t("다른 작업", "More actions")}</summary>
           <div>
             <RecoveryJourneyLink prefetch={false} href={contributionJourneyHref("compare", journey)}>{t("새 투자금 배분 비교", "Compare new-money allocations")}</RecoveryJourneyLink>
-            <RecoveryJourneyLink prefetch={false} href={contributionJourneyHref("tracking", journey)}>{t("저장한 배분안 보기", "View saved allocations")}</RecoveryJourneyLink>
+            <RecoveryJourneyLink prefetch={false} href={contributionJourneyHref(tension ? "plan" : "tracking", journey)}>{tension ? t("계획 편집기 열기", "Open plan editor") : t("저장한 배분안 보기", "View saved allocations")}</RecoveryJourneyLink>
           </div>
         </details>
       </nav>}

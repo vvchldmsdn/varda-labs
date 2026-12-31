@@ -52,6 +52,9 @@ function Experiment({scope,binding,onBlocked,receipt}:{receipt:string; scope:str
   const invalid = !!amount && !validAmount(amount);
   const [anchor,setAnchor] = useState("");
   const [submitted,setSubmitted] = useState(false);
+  const [editing,setEditing] = useState(false);
+  const conditions = useRef<HTMLButtonElement>(null);
+  const submittedHere = useRef(false);
   const [steps,setSteps] = useState<WeightSteps>(126);
   const [retry,setRetry] = useState(0);
   const [read,setRead] = useState<{key:string; result:Result} | null>(null);
@@ -63,6 +66,12 @@ function Experiment({scope,binding,onBlocked,receipt}:{receipt:string; scope:str
   // Refresh results without discarding the draft on a same-account re-read.
   const key = JSON.stringify([url,payment,retry,receipt]);
   const result = active && read?.key === key ? read.result : null;
+  const showInputs = monthly && (editing || result?.status !== "ready");
+  useLayoutEffect(() => {
+    if (!result || !submittedHere.current) return;
+    submittedHere.current = false;
+    if (monthly && result.status === "ready") conditions.current?.focus({preventScroll:true});
+  }, [monthly, result]);
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
@@ -115,10 +124,16 @@ function Experiment({scope,binding,onBlocked,receipt}:{receipt:string; scope:str
         if (!monthly && !anchor && result?.status === "ready") setAnchor(result.dates[0]);
         if(!monthly){setRead(null);setMonthly(true);}
       }}>{t("매달 추가 투자","Monthly deposits")}</Button>
-      <span>{t("원화 모의 비교","KRW simulation")}</span>
+      {monthly && result?.status === "ready" ?
+        <Button ref={conditions} className={styles.conditions} type="button" variant="bare"
+          aria-expanded={showInputs} onClick={()=>setEditing(open=>!open)}>
+          {showInputs ? t("접기","Hide") : t("조건 변경","Edit inputs")}
+        </Button> : <span>{t("원화 모의 비교","KRW simulation")}</span>}
     </div>
-    {monthly && <Form className={styles.form} onSubmit={e => {
+    {showInputs && <Form className={styles.form} onSubmit={e => {
       e.preventDefault();
+      submittedHere.current = true;
+      setEditing(false);
       setSubmitted(true);
       setRetry(n => n + 1);
     }}>
@@ -200,7 +215,7 @@ function Comparison({report,periods,method,choose,additional,add}:{
         {report.goldExcluded && <p>{t("금현물 제외 · 상장 종목만 비교","Listed holdings only · physical gold excluded")}</p>}
         <div className={styles.hero}><b data-tone={tone(diff)}>{money(Math.abs(diff))}</b>
           {diff > 0 ? t("더 많아요","more") : diff < 0 ? t("더 적어요","less") : t("차이가 없어요","difference")}</div>
-        <small>{monthly ? t("입금 직전 보유 비율대로 추가했을 때와 비교","Compared with adding proportionally") :
+        <small>{monthly ? t(`매달 ${money(monthly)}씩 보유 비율대로 넣었을 때와 비교`,`Compared with adding ${money(monthly)} proportionally each month`) :
           t("지금 비중대로 샀을 때와 비교","Compared with buying at current weights")}</small>
       </div>
       <Chart key={chosen + extra} dates={dates} at={at} setAt={setAt} lines={lines}/>

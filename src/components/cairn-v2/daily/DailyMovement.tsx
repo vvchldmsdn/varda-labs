@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, NotepadText } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { BriefingIcon } from "./HomeActions";
 import { Button, Field, Select } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { investmentDay } from "@/lib/cairn-v2/investment-day";
@@ -44,19 +45,20 @@ function AllocationBrief({ view, currency, open, onMovement }: Props) {
   const target = (!source || source.kind === "legacy" && composition?.complete) && targets?.state === "ready"
     ? targets.maxDrift : null;
   const drift = view.domain ? target?.driftPct : view.drift ? view.drift.weightPct - view.drift.targetPct : null;
+  const holding = view.domain ? target : view.drift;
   const weights = source ? composition?.complete ? composition.positions.map(p => p.displayWeightPct) : null
     : !view.domain || view.domain.valueState === "ready" ? view.rows.map(p => p.weightPct) : null;
   const top = weights && weights.length > 3 && weights.every(n => typeof n === "number" && Number.isFinite(n))
     ? (weights as number[]).sort((a,b)=>b-a).slice(0,3).reduce((a,b)=>a+b,0) : null;
   return <>
     {drift != null && Number.isFinite(drift) &&
-      <Button variant="bare" type="button" aria-haspopup="dialog" onClick={e=>open?.("drift",e.currentTarget)}>
-        <span>{view.domain ? target?.name : view.drift?.name} {t("비중은 목표보다", "weight is")} <b>{Math.abs(drift).toLocaleString("ko-KR",{maximumFractionDigits:2})}%p {drift > 0 ? t("높아요.","above target.") : drift < 0 ? t("낮아요.","below target.") : t("차이예요.","from target.")}</b>
+      <Button className={s.drift} variant="bare" type="button" aria-haspopup="dialog" onClick={e=>open?.("drift",e.currentTarget)}>
+        <span><strong>{holding?.ticker || holding?.name}</strong> {t(onMovement ? "비중은 목표보다" : "비중이 목표보다", "weight is")} <b>{Math.abs(drift).toFixed(1)}%p {drift > 0 ? t("높아요.","above target.") : drift < 0 ? t("낮아요.","below target.") : t("차이예요.","from target.")}</b>
           {onMovement && <small>{t("목표 비중 차이","Target differences")}</small>}</span>
         <ChevronRight aria-hidden size={16} strokeWidth={1.5}/>
       </Button>}
     <Button variant="bare" type="button" aria-haspopup="dialog" onClick={e=>open?.("structure",e.currentTarget)}>
-      <span>{top != null ? <>{t("상위 3개 보유 항목이 전체의 ","Top three positions account for ")}<b>{top.toFixed(1)}%</b>{t("예요.",".")}<small>{t("포트 구성 보기","View allocation")}</small></> : t("포트 구성 보기","View allocation")}</span>
+      <span>{onMovement && top != null ? <>{t("상위 3종목이 전체의 ","Top three positions account for ")}<b>{top.toFixed(1)}%</b>{t("예요.",".")}<small>{t("포트 구성 보기","View allocation")}</small></> : t("포트 구성 보기","View allocation")}</span>
       <ChevronRight aria-hidden size={16} strokeWidth={1.5}/>
     </Button>
   </>;
@@ -120,16 +122,16 @@ export function DailyMovement({ view, currency, briefing, tableOnly, open, onMov
   </>;
   return <section className={s.daily} data-daily-brief={mobileBrief || undefined} aria-label={briefing ? t("오늘의 브리핑","Daily briefing") : t("오늘 변동","Daily changes")}>
     {!tableOnly && <>
-      <p>{view.scopeLabel}{d ? read?.snapshotDate && <> · <time dateTime={read.snapshotDate}>{read.snapshotDate.replaceAll("-",".")}</time> {t("기준","baseline")}</> : t(" · 예시"," · Demo")}</p>
+      <p className={briefing && !mobileBrief ? s.srOnly : undefined}>{view.scopeLabel}{d ? read?.snapshotDate && <> · <time dateTime={read.snapshotDate}>{read.snapshotDate.replaceAll("-",".")}</time> {t("기준","baseline")}</> : t(" · 예시"," · Demo")}</p>
       {briefing ? <Button className={s.total} type="button" variant="bare" aria-haspopup="dialog" onClick={e=>move(e.currentTarget)}>{totalHeading}</Button>
         : <div className={s.total}>{totalHeading}</div>}
       {mobileBrief ? <p className={s.narrative}>
         {largest && <>{t("가장 큰 영향을 준 종목은 ", "The largest impact came from ")}<b>{identity(largest)}</b>{t("예요. ", ". ")}</>}
-        {read?.partial ? t("비교 소계의 ","For the included positions, ") : null}
+        {read?.partial ? t("비교 소계의 ","For the included positions, ") : !d || read?.verified ? t("전체 자산의 ","For the portfolio, ") : null}
         {t("가격 영향은 ","price impact ")}{money(price)}{t(", 환율 영향은 ",", FX impact ")}{money(fx)}{t("이에요.",".")}
       </p> : <div className={s.factors}>
-        <span>{t("가격","Price")} {money(price)}</span>
-        <span>{t("환율","FX")} {money(fx)}</span>
+        <span>{briefing ? t("가격 영향","Price impact") : t("가격","Price")} {money(price)}</span>
+        <span>{briefing ? t("환율 영향","FX impact") : t("환율","FX")} {money(fx)}</span>
       </div>}
       {read?.partial && <p role="status">{t(`비교 ${read.includedCount}종목 · 제외 ${read.excludedCount}종목`,`${read.includedCount} included · ${read.excludedCount} excluded`)}</p>}
       {read?.estimatedFx && <p>{t("체결 환율이 추정치예요.","Estimated trade FX rates.")}</p>}
@@ -142,14 +144,14 @@ export function DailyMovement({ view, currency, briefing, tableOnly, open, onMov
     </>}
     {!rows.length && <p role="status">{message}</p>}
     {briefing ? <div className={s.brief}>
-      <h3><NotepadText size={15} strokeWidth={1.5} aria-hidden/>{t("오늘의 브리핑","Daily briefing")}</h3>
+      <h3><BriefingIcon/>{t("오늘의 브리핑","Daily briefing")}</h3>
       {largest ? <Button type="button" variant="bare" aria-haspopup="dialog" onClick={e=>move(e.currentTarget)}>
-        <span>{t("손익 기여 1위","Largest impact")} · {identity(largest)} {money(largest.changeKrw)}
+        <span>{!mobileBrief ? <>{t("가장 큰 영향을 준 종목은 ","The largest impact came from ")}<strong>{identity(largest)}</strong>{t("예요.",".")}</> : <>{t("손익 기여 1위","Largest impact")} · {identity(largest)} {money(largest.changeKrw)}</>}
           {mobileBrief && <small>{t("종목별 변동","Changes by holding")}</small>}</span>
         <ChevronRight aria-hidden size={16} strokeWidth={1.5}/>
       </Button> : rows.length > 0 && <p>{rows.every(r=>r.changeKrw===0) ? t("비교한 종목의 변동이 없어요.","No holding changed.") : t("종목별 손익 미확인","Holding changes unavailable")}</p>}
       {largest && <Button type="button" variant="bare" aria-haspopup="dialog" onClick={e=>move(e.currentTarget,true)}>
-        <span>{!mobileBrief && label(largest) + " · "}{t("가격","Price")} {money(mobileBrief ? price : largest.priceChangeKrw)} · {t("환율","FX")} {money(mobileBrief ? fx : largest.fxChangeKrw)}
+        <span>{mobileBrief ? <>{t("가격","Price")} {money(price)} · {t("환율","FX")} {money(fx)}</> : <>{t("가격으로 ","Price impact ")}{money(largest.priceChangeKrw)}{t(", 환율로 ",", FX impact ")}{money(largest.fxChangeKrw)}{t("이 반영됐어요.",".")}</>}
           {mobileBrief && <small>{t("종목별 손익 기여도","Contributions by holding")}</small>}</span>
         <ChevronRight aria-hidden size={16} strokeWidth={1.5}/>
       </Button>}

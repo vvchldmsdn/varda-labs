@@ -157,6 +157,7 @@ export function BetaDialog({
     closedRef.current = false;
     if (homeMotion) panel.style.transformOrigin = popover ? "center top" : "center";
     const atOpen = location.href;
+    const historyTrigger = origin.trigger.closest('[data-beta-card="history"]') && origin.trigger.matches("[data-expand]");
     const sourceCardId = origin.trigger.closest<HTMLElement>("[data-beta-card][id]")?.id;
     const sourceControl = origin.trigger.matches('button[type="submit"]') ? 'button[type="submit"]:enabled' : origin.trigger.matches("[data-expand]") ? "[data-expand]" : null;
     const unlock = lockBackground();
@@ -235,6 +236,7 @@ export function BetaDialog({
       const restoreFocus = () => {
         const card = sourceCardId ? document.getElementById(sourceCardId) : null;
         const target = origin.trigger.isConnected && origin.trigger.getClientRects().length ? origin.trigger :
+          historyTrigger ? Array.from(document.querySelectorAll<HTMLElement>('[data-beta-card="history"] [data-expand]')).find(button=>button.getClientRects().length && !button.closest("[inert]")) :
           card && sourceControl ? card.querySelector<HTMLElement>(sourceControl) : null;
         (target ?? (v16 ? document.querySelector<HTMLElement>("[data-home-focus-anchor]") : null))?.focus({preventScroll:true});
       };

@@ -65,6 +65,7 @@ export type InvestmentLabAnchorInstrument = Readonly<{
   currency: "KRW" | "USD";
   sourceRows: number;
   accountCount: number;
+  storedQuantity?: number;
   storedMarketValueKrw: number;
 }>;
 
@@ -101,6 +102,7 @@ export type InvestmentLabAnchorSelection = Readonly<{
 }>;
 
 export function resolveInvestmentLabAnchorSelection(input: Readonly<{
+  includeQuantities?: boolean;
   account?: PortfolioAccountScope;
   serviceDates: readonly string[];
   snapshotRows: readonly InvestmentLabSourceSnapshotRow[];
@@ -177,6 +179,7 @@ export function resolveInvestmentLabAnchorSelection(input: Readonly<{
       labels: Set<string>;
       accounts: Set<string>;
       sourceRows: number;
+      quantity: number;
       storedMarketValueKrw: number;
     }
   >();
@@ -251,6 +254,7 @@ export function resolveInvestmentLabAnchorSelection(input: Readonly<{
         currency: axis.currency,
         labels: new Set<string>(),
         accounts: new Set<string>(),
+        quantity: 0,
         sourceRows: 0,
         storedMarketValueKrw: 0,
       };
@@ -266,6 +270,7 @@ export function resolveInvestmentLabAnchorSelection(input: Readonly<{
       }
       existing.labels.add(label);
       existing.accounts.add(economicAccount);
+      existing.quantity += quantity;
       existing.sourceRows += 1;
       existing.storedMarketValueKrw += marketValueKrw;
       grouped.set(key, existing);
@@ -324,6 +329,7 @@ export function resolveInvestmentLabAnchorSelection(input: Readonly<{
       currency: axis.currency,
       labels: new Set<string>(),
       accounts: new Set<string>(),
+      quantity: 0,
       sourceRows: 0,
       storedMarketValueKrw: 0,
     };
@@ -332,6 +338,7 @@ export function resolveInvestmentLabAnchorSelection(input: Readonly<{
     }
     existing.labels.add(label);
     existing.accounts.add(economicAccount);
+    existing.quantity += quantity;
     existing.sourceRows += 1;
     existing.storedMarketValueKrw += marketValueKrw;
     grouped.set(key, existing);
@@ -353,6 +360,7 @@ export function resolveInvestmentLabAnchorSelection(input: Readonly<{
         currency: row.currency,
         sourceRows: row.sourceRows,
         accountCount: row.accounts.size,
+        ...(input.includeQuantities ? {storedQuantity:row.quantity} : {}),
         storedMarketValueKrw: row.storedMarketValueKrw,
       });
     })

@@ -1,6 +1,8 @@
 /* ResearchSheet is also used for order inputs. Scope the lab layout to its three tools. */
 [data-beta-root][data-mobile-v38][data-home-theme] :is(dialog[data-mobile-surface=page]:has(.labTool54),.desktopResearch54) {
-  --tool-teal:var(--teal54);
+  --tool-teal:#4e777d;
+  --mobile-ink:#202528;--mobile-line:#24323c1c;--line54:var(--mobile-line);
+  --mobile-muted:#676e73;--mobile-up:#c6502d;--mobile-down:#376ca5;
   --tool-wash:#edf0ef;
   --tool-paper:#f9faf8;
   color:var(--mobile-ink);
@@ -12,6 +14,9 @@
   overscroll-behavior:contain;
 }
 [data-beta-root][data-mobile-v38][data-home-theme=dark] :is(dialog[data-mobile-surface=page]:has(.labTool54),.desktopResearch54) {
+  --tool-teal:#95bfc3;
+  --mobile-ink:#e9edef;--mobile-line:#ffffff1d;--mobile-muted:#a6afb7;
+  --mobile-up:#fa9372;--mobile-down:#8db6e4;
   --tool-wash:#282c30;
   --tool-paper:#191b1e;
   color-scheme:dark;
@@ -20,7 +25,7 @@
   background:#16233044;
   backdrop-filter:blur(6px);
 }
-[data-beta-root][data-mobile-v38] dialog[data-mobile-surface=page]:has(.labTool54) > header {
+[data-cairn-v42][data-beta-root][data-mobile-v38][data-home-theme] dialog[data-mobile-surface=page]:has(.labTool54) > header {
   display:grid;
   grid-template-columns:1fr auto 1fr;
   align-items:center;

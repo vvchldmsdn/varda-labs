@@ -24,7 +24,7 @@ export function ownerResearchChart(model: OwnerSimulationModel, identity: string
   const execution = model.execution;
   if (!execution.assumptions) return null;
   return {
-    id: identity, name, assumptions: execution.assumptions,
+    id: identity, name, assumptions: execution.assumptions, marketDate: execution.source?.lastServiceDate,
     bands: execution.bands, samplePaths: execution.samplePaths, displayPaths: execution.displayPaths,
   };
 }

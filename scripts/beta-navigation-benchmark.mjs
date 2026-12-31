@@ -303,9 +303,10 @@ async function verifyDeferredActions(page, url, output, checks) {
   const dialog = page.getByRole('dialog',{name:'매수/매도 기록'});
   const manual = dialog.getByRole('button',{name:'직접 입력',exact:true});
   await open.click();
-  await manual.click();
   const asset = dialog.locator('select[name=assetId]');
   const quantity = dialog.locator('input[name=quantity]');
+  await asset.waitFor();
+  if (await manual.isVisible()) throw new Error('The direct trade form should open before entry methods');
   await asset.selectOption({index:1});
   await quantity.fill('3');
   const original = await asset.inputValue();
@@ -314,11 +315,20 @@ async function verifyDeferredActions(page, url, output, checks) {
   await asset.selectOption(original);
   checks.draftRestored = await quantity.inputValue() === '3';
   await page.screenshot({path:path.join(output,'draft.png')});
+  // A direct launch dismisses to Home. The active draft must survive a full
+  // close. Other instruments stay in memory only while the sheet is mounted.
   await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'hidden'});
+  await page.waitForFunction(() => !history.state?.cairnLayer && document.activeElement?.getAttribute('aria-label')==='매수 또는 매도 기록 입력');
+  await open.click();
+  await quantity.waitFor();
+  checks.draftReopened = await quantity.inputValue() === '3' && await asset.inputValue() === original;
+  await dialog.getByRole('button',{name:'입력 방식',exact:true}).click();
   await manual.waitFor();
+  await dialog.getByRole('link',{name:'사진 · CSV 가져오기'}).waitFor();
   await manual.click();
   await quantity.waitFor();
-  checks.draftReopened = await quantity.inputValue() === '3';
+  if (await quantity.inputValue() !== '3') throw new Error('Draft lost on entry method switch');
   checks.parkedAfterBack = [];
   for(const back of ['escape','button']) {
     await asset.selectOption('new');

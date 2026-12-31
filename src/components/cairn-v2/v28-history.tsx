@@ -180,7 +180,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
     historyEventHref(evidence.context, date, freshness?.store.pendingEpoch(), {
       date, period, metric: series.value ? "value" : "return",
     });
-  const percent = (amount: number) => amount.toLocaleString(locale, { maximumFractionDigits: 2, signDisplay: "exceptZero" }) + "%";
+  const percent = (amount: number) => amount.toLocaleString(locale, { minimumFractionDigits: !mobileHome && !detail ? 2 : 0, maximumFractionDigits: 2, signDisplay: "exceptZero" }) + "%";
   const valueText = money(selected.value?.value ?? null);
   const metric = metricStatus(selected.return?.value,{estimated:selected.return?.estimated});
   const returnText = selected.return?.value == null ? "—" : (metric.estimated ? "≈ " : "") + percent(selected.return.value);
@@ -268,7 +268,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
             {series.return && <strong data-return-reading data-status={metric.state} title={t(...metric.label)}>{returnText}</strong>}
           </div>
         </div>
-        {mobileDetail ? controls : <PeriodControls allPeriods={weighted} />}
+        {mobileDetail ? controls : <PeriodControls summary={!detail} allPeriods={weighted} />}
         {detail && hasPlot && <Field style={tension ? {"--tx-date":JSON.stringify(date?.replaceAll("-",".")||t("날짜 선택","Select date"))} as CSSProperties : undefined} className={styles.dateInput}><span className={mobileDetail ? styles.help : undefined}>{t("날짜 선택", "Select date")}</span><Input type="date" min={axis.dates[0]} max={axis.dates.at(-1)} value={date ?? ""} onChange={event => selectDate(event.currentTarget.value)} /></Field>}
       </div>
       <span id={descriptionId} className={styles.help}>{t("평가액은 실선, 수익률은 점선입니다. 금액과 수익률은 각각 다른 눈금을 써요. 방향키로 날짜를 선택할 수 있어요.", "Solid line for value, dashed line for return. Value and return use different scales. Use the arrow keys to choose a date.")}</span>
@@ -308,7 +308,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
               {runs.map(({date: startDate, points, path}) => {
                 return points.length === 1 ? <circle key={startDate} cx={points[0].x} cy={points[0].y} r="2.5" />
                   : <g key={startDate}>
-                    {(metric === "value" || mobileChart) && <path fill={`url(#${gradientId}${metric})`} d={`${path} L${points.at(-1)!.x},${margin.bottom} H${points[0].x} Z`} />}
+                    {(mobileChart || (metric === "value" && detail)) && <path fill={`url(#${gradientId}${metric})`} d={`${path} L${points.at(-1)!.x},${margin.bottom} H${points[0].x} Z`} />}
                     <path data-history-trace d={path} className={styles.trace} />
                   </g>;
               })}
@@ -345,10 +345,9 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
       <div className={styles.dates} aria-hidden="true">
         {dateLabels.map(day => <span key={day} style={{ left: 100 * x(day) / width + "%" }}>{day.slice(5).replace("-", ".")}</span>)}
       </div>
-      {mobileDetail && <div className={styles.detailPeriods}><PeriodControls allPeriods={weighted} /></div>}
+      {mobileDetail && <div className={styles.detailPeriods}><PeriodControls summary /></div>}
       {detail && series.return && available.return && (data ? <PerformanceCaption data={data} /> : <p className={styles.note}>{t("저장·복구 수익률은 기준이 다른 구간을 이어 그리지 않아요.", "Saved and reconstructed returns with different bases are shown separately.")}</p>)}
     </div>
-    {weighted && <WeightedReturns key={evidence.context.scope} performance={performance} onRequest={onRequestWeighted}/>}
     {detail && series.value && series.return && <small className={styles.note}>
       {t("평가액과 수익률은 서로 다른 눈금을 써요.", "Value and return use different scales.")}</small>}
     {!detail && currency === "USD" && series.return && data?.currency === "KRW" &&
@@ -359,5 +358,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
     {detail && evidence && <HistoryDateEvidence date={date} row={valueRows.find(row => row.date === date)}
       live={selected.value?.live || selected.return?.live} basisDate={series.return ? selected.return?.basisDate : undefined}
       period={period} metric={series.value ? "value" : "return"} scopeLabel={view.scopeLabel} {...evidence} />}
+    {mobileDetail && weighted && <details><summary>{t("장기 조회","Longer periods")}</summary><PeriodControls allPeriods /></details>}
+    {weighted && <WeightedReturns key={evidence.context.scope} performance={performance} onRequest={onRequestWeighted}/>}
   </section>;
 }

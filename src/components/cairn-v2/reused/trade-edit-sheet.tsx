@@ -7,7 +7,12 @@ import { useBackStep, useTransientBack, type BackStepRef } from "../use-transien
 import { V38_MOBILE_QUERY } from "../use-v38-mobile";
 import styles from "./native-ledger-view.module.css";
 
-export type TradeEditSheetHandle = { cancel: () => void; back: () => void; acceptsSubmission: () => boolean };
+export type TradeEditSheetHandle = {
+  cancel: () => void;
+  back: () => void;
+  leave: (afterClose: () => void) => void;
+  acceptsSubmission: () => boolean;
+};
 const TradeBackStep = createContext<BackStepRef | undefined>(undefined);
 
 // The form can mount after showModal. A long account name, a validation error
@@ -57,7 +62,14 @@ export function TradeEditSheet({ active, title, children, onCancel, locked, orig
   const trigger = useRef<HTMLElement | null>(null);
   const motion = useRef<Animation | null>(null);
   const finishClose = useEffectEvent(() => onCancel());
+  // For ledger edits, consume the matching Back entry before unmounting.
+  // Traversing to #trade-ledger after cleanup would blur the restored row.
   function cancel() {
+    if (locked) return false;
+    if (trigger.current?.hasAttribute("data-record-edit") && dismissViaBack()) return;
+    return closeSheet();
+  }
+  function closeSheet() {
     const dialog = panel.current;
     if (locked) return false;
     if (!dialog?.open || dialog.inert) return;
@@ -87,16 +99,25 @@ export function TradeEditSheet({ active, title, children, onCancel, locked, orig
       onCancel();
     }, () => {});
   }
-  function back() {
+  function backFromSheet(traversed: boolean) {
     if (locked || panel.current?.inert) return false;
     const step = child.current ?? backStep;
-    if (!step) return cancel();
+    if (!step) return traversed ? closeSheet() : cancel();
     step();
     return false;
   }
-  useTransientBack(active && !!transient, back);
+  const back = () => backFromSheet(false);
+  const dismissViaBack = useTransientBack(active && !!transient, leaving => leaving ? closeSheet() : backFromSheet(true));
   useImperativeHandle(ref, () => ({
-    cancel, back, acceptsSubmission:() => !!panel.current?.open && !panel.current.inert
+    cancel, back,
+    leave(afterClose) {
+      if (locked || !panel.current?.open || panel.current.inert) return;
+      if (!dismissViaBack(afterClose)) {
+        closeSheet();
+        afterClose();
+      }
+    },
+    acceptsSubmission:() => !!panel.current?.open && !panel.current.inert
   }));
   useLayoutEffect(() => {
     const dialog = panel.current;
@@ -198,11 +219,20 @@ export function TradeEditSheet({ active, title, children, onCancel, locked, orig
       viewport?.removeEventListener("resize", resize);
       viewport?.removeEventListener("scroll", syncTop);
       dialog.close(); dialog.inert = false; unlock(); unlockRoot();
-      queueMicrotask(() => {
-        if (!source?.isConnected || dialog.open || location.pathname !== path || document.querySelector("dialog[open]")) return;
-        window.scrollTo({ top:scrollY, behavior:"instant" });
+      const restore = () => {
+        if (!source?.isConnected || dialog.open || location.pathname !== path) return;
+        const parent = source.closest("dialog[open]");
+        if (!parent && document.querySelector("dialog[open]")) return;
+        if (!parent) window.scrollTo({ top:scrollY, behavior:"instant" });
         source.focus({preventScroll:true});
-      });
+      };
+      // Fragment focus and scroll run after popstate's microtasks. Wait until
+      // paint for that traversal, without overriding another user selection.
+      if (source?.hasAttribute("data-record-edit")) {
+        requestAnimationFrame(() => {
+          if (document.activeElement === document.body || document.activeElement === source) restore();
+        });
+      } else queueMicrotask(restore);
     };
   }, [active,origin,returnScrollY]);
   if (!active) return <>{children}</>;

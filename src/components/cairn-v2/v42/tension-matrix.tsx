@@ -155,9 +155,14 @@ export function RiskReport(props: RiskProps & { query: ReturnType<typeof useRisk
   const resetLabel = period === 90 ? days : days + t(", 90관측일로 초기화", ", reset to 90 observations");
   const hasSummary = !!model?.calculation.portfolio && model.calculation.instruments.length > 0;
   useEffect(() => {
-    const node = panel.current, stats = summary.current;
+    const node = panel.current?.parentElement, stats = summary.current;
     if (!node || !stats || !hasSummary) return;
-    const observer = new ResizeObserver(() => setSize({ matrix: node.offsetHeight, summary: stats.offsetHeight }));
+    const observer = new ResizeObserver(() => {
+      const start = node.querySelector("header")?.getBoundingClientRect().bottom;
+      const end = node.querySelector(".corrRange")?.getBoundingClientRect().top;
+      const matrix = start != null && end != null ? Math.max(0,end - start) : panel.current?.offsetHeight ?? 0;
+      setSize({ matrix, summary: stats.offsetHeight });
+    });
     observer.observe(node);
     observer.observe(stats);
     return () => observer.disconnect();
@@ -169,7 +174,7 @@ export function RiskReport(props: RiskProps & { query: ReturnType<typeof useRisk
         {enabled && !requiresRefresh && <>
           <Button type="button" variant="bare" className="corrReset" disabled={period === 90}
             aria-label={resetLabel} title={resetLabel} onClick={() => query.select(90, true)}>
-            {days}{period !== 90 && <RotateCcw size={13} aria-hidden="true"/>}
+            {period == null ? days : t(period + "일", days)}{period !== 90 && <RotateCcw size={13} aria-hidden="true"/>}
           </Button>
           <RiskPicker label={t("상관계수 관측 대상", "Correlation sample")}
             choices={[t("전체", "All"), t("하락일", "Down days")]} value={down} select={setDown}/>

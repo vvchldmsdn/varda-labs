@@ -20,6 +20,7 @@ type ReadyQuery = Extract<ContributionPreview, { status: "ready" }>;
 export type ReadyContribution = Omit<ReadyQuery, "executionPolicy"> & Partial<Pick<ReadyQuery, "executionPolicy">>;
 export type BetaTargetRow = {
   plannedOnly?: true;
+  heldIdentity?: { accountId: string; id: string };
   key: string; account: string; market: string; currency: string; ticker: string | null; name: string;
   currentValueKrw: number; currentWeightPct: number; effectiveTargetPct: number | null; driftPct: number | null;
 };
@@ -105,7 +106,16 @@ export function adaptTargets(model: TargetModel, context: BetaContext, serviceDa
   if (model.policyValidation.status === "missing") return { ...base, state: "missing", message: "승인 목표 없음 · 현재 비중은 목표가 아닙니다" };
   if (model.policyValidation.status !== "available" || model.startingWeightSource !== "approved_policy" || !policy || !model.exactPolicyUniverse || policy.effectiveServiceDate > serviceDate) return { ...base, message: "승인 목표 사용 보류 · " + model.policyValidation.status };
   if (JSON.stringify(valuationVector(model.structure)) !== JSON.stringify(valuationVector(structure))) return { ...base, message: "평가 관측이 달라 목표 비교를 보류합니다" };
-  const rows = model.structure.holdingRows.map(row => ({ key: JSON.stringify([row.account, row.market, row.currency, row.ticker, row.name]),
+  // The approved plan may use a plan-row UUID. Bind only the actual holding
+  // from the same validated projection, never a ticker or the plan UUID alone.
+  const held = new Map<string, BetaTargetRow["heldIdentity"]>();
+  for (const item of model.rows) {
+    if (!item.heldAssetId || !item.accountId) continue;
+    const key = portfolioStructureHoldingIdentityKey(item);
+    held.set(key, held.has(key) ? undefined : { accountId: item.accountId, id: item.heldAssetId });
+  }
+  const rows: BetaTargetRow[] = model.structure.holdingRows.map(row => ({ key: JSON.stringify([row.account, row.market, row.currency, row.ticker, row.name]),
+    heldIdentity: held.get(portfolioStructureHoldingIdentityKey(row)),
     account: row.account, market: row.market, currency: row.currency, ticker: row.ticker, name: row.name,
     currentValueKrw: row.currentValueKrw, currentWeightPct: row.currentWeightPct, effectiveTargetPct: row.effectiveTargetPct, driftPct: row.driftPct }));
   rows.push(...(model.plannedTargetRows ?? []));

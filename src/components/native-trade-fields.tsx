@@ -12,13 +12,18 @@ import defaultStyles from "./native-ledger-view.module.css";
 import { Button as CairnButton, Field as CairnField, Input as CairnInput, Select as CairnSelect, Status as CairnStatus } from "@/components/cairn-ui";
 
 
-export type TradeFieldsProps = { mobileLayout?: { quantityUnit: string; holding: ReactNode; date: ReactNode }; kind: "buy" | "sell"; fields: Record<string,string>; unit: Currency; quantity?: string; historical?: boolean; edit: (key:string,value:string)=>void; requiredErrors?: readonly string[]; v40?: boolean; entrySheet?: boolean };
+export type TradeFieldsProps = {
+  mobileLayout?: { quantityUnit: string; holding: ReactNode; date: ReactNode; instrument?: string; needsInstrument?: boolean };
+  kind: "buy" | "sell"; fields: Record<string,string>; unit: Currency; quantity?: string;
+  historical?: boolean; grams?: boolean; edit: (key:string,value:string)=>void; requiredErrors?: readonly string[];
+  v40?: boolean; entrySheet?: boolean;
+};
 export function NativeTradeFields(props: TradeFieldsProps) {
   const i18n = useI18n();
   return <TradeExecutionFields {...props} {...i18n} />;
 }
 /** Shared controls; the two shells supply their locale and existing layout tokens. */
-export function TradeExecutionFields({ mobileLayout, kind, fields, unit, quantity, historical = false, edit, t, styles = defaultStyles, requiredErrors = [], v40 = false, entrySheet = false }: TradeFieldsProps & {
+export function TradeExecutionFields({ mobileLayout, kind, fields, unit, quantity, historical = false, grams = false, edit, t, styles = defaultStyles, requiredErrors = [], v40 = false, entrySheet = false }: TradeFieldsProps & {
   t: (ko: string, en?: string) => string; locale: string; styles?: Record<string,string>;
 }) {
   const quantityHint = useId();
@@ -43,25 +48,37 @@ export function TradeExecutionFields({ mobileLayout, kind, fields, unit, quantit
   catch (cause) { problem = cause instanceof Error ? cause.message : "invalid_input"; }
   const consideration = preview?.calculatedConsideration;
   const amountMode = !fractional && !recordedGross && !legacyUnit && !paired && !(fields.replaces && fields.price && fields.executionTotal) && <div className={styles.tradeKinds} role="group" aria-label={t("체결금액 입력 방식", "Execution amount input")}><CairnButton variant="selection" type="button" aria-pressed={!executionTotalMode} onClick={() => edit("inputMode", "execution")}>{v40 ? t("수량 기준", "By quantity") : t("1주 가격", "Price per share")}</CairnButton><CairnButton variant="selection" type="button" aria-pressed={executionTotalMode} onClick={() => edit("inputMode", "execution_total")}>{v40 ? t("금액 기준", "By amount") : t("총 체결금액", "Total consideration")}</CairnButton></div>;
-  const showUnits = fractional || !!mobileLayout;
-  const quantityUnit = mobileLayout?.quantityUnit ?? t("주", "shares");
-  const amount = consideration && nativeRecordNumber(consideration.amount, unit === "USD" ? 2 : 0);
+  const showUnits = fractional || !!mobileLayout || grams;
+  const quantityUnit = grams ? "g" : mobileLayout?.quantityUnit ?? t("주", "shares");
+  const priceLabel = mobileLayout && quantityUnit !== "g" ? t("주당 단가", "Price per share") : t("체결 단가", "Execution price");
+  const converted = mobileLayout && !mobileLayout.needsInstrument && unit === "USD" && preview?.grossKrw != null && consideration;
+  const reported = preview?.grossKrw != null ? { amount: preview.grossKrw, currency: "KRW" as const } : consideration;
+  const formatAmount = (value: string, digits: number) => {
+    const rounded = new Intl.NumberFormat("en-US", {
+      minimumFractionDigits: digits, maximumFractionDigits: digits,
+    }).format(value as `${number}`);
+    return !/[1-9]/.test(rounded) && /[1-9]/.test(value) ? nativeRecordNumber(value, digits) : rounded;
+  };
+  const amount = mobileLayout && !mobileLayout.needsInstrument && reported ? formatAmount(reported.amount, reported.currency === "USD" ? 2 : 0) : undefined;
+  const amountNote = mobileLayout?.needsInstrument ? <span>{t("종목을 선택해 주세요.", "Choose a holding.")}</span>
+    : <span className={converted ? styles.entryConversion : undefined}>
+    {converted && <>{"$" + formatAmount(converted.amount, 2)} · </>}
+    {unit === "USD" && (!fields.reportedFxRate
+      ? <>{t("환율 미확인", "FX unconfirmed")} · </>
+      : converted && <>{t("적용환율 ", "FX ")}{nativeRecordNumber(fields.reportedFxRate)}{t("원", " KRW")} · </>)}
+    {(executionTotalMode || !fields.price) && <>{t("단가 미확인", "Price unconfirmed")} · </>}
+    {t("수수료·세금 제외", "Before fees and taxes")}
+  </span>;
   return <>
     {mobileLayout ? <>
       <div className={styles.entryTotal} aria-live="polite" aria-atomic="true">
-        <span>{kind === "sell" ? t("매도 금액", "Sale amount") : t("매수 금액", "Purchase amount")}</span>
-        {amount && consideration ? amount.length >= 13
-          ? renderTradeAmount(consideration, t, unit === "USD" ? 2 : 0)
-          : <strong>{unit === "USD" ? "$" : "₩"}{amount}</strong>
-          : <strong>{t("미확인", "Unconfirmed")}</strong>}
-        <span>
-          {unit === "USD" && <>
-            {preview?.grossKrw && <>{nativeRecordNumber(preview.grossKrw)}{t("원", " KRW")} · </>}
-            {!fields.reportedFxRate && <>{t("환율 미확인", "FX unconfirmed")} · </>}
-          </>}
-          {(executionTotalMode || !fields.price) && <>{t("단가 미확인", "Price unconfirmed")} · </>}
-          {t("수수료·세금 제외", "Before fees and taxes")}
-        </span>
+        <span>{mobileLayout.instrument && <>{mobileLayout.instrument} · </>}{kind === "sell" ? t("매도 금액", "Sale amount") : t("매수 금액", "Purchase amount")}</span>
+        {converted && amountNote}
+        {amount && reported ? amount.length >= 13
+          ? renderTradeAmount(reported, t, reported.currency === "USD" ? 2 : 0)
+          : <strong>{reported.currency === "USD" ? "$" + amount : amount + t("원", " KRW")}</strong>
+          : <strong aria-label={t("미확인", "Unconfirmed")}>—</strong>}
+        {!converted && amountNote}
       </div>
       {mobileLayout.holding}
     </> : amountMode}
@@ -86,8 +103,8 @@ export function TradeExecutionFields({ mobileLayout, kind, fields, unit, quantit
     </div>}
     {pastSale && <p className={styles.note} id={quantityHint}>{t("체결 당시 수량은 현재와 다를 수 있어요. 저장할 때 체결일의 매도 가능 수량과 이후 거래를 확인해요.", `Holdings at execution may differ. Saving checks available ${quantityUnit === "g" ? "quantity" : "shares"} on the sale date and subsequent trades.`)}</p>}
     <div className={styles.executionFields}>
-      <CairnField error={requiredMessage("quantity", "체결 수량을 입력해 주세요.", "Enter the executed quantity.")}>{fractional ? t("체결수량", "Executed quantity") : t("체결 수량", "Executed quantity")}<span className={showUnits ? styles.tradeNumber : undefined}><CairnInput inputMode="decimal" name="quantity" aria-label={quantityUnit === "g" ? t("체결 수량 · g", "Executed quantity · g") : t("체결 수량", "Executed quantity")} aria-invalid={missing("quantity") || undefined} aria-describedby={missing("quantity") ? `${errorId}-quantity` : oversold || pastSale ? quantityHint : undefined} value={fields.quantity ?? ""} onChange={event => edit("quantity", event.target.value)} placeholder="0" required />{showUnits && <small aria-hidden="true">{quantityUnit}</small>}</span></CairnField>
-      {executionTotalMode ? <CairnField error={requiredMessage("executionTotal", "총 체결금액을 입력해 주세요.", "Enter the total consideration.")}>{t("총 체결금액", "Total consideration")} · {unit}<CairnInput inputMode="decimal" name="executionTotal" aria-label={`${t("총 체결금액", "Total consideration")} · ${unit}`} aria-invalid={missing("executionTotal") || undefined} aria-describedby={missing("executionTotal") ? `${errorId}-executionTotal` : undefined} value={fields.executionTotal ?? ""} onChange={event => edit("executionTotal", event.target.value)} placeholder="0" required /></CairnField> : <CairnField error={requiredMessage("price", "체결 단가를 입력해 주세요.", "Enter the execution price.")}>{t("체결 단가", "Execution price")}{!showUnits && <> · {unit}{recordedGross ? t(" · 선택", " · optional") : ""}</>}<span className={showUnits ? styles.tradeNumber : undefined}><CairnInput inputMode="decimal" name="price" aria-label={`${t("체결 단가", "Execution price")} · ${unit}${recordedGross && !fractional ? t(" · 선택", " · optional") : ""}`} aria-invalid={missing("price") || undefined} aria-describedby={missing("price") ? `${errorId}-price` : undefined} value={fields.price ?? ""} onChange={event => edit("price", event.target.value)} placeholder="0" required={fractional || !recordedGross} />{showUnits && <small aria-hidden="true">{mobileLayout ? unit : unit === "USD" ? t("달러", "USD") : t("원", "KRW")}</small>}</span></CairnField>}
+      <CairnField error={requiredMessage("quantity", "체결 수량을 입력해 주세요.", "Enter the executed quantity.")}>{fractional && !mobileLayout ? t("체결수량", "Executed quantity") : t("체결 수량", "Executed quantity")}<span className={showUnits ? styles.tradeNumber : undefined}><CairnInput inputMode="decimal" name="quantity" aria-label={quantityUnit === "g" ? t("체결 수량 · g", "Executed quantity · g") : t("체결 수량", "Executed quantity")} aria-invalid={missing("quantity") || undefined} aria-describedby={missing("quantity") ? `${errorId}-quantity` : oversold || pastSale ? quantityHint : undefined} value={fields.quantity ?? ""} onChange={event => edit("quantity", event.target.value)} onFocus={mobileLayout ? event => event.currentTarget.select() : undefined} autoComplete={mobileLayout ? "off" : undefined} placeholder="0" required />{showUnits && <small aria-hidden="true">{quantityUnit}</small>}</span></CairnField>
+      {executionTotalMode ? <CairnField error={requiredMessage("executionTotal", "총 체결금액을 입력해 주세요.", "Enter the total consideration.")}>{t("총 체결금액", "Total consideration")} · {unit}<CairnInput inputMode="decimal" name="executionTotal" aria-label={`${t("총 체결금액", "Total consideration")} · ${unit}`} aria-invalid={missing("executionTotal") || undefined} aria-describedby={missing("executionTotal") ? `${errorId}-executionTotal` : undefined} value={fields.executionTotal ?? ""} onChange={event => edit("executionTotal", event.target.value)} placeholder="0" required /></CairnField> : <CairnField error={requiredMessage("price", "체결 단가를 입력해 주세요.", "Enter the execution price.")}>{priceLabel}{!showUnits && <> · {unit}{recordedGross ? t(" · 선택", " · optional") : ""}</>}<span className={showUnits ? styles.tradeNumber : undefined}><CairnInput inputMode="decimal" name="price" onFocus={mobileLayout ? event => event.currentTarget.select() : undefined} autoComplete={mobileLayout ? "off" : undefined} aria-label={`${priceLabel} · ${unit}${recordedGross && !fractional ? t(" · 선택", " · optional") : ""}`} aria-invalid={missing("price") || undefined} aria-describedby={missing("price") ? `${errorId}-price` : undefined} value={fields.price ?? ""} onChange={event => edit("price", event.target.value)} placeholder="0" required={fractional || !recordedGross} />{showUnits && <small aria-hidden="true">{mobileLayout ? unit : unit === "USD" ? t("달러", "USD") : t("원", "KRW")}</small>}</span></CairnField>}
     </div>
     {mobileLayout && <>{amountMode}{mobileLayout.date}</>}
     {paired && <CairnField>{t("사진에서 확인한 체결 총액", "Execution total from photo")} · {unit}<CairnInput name="executionTotal" inputMode="decimal" value={fields.executionTotal ?? ""} onChange={event => edit("executionTotal", event.target.value)} /></CairnField>}

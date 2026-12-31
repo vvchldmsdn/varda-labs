@@ -193,12 +193,13 @@ export function BetaShell({ researchAction, pending = false, contributionAmount,
     ? readHref(remainingWorkspaceHref("ledger", context, undefined, { accountId: ledgerAccount, action: "buy" })) : undefined;
   const tension = useV42();
   const [toolHost, setToolHost] = useState<HTMLSpanElement | null>(null);
-  const isMobile = useV38Mobile() === true;
+  const mobileViewport = useV38Mobile();
+  const isMobile = mobileViewport === true;
   useEffect(()=>{
     if (pending || !isMobile || !workspace || location.hash || document.activeElement !== document.body) return;
     rootRef.current?.querySelector<HTMLElement>("[data-workspace-bar] h1")?.focus({preventScroll:true});
   },[isMobile,pathname,workspace,pending]);
-  const mobileWorkspace: MobileDestination = !workspace ? "home" : ["lab","simulation","analysis","etfs"].includes(workspace) ? "lab" : ["ledger","history"].includes(workspace) ? "records" : workspace === "plans" ? "home" : "assets";
+  const mobileWorkspace: MobileDestination = !workspace ? "home" : ["lab","simulation","analysis","etfs"].includes(workspace) ? "lab" : ["ledger","history","plans"].includes(workspace) ? "records" : "assets";
   const mobileHrefs = {
     home: readHref(betaHref("/beta",context)),
     lab: readHref(betaHref("/beta/investment-lab/portfolio",context)),
@@ -277,7 +278,7 @@ export function BetaShell({ researchAction, pending = false, contributionAmount,
       <Link prefetch={context.mode === "domain" ? false : undefined} className={styles.brand} href={readHref(betaHref("/beta", context))}><BrandLogo /></Link>
       <nav aria-label="주요 메뉴">
         <WorkspaceLinks items={items} className={styles.purposeLink} tradeHref={tradeHref} onTrade={openTrade}
-          current={workspace === "plans" ? undefined : mobileWorkspace === "records" ? "기록" : mobileWorkspace === "lab" ? "분석" : "자산"}/>
+          current={mobileWorkspace === "records" ? "기록" : mobileWorkspace === "lab" ? "분석" : "자산"}/>
       </nav>
       <CairnButton variant="bare" className={controls.workspaceThemeToggle} type="button" aria-label={dark ? "라이트 모드로 전환" : "다크 모드로 전환"} onClick={toggle}>
         {dark ? <Sun key="sun" size={17} aria-hidden /> : <Moon key="moon" size={17} aria-hidden />}
@@ -285,7 +286,7 @@ export function BetaShell({ researchAction, pending = false, contributionAmount,
       <CairnButton variant="bare" className={`${styles.settingsLink} ${controls.settingsTrigger}`} type="button" aria-label="화면 설정" aria-haspopup="dialog" aria-expanded={!!settingsOrigin} onClick={e=>openSettings(e.currentTarget)}><span className={styles.navIcon}><img src="/cairn-v2/figma/75-319-0ad84.svg" alt="" /></span><span>설정</span></CairnButton>
     </aside>}
     <main className={v28 ? v16.main : styles.main} data-mobile-detail={detail ? "" : undefined} aria-busy={pending || undefined}>
-      {workspace ? <V16QuoteProvider enabled={!pending && context.mode === "domain" && existingCrudAvailable && isMobile} asOf={null}>{mobileHeader}</V16QuoteProvider> : mobileHeader}
+      {mobileHeader}
       {!v28 ? <header data-mobile-replaced="" className={`${styles.topbar} ${controls.workspaceTopbar}`}>
         <CairnPageTitle>{translateLabel(pageTitle)}</CairnPageTitle>
         <CairnButton variant="bare" className={styles.scopeTrigger} disabled={pending} type="button" aria-haspopup="dialog" aria-expanded={!!scopeOrigin} onClick={e=>openScope(e.currentTarget)}><span className={controls.scopeName}>{selectedScope.label}</span><span aria-hidden>⌄</span></CairnButton>
@@ -294,6 +295,7 @@ export function BetaShell({ researchAction, pending = false, contributionAmount,
         <CairnButton variant="bare" className={controls.mobileSettingsTrigger} type="button" aria-label="화면 설정" aria-haspopup="dialog" aria-expanded={!!settingsOrigin} onClick={e=>openSettings(e.currentTarget)}><img src="/cairn-v2/figma/75-319-0ad84.svg" alt="" /></CairnButton>
         </div>
       </header> : <V16Navigation pending={pending} items={items}
+        researchRefreshEnabled={research && mobileViewport === false && !pending && context.mode === "domain" && existingCrudAvailable}
         shortcuts={[
           { title:t("홈","Home"), href:mobileHrefs.home, active:!workspace },
           { title:t("포트 구성","Structure"), href:mobileHrefs.lab+"#tool-structure", active:labView==="allocation" },

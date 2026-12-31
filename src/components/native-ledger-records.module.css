@@ -140,20 +140,6 @@
  .journalRow .journalAmount strong{font-size:.875rem;font-variant-numeric:tabular-nums}
 }
 
-.section[data-mobile-journal] .calendar {
-  display:flex;flex-direction:column;justify-content:space-evenly;align-items:center;
-  min-height:clamp(352px,calc(100svh - 387px - env(safe-area-inset-bottom,0px)),645px);
-  gap:clamp(10px,2svh,22px);padding:0 0 14px;color:var(--mobile-ink);
-  font-family:SUIT,"Cairn Sans",sans-serif;font-variant-numeric:tabular-nums;
-}
-.calendarTitle{display:grid;justify-items:center;gap:5px;text-align:center;color:var(--mobile-muted);font-size:14px;line-height:1.4}
-.calendarTitle strong{color:var(--mobile-ink);font-size:clamp(33px,10vw,40px);font-weight:700;line-height:1.15;letter-spacing:-.035em}
-.calendarTitle strong small{font-size:.52em;font-weight:600;margin-left:4px}
-.calendarMonth{display:flex;align-items:center;gap:5px;position:relative;font-weight:550}
-.calendarMonth select[data-cairn-control]{position:absolute;inset:-12px -16px auto;width:calc(100% + 32px);height:44px;opacity:0;cursor:pointer;font-size:16px}
-.calendarMonth:focus-within{outline:2px solid currentColor;outline-offset:4px;border-radius:5px}
-.calendarKey,.calendarKey span{display:flex;align-items:center;justify-content:center;gap:16px}
-.calendarKey span{gap:6px;font-size:13px;font-weight:500}
 .dot{display:block;flex:none;width:6px;height:6px;border-radius:50%;background:var(--mobile-muted)}
 .dot[data-kind=buy]{background:var(--mobile-up)}
 .dot[data-kind=sell]{background:var(--mobile-down)}
@@ -170,57 +156,37 @@
 .calendarGrid button>span{display:flex;position:absolute;bottom:3px;gap:3px}
 .calendarGrid .dot{width:5px;height:5px}
 .calendarGrid button[aria-pressed=true] .dot{background:currentColor}
-.section[data-mobile-journal] .journal[data-record-bar]{position:sticky;top:var(--bar-height,56px);z-index:7}
-.journal[data-record-bar][data-pinned]{background:var(--mobile-solid);border-radius:14px}
+.section[data-mobile-journal] .journal[data-record-bar]{position:sticky;top:var(--bar-height,56px);z-index:7;background:var(--mobile-solid)}
 .section[data-mobile-journal] .journal[data-record-bar] aside {
-  display:flex;flex-wrap:nowrap;gap:0;min-height:52px;padding:0;align-items:center;
-  margin:0;border-bottom:1px solid var(--mobile-line);
+  display:flex;flex-wrap:nowrap;gap:0;min-height:46px;padding:0;align-items:center;
+  margin:0;border-bottom:0;
 }
-.section[data-mobile-journal] .journal[data-record-bar] .filters{flex:0 1 auto;gap:0;flex-wrap:nowrap}
+.section[data-mobile-journal] .journal[data-record-bar] .filters{flex:0 1 auto;gap:3px;flex-wrap:nowrap}
 .section[data-mobile-journal] .journal[data-record-bar] aside button[data-cairn-button] {
   border:none;background:none;box-shadow:none;min-height:44px;min-width:44px;padding:0 5px;
-  border-radius:0;font:500 13px SUIT,sans-serif;color:var(--mobile-muted);
+  border-radius:0;font:400 13px/1.4 var(--font-v54);color:var(--mobile-muted);
 }
 .journal[data-record-bar] .recent{margin-left:auto;display:flex;justify-content:center;align-items:center;gap:4px;white-space:nowrap}
 .journal[data-record-bar] .find{display:grid;place-content:center;margin:0 -9px 0 0}
 .section[data-mobile-journal] .journal[data-record-bar] aside .filters button[aria-pressed=true] {
-  font-weight:720;color:var(--mobile-ink);box-shadow:inset 0 -2px currentColor;
+  position:relative;font-weight:570;color:var(--mobile-ink);box-shadow:none;
+}
+.section[data-mobile-journal] .journal[data-record-bar] aside .filters button[aria-pressed=true]::after {
+  content:"";position:absolute;bottom:2px;left:calc(50% - 7px);
+  width:14px;height:3px;border-radius:2px;background:var(--teal54);
 }
 .section[data-mobile-journal] .journal[data-record-bar]+.search:not([open]),
 .section[data-mobile-journal] .journal[data-record-bar]+.search>summary{display:none}
 .section[data-mobile-journal] .journal[data-record-bar]+.search{border-top:0}
 .section[data-mobile-journal] .journal[data-record-bar]+.search input{scroll-margin-block:120px 100px}
-.section[data-mobile-journal] .journal[data-record-bar]~.journal .days ol{padding-inline:0;background:none;border:0;border-radius:0;box-shadow:none}
-.section[data-mobile-journal]:has(.calendar):not(:has(.applied)) .days section:only-child .monthHeading {
-  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);
+.section[data-mobile-journal] .journal[data-record-bar]~.journal .days ol{padding-inline:0;background:none;border:0;border-top:1px solid var(--mobile-line);border-radius:0;box-shadow:none}
+.section[data-mobile-journal] .journal[data-record-bar]~.journal .monthHeading{margin:16px 0 0}
+.section[data-mobile-journal] .journal[data-record-bar]~.journal .monthHeading h3{
+  display:flex;align-items:baseline;gap:7px;margin:0;padding:0 0 10px;color:var(--mobile-muted);
+  font:500 13px/1.45 var(--font-v54);letter-spacing:-.01em;scroll-margin-top:120px;
 }
-.section[data-mobile-journal] .journal[data-record-bar]~.journal .monthHeading h3{font-size:14px;font-weight:600;scroll-margin-top:120px}
+.section[data-mobile-journal] .journal[data-record-bar]~.journal .monthHeading small{font-size:12px;font-weight:400;margin:0}
 .section[data-mobile-journal] .journal[data-record-bar]~.journal .journalRow{padding:0;border-color:var(--mobile-line)}
-.section[data-mobile-journal] .journalRow details summary.compactRow {
-  min-height:60px;display:grid;grid-template-columns:44px minmax(0,1fr) fit-content(45%) 14px;
-  column-gap:8px;align-items:center;padding:6px 0;cursor:pointer;scroll-margin-block:120px 100px;
-  font:560 14px/1.55 SUIT,sans-serif;color:var(--mobile-ink);font-variant-numeric:tabular-nums;
-}
-.section[data-mobile-journal] .journalRow[data-editable] details summary.compactRow{padding-inline-end:50px}
-.section[data-mobile-journal] .journalRow:has(.compactRow) .editButton{top:8px;scroll-margin-block:120px 100px}
-.journalRow summary.compactRow:after{display:none}
-.journalRow .compactRow :is(time,small){color:var(--mobile-muted);font:500 12px SUIT,sans-serif;display:block}
-.journalRow .compactRow>span{gap:0}
-.journalRow .compactRow strong{font:inherit}
-.journalRow .compactValue{text-align:end;overflow-wrap:anywhere}
-.journalRow .compactValue strong>span{display:block}
-.journalRow .compactRow small[data-kind=buy]{color:var(--gain-text,var(--mobile-up))}
-.journalRow .compactRow small[data-kind=sell]{color:var(--loss-text,var(--mobile-down))}
-.journalRow details[open]>.compactRow svg{transform:rotate(180deg)}
-.journalRow .compactRow svg{color:var(--mobile-muted)}
-@media(max-height:710px) {
-  .section[data-mobile-journal] .calendar{min-height:clamp(315px,calc(100svh - 323px),395px);gap:9px;padding-bottom:8px}
-  .calendarGrid{row-gap:1px}
-}
-@media(max-width:350px) {
-  .section[data-mobile-journal] .journalRow details summary.compactRow{grid-template-columns:36px minmax(0,1fr) fit-content(44%) 14px;column-gap:5px}
-}
-
 .accountTools { flex:1; min-width:0; color:var(--mobile-ink); }
 /* Only the title shares a row with the add button. The review needs the full width. */
 .accountTools > summary {
@@ -232,3 +198,43 @@
 .accountTools[open] > summary svg { transform:rotate(180deg) }
 .section[data-mobile-journal] .header:has(.accountTools) { position:relative; align-items:start; margin-bottom:0 }
 .accountTools + .mobileHeading { position:absolute; inset-block-start:0; inset-inline-end:0 }
+
+/* The desktop ledger keeps its account toolbar and month selector. */
+@media(min-width:761px){
+  :global([data-beta-workspace=ledger]:not([data-cairn-v42])) .section[data-mobile-journal]{
+    --cairn-v2-muted:var(--mobile-muted);--cairn-v2-ink:var(--mobile-ink);
+    --cairn-v2-line:var(--mobile-line);--cairn-up:var(--mobile-up);--cairn-down:var(--mobile-down);
+    margin-top:18px;border:0;padding:0;
+  }
+  :global([data-beta-workspace=ledger]) .section[data-mobile-journal] .journal{max-width:none}
+  :global([data-beta-workspace=ledger]) .section[data-mobile-journal] .header h2{
+    font-size:18px;font-weight:570;letter-spacing:-.024em;
+  }
+  :global([data-beta-workspace=ledger]) .section[data-mobile-journal] .headerActions a{
+    color:var(--teal54);font-weight:500;text-decoration:none;
+  }
+  :global([data-beta-workspace=ledger]) .journal aside{justify-content:space-between;margin-bottom:8px}
+  :global([data-beta-workspace=ledger]) .journal .monthFilter{
+    display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  }
+  :global([data-beta-workspace=ledger]) .journal .filters button[data-cairn-button]{
+    position:relative;background:none;border:0;min-width:44px;padding:0 9px;
+    font:400 14px/1.35 var(--font-v54);color:var(--mobile-muted);
+  }
+  :global([data-beta-workspace=ledger]) .journal .filters button[data-cairn-button][aria-pressed=true]{
+    font-weight:570;color:var(--mobile-ink);
+  }
+  :global([data-beta-workspace=ledger]) .journal .filters button[aria-pressed=true]::after{
+    content:"";position:absolute;bottom:3px;left:calc(50% - 7px);
+    width:14px;height:2px;border-radius:2px;background:var(--teal54);
+  }
+  :global([data-beta-workspace=ledger]) .journal .days ol{
+    background:none;border:0;border-top:1px solid var(--mobile-line);
+    border-radius:0;box-shadow:none;padding-inline:0;
+  }
+  :global([data-beta-workspace=ledger]) .journal .monthHeading h3{
+    color:var(--mobile-muted);font:500 13px/1.45 var(--font-v54);padding-left:0;
+  }
+  :global([data-beta-workspace=ledger]) .journal .journalRow summary{min-height:67px}
+  :global([data-beta-workspace=ledger]) .journalRow .editButton{top:12px;background:none;border:0;color:var(--teal54)}
+}

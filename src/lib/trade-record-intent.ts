@@ -1,5 +1,8 @@
 export type TradeRecordAction = "buy" | "sell" | "cost_basis";
-export type TradeRecordHint = { accountId?: string; assetId?: string; action?: string };
+export type TradeRecordHint = {
+  accountId?: string; assetId?: string; action?: string;
+  orderDraft?: import("./cairn-v2/contribution-trade-draft").ContributionTradeDraft;
+};
 type SelectableAccount = { id: string; active?: boolean; assets: readonly { id: string }[] };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export function normalizeTradeRecordHint(input: { accountId?: unknown; assetId?: unknown; action?: unknown }): TradeRecordHint {

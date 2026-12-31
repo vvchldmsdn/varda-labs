@@ -7,6 +7,7 @@ import { useI18n } from "@/components/i18n/locale-provider";
 import {useV42} from "./v42/mobile";
 import {revealSection} from "./v42/tension-asset-visual";
 import { FixtureRecordJournal } from "../native-ledger-records";
+import { JournalTabs } from "./journal-tabs";
 import { BetaDetail } from "./beta-details";
 import { BetaShell } from "./beta-shell";
 import { HistoryReturnBoundary } from "./history-return-boundary";
@@ -31,7 +32,9 @@ export function BetaWorkspace({ kind, initialContext, read }: { kind: "history" 
   const tension = useV42();
   const fixtureJournal = mobile && kind === "history" && context.mode !== "domain";
   return <BetaShell context={context} setContext={setContext} readView={view} workspace={kind} originalPath={kind === "history" ? "/history" : "/portfolio/structure"}>
-    <div className={styles.workspacePaper}>{fixtureJournal ? <><FixtureRecordJournal/>
+    <div className={styles.workspacePaper}>
+      {tension && kind === "history" && context.mode === "domain" && <JournalTabs active="history" context={context}/>}
+      {fixtureJournal ? <><FixtureRecordJournal/>
       <details className={assets.more} data-tx-history={tension?"":undefined} onToggle={tension?revealSection:undefined}><summary>{t("평가액 이력","Valuation history")}</summary>{detail}</details></>
       : mobile && kind === "structure" ? <><MobileAssetWorkspace key={JSON.stringify([context.mode,context.scope,context.fixture,read?.displayBinding])} view={view} context={context} displayBinding={read?.displayBinding}
           onCurrency={currency=>setContext({...context,currency})}/>

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
+import { importWithPorts } from './helpers/import-with-ports.mjs';
 import { evaluateContributionEffect, eligibleEffectTrade } from '../src/lib/contribution-effect.ts';
 import { contributionEffectPreview } from '../src/lib/contribution-effect-preview.ts';
 
@@ -99,13 +100,31 @@ test('tracking migration enforces tenant and account ownership with RLS', async 
   try {
     await db.exec(`create role varda_tenant_app; create table app_users(id uuid primary key);create table accounts(id uuid primary key,canonical_owner_user_id uuid,is_active boolean);create function investment_plan_tenant_active() returns boolean language sql as 'select true';grant select on accounts to varda_tenant_app;`);
     await db.exec(readFileSync('drizzle/0064_contribution_effects.sql','utf8'));
+    await db.exec('create table effective_native_ledger_entries(id uuid,canonical_owner_user_id uuid,account_id uuid,native_data jsonb); grant select on effective_native_ledger_entries to varda_tenant_app;');
     const a='11111111-1111-4111-8111-111111111111',b='22222222-2222-4222-8222-222222222222';
+    await db.query('insert into effective_native_ledger_entries values($1,$2,$2,$3)',[b,a,JSON.stringify({event:fixture().trades[0]})]);
     await db.exec(`insert into app_users values('${a}'),('${b}');insert into accounts values('${a}','${a}',true),('${b}','${b}',true);set role varda_tenant_app;select set_config('app.current_user_id','${a}',false);`);
-    const doc=id=>JSON.stringify({version:'contribution_effect_v1',accountId:id});
+    const {saved:{document}}=fixture();
+    const doc=id=>JSON.stringify({...document,accountId:id,comparison:{...document.comparison,status:"ready"}});
     await db.query('insert into contribution_effects(owner_user_id,id,account_id,document) values($1,$1,$1,$2)',[a,doc(a)]);
     await assert.rejects(db.query('insert into contribution_effects(owner_user_id,id,account_id,document) values($1,$2,$2,$3)',[a,b,doc(b)]),/row-level security/);
     await assert.rejects(db.query('update contribution_effects set document=document || $1::jsonb', [JSON.stringify({changed:true})]),/immutable/);
     await db.query('update contribution_effects set trade_ids=$1::jsonb,revision=revision+1',[JSON.stringify([b])]);
+    const [{readContributionBrief}] = await importWithPorts(["src/db/queries/contribution-brief.ts"],{
+      "@/db/tenant-client":{getTenantSqlClient:()=>({
+        transaction:async (run,options)=>{
+          assert.equal(options.readOnly,true);
+          return db.transaction(async tx=>{
+            const output=[];
+            for(const args of run({query:(...args)=>args})) output.push((await tx.query(...args)).rows);
+            return output;
+          });
+        },
+      })},
+    });
+    assert.deepEqual(await readContributionBrief({ownerUserId:a},[a]),{scope:"account:"+a,effectId:a,recorded:1,total:1});
+    assert.equal(await readContributionBrief({ownerUserId:a},[b]),null);
+    assert.equal(await readContributionBrief({ownerUserId:b},[a,b]),null);
     await db.query("select set_config('app.current_user_id',$1,false)",[b]);
     assert.equal((await db.query('select * from contribution_effects')).rows.length,0);
     assert.equal((await db.query('update contribution_effects set revision=revision+1 returning id')).rows.length,0);

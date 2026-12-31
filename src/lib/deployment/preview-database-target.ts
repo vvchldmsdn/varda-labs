@@ -17,12 +17,12 @@ export const PREVIEW_DATABASE_TARGET_GUARD_POLICY = Object.freeze({
   productionEndpointSha256:
     NEON_DATABASE_TARGET_PINNING.productionEndpointSha256,
   latestReviewedMigration: Object.freeze({
-    tag: "0077_native_quantity_precision", createdAt: 1797379200000,
-    sha256: "475985efb93ac85dc20c38cb76e26a5bae95ec8b01ce96e983c61b5345958484",
+    tag: "0078_personal_forecasts", createdAt: 1798675200000,
+    sha256: "1076070472f9fb0b693aba2bb9abcb8802fd7160cc78729b01675b821b56dc5d",
   }),
   reviewedMigrationLedger: Object.freeze({
-    entryCount: 78,
-    sha256: "sha256:c2d4da601120d0eed33cefbbe1fcdafb26fefff3af9275828cd10342537b605d",
+    entryCount: 79,
+    sha256: "sha256:d2bee0d98690db8cec22abe644b8b60e74c2d4eed43f485b4a243e1743db5ae6",
   }),
   // Older preview branches can install only the reviewed pending suffix.
   allowedPendingMigrations: Object.freeze([
@@ -36,6 +36,7 @@ export const PREVIEW_DATABASE_TARGET_GUARD_POLICY = Object.freeze({
     Object.freeze({tag:"0075_member_closure",createdAt:1797206400000,sha256:"684833731796699719b61d804c70dc9cc1dbb2b425b22e219d847de1c8299fd1"}),
     Object.freeze({tag:"0076_opening_balance",createdAt:1797292800000,sha256:"c3a8c38ec9cdabc5712498702100b8553febf7a5a35c1f7ead4b399357843b52"}),
     Object.freeze({tag:"0077_native_quantity_precision",createdAt:1797379200000,sha256:"475985efb93ac85dc20c38cb76e26a5bae95ec8b01ce96e983c61b5345958484"}),
+    Object.freeze({tag:"0078_personal_forecasts",createdAt:1798675200000,sha256:"1076070472f9fb0b693aba2bb9abcb8802fd7160cc78729b01675b821b56dc5d"}),
   ]),
 });
 

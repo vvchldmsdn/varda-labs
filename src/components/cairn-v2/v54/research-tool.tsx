@@ -5,7 +5,7 @@ import { useState, useRef, useCallback, useLayoutEffect, type ReactNode } from "
 import { createPortal } from "react-dom";
 import { useTransientBack } from "../use-transient-back";
 import { V38_MOBILE_QUERY } from "../use-v38-mobile";
-import { ChartNoAxesColumn, CircleCheck, Orbit, X } from "lucide-react";
+import { X } from "lucide-react";
 import { Button } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { ResearchSheet } from "../research-sheet";
@@ -36,11 +36,11 @@ export function ResearchTool(props: Props & {anchor: HTMLElement | null}) {
   const { t } = useI18n();
   const [open, setOpen] = useState<{ trigger: HTMLElement; root: HTMLElement; desktop:boolean } | null>(null);
   const action = {
-    structure: [t("별자리", "Relations"), Orbit],
-    experiment: [t("비중 실험", "Weights"), ChartNoAxesColumn],
-    verify: [t("예측 검증", "Validation"), CircleCheck],
+    structure: [t("별자리", "Relations"), "M12 5 5 17h14L12 5M12 2a3 3 0 1 1 0 6 3 3 0 0 1 0-6M5 14a3 3 0 1 1 0 6 3 3 0 0 1 0-6M19 14a3 3 0 1 1 0 6 3 3 0 0 1 0-6"],
+    experiment: [t("비중 실험", "Weights"), "M4 19V9m5 10V5m6 14v-6m5 6V3"],
+    verify: [t("예측 검증", "Validation"), "M3 12a9 9 0 1 0 9-9 9 9 0 0 0-9 9m5 0 3 3 5-6"],
   } as const;
-  const [title, Icon] = action[props.kind];
+  const [title, iconPath] = action[props.kind];
   const sheetTitle = props.kind === "structure" ? t("포트 구성","Portfolio mix") : title;
   const contents = open && (<div className="labTool54" data-tool={props.kind}>
         {props.kind === "structure" ? <Structure {...props}/> :
@@ -56,7 +56,7 @@ export function ResearchTool(props: Props & {anchor: HTMLElement | null}) {
         origin.current = trigger;
         const root = trigger.closest<HTMLElement>("[data-beta-root]");
         if (root && !open) setOpen({trigger, root, desktop: !matchMedia(V38_MOBILE_QUERY).matches});
-      }}><Icon aria-hidden size={16} strokeWidth={1.45}/><span>{title}</span></Button>, props.anchor)}
+      }}><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round"><path d={iconPath}/></svg><span>{title}</span></Button>, props.anchor)}
     {open && (open.desktop ?
       <DesktopTool title={sheetTitle} onClosed={() => setOpen(null)} restore={restore}>{contents}</DesktopTool> :
       createPortal(<ResearchSheet localPreview focusLauncher={restore} trigger={open.trigger} title={sheetTitle} onClosed={() => setOpen(null)}>

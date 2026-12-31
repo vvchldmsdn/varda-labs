@@ -14,6 +14,7 @@ import { HomeHoldings, MobileHomeHoldings, MobileHoldingsDialog } from "./v16-ho
 import v16 from "./v16-home.module.css";
 import { MobileHome, type MobileOverlay } from "./v38-mobile-home";
 import { MobileInvestmentSheet } from "./v38-investment-sheet";
+import { InvestmentTradeBack } from "./mobile-trade-entry-context";
 import { useV38Mobile } from "./use-v38-mobile";
 import { useTransientBack } from "./use-transient-back";
 import { HomeFlow } from "./v16-home-flow";
@@ -28,6 +29,7 @@ import dynamic from "next/dynamic";
 import { HomeCard as Card } from "./home-card";
 import { cardTitles, cardEnglishTitles, type CardKind } from "./card-definition";
 import { HomeImpactProvider } from "./home-impact";
+import { HomeSalesProvider, RealizedProfitSection } from "./realized-profit-section";
 import { HomePerformanceProvider } from "./home-performance";
 import { V28History } from "./v28-history";
 import { initialHistorySeries, toggleHistorySeries, type HistorySeries } from "@/lib/cairn-v2/history-plot-geometry";
@@ -121,9 +123,14 @@ export function BetaHome({
   if (mobile === false && mobileOverlay) setMobileOverlay(null);
   const holdingsBack = useRef<(() => void) | null>(null);
   const investmentBack = useRef<(() => void) | null>(null);
+  const tradeBack = useRef<(() => void) | null>(null);
   const parentCard = expanded?.kind === "heatmap" && mobile ? "history"
     : expanded?.kind === "drift" && expanded.fromStructure ? "structure" : null;
   const dismissHome = useTransientBack(!!(mobileOverlay || investment || holdingsOrigin || expanded), () => {
+    if (investment && tradeBack.current) {
+      tradeBack.current();
+      return false;
+    }
     if (investment && investmentBack.current) {
       investmentBack.current();
       return false;
@@ -157,7 +164,8 @@ export function BetaHome({
     setExpanded(null);
     setHoldingsOrigin(null);
     requestAnimationFrame(() => {
-      if (trigger?.isConnected && !document.querySelector("dialog[open]")) trigger.focus({preventScroll:true});
+      if (document.querySelector("dialog[open]")) return;
+      trigger?.focus({preventScroll:true});
     });
   }, "#beta-contribution");
   function openHoldings(trigger: HTMLElement) {
@@ -269,6 +277,7 @@ export function BetaHome({
             </CairnStatus>}
     </>;
   return (
+    <InvestmentTradeBack.Provider value={tradeBack}>
     <BetaShell context={context} setContext={setContext} readView={view} homeSummary={homeSummary} onHomeDetail={open} onHomeHoldings={openHoldings}>
       <ContributionOrderProvider key={binding}
         owner={read?.orderOwner}
@@ -277,6 +286,9 @@ export function BetaHome({
         result={view.domain?.planning?.contribution?.result}
         options={view.domain?.planning?.contribution?.orderOptions} basis={view.domain?.planning?.contribution?.orderBasis}>
       <HomeImpactProvider read={view.domain?.heatmap} review={view.domain?.accountHistoryReview} reviewed={view.domain?.reviewedDailyImpact}>
+      <HomeSalesProvider scope={context.scope} receipt={read?.readReceipt}
+        binding={tension && mobile === true && context.mode==="domain" && read?.context.scope===context.scope && read.context.currency===context.currency &&
+          (view.domain?.state==="ready" || view.domain?.state==="partial" || view.domain?.state==="empty") ? read.displayBinding ?? "" : ""}>
       <HomePerformanceProvider enabled={chartActive} view={view} context={context} read={read} showReturn={series.return || (expanded?.kind === "history" && expanded.weighted)}>
 
       <V16InvestmentDraftProvider key={context.scope + ":" + context.currency} committed={context.cashAmountKrw ?? (mobile && context.mode !== "domain" ? "1000000" : undefined)}>
@@ -379,6 +391,10 @@ export function BetaHome({
               }
             />
           )}
+          {mobile && tension && expanded.kind==="value" && context.mode==="domain" && read?.displayBinding &&
+            read.context.scope===context.scope && read.context.currency===context.currency &&
+            (view.domain?.state==="ready" || view.domain?.state==="partial" || view.domain?.state==="empty") &&
+            <RealizedProfitSection scope={context.scope} currency={context.currency} binding={read.displayBinding}/>}
           {mobile && (expanded.kind === "structure" || expanded.kind === "drift") &&
             <CairnButton variant="secondary" type="button" aria-haspopup="dialog" onClick={event => open("contribution",event.currentTarget,"settings")}>
               {t("추가 투자 계획","Plan an investment")}
@@ -393,8 +409,10 @@ export function BetaHome({
       />}
       </V16InvestmentDraftProvider>
       </HomePerformanceProvider>
+      </HomeSalesProvider>
       </HomeImpactProvider>
       </ContributionOrderProvider>
     </BetaShell>
+    </InvestmentTradeBack.Provider>
   );
 }

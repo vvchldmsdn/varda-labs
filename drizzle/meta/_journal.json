@@ -547,6 +547,13 @@
       "when": 1797379200000,
       "tag": "0077_native_quantity_precision",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1798675200000,
+      "tag": "0078_personal_forecasts",
+      "breakpoints": true
     }
   ]
 }

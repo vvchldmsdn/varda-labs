@@ -9,7 +9,7 @@ import { HoldingReadStatus, type HoldingSummary } from "../v16-holding-read";
 import type { dailyMovements } from "../v16-home-summary";
 import { compactHomeWon } from "../daily/compact-won";
 import { usePercent } from "./tension-readouts";
-import { instrumentAllocationColor } from "@/components/portfolio/allocation-colors";
+import { mobileAllocationColor } from "../mobile-allocation-palette";
 
 type Move = ReturnType<typeof dailyMovements>[number];
 
@@ -46,6 +46,7 @@ function pinAt(root: HTMLElement) {
 
 export function Positions({
   rows,
+  compact = true,
   movements,
   money,
   amount,
@@ -55,6 +56,7 @@ export function Positions({
   onHolding,
 }: {
   rows: HoldingSummary[];
+  compact?: boolean;
   movements: Move[];
   money: (n: number) => string;
   amount: string;
@@ -127,7 +129,7 @@ export function Positions({
             ? largestFirst(a.impact, b.impact)
             : largestFirst(a.row.rawValue, b.row.rawValue),
     );
-  const shortAmount = compactHomeWon(amount, unit) ?? amount;
+  const shortAmount = compact ? compactHomeWon(amount, unit) ?? amount : amount;
   const title = t("보유 종목", "Holdings");
   return (
     <div className="explore" ref={ref} data-count={list.length}>
@@ -188,12 +190,12 @@ export function Positions({
           <tbody>
             {list.map(({ row, pct, change }) => {
               const value = row.amount.endsWith(row.unit) ? row.amount.slice(0, -row.unit.length) : row.amount;
-              const shortValue = compactHomeWon(value, unit);
+              const shortValue = compact ? compactHomeWon(value, unit) : null;
               const delta = change == null ? "—" : money(change);
               return (
                 <tr key={row.key}>
                   <th scope="row">
-                    <i aria-hidden style={{backgroundColor:instrumentAllocationColor({ticker:row.ticker,name:row.fullName,market:row.market,currency:row.nativeCurrency})}}/>
+                    <i aria-hidden style={{backgroundColor:mobileAllocationColor(0,row.key,"paletteIndex" in row ? row.paletteIndex : undefined)}}/>
                     <Button variant="bare" type="button" aria-haspopup="dialog"
                       aria-label={[row.name,row.account,row.amount].filter(Boolean).join(" · ")}
                       onClick={event=>onHolding(row.key,event.currentTarget)}>

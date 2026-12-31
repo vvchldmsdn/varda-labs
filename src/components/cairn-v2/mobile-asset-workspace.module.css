@@ -94,44 +94,88 @@ label.search[data-cairn-field]{display:flex;align-items:center;background:var(--
 .workspace[data-asset-list] {
   --list-top:var(--bar-height,56px);
   --list-dock:calc(76px + env(safe-area-inset-bottom,0px));
-  --ring-size:min(73.6vw,34svh,302px);
+  --ring-size:min(74vw,34svh,300px);
   padding:0 4px;
 }
 .summary {
-  display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;
-  box-sizing:border-box;min-height:max(330px,calc(100svh - var(--list-top) - var(--list-dock) - 240px));
-  color:var(--asset-muted);text-align:center;padding-block:8px;gap:8px;
-  font:500 13px/1.4 var(--asset-font);font-variant-numeric:tabular-nums;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  box-sizing:border-box;min-height:clamp(292px,56svh,530px);
+  color:var(--asset-muted);text-align:center;padding-block:24px 20px;gap:clamp(22px,4.2svh,42px);
+  font:480 13px/1.4 var(--asset-font);font-variant-numeric:tabular-nums;
 }
 .summary:not(:has(.ring)){min-height:100px}
 .ring{position:relative;width:var(--ring-size);max-width:100%}
+.ringLabel span b{color:var(--mobile-up);font-weight:570}
 .ring svg{display:block;width:100%;height:auto}
 .ring path{cursor:pointer;transition:opacity .18s}
 .ring path:focus-visible{outline:0;stroke-width:30;opacity:1;filter:drop-shadow(0 0 1.5px var(--mobile-ink))}
 .ring button.ringLabel {
   position:absolute;inset:22%;display:flex;align-items:center;justify-content:center;
-  flex-direction:column;gap:2px;border:0;background:none;padding:0;
+  flex-direction:column;gap:5px;border:0;background:none;padding:0;
   font:inherit;color:inherit;opacity:1;cursor:pointer;white-space:nowrap;
 }
 .ring .ringLabel:disabled{cursor:default}
+.caption span,.ringLabel span{font-weight:400}
 .ringLabel span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.ringLabel strong{font:570 clamp(28px,8.2vw,36px)/1.16 var(--asset-font);color:var(--mobile-ink);letter-spacing:-.035em}
-.ringLabel small{font-size:15px;color:var(--asset-muted);font-weight:500;margin-left:3px}
+.ringLabel strong{font:610 clamp(27px,8.25vw,34px)/1.12 var(--asset-font);color:var(--mobile-ink);letter-spacing:-.05em}
+.ringLabel small{font-size:14px;color:var(--asset-muted);font-weight:400;margin-left:3px}
 .caption{overflow-wrap:anywhere;max-width:100%}
-.caption strong{display:block;font:560 23px/1.32 var(--asset-font);margin-top:3px;color:var(--mobile-ink);letter-spacing:-.02em}
+.caption strong{display:block;font:570 clamp(20px,5.95vw,25px)/1.23 var(--asset-font);margin-top:5px;color:var(--mobile-ink);letter-spacing:-.035em}
 .workspace[data-asset-list] .toolbar[data-tx-bar] {
-  position:sticky;top:var(--list-top);z-index:8;min-height:56px;
-  margin:0 -8px;padding:0 8px;gap:2px;border-radius:17px;
+  position:sticky;top:var(--list-top);z-index:8;min-height:54px;
+  margin:0 -8px;padding:0 8px;gap:2px;border-radius:0;
 }
 .workspace[data-asset-list] .toolbar[data-pinned]{background:var(--mobile-solid);box-shadow:0 3px 10px var(--shadow-color)}
-.workspace[data-asset-list] .toolbar .tabs[role=tablist]{width:116px;min-width:88px;flex:0 1 116px;border-bottom:0}
+.workspace[data-asset-list] .toolbar .tabs[role=tablist]{width:clamp(120px,40vw - 16px,156px);min-width:120px;flex:0 1 clamp(120px,40vw - 16px,156px);max-width:none;border-bottom:0}
 .workspace[data-asset-list] .tabs [role=tab]{min-width:0;font-size:13px;padding-inline:3px}
 .workspace[data-asset-list] .actions[data-tx-tools]{gap:0;margin-right:-9px}
 .workspace[data-asset-list] .toolbar .groupLink {
   display:flex;align-items:center;justify-content:center;min-height:44px;min-width:40px;
   margin-right:auto;font-size:13px;color:var(--mobile-muted);text-decoration:none;white-space:nowrap;
 }
-.workspace[data-asset-list] .toolbar:has(.groupLink) .tabs[role=tablist]{width:92px;flex:0 1 92px}
+.workspace[data-asset-list] .actions .groupLink{color:var(--teal54);white-space:nowrap;padding-inline:5px}
+.groups {
+  font:450 14px/1.45 var(--asset-font);font-variant-numeric:tabular-nums;color:var(--mobile-ink);
+}
+.groups details{border-bottom:1px solid var(--asset-rule)}
+.groups summary {
+  display:grid;grid-template-columns:12px minmax(0,1fr) auto 15px;gap:10px;align-items:center;
+  cursor:pointer;padding:15px 0;list-style:none;font-size:14px;font-weight:500;
+}
+.groups :is(summary,button,select,a) {
+  scroll-margin-block:calc(var(--list-top) + 56px) calc(var(--list-dock) + 8px);
+}
+.groups summary::-webkit-details-marker{display:none}
+.groups summary>span,.groups button>span{min-width:0;overflow-wrap:anywhere;text-align:left}
+.groups summary i{width:12px;height:11px;border-radius:58% 45% 55% 40%/64% 59% 42% 36%}
+.groups summary strong{text-align:right;font-size:15px;font-weight:570}
+.groups details[open] summary svg{transform:rotate(180deg)}
+.groups small,.groups>p {
+  display:block;color:var(--asset-muted);font-size:13px;font-weight:400;line-height:1.55;letter-spacing:-.012em;
+}
+.groups>p{margin:10px 0;text-wrap:pretty;font-weight:430}
+.groups details>div{padding:0 0 12px 22px}
+.groups a,.groups details>div :is(button,p) {
+  display:flex;align-items:center;justify-content:space-between;text-align:right;gap:12px;
+  width:100%;background:none;border:0;box-shadow:none;padding:0;margin:0;overflow-wrap:anywhere;
+  font:500 14px/1.45 var(--asset-font);letter-spacing:-.02em;color:var(--mobile-ink);
+}
+.groups details>div p{font-size:15px;font-weight:570;margin-bottom:10px;flex-wrap:wrap}
+.groups details>div p span{text-align:left}
+.groups details>div button,.groups a{min-height:44px;border-top:1px solid var(--asset-rule);cursor:pointer}
+.groups a{justify-content:center;color:var(--teal54);text-decoration:none;text-align:center}
+.groups [aria-current]{font-weight:600}
+.groups .groupSplit {
+  display:flex;align-items:center;justify-content:space-between;border-block:1px solid var(--asset-rule);
+  min-height:44px;font-size:13px;font-weight:400;color:var(--asset-muted);margin-block:5px;flex-wrap:wrap;
+}
+.groups select[data-cairn-control] {
+  appearance:auto;padding:0 5px;border:0;background:transparent;min-height:44px;
+  font:500 14px/1.45 var(--asset-font);color:var(--mobile-ink);cursor:pointer;width:auto;max-width:100%;
+}
+.groups p select[data-cairn-control]{font-size:13px;color:var(--asset-muted);font-weight:400}
+.groups button small b{font-size:14px;font-weight:500;color:var(--mobile-up)}
+.groups details>div>small{margin:8px 0;font-size:12px}
 @media(max-width:365px){
   .toolbar:has(.groupLink) {flex-wrap:wrap}
   .toolbar:has(.groupLink) .actions{margin-left:auto}
@@ -147,18 +191,18 @@ label.search[data-cairn-field]{display:flex;align-items:center;background:var(--
 }
 .workspace[data-asset-list] .list .row{margin-inline:0}
 .workspace[data-asset-list] .list .row>summary {
-  min-height:67px;box-sizing:border-box;padding:10px 0;grid-template-columns:14px minmax(0,1fr) auto 14px;
-  column-gap:8px;row-gap:7px;scroll-margin-top:calc(var(--list-top) + 56px);
+  font-weight:400;line-height:1.5;min-height:66px;box-sizing:border-box;padding:11px 0;grid-template-columns:10px minmax(0,1fr) auto 14px;
+  column-gap:10px;row-gap:7px;scroll-margin-top:calc(var(--list-top) + 56px);
 }
-.workspace[data-asset-list] .stone{width:11px;height:13px}
-.workspace[data-asset-list] .list :is(.rowTitle,.rowValue){gap:1px}
+.workspace[data-asset-list] .stone{width:10px;height:10px}
+.workspace[data-asset-list] .list :is(.rowTitle,.rowValue){gap:3px}
 .workspace[data-asset-list] .row summary :is(b,strong){font-size:14px;font-weight:550}
 .workspace[data-asset-list] .row summary small{font-size:12px}
 .workspace[data-asset-list] .row summary strong small{font:inherit;color:inherit;margin:0}
-@media(max-height:710px) {
-  .workspace[data-asset-list]{--ring-size:min(70vw,33svh)}
-  .summary{min-height:max(264px,calc(100svh - var(--list-top) - var(--list-dock) - 176px));gap:4px;padding-block:4px}
-  .ringLabel strong{font-size:clamp(24px,5svh,32px)}
+@media(max-height:700px) {
+  .workspace[data-asset-list]{--ring-size:min(70vw,32svh)}
+  .summary{min-height:0;gap:18px;padding-block:12px}
+  .ring button.ringLabel{gap:2px}
 }
 @media(max-width:350px) {
   .workspace[data-asset-list]{padding-inline:0}

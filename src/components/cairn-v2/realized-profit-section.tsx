@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { Button } from "@/components/cairn-ui";
 import { startBoundedRead } from "@/lib/cairn-v2/bounded-read";
 import { HISTORY_BINDING_HEADER } from "@/lib/cairn-v2/home-history-read";
 import type { BetaCurrency } from "@/lib/cairn-v2/navigation";
 import type { BetaRealizedProfit } from "@/lib/cairn-v2/realized-profit";
+import { compactHomeWon } from "./daily/compact-won";
 import { SectionHeading } from "./ui/molecules";
 import styles from "./realized-profit-section.module.css";
 
@@ -77,11 +78,13 @@ export function RealizedProfitResult({ data, currency }: { data: BetaRealizedPro
   </>;
 }
 
-export function RealizedProfitSection({ scope, binding, currency }: { scope: string; binding: string; currency: BetaCurrency }) {
-  const { t } = useI18n();
-  const [result, setResult] = useState<LoadResult | null>(null);
+type Identity = {scope:string;binding:string};
+function useLedgerRead({scope,binding}:Identity, enabled:boolean, receipt?:string) {
   const [attempt, setAttempt] = useState(0);
+  const [response, setResponse] = useState<{key:string;result:LoadResult} | null>(null);
+  const key = JSON.stringify([scope,binding,receipt,attempt]);
   useEffect(() => {
+    if (!enabled || !binding) return;
     let active = true;
     const request = startBoundedRead<LoadResult>(async signal => {
       const response = await fetch("/beta/api/realized-profit?" + new URLSearchParams({ scope }), {
@@ -93,9 +96,37 @@ export function RealizedProfitSection({ scope, binding, currency }: { scope: str
       if (data.scope !== scope) throw new Error("realized_profit_scope_mismatch");
       return { data };
     });
-    void request.promise.then(next => { if (active) setResult(next); }, () => { if (active) setResult({ error: "read" }); });
+    void request.promise.then(next => { if (active) setResponse({key,result:next}); }, () => { if (active) setResponse({key,result:{ error: "read" }}); });
     return () => { active = false; request.cancel(); };
-  }, [scope, binding, attempt]);
+  }, [scope, binding, enabled, key]);
+  return {scope,binding,result:enabled && response?.key===key?response.result:null,retry:()=>setAttempt(n=>n+1)};
+}
+
+const LedgerRead = createContext<ReturnType<typeof useLedgerRead>|null>(null);
+
+export function HomeSalesProvider({scope,binding,receipt,children}:Identity & {receipt?:string; children:ReactNode}) {
+  const read = useLedgerRead({scope,binding},!!binding,receipt);
+  return <LedgerRead.Provider value={binding ? read : null}>{children}</LedgerRead.Provider>;
+}
+
+export function HomeSalesAmount({currency,compact=true}:{currency:BetaCurrency; compact?:boolean}) {
+  const {t,locale} = useI18n();
+  const read = useContext(LedgerRead);
+  const result = read?.result;
+  const ledger = result && "data" in result ? result.data.ledger?.[currency] : undefined;
+  const amount = ledger?.total ?? (ledger && ledger.valued>0 ? ledger.verifiedSubtotal : null);
+  if (!ledger || amount==null || !Number.isFinite(Number(amount))) return <>{t("실현손익","Realized P&L")} <b>—</b></>;
+  const unit = currency==="KRW" ? t("원"," KRW") : " USD";
+  const full = new Intl.NumberFormat(locale,{signDisplay:"exceptZero",maximumFractionDigits:currency==="KRW"?0:2}).format(amount as Intl.StringNumericLiteral);
+  return <>{ledger.total===null?t("실현 소계","Realized subtotal"):t("실현손익","Realized P&L")} <b title={full+unit}>{ledger.estimatedSales ? "≈ " : ""}{compact ? compactHomeWon(full,unit) ?? full+unit : full+unit}</b></>;
+}
+
+export function RealizedProfitSection({ scope, binding, currency }: Identity & {currency:BetaCurrency}) {
+  const {t} = useI18n();
+  const parent = useContext(LedgerRead);
+  const shared = parent?.scope===scope && parent.binding===binding ? parent : null;
+  const local = useLedgerRead({scope,binding},!shared);
+  const {result,retry} = shared ?? local;
   return <section className={styles.section} aria-label={t("누적 실현손익", "Cumulative realized P&L")}>
     <SectionHeading title={t("누적 실현손익", "Cumulative realized P&L")} />
     {result && "data" in result ? <RealizedProfitResult data={result.data} currency={currency}/> :
@@ -103,7 +134,7 @@ export function RealizedProfitSection({ scope, binding, currency }: { scope: str
         result.error === "session" ? t("계좌 연결을 다시 확인해 주세요.", "Refresh to check the account connection.") : t("매도 손익을 불러오지 못했습니다.", "Could not load realized P&L.")}</p>}
     {result && ("error" in result || result.data.ledger === null || result.data.broker === null) && <Button type="button" variant="secondary" onClick={() => {
       if ("error" in result && result.error === "session") { window.location.reload(); return; }
-      setResult(null); setAttempt(n => n + 1);
+      retry();
     }}>{t("다시 조회", "Retry")}</Button>}
   </section>;
 }

@@ -7,12 +7,12 @@ import { translate, type Locale } from '@/lib/i18n/locale';
 import styles from './management-workbench.module.css';
 
 type Item = { id: string; name: string; meta: string; group: string; content: ReactNode };
-type Props = { label: string; items: readonly Item[]; create?: ReactNode; locale?: Locale };
+type Props = { label: string; items: readonly Item[]; create?: ReactNode; locale?: Locale; initialItem?: string | null };
 
 /** Hidden panels stay mounted so changing items never discards a form. */
-export function ManagementWorkbench({label, items, create, locale = 'ko'}: Props) {
+export function ManagementWorkbench({label, items, create, locale = 'ko', initialItem}: Props) {
   const id = useId();
-  const [selected, setSelected] = useState(items[0]?.id ?? 'create');
+  const [selected, setSelected] = useState(initialItem ?? items[0]?.id ?? 'create');
   const current = items.some(item => item.id === selected) || (selected === 'create' && create)
     ? selected : items[0]?.id ?? 'create';
   const groups = [...new Set(items.map(item => item.group))].map(group => ({

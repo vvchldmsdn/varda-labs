@@ -20,7 +20,7 @@ export function EconomicSimulationResult({ read, evidence, dirty, inspectPathAct
   const economic = read.economic;
   const chartName = t("경제지표", "Economic indicators");
   const chart = useMemo(() => economic?.result.status === "ready" && read.resultIdentity
-    ? { ...economic.result, id: read.resultIdentity, name: chartName } : null,
+    ? { ...economic.result, id: read.resultIdentity, name: chartName, marketDate: economic.source?.lastServiceDate } : null,
     [economic, read.resultIdentity, chartName]);
   if (!economic || !read.resultIdentity) return null;
   const { result, coverage, instruments, excludedFount } = economic;

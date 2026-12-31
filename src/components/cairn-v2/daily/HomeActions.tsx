@@ -13,10 +13,14 @@ export type HomeActionsProps = {
 const paths = {
   today:"M2 12h5l3-8 4 16 3-8h5",
   brief:"M6 3.5h12a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1M8.5 8h7m-7 4h7m-7 4h4",
-  trend:"M3 3v18h18M7 15l4-5 4 2 6-8",
+  trend:"M3.25 3.5v16.7h17.7 M6.6 14.9l4.5-5.2 3.8 2.8 5.55-7.2",
   summary:"M4 6h16M4 12h10M4 18h15",
-  contribution:"M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2M8 7h8M8 11h.2m3.8 0h.2m3.8 0h.2M8 15h.2m3.8 0h.2m3.8 0v3M8 18h.2m3.8 0h.2",
+  contribution:"M6.75 2.1h10.5a2.55 2.55 0 0 1 2.55 2.55v14.7a2.55 2.55 0 0 1-2.55 2.55H6.75a2.55 2.55 0 0 1-2.55-2.55V4.65A2.55 2.55 0 0 1 6.75 2.1Z M8 6.8h8 M8 11h.13m3.8 0h.13m3.8 0H16 M8 14.4h.13m3.8 0h.13m3.94 0v3.5 M8 17.9h.13m3.8 0h.13",
 } as const;
+export function BriefingIcon() {
+  return <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+    strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round"><path d={paths.brief}/></svg>;
+}
 export function HomeActions({historyVisible,onAction}:HomeActionsProps) {
   const {t}=useI18n();
   const items:readonly [HomeAction,string][]=[

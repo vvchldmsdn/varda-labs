@@ -76,7 +76,7 @@ export function ContributionOrderOptions({options, settings, excluded, onSetting
   return <div className={styles.options} data-invest-options={tension || undefined}>
     {tension ? <>
       <section className="tiGlass tiList" aria-label={t("종목별 거래 설정","Trading by holding")}>
-        <header className="tiRow"><h3>{t("보유 종목","Holdings")}</h3><span>{t("소수점 거래","Fractional")}</span><span>{t("매도 제외","No sales")}</span></header>
+        <header className="tiRow"><h3>{t("보유 종목","Holdings")}</h3><span>{t("소수점 거래","Fractional")}</span><span>{t("매도 금지","No sales")}</span></header>
         {visible.map(option=>{
           const {key}=option;
           const rule=settings.rules[key]??defaultContributionOrderRule;
@@ -91,7 +91,7 @@ export function ContributionOrderOptions({options, settings, excluded, onSetting
               <span aria-hidden="true"/>
             </Field>:<span style={{textAlign:"center"}}>—</span>}
             {option.canSell?<Field presentation="bare" className="tiSwitch" data-locked>
-              <Input presentation="bare" type="checkbox" name="excludeSell" value={key} aria-label={identity+" "+t("매도 제외","exclude from sales")} checked={skip}
+              <Input presentation="bare" type="checkbox" name="excludeSell" value={key} aria-label={identity+" "+t("매도 금지","exclude from sales")} checked={skip}
                 disabled={!skip&&excludedKeys.size>=SALE_EXCLUSION_LIMIT}
                 onChange={event=>onExclude(event.target.checked?[...excluded,key].sort():excluded.filter(selected=>selected!==key))}/>
               <span aria-hidden="true"/>

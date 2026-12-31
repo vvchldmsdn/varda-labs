@@ -19,7 +19,8 @@ const openingGuard = `exists(select 1 from pg_attribute
 // Derive the expected schema from the verified applied frontier, never the
 // database's own constraint text. Preflight can still be on an older release.
 export async function verifyTradeRelease(query, tag) {
-  const hasOpening = tag === opening || tag === precision;
+  const hasPrecision = tag === precision || tag === '0078_personal_forecasts';
+  const hasOpening = tag === opening || hasPrecision;
   const hasClosure = tag === closure || hasOpening;
   const hasCutoff = tag === cutoff || tag === '0074_forecast_research' || hasClosure;
   const catalog = JSON.parse(readFileSync(new URL('../fixtures/preview-release-catalog.json', import.meta.url), 'utf8'));
@@ -55,7 +56,7 @@ export async function verifyTradeRelease(query, tag) {
     ${hasOpening ? openingGuard : 'true'} as opening_valid`);
   if (!guard?.valid || !guard.enabled) throw new Error('trade_revision_guard_mismatch');
   if (!guard.opening_valid) throw new Error('opening_balance_schema_mismatch');
-  if (tag === precision) {
+  if (hasPrecision) {
     const [width] = await query(`select count(*) = 4 as valid from pg_attribute
       where (attrelid, attname) in (('public.assets'::regclass, 'quantity'),
         ('public.holding_onboarding_evidence'::regclass, 'quantity'),

@@ -86,7 +86,12 @@ export async function getLatestCommonTenantRawServiceDate({selection,serviceDate
   });
 }
 
-export async function getReadOnlyTenantRawHistory({selection, endServiceDate, returnStepCount = SIMULATION_MARKET_PERIOD_POLICY.defaultSteps}: {
+export type CloseEvidence = {
+  prices:readonly {market:string;currency:string;ticker:string;priceDate:string;closePrice:string|null;adjustedClosePrice:string|null}[];
+  fx:readonly {rateDate:string;usdKrw:string|null}[];
+};
+export async function getReadOnlyTenantRawHistory({selection, endServiceDate, returnStepCount = SIMULATION_MARKET_PERIOD_POLICY.defaultSteps, onCloses}: {
+  onCloses?: (evidence:CloseEvidence)=>void;
   selection: SimulationResearchUniverseSelection;
   endServiceDate: string;
   returnStepCount?: SimulationMarketSteps;
@@ -137,5 +142,6 @@ export async function getReadOnlyTenantRawHistory({selection, endServiceDate, re
   ]);
   const input={requireAdjusted:true,requireExactFx:returnStepCount!==90,sourceDateFrom,requestedEndServiceDate:endServiceDate,returnStepCount,instruments,priceRows,fxRows};
   const result=buildPrivateOwnerRawHistory(input);
+  onCloses?.({prices:priceRows,fx:fxRows});
   return {...result,...simulationHistoryCoverage(input,result),fxRatios:historicalFxRatios(result.matrix,fxRows)};
 }

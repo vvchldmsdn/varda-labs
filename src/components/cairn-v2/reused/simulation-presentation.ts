@@ -1,6 +1,7 @@
 export type ResearchFanChartData = Readonly<{
   id: string;
   name: string;
+  marketDate?: string | null;
   assumptions: Readonly<{ horizon: number }>;
   bands: readonly Readonly<{
     stepIndex: number;
@@ -19,6 +20,18 @@ export type ResearchFanChartData = Readonly<{
     values: readonly number[];
   }> | null;
 }>;
+
+/** A weekday-only label for the simulated axis. Never used as an observed trading date. */
+export function simulatedWeekday(marketDate: string | null | undefined, step: number) {
+  if (!marketDate || !Number.isSafeInteger(step) || step < 0) return null;
+  const day = new Date(marketDate + "T00:00:00Z");
+  if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== marketDate) return null;
+  for (let elapsed = 0; elapsed < step;) {
+    day.setUTCDate(day.getUTCDate() + 1);
+    if (day.getUTCDay() !== 0 && day.getUTCDay() !== 6) elapsed++;
+  }
+  return day.toISOString().slice(0, 10);
+}
 
 export type SimulationFanPathSource =
   | Readonly<{ kind: "all"; paths: NonNullable<ResearchFanChartData["displayPaths"]> }>

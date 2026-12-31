@@ -3,10 +3,13 @@
 import { useV42 } from "./v42/mobile";
 import { HomeActions } from "./daily/HomeActions";
 import { DailyMovement } from "./daily/DailyMovement";
+import { HomeSalesAmount } from "./realized-profit-section";
 import { compactHomeWon } from "./daily/compact-won";
 import { useBetaScopePicker } from "./beta-shell";
 import { BetaNavigationLink } from "./beta-navigation-link";
-import { useBetaReadFreshness } from "./beta-provider";
+import { useBetaExistingCrudAvailable, useBetaReadFreshness } from "./beta-provider";
+import { contributionJourneyHref } from "@/lib/contribution-journey";
+import type { ContributionBrief } from "@/lib/cairn-v2/contribution-brief";
 import { useResearchNavigation } from "./use-research-navigation";
 import { Positions } from "./v42/positions";
 import { Button } from "@/components/cairn-ui";
@@ -43,15 +46,59 @@ type Props = HoldingReadProps & {
   overlay: MobileOverlay | null; onOverlay: (next: MobileOverlay | null) => void;
 };
 
-function BriefComparison({context}: {context: BetaContext}) {
+function SavedAllocationBrief({context, read}: {context: BetaContext; read: DomainRead}) {
+  const {t} = useI18n();
+  const [latest, setLatest] = useState<ContributionBrief | null | "error">();
+  const binding = read.displayBinding;
+  const {scope} = context;
+  const group = scope.startsWith("portfolio:");
+  useEffect(() => {
+    if (!binding || group) return;
+    const controller = new AbortController();
+    const header = "X-Cairn-Display-Binding";
+    async function load() {
+      const response = await fetch("/beta/api/contribution-brief?" + new URLSearchParams({scope}), {
+        credentials:"same-origin", cache:"no-store", headers:{[header]:binding!},
+        signal:AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+      });
+      if (!response.ok || response.headers.get(header) !== binding) throw Error("brief_unavailable");
+      const {latest:result} = await response.json();
+      if (result !== null && (!result || (scope !== "all" && result.scope !== scope) ||
+          !read.view.domain?.scopes.some(account => account.key === result.scope))) throw Error("invalid_scope");
+      if (!controller.signal.aborted) setLatest(result);
+    }
+    void load().catch(() => { if (!controller.signal.aborted) setLatest("error"); });
+    return () => controller.abort();
+  }, [scope, group, binding, read]);
+  const saved = latest && latest !== "error" ? latest : null;
+  const account = scope === "all" && saved ? read.view.domain?.scopes.find(item => item.key === saved.scope) : null;
+  const amount = context.currency === "KRW" && typeof context.cashAmountKrw === "string" ? context.cashAmountKrw : undefined;
+  const href = contributionJourneyHref("tracking", {scope:saved?.scope ?? scope, amount, currency:context.currency, beta:true}, saved?.effectId);
+  return <BetaNavigationLink prefetch={false} href={href}>
+    <span>{group ? t("계좌별 매수 기록을 확인해요.","Review recorded buys by account.")
+      : latest === undefined ? t("최근 배분안을 확인하고 있어요.","Checking recent allocations…")
+      : latest === null ? t("아직 저장한 배분안이 없어요.","No saved allocations yet.")
+      : saved?.recorded == null ? t("최근 배분안의 매수 기록 미확인","Recorded buys unavailable")
+      : <>{t("최근 배분안 ","Latest allocation · ")}<b>{saved.recorded}{saved.total != null && " / " + saved.total}{t("종목"," holdings")}</b>{t("을 기록했어요."," recorded.")}</>}
+      <small>{t("저장한 배분안","Saved allocations")}{account && " · " + account.label}</small></span>
+    <ChevronRight aria-hidden size={16} strokeWidth={1.5}/>
+  </BetaNavigationLink>;
+}
+
+function BriefComparison({context,read}: {context: BetaContext; read?: DomainRead}) {
   const {t} = useI18n();
   const {past} = useResearchNavigation(context);
+  const available = useBetaExistingCrudAvailable();
   const epoch = useBetaReadFreshness()?.store.pendingEpoch();
-  return <BetaNavigationLink prefetch={false} href={betaReadHref(past, epoch)}>
+  return <>
+    {available && read?.displayBinding && read.context.scope === context.scope &&
+      <SavedAllocationBrief key={JSON.stringify([context.scope,read.displayBinding,read.readReceipt])} context={context} read={read}/>}
+    <BetaNavigationLink prefetch={false} href={betaReadHref(past, epoch)}>
     <span>{t("과거 같은 기간에 ","Compare ")}<b>{t("내 포트와 기준","your portfolio with a benchmark")}</b>{t("을 비교해요.",".")}
       <small>{t("과거 비교 · 가상 실험","Past comparison · hypothetical")}</small></span>
     <ChevronRight aria-hidden size={16} strokeWidth={1.5}/>
-  </BetaNavigationLink>;
+    </BetaNavigationLink>
+  </>;
 }
 
 export function MobileHome({ view, currency, composition, context, read, amount, unit, balance, partial, history, slide, selectSlide, open, onAllHoldings, overlay, onOverlay }: Props) {
@@ -71,13 +118,16 @@ export function MobileHome({ view, currency, composition, context, read, amount,
   const chooseScope = useBetaScopePicker();
   const holdingPerformance = tension ? costMetrics(view, currency) : null;
   const pnl = holdingPerformance?.pnl;
-  const heroAmount = tension ? compactHomeWon(amount, unit) ?? amount : amount;
+  const [compact,setCompact] = useState(true);
+  const shortAmount = tension && balance ? compactHomeWon(amount, unit) : null;
+  const heroAmount = compact && shortAmount ? shortAmount : amount;
+  const toggleLabel = shortAmount ? " · " + (compact ? t("원 단위로 보기","Show full amount") : t("단위 줄이기","Shorten amounts")) : "";
   const estimate = holdingPerformance && "estimated" in holdingPerformance && holdingPerformance.estimated ? "≈ " : "";
   const profitAmount = pnl != null && Number.isFinite(pnl)
     ? pnl.toLocaleString("ko-KR", {signDisplay: "exceptZero", maximumFractionDigits: currency === "USD" ? 2 : 0})
     : null;
   const profit = profitAmount == null ? "—" : estimate + profitAmount + " " + unit;
-  const shortProfit = profitAmount && compactHomeWon(profitAmount, unit);
+  const shortProfit = compact && profitAmount && compactHomeWon(profitAmount, unit);
   // Keep the plot mounted after first use to preserve the inspected date.
   const [historyOpened, setHistoryOpened] = useState(slide === 1);
   function setSlide(index: number) {
@@ -164,8 +214,8 @@ export function MobileHome({ view, currency, composition, context, read, amount,
                   {view.scopeLabel} <ChevronDown size={14} aria-hidden/>
                 </Button> : t("평가액","Value")}</h1>
                 {context.mode!=="domain" && <span>{t("예시","Demo")}</span>}</div>
-              <Button variant="bare" type="button" className={s.valuation} style={{"--digits":heroAmount.length} as CSSProperties} data-beta-card="value" aria-label={t("평가액", "Value") + " " + (balance ?? amount)} title={balance ?? undefined} aria-haspopup="dialog" onClick={e=>open("value",e.currentTarget)}>
-                <strong>{heroAmount}</strong>{balance && <small>{unit}</small>}{!tension && <V16RefreshStones/>}</Button>
+              <Button variant="bare" type="button" className={s.valuation} data-short={heroAmount !== amount} style={{"--digits":heroAmount.length} as CSSProperties} data-beta-card="value" aria-label={t("평가액", "Value") + " " + (balance ?? amount) + toggleLabel} title={balance ?? undefined} aria-haspopup={shortAmount ? undefined : "dialog"} onClick={e=>shortAmount ? setCompact(value=>!value) : open("value",e.currentTarget)}>
+                <strong aria-live="polite">{heroAmount}</strong>{balance && <small>{unit}</small>}{!tension && <V16RefreshStones/>}</Button>
               {(partial || !balance) && <small className={s.warning}>{partial ? t("확인된 평가 소계","Confirmed subtotal") : state === "empty" ? t("보유 종목 없음","No holdings") : t("평가액 확인 전","Valuation unavailable")}</small>}
               {(!tension || rows.length>0 || ranked.length>0 || state!=="empty") && <HomeToday view={view} currency={currency} context={context} onMobileDetail={openToday}/>}
               {!tension && <div className={s.refresh}><V16WealthRefresh activeOnly/></div>}
@@ -181,8 +231,8 @@ export function MobileHome({ view, currency, composition, context, read, amount,
             aria-label={t("보유손익","Unrealized") + " " + profit} onClick={e=>open("value",e.currentTarget)}>
             {t("보유손익","Unrealized")} <b data-tone={pnl != null ? tone(pnl) : undefined}>{shortProfit ? estimate + shortProfit : profit}</b>
           </Button>
-          <Button variant="bare" type="button" aria-haspopup="dialog" onClick={e=>open("today",e.currentTarget)}>
-            {hasEvidence ? t("실현손익 보기","Realized P&L") : t("오늘 상세","Day details")}<ChevronRight size={14} aria-hidden/>
+          <Button variant="bare" type="button" aria-haspopup="dialog" onClick={e=>open(hasEvidence ? "value" : "today",e.currentTarget)}>
+            {hasEvidence ? <HomeSalesAmount compact={compact} currency={currency}/> : t("오늘 상세","Day details")}
           </Button>
         </div>}
       </> : <nav className={s.pages} aria-label={t("홈 화면 선택","Home page selection")}>
@@ -231,14 +281,14 @@ export function MobileHome({ view, currency, composition, context, read, amount,
   return <section data-v38-mobile-home className={s.home} aria-label={t("모바일 투자 홈","Mobile portfolio home")}>
     {tension ? <>
       <div className={"firstScreen " + s.summary} data-trend={slide === 1}>{firstScreen}</div>
-      <Positions rows={rows} movements={ranked} money={money} amount={amount} unit={unit} state={state} partial={partial}
+      <Positions compact={compact} rows={rows} movements={ranked} money={money} amount={amount} unit={unit} state={state} partial={partial}
         onHolding={(key,trigger)=>onOverlay({kind:"holding",key,origin:{trigger,rect:trigger.getBoundingClientRect()}})}/>
     </> : firstScreen}
     {overlay?.kind==="holding" && <HoldingDetailDialog origin={overlay.origin} onClosed={()=>onOverlay(null)}
       selected={rows.find(row=>row.key === overlay.key)} view={view} composition={composition}/>}
     {overlay?.kind==="brief" && <BetaDialog v16 label={t("오늘의 브리핑", "Daily briefing")} origin={overlay.origin} onClosed={()=>onOverlay(null)}>
       <DailyMovement view={view} currency={currency} briefing open={open}
-        comparison={context.mode==="domain" && <BriefComparison context={context}/>}
+        comparison={context.mode==="domain" && <BriefComparison context={context} read={read}/>}
         onMovement={(trigger, drivers)=>onOverlay({...overlay,child:{origin:{trigger,rect:trigger.getBoundingClientRect()},drivers}})}/>
     </BetaDialog>}
     {movement && <MovementJourney view={view} context={context} origin={movement.origin}

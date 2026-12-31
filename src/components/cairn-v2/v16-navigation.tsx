@@ -7,7 +7,7 @@ import { Banknote, ChartNoAxesCombined, ChevronDown, Clock3, FlaskConical, Grid2
 import { BetaNavigationLink as Link } from "./beta-navigation-link";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { purposeDestinations } from "@/lib/cairn-v2/navigation";
-import { V16QuoteButton } from "./v16-refresh";
+import { V16QuoteButton, V16QuoteProvider } from "./v16-refresh";
 import type { CardKind } from "./card-definition";
 import css from "./v16-shell.module.css";
 
@@ -27,6 +27,7 @@ type Props = {
   settingsOpen: boolean; scopeOpen: boolean; settings: (button: HTMLButtonElement) => void;
   scope: (button: HTMLButtonElement) => void; tradeHref?: string; onTrade?: (trigger: HTMLElement) => void;
   researchTitle?: string;
+  researchRefreshEnabled?: boolean;
   shortcuts: {title:string; href:string; active:boolean}[];
   stamp?: string;
   onShortcut: () => void;
@@ -50,7 +51,7 @@ export function WorkspaceLinks({ items, current, className, tradeHref, onTrade }
   </>;
 }
 
-export function V16Navigation({ pending, items, onDetail, onHoldings, scopeLabel, currency, dark, toggleTheme, settingsOpen, scopeOpen, settings, scope, tradeHref, onTrade, researchTitle, shortcuts, onShortcut, stamp }: Props) {
+export function V16Navigation({ pending, items, onDetail, onHoldings, scopeLabel, currency, dark, toggleTheme, settingsOpen, scopeOpen, settings, scope, tradeHref, onTrade, researchTitle, researchRefreshEnabled, shortcuts, onShortcut, stamp }: Props) {
   const menuId = useId();
   const { t } = useI18n();
   const links = (pills: boolean) => items.map(item => {
@@ -95,7 +96,7 @@ export function V16Navigation({ pending, items, onDetail, onHoldings, scopeLabel
       </nav>
       <div className={css.actions}>
         <CairnButton variant="bare" type="button" className={css.theme} onClick={toggleTheme} aria-label={dark ? t("라이트 모드로 전환","Use light mode") : t("다크 모드로 전환","Use dark mode")} aria-pressed={dark}>{dark ? <Sun size={16} /> : <Moon size={16} />}</CairnButton>
-        {!researchTitle && <V16QuoteButton />}
+        {researchTitle ? <V16QuoteProvider enabled={!!researchRefreshEnabled} asOf={null}><V16QuoteButton /></V16QuoteProvider> : <V16QuoteButton />}
         <CairnButton variant="bare" popoverTarget={menuId} type="button">{t("내 공간","My space")} <ChevronDown size={13}/></CairnButton>
         <CairnButton variant="bare" type="button" className={css.settings} aria-label={t("화면 설정","Display settings")} aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={e=>settings(e.currentTarget)}><Info size={17} /></CairnButton>
       </div>

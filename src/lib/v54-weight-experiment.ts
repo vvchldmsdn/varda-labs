@@ -4,7 +4,7 @@ import { isRiskDate } from "./portfolio-risk-calendar.ts";
 export type WeightSteps = 63 | 126 | 252;
 export type WeightMethod = "current" | "equal" | "rebalance" | "max" | "quiet" | "defense" | "sharpe"
   | "original" | "split" | "voo" | "kodex";
-export type WeightAsset = { key: string; name: string; ticker: string; valueKrw: number };
+export type WeightAsset = { key: string; name: string; ticker: string; valueKrw: number; quantity?:number };
 export type WeightSeries = { dates: string[]; prices: number[][]; carriedFxDates: string[] };
 export type WeightPath = {
   method: WeightMethod;
@@ -48,7 +48,7 @@ export function weightSeries(matrix: SimulationReturnMatrixResult, keys: string[
 // requested suffix without reclassifying the wider matrix or skipping a date.
 // The preceding 60 returns are optional and must be complete as a unit.
 export function weightExperimentSeries(matrix: SimulationReturnMatrixResult, keys: string[],
-  serviceDates: readonly string[], steps: WeightSteps, train: boolean): WeightSeries | null {
+  serviceDates: readonly string[], steps: WeightSteps | 90 | 504, train: boolean): WeightSeries | null {
   if (matrix.status === "blocked" || matrix.matrix.length < steps ||
       serviceDates.length !== matrix.matrix.length + 1) return null;
   const read = (count: number) => {

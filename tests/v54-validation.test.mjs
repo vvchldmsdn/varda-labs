@@ -20,17 +20,17 @@ function data(h=63,n=252){
   }))};
   return {g,f,o};
 }
-test('63 and 126 steps, rolling backward on supplied dates; unsupported horizon and duplicates rejected',()=>{
-  for(const h of [63,126]){
+test('63, 126 and experimental 252 steps roll back on supplied dates; unsupported horizon and duplicates rejected',()=>{
+  for(const h of [63,126,252]){
     for(const n of [90,252,504]){
       const windows=validationWindows(axis,axis.at(-1),h,n);
-      assert.equal(windows[1].end,windows[0].origin);
+      if (windows.length > 1) assert.equal(windows[1].end,windows[0].origin);
       assert.equal(axis.indexOf(windows[0].origin)-axis.indexOf(windows[0].start),n);
       const {g,f,o}=data(h,n);
       assert.equal(scoreWindow(g,f,o).status,'scored');
     }
   }
-  assert.throws(()=>validationWindows(axis,axis.at(-1),252,90));
+  assert.throws(()=>validationWindows(axis,axis.at(-1),251,90));
   assert.throws(()=>validationWindows([...axis,axis.at(-1)],axis.at(-1),63,90));
 });
 test('only frozen amounts affect coverage, median error and MDD; adjusted account can be unavailable',()=>{

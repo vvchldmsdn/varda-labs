@@ -62,7 +62,7 @@ export function SimulationTimeline({step,horizon,select,date,path=0,median=false
   return <div ref={host} className={"futureScrub scrub46"+(median?" medianBar44":"")} role="group" aria-label={t("가상 시점 이동","Simulation timeline")}>
     <div className="when46">
       <strong>{name}</strong>
-      {!!date&&<time dateTime={date}>{stamp}</time>}
+      {!!date&&<time dateTime={date} title={t("가상 평일 · 휴장일 미반영","Simulated weekday · holidays not modeled")}>{stamp}</time>}
       <span className="step46">{when}</span>
       <Button variant="bare" type="button" className="futureBack" aria-label={t("선택한 시점의 그래프로 이동","Back to chart")} onClick={back}>
         <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

@@ -1,174 +1,199 @@
 "use client";
-
-import { useState } from "react";
-import { Button, Input, Select } from "@/components/cairn-ui";
-import { useI18n } from "@/components/i18n/locale-provider";
-import { requiredMarketSteps, type SimulationRead } from "@/lib/cairn-v2/simulation-contract";
-import type { BetaContext } from "@/lib/cairn-v2/navigation";
+import {useEffect,useState} from "react";
+import {Button,Field,Input,Select} from "@/components/cairn-ui";
+import {useI18n} from "@/components/i18n/locale-provider";
+import {SIMULATION_BINDING_HEADER} from "@/lib/cairn-v2/home-simulation-read";
+import type {SimulationRead} from "@/lib/cairn-v2/simulation-contract";
+import type {BetaContext} from "@/lib/cairn-v2/navigation";
+import {scorePath,summarizePersonalRuns,type Report,type Run} from "@/lib/forecast/personal-paths";
 import css from "./forecast.module.css";
 
-export type VerificationProps = {
-  read: SimulationRead; name?: string; change: (context: BetaContext) => void;
-};
-const pct = (n: number) => n.toLocaleString("ko-KR", { maximumFractionDigits: 2, signDisplay:"exceptZero" })+"%";
+export type VerificationProps={read:SimulationRead;name?:string;change:(context:BetaContext)=>void};
+const day=(s:string)=>s.replaceAll("-",".");
+const pct=(n:number)=>(n>1?"+":"")+((n-1)*100).toFixed(2)+"%";
+const won=(n:number)=>Math.round(n).toLocaleString("ko-KR")+"원";
+const pp=(n:number)=>n.toFixed(2)+"%p";
 
-export function Verification({ read, name, change }: VerificationProps) {
-  const { t } = useI18n();
-  const [future, setFuture] = useState(false);
-  const [index, select] = useState<number>();
-  const [money, setMoney] = useState(false);
-  const [forecastMoney, setForecastMoney] = useState(false);
-  const context = read.context;
-  const period = read.periods;
-  const history = read.personalHistory;
-  const coverage = read.economic?.coverage ?? read.model?.execution.coverage;
-  const source = read.economic?.source ?? read.model?.execution.source;
-  const percentage = coverage?.modeledCurrentValuePct;
-  const execution = read.economic?.result ?? read.model?.execution;
-  const available = execution?.status === "ready" && !!read.resultIdentity;
-  const bands = available ? execution.bands : [];
-  const steps = requiredMarketSteps(context.model);
-  const active = read.scopes.find(s=>s.key===context.scope)?.label;
-  // Only the modeled portion belongs to the normalized forecast bands.
-  const startKrw = coverage?.modeledCurrentValueKrw;
-  const canConvert = startKrw!=null && Number.isFinite(startKrw) && startKrw>0 && bands.length>0;
-  const amount = future ? forecastMoney && canConvert : money;
-  const setAmount = future ? setForecastMoney : setMoney;
-  const forecastValue = (indexValue:number) => amount && canConvert ? indexValue*startKrw/100 : indexValue-100;
-  const points = future ? bands.map(b => ({label:b.stepIndex+t("단계"," steps"),
-    value:forecastValue(b.p50), amount:null,
-    estimated:true, low:forecastValue(b.p10), high:forecastValue(b.p90)})) :
-    (history?.points ?? []).map(p => ({label:p.date.replaceAll("-","."), value:p.returnPct,
-      amount:p.valueKrw, estimated:p.estimated, low:null, high:null}));
-  const cursor = Math.min(index ?? Infinity, points.length-1);
-  const current = points[cursor];
-  const values = points.map(p=>!future && amount ? p.amount : p.value);
-  const valid = values.flatMap((n,i)=>n==null || !Number.isFinite(n) ? [] : [n, ...(future ? [points[i].low!,points[i].high!] : [])]);
-  const min = Math.min(...valid), max = Math.max(...valid);
-  const baseline = future && amount && canConvert ? startKrw : 0;
-  const x = (i:number) => points.length===1 ? 170 : 7+326*i/(points.length-1);
-  const y = (v:number) => max === min ? 88 : 165-152*(v-min)/(max-min);
-  const path = values.map((v,i)=>v==null ? "" : (values[i-1]==null?"M":"L")+x(i)+" "+y(v)).join(" ");
-  const band = future && bands.length ? points.map((p,i)=>x(i)+","+y(p.high!)).concat(
-    points.map((p,i)=>x(i)+","+y(p.low!)).reverse()).join(" ") : null;
-  const selected = values[cursor];
-  const display = (n:number | null) => n == null ? "—" :
-    n.toLocaleString("ko-KR",{maximumFractionDigits:0}) + t("원"," KRW");
-  const busy = read.state === "loading";
-  const blocked = context.mode!=="domain" || read.state === "unauthorized";
-  const lookback = steps ?? period?.marketSteps ?? String(context.marketSteps ?? 90);
-  const horizon = period?.horizon ?? String(context.horizon ?? 63);
-  const marketDate = source?.lastServiceDate ?? period?.marketEnd;
-  const periodChoice = (title:string, key:"marketSteps"|"horizon", options:number[], value:string|number, fixed=false) => {
-    const unit = key==="marketSteps" ? t("구간"," steps") : t("단계"," steps");
-    return <div className="toolPicker54">
-      <small>{title}</small>
-      <b aria-hidden>{value}{unit}
-        {!fixed && <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-          <path d="m2 4 4 4 4-4" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round"/>
-        </svg>}
-      </b>
-      <Select presentation="bare" aria-label={title} disabled={fixed} value={value}
-        onChange={e=>{select(undefined);change({...context,[key]:e.target.value});}}>
-        {options.map(n=><option key={n} value={n}>{n}{unit}</option>)}
-      </Select>
-    </div>;
-  };
-  const hasHistory = history?.points.length;
-  const metric = future ? amount ? t("변동 종목 평가액 중앙값","Modeled median value") : t("변동 종목 수익률 중앙값","Modeled median return") :
-    amount ? t("평가액","Value") : t("저장 수익률","Recorded return");
-  const format = (n:number) => amount ? display(n) : pct(n);
-  const reading = selected==null ? "—" : format(selected);
-  const lower = current?.low, upper = current?.high;
-  const range = future && lower!=null && upper!=null ? format(lower)+" ~ "+format(upper) : null;
-  const pathCount = available && execution.assumptions ? execution.assumptions.pathCount.toLocaleString("ko-KR") : null;
-  const hasExclusions = !future && history && (history.excludedDays>0 || history.points[cursor]?.exclusions.length);
-  return <div className={css.root}>
-    <div className={css.tabs}>
-      <div>{[t("과거와 비교","Compare history"),t("새 예측","New forecast")].map((title,i)=>
-        <Button variant="bare" type="button" key={title} aria-pressed={future===!!i}
-          onClick={()=>{setFuture(!!i);select(undefined);}}>{title}</Button>)}</div>
-      <small>{active}</small>
+function Picker({name,labels,value,change}:{name:string;labels:string[];value:number;change?:(i:number)=>void}){
+  return <Field presentation="bare" className="cv-select"><span>{name}</span>
+    {change&&<Select presentation="bare" aria-label={name} value={value} onChange={e=>change(Number(e.target.value))}>
+      {labels.map((s,i)=><option key={s} value={i}>{s}</option>)}</Select>}
+    <b>{labels[value]??"—"}{change&&<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.4"/></svg>}</b>
+  </Field>;
+}
+
+function Plot({run,money,setMoney,adjust,setAdjust}:{run:Run;money:boolean;setMoney:(b:boolean)=>void;adjust:boolean;setAdjust:(b:boolean)=>void}){
+  const {t}=useI18n();
+  const [at,setAt]=useState(run.horizon as number);
+  const {horizon,capital,model:{bands},frozen,adjusted}=run;
+  const path=adjust?adjusted:null;
+  const format=(v:number)=>money?won(v*capital):pct(v);
+  const focus=frozen?.[at]??bands[at].mid, {mid,lo,hi}=bands[at];
+  const stamp=run.dates[at]?day(run.dates[at]):at?t(at+"일 뒤","Day "+at):t("시작일","Start");
+  const label=stamp+" · "+(frozen?t("그대로 보유한 결과","Unchanged holdings"):t("예측 중앙값","Forecast median"));
+  const display=(v:number)=>money?Math.round(v*capital):Number(((v-1)*100).toFixed(2));
+  const delta=display(focus)-display(mid);
+  const difference=money?won(Math.abs(delta)):pp(Math.abs(delta));
+  const verdict=!frozen||!at?t("예측 범위","Forecast range"):focus<lo?t("예측 범위보다 낮아요","Below range"):focus>hi?t("예측 범위보다 높아요","Above range"):t("예측 범위 안에 있어요","Inside range");
+  const top=Math.max(...bands.map(b=>b.hi),...frozen??[],...path??[]);
+  const bottom=Math.min(...bands.map(b=>b.lo),...frozen??[],...path??[]);
+  const wide=typeof window!=="undefined"&&matchMedia("(min-width: 900px)").matches;
+  const width=wide?680:352,height=wide?275:213;
+  const x=(i:number)=>7+i*(width-14)/horizon;
+  const y=(v:number)=>14+(top-v)*(height-28)/Math.max(.002,top-bottom);
+  const line=(values:number[])=>values.map((v,i)=>x(i).toFixed(2)+","+y(v).toFixed(2));
+  const low=line(bands.map(p=>p.lo)),high=line(bands.map(p=>p.hi));
+  const draw=(points:string[],name:string)=><polyline vectorEffect="non-scaling-stroke" points={points.join(" ")} fill="none" className={name} strokeLinecap="round" strokeLinejoin="round"/>;
+  const dot=(n:number,id:string)=><i data-dot={id} style={{top:100*y(n)/height+"%"}}/>;
+  return <>
+    <div className="cv-title"><span>{label}</span>
+      <Button variant="bare" type="button" aria-label={money?t("수익률로 전환","Show return"):t("평가액으로 전환","Show value")} onClick={()=>setMoney(!money)}><b data-long={format(focus).length>13}>{format(focus)}</b></Button>
+      <div>{!at?t("시작일 기준","At origin"):frozen?<>
+        {delta?t("예측 중앙값 "+format(mid)+"보다 ","Versus "+format(mid)+" "):t("예측 중앙값과 ","Median ")}
+        <strong>{!delta?t("같아요.","matched"):difference+(delta>0?t(" 높아요."," above"):t(" 낮아요."," below"))}</strong>
+      </>:<>{t("이후 시세가 없어 ","Awaiting prices · ")}<strong>{t("결과를 기다리고 있어요.","Pending")}</strong></>}</div>
     </div>
-    {blocked ? <p role="status">{t("실제 계좌를 조회해 주세요.","Load your own account.")}</p> :
-    busy ? <p role="status">{t("조회 중…","Loading…")}</p> : <div className={css.body}>
-      <div>
-        {future ? <>
-          <p className={css.intro}>{name && <><b>{name}</b> · </>}{t("현재 구성을 유지하면 어떻게 될까요?","What if current holdings stay unchanged?")}</p>
-          <div className={css.options}>
-            <div><small>{t("시장 기준일","Market date")}</small><b>{marketDate?.replaceAll("-",".") ?? "—"}</b></div>
-            {periodChoice(t("참고한 과거","Lookback"),"marketSteps",[90,252,504],lookback,!!steps)}
-            {periodChoice(t("예측 기간","Horizon"),"horizon",[63,126],horizon)}
-          </div>
-        </> : <p className={css.intro}><b>{t("개인 예측 채점 보류","Account scores pending")}</b>
-          {hasHistory ? t(" · 계좌에 저장된 평가 기록이에요."," · Showing recorded account history.") :
-            t(" · 저장된 평가 기록이 부족해요."," · Insufficient recorded history.")}</p>}
-        {current && valid.length ? <>
-          <div className={css.reading}>
-            <div>{current.label} · {metric}</div>
-            {future && canConvert ? <Button type="button" variant="bare" onClick={()=>setForecastMoney(!amount)}
-              aria-label={reading+" · "+(amount?t("수익률로 전환","Show return"):t("평가액으로 전환","Show value"))}>
-              <b>{reading}</b>
-            </Button> : <b>{reading}</b>}
-            {future ? <span>{t("고정·제외 자산 미반영","Excludes fixed and omitted holdings")}</span> :
-              <span>{current.estimated && t("추정 · ","Estimated · ")}{amount ? current.value==null?"—":pct(current.value) : display(current.amount)}</span>}
-          </div>
-          <div className={css.chart}>
-            <svg viewBox="0 0 340 178" preserveAspectRatio="none" aria-hidden="true">
-              {band && <polygon fill="currentColor" fillOpacity=".12" stroke="currentColor" strokeOpacity=".32"
-                strokeWidth=".9" vectorEffect="non-scaling-stroke" points={band}/>}
-              {min<baseline && max>baseline && <line x1={x(0)} x2={x(points.length-1)} y1={y(baseline)} y2={y(baseline)}
-                stroke="var(--line54)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke"/>}
-              <path d={path} stroke={future?"currentColor":"var(--mobile-ink)"} strokeWidth={future?1.55:1.9}
-                strokeDasharray={future?"5 4":undefined} fill="none" vectorEffect="non-scaling-stroke"
-                strokeLinecap="round" strokeLinejoin="round"/>
-            </svg>
-            <span aria-hidden className={css.trace} style={{left:x(cursor)/340*100+"%"}}>
-              {selected!=null && <i style={{top:y(selected)/178*100+"%",background:future?"currentColor":"var(--mobile-ink)"}}/>}
-            </span>
-            {points.length>1 && <Input presentation="bare" type="range" min={0} max={points.length-1} value={cursor}
-              aria-label={t("그래프 시점","Chart position")} aria-valuetext={current.label+" · "+reading+(range?" · "+t("가운데 80% ","Middle 80% ")+range:"")}
-              onChange={e=>select(Number(e.target.value))}/>}
-          </div>
-          <div className={css.ends}>
-            <span>{future && bands[0].stepIndex===0 && marketDate ? marketDate.replaceAll("-",".") : points[0].label}</span>
-            {future && <span>{bands[cursor].stepIndex} / {bands.at(-1)?.stepIndex}{t("단계"," steps")}</span>}
-            {points.length>1 && <span>{points.at(-1)?.label}</span>}
-          </div>
-          <div className={css.legend}>
-            {future ? <><span><i className={css.median}/>{t("예측 중앙값","Median")}</span>
-              <span><i className={css.band}/>{t("예측 범위","Forecast range")}</span></> :
-              <span><i/>{t("저장된 평가 기록","Recorded history")}</span>}
-          </div>
-          {range && <div className={css.values}>
-            <div><b>{t("예측 범위","Forecast range")}</b>
-              <small>{pathCount ? t(`예측 ${pathCount}개 중 가운데 80%`,`Middle 80% of ${pathCount} paths`) : t("가운데 80%","Middle 80%")}</small>
-            </div>
-            <span>{range}</span>
-          </div>}
-        </> : <p className={css.empty} role="status">{t("이 조건으로 표시할 자료가 부족해요.","Not enough observations.")}</p>}
-        {!future && hasExclusions ? <small>
-          {history.excludedDays>0 && t(`합계 제외 ${history.excludedDays}일 · `,`${history.excludedDays} days excluded · `)}
-          {history.points[cursor]?.exclusions.length ? t("선택일 제외 · ","Excluded · ")+history.points[cursor].exclusions.join(", ") : null}
-        </small> : null}
-        <div className={css.tools} role="group" aria-label={t("그래프 단위","Chart unit")}>
-          {future && !canConvert && bands.length>0 && <small role="status">
-            {t("시작 평가액이 없어 원화로 환산할 수 없어요.","A starting KRW value is unavailable.")}</small>}
-          <Button type="button" variant="bare" aria-pressed={!amount} onClick={()=>setAmount(false)}>{t("수익률","Return")}</Button>
-          <Button type="button" variant="bare" disabled={future && !canConvert} aria-pressed={amount} onClick={()=>setAmount(true)}>{t("평가액","Value")}</Button>
-        </div>
+    <div className="cv-plot"><svg viewBox={"0 0 "+width+" "+height} preserveAspectRatio="none" aria-hidden>
+      <path vectorEffect="non-scaling-stroke" stroke="var(--line)" strokeDasharray="3 4" d={"M7 "+y(1)+"H"+(width-7)}/>
+      <polygon points={[...low,...high.slice().reverse()].join(" ")} fill="var(--down)" fillOpacity=".12"/>
+      {draw(low,"cv-edge")}{draw(high,"cv-edge")}{draw(line(bands.map(p=>p.mid)),"cv-mid")}
+      {frozen&&draw(line(frozen),"cv-fixed")}{path&&draw(line(path),"cv-adjusted")}
+    </svg>
+    <div className="cv-trace" style={{left:100*x(at)/width+"%"}}>{dot(mid,"mid")}{frozen&&dot(focus,"frozen")}{path&&dot(path[at],"adjusted")}</div>
+    <Input presentation="bare" type="range" aria-label={t("비교 시점","Comparison step")} aria-valuetext={label+" "+format(focus)+" · "+verdict}
+      min={0} max={horizon} value={at} step={1} onChange={e=>setAt(Number(e.target.value))}/>
+    </div>
+    <div className="cv-axis"><span>{day(run.origin)}</span><span>{at} / {horizon}{t("일","d")}</span>
+      <span>{frozen?day(run.dates[horizon]):t(horizon+"일 뒤","Day "+horizon)}</span></div>
+    <div className="cv-legend">{frozen&&<span><i/>{t("보유 결과","Held")}</span>}
+      <span><i className="cv-legend-mid"/>{t("예측 중앙값","Median")}</span><span><i className="cv-legend-band"/>{t("예측 범위","Range")}</span>
+      {path&&<span><i className="cv-legend-adj"/>{t("매매 반영","Adjusted")}</span>}</div>
+    <div className="cv-values"><div><b>{verdict}</b><small>{t("예측 300개 중 가운데 80%","Middle 80% of 300 paths")}</small></div>
+      <div>{format(lo)} ~ {format(hi)}</div></div>
+    <div className="cv-filter">{!run.issued&&frozen&&<Button type="button" variant="bare" data-action="adjust" aria-pressed={adjust}
+      onClick={()=>setAdjust(!adjust)}>{t("중간에 매매한 경우도 보기","Show trading effects")}</Button>}
+      <div className="cv-tools">{[false,true].map(v=><Button key={String(v)} type="button" variant="bare" aria-pressed={money===v}
+        onClick={()=>setMoney(v)}>{v?t("평가액","Value"):t("수익률","Return")}</Button>)}</div>
+    </div>
+    {adjust&&frozen&&!run.issued&&<div className="cv-row"><span>{t("매매 반영 · 입출금 효과 제외","Adjusted for flows")}</span>
+      <b data-v="adjusted">{path?format(path[at]):t("연결 수익률 부족","Incomplete history")}</b></div>}
+  </>;
+}
+
+function Scores({runs,run}:{runs:Run[];run:Run}){
+  const {t}=useI18n();
+  const scores=summarizePersonalRuns(runs);
+  if(!scores)return <p role="status">{t("정책금리 이력이 부족해 금리 미반영 결과만 표시해요.","Rate history missing. Uniform model only.")}</p>;
+  const [a,b]=scores,gap=b.error-a.error;
+  function row(label:string,fmt:(s:typeof a)=>string){return <tr><th scope="row">{label}</th><td>{fmt(a)}</td><td>{fmt(b)}</td></tr>;}
+  return <section className="cv-data"><h3>{t("다른 시기에도 맞았을까요?","How often was it close?")}</h3>
+    <p>{t("시작일을 바꿔 비교한 "+a.count+"번 중 ","In "+a.count+" windows, ")}<strong>{a.hits}{t("번","")}</strong>{t("은 마지막 수익률이 예측 범위 안에 있었어요."," ended inside the interval.")}</p>
+    <table><thead><tr><th>{t("비교 기준","Metric")}</th><th>{t("금리 반영","Rates")}</th><th>{t("금리 미반영","Baseline")}</th></tr></thead><tbody>
+      {row(t("평균 예측 오차","Mean error"),s=>pp(s.error))}
+      {row(t("범위 안에 든 횟수","In range"),s=>s.hits+" / "+s.count+t("회",""))}
+      {row(t("평균 범위 폭","Mean width"),s=>pp(s.width))}
+      {row(t("최대 낙폭 오차","Drawdown error"),s=>pp(s.drawdown))}
+    </tbody></table>
+    <p>{t("금리를 반영했을 때 평균 예측 오차가 ","Mean absolute error with rates was ")}<strong>
+      {Math.abs(gap)<.005?t("거의 같았어요.","similar."):pp(Math.abs(gap))+(gap>0?t(" 더 작았어요."," lower."):t(" 더 컸어요."," higher."))}</strong>
+      {t(" 범위가 넓으면 그 안에 들기도 쉬워요."," Wider intervals are easier to hit.")}</p>
+    <details><summary>{t("시작일별 예측과 결과","By origin")}</summary><table><thead><tr><th>{t("시작일","Start")}</th><th>{t("예측 중앙값","Median")}</th><th>{t("보유 결과","Held")}</th></tr></thead>
+      <tbody>{runs.filter(r=>r.rate!==null).map(r=><tr key={r.id} className={r.id===run.id?"cv-chosen":undefined}><th>{day(r.origin)}</th>
+        <td>{pct(r.model.bands.at(-1)!.mid)}</td><td>{pct(r.frozen!.at(-1)!)}</td></tr>)}</tbody></table></details>
+  </section>;
+}
+
+function Details({run}:{run:Run}){
+  const {t}=useI18n();
+  return <section className="cv-data cv-details">
+    <details><summary>{t("시작일의 종목과 비중","Original holdings")}</summary>
+      <div className="cv-row"><span>{t("시작 평가액","Opening value")}</span><b>{won(run.capital)}</b></div>
+      <div className="cv-row"><span>{t("미국 정책금리","US target midpoint")}</span><b>{run.rate===null?"—":run.rate.toFixed(2)+"%"}</b></div>
+      {run.assets.map((asset,i)=><div className="cv-row" key={i}><span>{asset.ticker}</span><b>{(100*asset.weight).toFixed(2)}%</b></div>)}
+    </details>
+    <details><summary>{t("예측은 어떻게 계산하나요?","Calculation")}</summary>
+      <p>{t("출발일의 원화 평가 비중으로 같은 날의 종목별 수익률을 함께 뽑아요. 가격은 수정주가, 환율은 해당 평가일 기준이에요.","Opening KRW weights and joint adjusted returns with dated FX.")}</p>
+      <p>{t("출발일과 미국 정책금리가 비슷했던 날을 더 자주 뽑아요. 기본 모형은 모든 날의 확률이 같아요. 띠는 각 시점의 가운데 80%예요.","The policy model favors similar US rates. The baseline draws uniformly. Bands cover the middle 80% at each step.")}</p>
+      {!run.issued&&run.frozen&&<p>{t("지금 다시 계산한 과거 재현이에요. 수정된 시세와 금리 자료가 포함될 수 있어요. 매매 반영 선은 일별 수익률을 이어 출발일 평가액에 적용해요.","Retrospective replay can use revised data. The trading overlay compounds linked daily returns.")}</p>}
+    </details>
+    {run.frozen&&<details><summary>{t("오차와 낙폭은 어떻게 읽나요?","Error and drawdown")}</summary><p>{t("보유 유지 결과와 예측 중앙값의 차이를 비교해요. 최대 낙폭은 이전 고점에서 가장 크게 떨어진 비율이에요.","We compare frozen holdings with the median. Drawdown measures the largest peak-to-trough decline.")}</p></details>}
+  </section>;
+}
+const horizons=[63,126,252],lookbacks=[90,252,504];
+export function Verification({read}:VerificationProps){
+  const {t}=useI18n();
+  const [future,setFuture]=useState(false),[look,setLook]=useState(1),[length,setLength]=useState(0);
+  const [i,select]=useState(0),[money,setMoney]=useState(false),[adjust,setAdjust]=useState(false);
+  const [saved,open]=useState(""),[retry,reload]=useState(0);
+  const [saving,setSaving]=useState(""),[feedback,notify]=useState("");
+  const binding=read.displayBinding,scope=read.context.scope;
+  const url="/beta/api/personal-forecast?"+new URLSearchParams({scope,lookback:String(lookbacks[look]),horizon:String(horizons[length]),mode:future?"future":"past"});
+  const key=JSON.stringify([url,saved,retry,binding,read.readReceipt]);
+  const [loaded,receive]=useState<{key:string;report:Report|null}>();
+  useEffect(()=>{
+    if(!binding)return;
+    const controller=new AbortController();
+    const headers=new Headers({[SIMULATION_BINDING_HEADER]:binding});
+    if(saved)headers.set("X-Cairn-Forecast",saved);
+    void fetch(url,{headers,signal:controller.signal,cache:"no-store",credentials:"same-origin"})
+      .then(r=>r.ok&&r.headers.get(SIMULATION_BINDING_HEADER)===binding?r.json():null)
+      .catch(()=>null).then(report=>{if(!controller.signal.aborted)receive({key,report});});
+    return ()=>controller.abort();
+  },[binding,key,saved,url]);
+  const report=loaded?.key===key?loaded.report:undefined;
+  const runs=report?.runs??[],run=runs[i]??runs[0];
+  const dates=runs.map(r=>day(r.origin));
+  const already=run&&(report?.receipt===run.id||report?.saved.some(r=>r.id===run.id));
+  function reset(){select(0);open("");notify("");}
+  async function save(){
+    if(!run||!binding||saving)return;
+    setSaving(key);
+    try{
+      const res=await fetch(url,{method:"POST",cache:"no-store",credentials:"same-origin",
+        headers:{[SIMULATION_BINDING_HEADER]:binding,"X-Cairn-Forecast":run.id}});
+      if(!res.ok||res.headers.get(SIMULATION_BINDING_HEADER)!==binding)throw Error("changed");
+      const result:Report=await res.json();
+      if(result.receipt!==run.id)throw Error("changed");
+      receive({key,report:result});
+      notify(t("예측 보관함에 저장했어요.","Saved."));
+    }catch{notify(t("저장 여부를 확인하지 못했어요. 다시 조회해 주세요.","Refresh to confirm the save."));}
+    finally{setSaving("");}
+  }
+  const captions={anchor:t("출발일에 검증된 보유 구성과 평가액이 필요해요.","Missing verified holdings at origin."),
+    market:t("선택한 과거 구간의 가격·환율이 부족해요.","Incomplete training prices or FX."),
+    outcome:t("이후 가격·환율이 부족해요.","Outcome prices or FX unavailable."),
+    calendar:t("거래일 자료가 부족해요.","Calendar unavailable."),rates:t("금리 이력 부족","Rates unavailable"),disabled:t("현재 이용할 수 없어요.","Unavailable.")};
+  return <div className={css.root}>
+    <div className="cv-tabs"><div>{[false,true].map(v=><Button key={String(v)} type="button" variant="bare" aria-pressed={v===future}
+      disabled={!!saving} onClick={()=>{reset();setFuture(v);}}>{v?t("새 예측","New forecast"):t("과거와 비교","Past comparison")}</Button>)}</div>
+      <small>{future?run?.issued?t("저장 원본","Original"):t("새 예측","New"):t("과거 재현","Replay")} · {t("거래일 기준","Sessions")}</small></div>
+    <div className="cv-layout"><div className="cv-primary">
+      <p className="cv-intro">{run?.rate===null?t("금리 이력이 부족해 금리 미반영 모형으로 계산했어요.","Insufficient rate history. Uniform model shown."):
+        future?<>{t("과거 "+lookbacks[look]+"일 중 정책금리가 비슷했던 날을 더 많이 반영해 ","From "+lookbacks[look]+" sessions with similar rates, ")}
+          <b>{t("이후 "+horizons[length]+"일","next "+horizons[length]+" sessions")}</b>{t("을 예측해요."," forecast.")}</>:
+        <>{t("정책금리를 반영한 ","Compare the policy ")}<b>{t("예측","forecast")}</b>{t("과 당시 종목을 "," with ")}<b>{t("그대로 보유한 결과","unchanged holdings")}</b>{t("를 비교해요."," .")}</>}</p>
+      <div className="cv-controls">
+        <Picker name={t("시작일","Origin")} labels={dates} value={i} change={future?undefined:select}/>
+        <Picker name={t("참고한 과거","Lookback")} labels={lookbacks.map(n=>n+t("일","d"))} value={look} change={saving?undefined:n=>{reset();setLook(n);}}/>
+        <Picker name={t("예측 기간","Horizon")} labels={horizons.map(n=>n+t("일","d")+(n===252?t(" (실험)"," (trial)"):""))} value={length} change={saving?undefined:n=>{reset();setLength(n);}}/>
       </div>
-      <aside className={css.notice}>
-        {future ? <>
-          <h3>{t("어떤 종목을 반영했나요?","Which holdings are modeled?")}</h3>
-          {percentage!=null && Number.isFinite(percentage) && <p>{t("변동 종목 기준","Modeled holdings")} · <strong>{percentage.toFixed(1)}%</strong>
-            {percentage<100 && t(" 포함 · 고정·제외 자산 미반영"," included · excludes fixed and omitted holdings")}</p>}
-          <p>{t("시뮬레이션 미리보기예요. 개인 예측 원본으로 저장하거나 채점하지 않아요.","Simulation preview only. It is not issued or scored as a personal forecast.")}</p>
-        </> : <>
-          <h3>{t("왜 아직 채점할 수 없나요?","Why is scoring pending?")}</h3>
-          <p>{t("출발일의 보유 수량과 당시 예측 원본이 함께 확인돼야 비교할 수 있어요.","Scoring needs the original forecast and holdings at issue.")}</p>
-        </>}
-      </aside>
-    </div>}
+      {run?<><Plot key={run.id} {...{run,money,setMoney,adjust,setAdjust}}/>{run.carried&&<small>{t("일부 최근 확인 환율 적용","Includes carried FX")}</small>}</>:
+        <section className="cv-data" role="status"><p>{!binding?t("계좌를 다시 확인해 주세요.","Refresh account."):report===undefined?t("계산 중…","Calculating…"):report?.issue?captions[report.issue]:t("조회하지 못했어요.","Read failed.")}</p>
+          {binding&&report!==undefined&&<Button type="button" variant="bare" onClick={()=>reload(n=>n+1)}>{t("다시 확인","Retry")}</Button>}</section>}
+    </div>
+    <aside>{future&&report?<section className="cv-data">
+      <h3>{t("예측 보관함","Forecast archive")}<small>{t("이 계좌 범위","Selected scope")}</small></h3>
+      <p>{!report.archive?t("저장소에 연결할 수 없어요.","Archive unavailable."):report.issue?captions[report.issue]:run?.eligible===false?t("거래 시작 후 저장한 예측은 사전 채점에서 제외해요.","Late saves are not scored."):
+        t("선택한 조건과 예측 범위를 저장해 다시 볼 수 있어요.","Save the forecast and reopen it later.")}</p>
+      {run?.eligible&&run.issued&&run.frozen&&<p>{t("사전 예측 오차","Forecast error")} {pp(scorePath(run.model,run.frozen).error)}</p>}
+      {run&&<Button type="button" variant="bare" className="cv-save" disabled={!report.archive||!!report.issue||!!saving||already||!!run.issued} onClick={save}>
+        {already||run.issued?t("이미 저장한 예측이에요","Already saved"):saving?t("저장 중…","Saving…"):t("이 예측 저장하기","Save forecast")}</Button>}
+      <div role="status" className="cv-note">{feedback}</div>
+      {report.saved.map(r=><div className="cv-tail" key={r.id}><span>{day(r.origin)} · {r.lookback}{t("일","d")} → {r.horizon}{t("일","d")}
+        <small>{t("예측 중앙값 ","Median ")}{pct(r.median)} {run?.id===r.id&&!run.frozen&&t("· 결과 대기","· Pending")}</small></span>
+        <Button variant="bare" type="button" disabled={!!saving} onClick={()=>{reset();setLook(lookbacks.indexOf(r.lookback));setLength(horizons.indexOf(r.horizon));open(r.id);}}>
+          {saved===r.id?t("선택됨","Selected"):t("열기","Open")}</Button></div>)}
+    </section>:run&&<Scores {...{run,runs}}/>}
+    {run&&<Details run={run}/>}</aside></div>
   </div>;
 }

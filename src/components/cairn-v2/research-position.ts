@@ -13,15 +13,22 @@ export type PathPosition = {
 };
 type List = "records" | "assets";
 type PastPosition = { key:string; date:string };
-type AssetFilters = {key:string; tab:"holdings"|"targets"; searching:boolean; query:string; sort:string; expanded:string|null};
+type AssetFilters = {
+  key:string; tab:"holdings"|"targets"|"groups"; searching:boolean; query:string; sort:string; expanded:string|null;
+  groupSelection?:string; openGroups?:string[];
+};
 export class ResearchPosition {
   risk?: { key: string; period: number; pair: string[]; down: boolean; signed: boolean };
   saveRisk(value: NonNullable<ResearchPosition["risk"]>) { this.risk = value; }
   future?: PathPosition;
   past?: PastPosition;
-  private assets?: AssetFilters;
-  saveAssets(filters: AssetFilters) { this.assets=filters; }
-  assetFilters(key:string) { return this.assets?.key===key ? this.assets : undefined; }
+  private assets = new Map<string, AssetFilters>();
+  saveAssets(filters: AssetFilters) {
+    this.assets.delete(filters.key);
+    this.assets.set(filters.key, filters);
+    if (this.assets.size > 8) this.assets.delete(this.assets.keys().next().value!);
+  }
+  assetFilters(key:string) { return this.assets.get(key); }
   private scroll: Partial<Record<List,{key:string; y:number}>> = {};
   private destination?: List;
   private pages = new Map<string,number>();

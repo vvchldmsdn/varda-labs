@@ -17,6 +17,8 @@ import { getBetaAdditionalContributionPreview } from "./target-plan-contribution
 import { getReadOnlyTenantApprovedTargetPolicy } from "@/db/queries/target-policy";
 import { readBetaDomain } from "./read-service";
 import { displayBindingForScopes } from "./display-session";
+import { projectHoldingGroupKeys } from "./asset-groups";
+import { loadTenantPortfolioGroupMemberships } from "@/db/queries/tenant-group-reads";
 export async function getBetaDomainRead(
   params: Record<string, string | string[] | undefined>,
   options: {
@@ -82,11 +84,20 @@ export async function getBetaDomainRead(
           });
           // The asset list uses approved exclusions on legacy KRW accounts,
           // even when it does not request a history chart or recovery curve.
-          if (!structureOnly || current.kind !== "legacy" || args.currency !== "KRW") return current;
+          if (!structureOnly || current.kind === "unavailable") return current;
           const evidence = historyEvidenceScope(args.scope, args.analysisScopes);
-          if (evidence.kind !== "account") return current;
-          const review = await readAccountHistoryReview(args.tenantContext, evidence.accountId);
-          return alignCurrentValueWithReview(current, review);
+          const groups = args.analysisScopes.filter(scope => scope.kind === "portfolio_group");
+          const [review, memberships] = await Promise.all([
+            current.kind === "legacy" && args.currency === "KRW" && evidence.kind === "account"
+              ? readAccountHistoryReview(args.tenantContext, evidence.accountId) : null,
+            groups.length ? loadTenantPortfolioGroupMemberships({
+              mode: "effective", serviceDate: args.serviceDate, tenantContext: args.tenantContext,
+            }).catch(() => null) : null,
+          ]);
+          const visible = alignCurrentValueWithReview(current, review);
+          if (!groups.length || visible.kind === "unavailable") return visible;
+          const positions = visible.kind === "legacy" ? visible.data.holdings : visible.evidence.current.positions;
+          return { ...visible, groupKeysByHolding: memberships ? projectHoldingGroupKeys(positions, groups, memberships) : null };
         }
       : undefined,
   });

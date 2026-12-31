@@ -116,27 +116,32 @@
 }
 .home .summary .stage {min-height:0}
 .home .summary .window {margin-inline:0}
-.home .summary .track {min-height:clamp(200px,calc(35.5svh - 58px),270px);transition-duration:.2s}
-.home .summary[data-trend=true] .track {min-height:clamp(326px,44.6svh,396px)}
-.home .summary .balance {padding-inline:clamp(12px,4vw,20px)}
+.home .summary .track {min-height:calc(clamp(250px,35svh,326px) - 54px)}
+.home .summary[data-trend=true] .track {min-height:clamp(322px,45svh,440px)}
+.home .summary .balance {padding:0 6% clamp(22px,4.7svh,46px);align-items:flex-end}
 .summary .balanceLabel h1 {min-width:0;font-family:inherit}
 .summary .balanceLabel>span {position:static;flex:none}
 .summary .balanceLabel h1 button {
   display:inline-flex;align-items:center;justify-content:center;gap:5px;
   min-height:44px;max-width:100%;padding:0 4px;
-  background:none;color:var(--muted);font:440 .875rem/1.4 var(--font-v54,SUIT,sans-serif);
+  background:none;color:var(--muted);letter-spacing:-.015em;font:430 .875rem/18px var(--font-v54,SUIT,sans-serif);
   white-space:normal;overflow-wrap:anywhere;
 }
-.home .summary .valuation {margin:3px 0 5px;max-width:100%;gap:4px;font-family:inherit}
+.home .summary .valuation {margin:4px 0 0;max-width:100%;min-height:clamp(48px,15.3vw,64px);gap:5px;line-height:1.12;font-family:inherit;color:var(--mobile-ink)}
 .home .summary .valuation strong {
   max-width:100%;white-space:normal;overflow-wrap:anywhere;
-  font:575 clamp(2rem,min(12.35vw,calc(155cqi / var(--digits))),3.25rem)/1.16 var(--font-v54,SUIT,sans-serif);
-  letter-spacing:-.04em;font-variant-numeric:tabular-nums;
+  font:585 clamp(1.25rem,min(10.5vw,calc((100vw - 84px) / (var(--digits) * .55))),2.75rem)/1.12 var(--font-v54,SUIT,sans-serif);
+  letter-spacing:-.045em;font-variant-numeric:normal;
 }
-.home .summary .valuation small {font:450 .9375rem/1 var(--font-v54,SUIT,sans-serif);color:var(--ink);margin:0}
-.home .summary [data-mobile-daily] button {font:420 .8125rem/1.4 var(--font-v54,SUIT,sans-serif);gap:5px;align-items:center}
-.home .summary [data-mobile-daily] button b {font-weight:535}
-.home .summary [data-mobile-daily] button svg {width:14px;height:14px;stroke-width:1.6}
+.home .summary .valuation[data-short=true] strong {
+  font-size:clamp(2.5rem,12.3vw,3.1875rem);font-weight:600;letter-spacing:-.054em;
+}
+.home .summary .valuation small {font:500 .9375rem/1 var(--font-v54,SUIT,sans-serif);color:var(--mobile-ink);margin:0}
+.home .summary .balanceContent:has([data-mobile-daily]>small) {position:relative}
+.home .summary .balance:has([data-mobile-daily]>small) {padding-bottom:clamp(4px,calc(4.7svh - 17px),29px)}
+.home .summary [data-mobile-daily] button {font:400 .8125rem/1.4 var(--font-v54,SUIT,sans-serif);gap:6px;align-items:center;margin-top:1px;letter-spacing:-.018em}
+.home .summary [data-mobile-daily] button b {font-weight:545}
+.home .summary [data-mobile-daily] button svg {width:14px;height:14px;stroke-width:1.35;margin-left:-3px}
 .home .summary .refresh {text-align:center}
 .home .summary .refresh:empty {display:none}
 .profit {
@@ -147,10 +152,10 @@
 .home .profit button {
   position:relative;min-width:0;min-height:44px;padding:6px;
   display:flex;align-items:center;justify-content:center;gap:3px 7px;
-  flex-wrap:wrap;font:415 .8125rem/1.4 var(--font-v54,SUIT,sans-serif);color:var(--muted);
+  flex-wrap:wrap;font:400 .8125rem/1.4 var(--font-v54,SUIT,sans-serif);color:var(--muted);
   background:none;white-space:normal;overflow-wrap:anywhere;
 }
-.profit b {font-weight:565;font-size:.875rem;color:var(--ink)}
+.profit b {font-weight:500;font-size:.875rem;color:var(--ink)}
 .profit button + button::before {content:"";height:20px;position:absolute;left:0;border-left:1px solid var(--mobile-line)}
 .home .summary .graph [data-v38-chart]>small {
   grid-column:1/-1;grid-row:3;align-self:center;justify-self:end;
@@ -163,11 +168,11 @@
 }
 .home .summary .graph [data-v38-chart] svg {animation:none}
 .home .summary .graph [data-v38-chart] strong {
-  font-family:var(--font-v54,SUIT,sans-serif);font-weight:570;white-space:normal;overflow-wrap:anywhere;max-width:100%
+  font-family:var(--font-v54,SUIT,sans-serif);font-weight:590;letter-spacing:-.03em;white-space:normal;overflow-wrap:anywhere;max-width:100%
 }
-.home .summary .graph [data-v38-chart] strong:not([data-return-reading]) {font-size:clamp(1.375rem,6.5vw,1.625rem)}
+.home .summary .graph [data-v38-chart] strong:not([data-return-reading]) {font-size:min(1.8125rem,calc(144cqi / var(--digits)));line-height:1.2}
 .home[data-v38-mobile-home] :global(.explore) {
-  align-self:center;width:100vw;margin:clamp(20px,3.55svh,32px) 0 7px;
+  align-self:center;width:100vw;margin:clamp(18px,3.4svh,36px) 0 7px;
   --slab:transparent;--mobile-shadow:none;
   --reading43:transparent;--hairline43:var(--mobile-line);
   font-family:var(--font-v54,SUIT,sans-serif);
@@ -179,15 +184,15 @@
 .home[data-v38-mobile-home] :global(.positions) table {table-layout:fixed;width:100%;letter-spacing:-.018em}
 .home[data-v38-mobile-home] :global(.positions) thead tr:first-child th {padding:0}
 .home[data-v38-mobile-home] :global(.positions) header {min-height:44px}
-.home[data-v38-mobile-home] :global(.positions) h2 {font:530 .875rem/1.5 var(--font-v54,SUIT,sans-serif)}
-.home[data-v38-mobile-home] :global(.positions) h2 small {font-size:.8125rem;font-weight:420}
+.home[data-v38-mobile-home] :global(.positions) h2 {letter-spacing:-.02em;font:520 .875rem/1.5 var(--font-v54,SUIT,sans-serif)}
+.home[data-v38-mobile-home] :global(.positions) h2 small {font-size:.8125rem;font-weight:400}
 .home[data-v38-mobile-home] :global(.positions) select {
-  font:420 .8125rem/1.4 var(--font-v54,SUIT,sans-serif);text-align:end;text-align-last:right;
+  font:400 .8125rem/1.4 var(--font-v54,SUIT,sans-serif);text-align:end;text-align-last:right;
   padding-right:19px;letter-spacing:-.02em;
 }
 .home[data-v38-mobile-home] :global(.positions) tbody tr {position:relative}
 .home[data-v38-mobile-home] :global(.positions) tbody th {
-  padding:14px 6px 14px 25px;font:510 .875rem/1.32 var(--font-v54,SUIT,sans-serif);
+  padding:11px 6px 11px 25px;height:68px;letter-spacing:-.01em;font:520 .875rem/1.3 var(--font-v54,SUIT,sans-serif);
   white-space:normal;overflow-wrap:anywhere;
 }
 .home[data-v38-mobile-home] :global(.positions) tbody th button {
@@ -206,11 +211,11 @@
   border-radius:57% 43% 38% 32% / 70% 65% 31% 28%;transform:rotate(-8deg)
 }
 .home[data-v38-mobile-home] :global(.positions) tbody tr td:nth-child(2) {
-  padding:14px 2px 14px 0;white-space:normal;overflow-wrap:anywhere;
-  font:530 .9375rem/1.32 var(--font-v54,SUIT,sans-serif);
+  padding:11px 2px 11px 0;white-space:normal;overflow-wrap:anywhere;
+  font:550 .875rem/1.3 var(--font-v54,SUIT,sans-serif);
 }
 .home[data-v38-mobile-home] :global(.positions) tbody tr td:nth-child(2) span {display:inline;font:inherit;margin:0}
-.home[data-v38-mobile-home] :global(.positions) tbody tr small {font:415 .78125rem/1.32 var(--font-v54,SUIT,sans-serif);margin-top:4px}
+.home[data-v38-mobile-home] :global(.positions) tbody tr small {font:400 .75rem/1.4 var(--font-v54,SUIT,sans-serif);margin-top:3px;letter-spacing:-.01em}
 .home[data-v38-mobile-home] :global(.positions) small[data-sign="1"] {color:var(--mobile-up)}
 .home[data-v38-mobile-home] :global(.positions) small[data-sign="-1"] {color:var(--mobile-down)}
 .home dialog[data-mobile-surface=sheet]:has([data-daily-brief]) [data-beta-panel] {
@@ -231,10 +236,17 @@
 .home dialog[data-mobile-surface=sheet] [data-beta-panel] [data-beta-panel-scroll]:has([data-daily-brief]) {
   padding-block:14px calc(24px + env(safe-area-inset-bottom,0px));scrollbar-width:none;
 }
-@media(max-width:360px) {
+@media(max-height:720px) {
+  .home .summary .track {min-height:calc(clamp(250px,35svh,326px) - 50px)}
+  .home .summary .balance {padding-bottom:clamp(16px,3.1svh,22px)}
+  .home .summary .balance:has([data-mobile-daily]>small) {padding-bottom:4px}
+  .home .summary .valuation {margin-top:0}
   .home .profit {padding-block:2px}
+  .home[data-v38-mobile-home] :global(.explore) {margin-top:14px}
+}
+@media(max-width:360px) {
   .home .profit button {column-gap:4px;padding-inline:2px}
-  .home[data-v38-mobile-home] :global(.positions) tbody tr :is(th,td:nth-child(2)) {padding-block:12px}
+  .home[data-v38-mobile-home] :global(.positions) tbody tr :is(th,td:nth-child(2)) {height:64px;padding-block:11px}
 }
 @media(prefers-reduced-motion:reduce) {
   .home .summary .track {transition:none}

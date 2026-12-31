@@ -63,3 +63,9 @@
 .assets .asset>summary b {font-size:16px;letter-spacing:-.025em}
 .assets .asset dl>div {flex-wrap:wrap;row-gap:3px}
 .assets .asset dd {margin-inline-start:auto}
+
+
+/* The scrubber identifies this selection. Retain units for assistive technology. */
+.assets[data-inline-values] > :is(header,p) {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); margin:0;
+}

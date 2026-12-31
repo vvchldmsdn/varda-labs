@@ -25,6 +25,9 @@ const subscribeStorage = (notify: () => void) => {
 };
 
 function useOrderProjection(basis?: ContributionOrderBasis, storageKey?: string, options = noOptions, strategy?: ReadyContribution | null) {
+  // Marks belong only to this mounted portfolio and this exact plan. They are
+  // never sent to the broker, written to the ledger or used as fill evidence.
+  const [marks, setMarks] = useState<{ plan: string; lines: ReadonlySet<string> } | null>(null);
   const stored = useSyncExternalStore(storageKey ? subscribeStorage : subscribeNothing, () => {
     try { return storageKey ? window.localStorage.getItem(storageKey) ?? "" : ""; } catch { return ""; }
   }, emptySnapshot);
@@ -42,7 +45,7 @@ function useOrderProjection(basis?: ContributionOrderBasis, storageKey?: string,
   const projection = useMemo(() => basis ? projectContributionOrderPlan(basis, settings) : null, [basis, settings]);
   const orderResult = useMemo(() => strategy ? buildContributionOrderResult(strategy, basis, projection, settings.useCashLimits) : null,
     [strategy, basis, projection, settings.useCashLimits]);
-  return {settings, setSettings, projection, orderResult};
+  return {settings, setSettings, projection, orderResult, marks, setMarks};
 }
 
 export function ContributionOrderProvider({basis, result, options, binding, owner, scope, currency, children}: {

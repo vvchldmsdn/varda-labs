@@ -40,7 +40,9 @@ export function LabComparisonResult({example,rows,selectedIndex,onSelect,previou
   const relative = row.scenarioMarketValueKrw > 0
     ? (row.actualMarketValueKrw - row.scenarioMarketValueKrw) / row.scenarioMarketValueKrw
     : null;
-  const magnitude = relative == null ? null : Math.abs(relative).toLocaleString(locale, {
+  const direction = Math.sign(-row.differenceKrw) * Math.sign(Math.round(Math.abs(row.differenceKrw)));
+  const magnitude = relative == null || !Number.isFinite(relative) ? null :
+    Math.abs(relative) < .0001 && direction !== 0 ? t("0.01% 미만","less than 0.01%") : Math.abs(relative).toLocaleString(locale, {
     style:"percent", minimumFractionDigits:2, maximumFractionDigits:2,
   });
   const plot = <ResearchComparisonPlot rows={rows} at={index} onSelect={select} width={width} height={Math.max(140,size.height || height)}
@@ -66,18 +68,21 @@ export function LabComparisonResult({example,rows,selectedIndex,onSelect,previou
       ].filter(Boolean).join(" · ")}</small>}
     </div>
     <div className={research.pastStage+" pastStage40"} ref={ref}>{plot}</div>
-    <div className="comparison54" aria-label={selected}>
-      <div><span>{t("내 포트","Portfolio")}</span><b>{actual}</b></div>
-      <div><span>KODEX 200</span><b>{benchmark}</b></div>
-    </div>
-    {relative != null && Number.isFinite(relative) && <p className="difference54">
-      {relative === 0 ? t("두 평가액이 같아요.","Both values are equal.") :
-        t("내 포트 평가액이 KODEX 200보다 ", "My portfolio is ")}
-      {relative !== 0 && <b data-sign={Math.sign(relative)}>{magnitude}
-        {relative > 0 ? t(" 높아요."," higher than KODEX 200.") : t(" 낮아요."," lower than KODEX 200.")}</b>}
-    </p>}
+    <dl className="comparison54" aria-label={t(selected+" 평가액 비교","Values on "+selected)}>
+      <div><dt>{t("내 포트","Portfolio")}</dt><dd>{actual}</dd></div>
+      <div><dt>KODEX 200</dt><dd>{benchmark}</dd></div>
+    </dl>
+    <p className="difference54">
+      {magnitude === null ? t("두 평가액을 비교할 자료가 부족해요.","Not enough data to compare the two values.") :
+        direction === 0 ? t("원 단위 차이가 없어요.","No difference to the nearest won.") : <>
+          {t("내 포트 평가액이 KODEX 200보다 ", "My portfolio is ")}
+          <b data-sign={direction}>{magnitude}
+            {direction > 0 ? t(" 높아요"," higher") : t(" 낮아요"," lower")}</b>{t("."," than KODEX 200.")}
+        </>}
+      {estimated && t(" (추정)"," (estimated)")}
+    </p>
     {mobilePeriod}
-    <div className="pastBasis"><small>{t('같은 기간 · 같은 매매 금액','Same period and trade amounts')}{example && t(" · 예시", " · Example")}</small></div>
+    <div className="sr-only">{t('같은 기간 · 같은 매매 금액','Same period and trade amounts')}{example && t(" · 예시", " · Example")}</div>
   </section>;
   return <section className={styles.comparison} aria-label={t('KRW 과거 비교 차트','Historical comparison in KRW')}>
     <div className={research.hero}><small>{t('포트 경로','Portfolio path')}　{selected} · {t(...status.label)}</small>

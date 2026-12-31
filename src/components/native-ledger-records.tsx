@@ -9,6 +9,8 @@ import { ArrowUp, ChevronDown, ChevronUp, Plus, Search as SearchIcon, X } from "
 import { useI18n } from "./i18n/locale-provider";
 import { useMobileTradeEntry } from "./cairn-v2/mobile-trade-entry-context";
 import styles from "./native-ledger-records.module.css";
+import { JournalTotals } from "./cairn-v2/journal-totals";
+import journalStyles from "./cairn-v2/journal.module.css";
 
 type ReadyRecords = Extract<NativeLedgerRecordsRead, { state: "ready" }>;
 type ReadState = { key: string; result: ReadyRecords | null; error: boolean; changed?: boolean };
@@ -43,7 +45,8 @@ function useRecordFilters(initialAssetId?: string) {
     month, setMonth, day, setDay, assetId, setAssetId, side, setSide, reset };
 }
 
-export function NativeLedgerRecords({ review, reviewOpen, accountId, accountName, sessionKey, refreshKey = "", locale = "ko", journal = false, entryHref, initialAssetId, onEdit, editingDisabled, onIdentityChange }: {
+export function NativeLedgerRecords({ review, reviewOpen, accountId, accountName, sessionKey, refreshKey = "", locale = "ko", journal = false, entryHref, initialAssetId, onEdit, editingDisabled, onIdentityChange, gramAssetIds }: {
+  gramAssetIds?: ReadonlySet<string>;
   reviewOpen?: boolean;
   onIdentityChange?: () => void;
   review?: React.ReactNode; accountId: string; accountName?: string; sessionKey: string; journal?: boolean; initialAssetId?: string; refreshKey?: string | number; locale?: "ko" | "en"; entryHref?: string; onEdit?: EditRecord; editingDisabled?: boolean;
@@ -117,7 +120,9 @@ export function NativeLedgerRecords({ review, reviewOpen, accountId, accountName
       (document.activeElement!==document.body && !container.contains(document.activeElement))) return;
     const targets = new Map(Array.from(container.querySelectorAll<HTMLElement>("[data-record-edit]:not(:disabled)"),
       button => [button.dataset.recordEdit,button] as const));
-    const target = previous.ids.map(id => targets.get(id)).find(button => button?.getClientRects().length)
+    const target = previous.ids.map(id => targets.get(id)).map(button =>
+      button?.getClientRects().length ? button : button?.closest("details")?.querySelector("summary")
+    ).find(button => button?.getClientRects().length)
       ?? container.querySelector<HTMLElement>(container.querySelector("[data-record-bar]") ? "li summary" : "summary") ?? container;
     target.focus({preventScroll:true});
     target.scrollIntoView({block:"nearest"});
@@ -126,7 +131,7 @@ export function NativeLedgerRecords({ review, reviewOpen, accountId, accountName
   const firstPage = () => setPage({cursors:[]});
   const reset = () => { filters.reset(); firstPage(); };
   const createAction = (icon: boolean) => <JournalCreateAction icon={icon} label={t("매수·매도 기록","Record a trade")} accountId={accountId} assetId={filters.assetId} side={filters.side} entryHref={entryHref} canWrite={!!onEdit}/>;
-  const refreshButton = <Button type="button" variant={visible?.changed ? "secondary" : "ghost"} size="sm"
+  const refreshButton = <Button key="refresh" type="button" variant={visible?.changed ? "secondary" : "ghost"} size="sm"
     onClick={() => { firstPage(); setRetry(value => value + 1); }} disabled={!visible}>
     {visible?.error && !visible.changed ? t("다시 시도", "Retry") : t("새로고침", "Refresh")}
   </Button>;
@@ -134,8 +139,7 @@ export function NativeLedgerRecords({ review, reviewOpen, accountId, accountName
     <p aria-live="polite">{t(`${records.length}건 표시 · ${cursors.length+1}페이지`, `${records.length} shown · Page ${cursors.length+1}`)}{limited && t(" · 현재 페이지 내 필터"," · Filters apply to this page")}</p>
     {refreshButton}
   </div>;
-  return <>{!calendarView && review}<section id="native-records" tabIndex={-1} className={styles.section} data-mobile-journal={journal || undefined} aria-busy={!visible} aria-label={t("직접 기록한 거래", "Recorded transactions")}>
-    <header className={styles.header}>
+  const accountHeader = <header className={styles.header}>
       {calendarView ? <details ref={accountTools} className={styles.accountTools}>
         <summary>
           {visible?.result?.account.name ?? accountName ?? t("계좌", "Account")}<span className="sr-only">{t(" · 월간 결산과 계좌 메뉴"," · Monthly review and account menu")}</span><ChevronDown size={16} aria-hidden/>
@@ -146,21 +150,26 @@ export function NativeLedgerRecords({ review, reviewOpen, accountId, accountName
       {entryHref && <div className={styles.headerActions}>
         <JournalEntryLink href={entryHref} accountId={accountId} assetId={filters.assetId} side={filters.side} label={t("거래 기록하기", "Record a transaction")} />
       </div>}
-    </header>
+    </header>;
+  return <>{!calendarView && review}<section id="native-records" tabIndex={-1} className={styles.section} data-mobile-journal={journal || undefined} aria-busy={!visible} aria-label={t("직접 기록한 거래", "Recorded transactions")}>
+    {!calendarView && accountHeader}
     <RecordFilters filters={filters} journal={journal} records={pageRecords} locale={locale} firstPage={firstPage} reset={reset}
       ready={!!visible?.result} limited={limited}/>
     {!visible ? <div className={styles.recordLoading} role="status">
       <p>{t("기록을 불러오고 있어요…", "Loading records…")}</p>
       {journal && <div className={styles.loadingRows} aria-hidden="true"><span /><span /><span /></div>}
     </div> : visible.error ? <Status as="div" tone="warning" role="status">
-      <p>{visible.changed
+      <p key="read-error">{visible.changed
         ? t("다른 창에서 기록이 바뀌었어요. 새로고침하면 첫 페이지부터 볼 수 있어요.", "Records changed. Refresh to start from page one.")
         : t("기록을 불러오지 못했어요. 다시 시도해 주세요.", "Records could not be loaded. Try again.")}</p>
       {refreshButton}
     </Status> : visible.result && <>
       {(!calendarView || limited) && pageInfo}
       {journal ? <RecordJournal records={records} locale={locale} limited={limited} reset={hasFilter ? reset : undefined}
-        createAction={createAction(false)} onEdit={edit} editingDisabled={editingDisabled}/> : records.length===0 ? <p>{t("해당 조건의 거래가 없어요.", "No transactions found.")}</p> : <ol className={styles.list}>{records.map(record => <NativeRecordItem key={record.id} record={record} locale={locale} onEdit={edit} editingDisabled={editingDisabled} />)}</ol>}
+        gramAssetIds={gramAssetIds} createAction={createAction(false)} onEdit={edit} editingDisabled={editingDisabled}/>
+        : records.length===0 ? <p>{t("해당 조건의 거래가 없어요.", "No transactions found.")}</p>
+        : <ol className={styles.list}>{records.map(record => <NativeRecordItem key={record.id} record={record} locale={locale}
+            gramAssetIds={gramAssetIds} onEdit={edit} editingDisabled={editingDisabled} />)}</ol>}
       {calendarView && !limited && pageInfo}
       {(cursors.length > 0 || visible.result.hasMore) && <div className={styles.pages}>
         <Button variant="secondary" type="button" disabled={!cursors.length} onClick={()=>setPage({...page,cursors:cursors.slice(0,-1)})}>{t("이전 페이지","Previous page")}</Button>
@@ -169,12 +178,13 @@ export function NativeLedgerRecords({ review, reviewOpen, accountId, accountName
         }}>{t("다음 페이지","Next page")}</Button>
       </div>}
     </>}
+    {calendarView && accountHeader}
   </section></>;
 }
 
-function RecordCalendar({ records, months, filters, locale, limited }: {
+function RecordCalendar({ records, months, filters, locale, limited, hidden }: {
   records: NativeLedgerRecord[]; months: string[]; filters: ReturnType<typeof useRecordFilters>;
-  locale: "ko" | "en"; limited: boolean;
+  locale: "ko" | "en"; limited: boolean; hidden: boolean;
 }) {
   const ko = locale === "ko";
   const t = (a: string, b: string) => ko ? a : b;
@@ -188,36 +198,33 @@ function RecordCalendar({ records, months, filters, locale, limited }: {
   const count = new Date(Date.UTC(year, number, 0)).getUTCDate();
   const days = Array.from({ length: count }, () => [] as string[]);
   const rows = records.filter(row => recordMonth(row) === month && (filters.side === "all" || filters.side === row.type));
-  let buys = 0, sells = 0;
+  const [expanded, setExpanded] = useState(false);
+  const period = records.filter(row => filters.day ? recordDate(row) === filters.day
+    : !filters.month || recordMonth(row) === filters.month);
   for (const row of rows) {
     const type = row.type === "buy" || row.type === "sell" ? row.type : "other";
-    if (type === "buy") buys++;
-    if (type === "sell") sells++;
     days[Number(recordDate(row).slice(8)) - 1].push(type);
   }
-  const other = rows.length - buys - sells;
   const dot = (type: string, index = 0) => <i className={styles.dot} key={index} aria-hidden data-kind={type}/>;
-  return <section className={styles.calendar} aria-label={t("월별 거래 달력", "Monthly transaction calendar")}>
-    <div className={styles.calendarTitle} aria-live="polite" aria-atomic="true">
-      <div className={styles.calendarMonth}>
-        {title}
-        {(months.length > 1 || filters.month) && <>
-          <ChevronDown size={14} aria-hidden/>
+  return <section hidden={hidden} className={journalStyles.summary} aria-label={t("거래 요약", "Trade summary")}>
+    <div className={journalStyles.scope}>
+      <Field presentation="bare">
+          {filters.day ? filters.day.replaceAll("-", ".") : filters.month ? title : t("전체 기간", "All dates")}
+          <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden><path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.15" strokeLinecap="round"/></svg>
           <Select presentation="bare" id="record-month" aria-label={t("기록한 달", "Record month")} value={filters.month}
             onChange={event => filters.setMonth(event.currentTarget.value)}>
             <option value="">{t("모든 달", "All months")}</option>
             {months.map(value => <option key={value} value={value}>{value}</option>)}
           </Select>
-        </>}
-      </div>
-      <strong>{rows.length}<small>{t("건", " records")}</small></strong>
-      <div className={styles.calendarKey}>
-        <span>{dot("buy")}{t("매수 ", "Buy ")}{buys}</span>
-        <span>{dot("sell")}{t("매도 ", "Sell ")}{sells}</span>
-        {other > 0 && <span>{dot("other")}{t("기타 ", "Other ")}{other}</span>}
-      </div>
-      {limited && <small>{t("현재 페이지 기준", "This page only")}</small>}
+      </Field>
+      <Button variant="bare" type="button" aria-expanded={expanded} aria-controls="ledger-calendar" onClick={()=>setExpanded(value=>!value)}>
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" aria-hidden>
+          <rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h1m3 0h1"/>
+        </svg>{expanded ? t("달력 접기","Hide calendar") : t("달력","Calendar")}
+      </Button>
     </div>
+    <div hidden={!expanded} id="ledger-calendar" className={journalStyles.dates}>
+    {!filters.month && <div>{title}</div>}
     <div className={styles.calendarGrid}>
       {(ko ? [..."일월화수목금토"] : ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]).map(name => <small key={name}>{name}</small>)}
       {Array.from({ length: first.getUTCDay() }, (_, index) => <span key={index}/>)}
@@ -233,6 +240,8 @@ function RecordCalendar({ records, months, filters, locale, limited }: {
         </Button>;
       })}
     </div>
+    </div>
+    <JournalTotals rows={period} limited={limited} locale={locale}/>
   </section>;
 }
 
@@ -272,7 +281,7 @@ function RecordFilters({ filters, journal, records, locale, firstPage, reset, re
     ? [applied.from || t("처음","First"), applied.to || t("최근","Latest")].join(" ~ ") : "";
   const labels = { all:t("전체","All"), buy:t("매수","Buy"), sell:t("매도","Sell") };
   const conditions = [assetId && (asset && (asset.assetName || asset.ticker) || t("선택한 종목","Selected holding")),
-    applied.q, range, day || month, side !== "all" && labels[side]].filter(Boolean);
+    applied.q, range, !tension && (day || month), !tension && side !== "all" && labels[side]].filter(Boolean);
   const fieldProps = (name: keyof Search) => ({
     name, value: draft[name], "aria-invalid": error?.field === name || undefined,
     "aria-describedby": error?.field === name ? "record-search-error" : undefined,
@@ -283,7 +292,7 @@ function RecordFilters({ filters, journal, records, locale, firstPage, reset, re
     },
   });
   return <>
-    {tension && ready && !finding && (scoped.length > 0 || !!month || !!day) && <RecordCalendar records={scoped} filters={filters} months={months} locale={locale} limited={limited}/>}
+    {tension && ready && <RecordCalendar hidden={finding} records={scoped} filters={filters} months={months} locale={locale} limited={limited}/>}
     {journal && <div className={styles.journal} data-record-bar={tension || undefined} ref={tension ? trackMobileListBar : undefined}><aside>
       <div role="group" className={styles.filters} aria-label={t("거래 종류","Transaction type")}>
         {(["all","buy","sell"] as const).map(type => <Button variant="bare" key={type} type="button"
@@ -408,8 +417,12 @@ function JournalCreateAction({ icon, label, accountId, assetId, side, entryHref,
   return entryHref ? <a href={entryHref} className={className} aria-label={label}>{content}</a> : null;
 }
 
-export function NativeRecordItem({ record, locale, journal = false, compact = false, onEdit, editingDisabled }: { onEdit?: EditRecord; editingDisabled?: boolean; record: NativeLedgerRecord; locale: "ko" | "en"; journal?: boolean; compact?: boolean }) {
+export function NativeRecordItem({ record, locale, journal = false, compact = false, onEdit, editingDisabled, gramAssetIds }: {
+  onEdit?: EditRecord; editingDisabled?: boolean; record: NativeLedgerRecord; locale: "ko" | "en";
+  journal?: boolean; compact?: boolean; gramAssetIds?: ReadonlySet<string>;
+}) {
   const t = (ko: string, en: string) => locale === "en" ? en : ko;
+  const quantityUnit = record.assetId && gramAssetIds?.has(record.assetId) ? "g" : t("주", "shares");
   const stamp = record.reportedDate ?? new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "ko-KR", {
     timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
   }).format(new Date(record.at));
@@ -422,7 +435,7 @@ export function NativeRecordItem({ record, locale, journal = false, compact = fa
   const action = (intent?: "void") => {
     if (!onEdit || !editable) return null;
     const label = intent === "void" ? t("기록 삭제","Delete record") : t("기록 수정", "Edit record");
-    return <Button type="button" variant="secondary" size="sm" data-record-edit={intent ? undefined : record.id} className={!intent && journal ? styles.editButton : undefined} disabled={editingDisabled}
+    return <Button type="button" variant="secondary" size="sm" data-record-edit={intent ? undefined : record.id} className={!intent && journal && !compact ? styles.editButton : undefined} disabled={editingDisabled}
       aria-label={[record.assetName || record.ticker, stamp, typeLabel, label].filter(Boolean).join(" ")} onClick={event => onEdit(record.id, record.accountId,false,intent,event.currentTarget,record.income ? record : undefined)}>{intent ? label : t("수정","Edit")}</Button>;
   };
   const evidence = <>
@@ -430,7 +443,7 @@ export function NativeRecordItem({ record, locale, journal = false, compact = fa
       <div><strong>{typeLabel}{record.direction ? ` · ${t(record.direction === "in" ? "받음" : "보냄", record.direction === "in" ? "Incoming" : "Outgoing")}` : ""}</strong>
         {(record.assetName || record.ticker) && <span>{record.assetName ?? record.ticker}{record.assetName && record.ticker && (!journal || record.assetName !== record.ticker) ? ` · ${record.ticker}` : ""}</span>}</div></div>
     <div className={styles.values}>
-      {record.quantity && <strong>{nativeRecordNumber(record.quantity)} {t("주", "shares")}</strong>}
+      {record.quantity && <strong>{nativeRecordNumber(record.quantity)} {quantityUnit}</strong>}
       {record.unitPrice && <span>{t("체결 단가", "Execution price")} {nativeRecordNumber(record.unitPrice.amount)} {record.unitPrice.currency}</span>}
       {record.amounts.map((amount, index) => <span key={`${amount.kind}:${index}`}>{record.income && record.type==="dividend" ? t("세후 수령액", "Net received") : record.fractionalOrder && amount.kind === "execution" ? t("계산한 체결금액", "Calculated consideration") : nativeRecordAmountLabel(amount.kind, locale)} <strong>{nativeRecordNumber(amount.amount, record.fractionalOrder && amount.currency === "USD" ? 2 : 0)} {amount.currency}</strong></span>)}
       {record.income && record.type==="dividend" && <span>{t("원천징수", "Withholding")} <strong>{record.income.withholding === undefined ? t("미확인","Unknown") : nativeRecordNumber(record.income.withholding) + " " + record.amounts[0].currency}</strong></span>}
@@ -454,11 +467,11 @@ export function NativeRecordItem({ record, locale, journal = false, compact = fa
         <span>{record.costEstimated || record.executionSource === "daily_reference" ? t("추정 실현손익 · 비용 제외", "Estimated gain/loss before costs") : t("매도 실현손익 · 비용 제외", "Realized gain/loss before costs")} <strong>{realized(record.realizedPnlKrw, true)}</strong></span>
       </>}
       {record.ratio && <span>{t("수량 비율", "Quantity ratio")} {record.ratio.n}:{record.ratio.d}</span>}
-      {record.costLotCount !== null && <span>{t(`매입 근거 ${record.costLotCount}건`, `${record.costLotCount} acquisition cost entries`)}</span>}
+      {record.costLotCount != null && <span>{t(`매입 근거 ${record.costLotCount}건`, `${record.costLotCount} acquisition cost entries`)}</span>}
     </div>
     {record.memo && <p className={styles.memo}>{record.memo}</p>}
     {onEdit && editable && <div className={styles.recordActions}>
-      {!journal && action()}{action("void")}
+      {(!journal || compact) && action()}{action("void")}
     </div>}
   </>;
   if (!journal) return <li className={styles.record}>{evidence}</li>;
@@ -480,18 +493,23 @@ export function NativeRecordItem({ record, locale, journal = false, compact = fa
   </>;
   const date = recordDate(record);
   return <li className={styles.journalRow} data-editable={!!onEdit && editable || undefined}><details>
-    {compact ? <summary className={styles.compactRow}>
-      <time dateTime={date} aria-label={stamp}>{date.slice(5).replace("-", ".")}</time>
+    {compact ? <summary className={journalStyles.line} data-kind={record.type}>
+      <i aria-hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round">
+        <path d={record.type === "buy" ? "M5 19 19 5H7m12 0v12" : record.type === "sell" ? "M5 5 19 19H7m12 0V7" : "M4 12h16"}/>
+      </svg></i>
       <span>
-        <strong>{record.ticker || record.assetName || typeLabel}</strong>
-        {(record.ticker || record.assetName || record.quantity || record.direction || record.fractionalOrder) && <small data-kind={record.type}>
-          {typeLabel}{record.quantity && " · " + nativeRecordNumber(record.quantity) + t("주"," shares")}
+        <em>{typeLabel}</em>{record.ticker || record.assetName}
+        <small>
+          <time dateTime={date} aria-label={stamp}>{date.slice(5).replace("-", ".")}</time>
+          {record.quantity && " · " + nativeRecordNumber(record.quantity) + t("", " ") + quantityUnit}
+          {record.unitPrice && " · " + nativeRecordNumber(record.unitPrice.amount) + (record.unitPrice.currency === "KRW" ? t("원"," KRW") : " USD")}
           {record.direction && " · " + (record.direction === "in" ? t("받음", "Incoming") : t("보냄", "Outgoing"))}
           {record.fractionalOrder && <span className={styles.fractionalBadge}>{t("소수점", "Fractional")}</span>}
-        </small>}
+          {record.settlementUnconfirmed && t(" · 정산 미확인", " · Settlement unconfirmed")}
+        </small>
       </span>
-      <span className={styles.compactValue}>{value}</span>
-      <ChevronDown size={14} aria-hidden/>
+      <span>{value}</span>
+      <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden><path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.15"/></svg>
     </summary> : <summary>
       {(record.type === "buy" || record.type === "sell") && <span aria-hidden="true" className={styles.side} data-side={record.type}>{typeLabel}</span>}
       <span><strong>{record.assetName || record.ticker || typeLabel}</strong>
@@ -499,14 +517,17 @@ export function NativeRecordItem({ record, locale, journal = false, compact = fa
       </span>
       <span className={styles.journalAmount}>
         {value}
-        {record.quantity && <small>{nativeRecordNumber(record.quantity)} {t("주","shares")}</small>}
+        {record.quantity && <small>{nativeRecordNumber(record.quantity)} {quantityUnit}</small>}
       </span>
     </summary>}
     <div className={styles.record}>{evidence}</div>
-  </details>{action()}</li>;
+  </details>{!compact && action()}</li>;
 }
 
-function RecordJournal({records,locale,limited,createAction,onEdit,editingDisabled,reset,example}:{example?:boolean;createAction:React.ReactNode;onEdit?:EditRecord;editingDisabled?:boolean;records:NativeLedgerRecord[];locale:"ko"|"en";limited:boolean;reset?:()=>void}) {
+function RecordJournal({records,locale,limited,createAction,onEdit,editingDisabled,reset,example,gramAssetIds}:{
+  example?:boolean;createAction:React.ReactNode;onEdit?:EditRecord;editingDisabled?:boolean;
+  records:NativeLedgerRecord[];locale:"ko"|"en";limited:boolean;reset?:()=>void;gramAssetIds?:ReadonlySet<string>;
+}) {
   const t = (ko:string,en:string) => locale === "ko" ? ko : en;
   const compact = useV42();
   const groups=new Map<string,NativeLedgerRecord[]>();
@@ -532,12 +553,13 @@ function RecordJournal({records,locale,limited,createAction,onEdit,editingDisabl
     <div className={styles.days}>{months.map((group,index)=><section key={group}>
       <div className={styles.monthHeading}>
         <h3 id={"record-month-"+group} tabIndex={-1}><time dateTime={group}>{monthLabel(group)}</time> <small>{groups.get(group)!.length}{t("건"," records")}</small></h3>
-        {months.length > 1 && <div className={styles.monthMoves}>
+        {!compact && months.length > 1 && <div className={styles.monthMoves}>
           {monthMove(months[index-1], ChevronUp)}
           {monthMove(months[index+1], ChevronDown)}
         </div>}
       </div>
-      <ol className={styles.list}>{groups.get(group)!.map(record=><NativeRecordItem key={record.id} record={record} journal compact={compact} locale={locale} onEdit={onEdit} editingDisabled={editingDisabled}/>)}</ol>
+      <ol className={styles.list}>{groups.get(group)!.map(record=><NativeRecordItem key={record.id} record={record}
+        journal compact={compact} locale={locale} gramAssetIds={gramAssetIds} onEdit={onEdit} editingDisabled={editingDisabled}/>)}</ol>
     </section>)}{groups.size===0&&<div data-tx-empty="" className={styles.journalEmpty}>
       <svg className={styles.emptyStone} viewBox="0 0 90 80" fill="currentColor" aria-hidden="true">
         <path d="M13 49C16 31 29 22 47 23C68 23 80 34 79 49C78 65 62 69 43 67C24 65 10 61 13 49Z" opacity=".22"/>

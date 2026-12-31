@@ -212,7 +212,7 @@ export function Structure(props: StructureProps) {
             : status || t("상관계수 미확인","Correlation unavailable")
             : gap==null ? t("목표 차이 미확인","Gap unavailable") : <>{t("목표","Target")} {pct(item.target)} · {t("차이","Gap")} {signed(gap,1)}%p</>}</span>
             <span>{item.amount}</span></div>
-          {item.account && displayName(item)===name(item) && <small>{item.account}</small>}
+          {item.account && !props.read?.context.scope.startsWith("account:") && displayName(item)===name(item) && <small>{item.account}</small>}
         </div>
         <div className={css.row}>{net ? <Choice value={order} aria-label={t("목록 정렬","List order")} onChange={e=>setOrder(e.target.value)}
           choices={{relation:t("관계 강도순","Strength"),weight:t("비중순","Weight")}}/>

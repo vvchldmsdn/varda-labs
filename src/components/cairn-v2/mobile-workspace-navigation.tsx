@@ -3,6 +3,7 @@ import { useV42 } from "./v42/mobile";
 import {useElasticTab} from "./v42/tension-effects";
 
 import { Button } from "@/components/cairn-ui";
+import { useEffect, useRef } from "react";
 
 import { useSlidingNavigation } from "./use-sliding-navigation";
 import { ChevronLeft, Moon, Plus, Sun, UserRound } from "lucide-react";
@@ -10,7 +11,7 @@ import { useSettingsBack } from "./profile-return";
 import { RecoveryBackLink } from "@/components/recovery/recovery-return";
 import { BetaNavigationLink as Link } from "./beta-navigation-link";
 import { useI18n } from "@/components/i18n/locale-provider";
-import { HeaderQuoteStones, V16QuoteButton } from "./v16-refresh";
+import { HeaderQuoteStones } from "./v16-refresh";
 import css from "./mobile-workspace.module.css";
 
 export type MobileDestination = "home" | "lab" | "records" | "assets";
@@ -44,7 +45,7 @@ export function MobileWorkspaceHeader({ researchAction, pending, dark, onTheme, 
     <div className={css.headerTools} data-tools54="">
       {researchAction}
       {!detail && <Button variant="bare" type="button" className={css.theme} aria-label={dark ? t("라이트 모드로 전환","Use light mode") : t("다크 모드로 전환","Use dark mode")} aria-pressed={dark} onClick={onTheme}><Sun size={17} aria-hidden/><Moon size={17} aria-hidden/></Button>}
-      {home ? <HeaderQuoteStones className="quote54"/> : !detail && !researchTitle && <V16QuoteButton/>}
+      {home && <HeaderQuoteStones className="quote54"/>}
       <Button variant="bare" type="button" className={css.space} disabled={pending} data-home-focus-anchor={mobile || undefined} title={t("조회 범위와 메뉴", "Scope and menu")} aria-label={t("조회 범위와 메뉴", "Scope and menu")} aria-haspopup="dialog" aria-expanded={expanded} onClick={event => onMenu(event.currentTarget)}>
         {(!detail || demo) && <span>{demo?t("예시 공간","Demo"):t("내 공간","My space")}</span>}<UserRound size={19} aria-hidden/>
       </Button>
@@ -58,6 +59,46 @@ export function MobileWorkspaceNavigation({ active, hrefs, tradeOpen, onTrade, o
 }) {
   const {t} = useI18n();
   const {nav,grip,gestures,edge,settle}=useSlidingNavigation();
+  const launcher = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (tradeOpen || !onTrade) return;
+    let observer: MutationObserver | undefined;
+    let resumed = false;
+    let frame = 0;
+    const restore = () => {
+      const button = launcher.current;
+      if (!button || !history.state?.cairnImportReturn) return;
+      // The sheet unmounts before location.assign leaves this document.
+      // Leave the return marker intact until a history traversal.
+      if (!resumed && history.state.cairnImportReturn === performance.timeOrigin) return;
+      const root = button.closest("[data-beta-freshness-mask]");
+      if (root) {
+        observer ??= new MutationObserver(restore);
+        observer.observe(root, {attributes:true,attributeFilter:["data-beta-freshness-mask"]});
+        return;
+      }
+      observer?.disconnect();
+      if (button.disabled || document.querySelector("dialog[open]")) return;
+      button.focus({preventScroll:true});
+      if (document.activeElement === button) {
+        const state = {...history.state};
+        delete state.cairnImportReturn;
+        history.replaceState(state,"",location.href);
+      }
+    };
+    const schedule = (event?: PageTransitionEvent) => {
+      if (event?.persisted) resumed = true;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(restore);
+    };
+    schedule();
+    window.addEventListener("pageshow", schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener("pageshow",schedule);
+    };
+  }, [tradeOpen, onTrade]);
   useElasticTab(nav,active);
   const tension = useV42();
   const links = places.map(([key, ko, en]) =>
@@ -76,7 +117,7 @@ export function MobileWorkspaceNavigation({ active, hrefs, tradeOpen, onTrade, o
     <nav data-nav54="" ref={nav} className={css.nav} aria-label={t("주요 화면", "Main screens")}
       data-edge={edge??undefined} inert={!!edge} {...gestures} onDragStart={e=>e.preventDefault()}>
     {links.slice(0,2)}
-    <Button variant="bare" type="button" className={css.trade} aria-label={t("매수 또는 매도 기록 입력","Record a buy or sell")} aria-haspopup="dialog" aria-expanded={tradeOpen} disabled={!onTrade} onClick={event=>onTrade?.(event.currentTarget)}>
+    <Button ref={launcher} data-trade-launcher="" variant="bare" type="button" className={css.trade} aria-label={t("매수 또는 매도 기록 입력","Record a buy or sell")} aria-haspopup="dialog" aria-expanded={tradeOpen} disabled={!onTrade} onClick={event=>onTrade?.(event.currentTarget)}>
       <span className={css.pebble}>{tension ? <CairnTradeMark43/> : <Plus size={22} aria-hidden/>}</span><span>{t("매수/매도","Buy / sell")}</span>
     </Button>
     {links.slice(2)}

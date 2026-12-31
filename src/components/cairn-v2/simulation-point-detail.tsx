@@ -122,7 +122,7 @@ function SelectedPoint({ inline, openAssets,toggleAsset,handle, notice, pathInde
       !detail ? <p role="status" className={styles.status}>{t("종목별 평가액을 불러오는 중…", "Loading asset values…")}</p> :
       !point ? <p role="status" className={styles.status}>{t("이 시점의 상세를 제공하지 않아요.", "No details are available for this step.")}</p> : <>
         {inline && <FutureEconomy factors={point.factors} step={step}/>}
-        <section className={styles.assets}><header><h4>{point.valueKrw != null ? t("종목별 가상 평가액", "Simulated asset values") : t("종목별 지수 기여분", "Index contributions")}</h4><span>{t(`${point.assets.length}개`, `${point.assets.length} assets`)}</span></header>
+        <section className={styles.assets} data-inline-values={inline && point.valueKrw != null || undefined}><header><h4>{point.valueKrw != null ? t("종목별 가상 평가액", "Simulated asset values") : t("종목별 지수 기여분", "Index contributions")}</h4><span>{t(`${point.assets.length}개`, `${point.assets.length} assets`)}</span></header>
           <p>{detail.currency === "KRW" ? t("시작 대비 원화 수익률", "KRW return since start") : t("시뮬레이션 시작 대비 수익률", "Return since simulation start")}</p>
           {point.assets.map((asset, i) => <details key={asset.key} className={styles.asset}
             open={openAssets?.has(asset.key)} onToggle={event=>toggleAsset?.(asset.key,event.currentTarget.open)}>
