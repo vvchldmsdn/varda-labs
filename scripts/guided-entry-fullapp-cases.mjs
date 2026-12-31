@@ -233,14 +233,18 @@ export async function runGuidedTradeQa({page,check,setIdentity,token,account,ass
       assert.equal(await page.evaluate(()=>Object.keys(sessionStorage).filter(key=>key.startsWith('cairn:trade-entry:v1:')).map(key=>JSON.parse(sessionStorage.getItem(key))).some(draft=>!draft.fields.quantity&&!draft.fields.price&&!draft.fields.memo)),false,'loading an empty form must not freeze a new default timestamp');
       assert.deepEqual(await readState(),after,'reload must not replay the already saved trade');
       const records=page.getByRole('region',{name:'직접 기록한 거래',exact:true});
-      await expect(records.getByRole('listitem').filter({hasText:'합성 검증 메모'}).first()).toContainText('0.896567');
+      const savedTrade=records.getByRole('listitem').filter({hasText:'합성 검증 메모'}).first();
+      await expect(savedTrade).toContainText('0.896567');
       await capture(page,output,'context-records-'+beta,width,height);
       // A correction is a different draft; switching back must never create a new trade from the old fill.
       await page.getByLabel('기록 종류',{exact:true}).selectOption('buy');
       await page.getByRole('combobox',{name:/^종목/}).selectOption(asset);
       await qty.fill('0.000002');await page.getByLabel('체결 단가 · KRW',{exact:true}).fill('2');
       await optional.click();await page.getByLabel('메모 · 선택',{exact:true}).fill('새 거래 초안');
-      await records.getByRole('listitem').filter({hasText:'합성 검증 메모'}).first().getByRole('button',{name:/기록 수정$/}).click();
+      // The compact journal keeps edit actions inside the transaction disclosure.
+      if(beta)await savedTrade.locator('details:not([open]) > summary').click();
+      await expect(savedTrade.getByText('합성 검증 메모',{exact:true})).toBeVisible();
+      await savedTrade.getByRole('button',{name:/기록 수정$/}).click();
       await expect(qty).toHaveValue('0.896567');
       await expect(page.getByLabel('처음 확인한 보유 수량에 이미 포함된 거래가 아닙니다.',{exact:true})).not.toBeChecked();
       await page.reload();
