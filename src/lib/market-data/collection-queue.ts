@@ -111,8 +111,19 @@ export async function claimMarketCollection(partition: CollectionPartition = KIS
   if (!["all", "quotes", "history"].includes(preferredLane)) throw new Error("collection_lane_invalid");
   // A preference never widens a licensed provider or a dedicated history partition.
   const lane = partition.provider === "kis" && !partition.historyOnly && !partition.rawCloses ? preferredLane : "all";
+  return claimJob(partitionPrefix(partition),lane);
+}
+
+/** A scoped repair must not drain or maintain unrelated queued work. */
+export async function claimResearchHistory(input: CollectionInput) {
+  const jobs=normalizeCollectionJobs([input]);
+  if(jobs.length!==1 || jobs[0].kind!=="history") throw new Error("invalid_research_history_jobs");
+  return claimJob("kis:history:", "all", jobs[0].key+":research_v1");
+}
+
+async function claimJob(prefix:string,lane:CollectionLane,onlyKey:string|null=null):Promise<ClaimedCollectionJob|null>{
   const claimToken = randomUUID();
-  const rows = await sqlClient.query(CLAIM_SQL, [claimToken, MARKET_COLLECTION_POLICY.jobLeaseSeconds, MARKET_COLLECTION_POLICY.maximumAttempts, partitionPrefix(partition), lane]);
+  const rows = await sqlClient.query(CLAIM_SQL, [claimToken, MARKET_COLLECTION_POLICY.jobLeaseSeconds, MARKET_COLLECTION_POLICY.maximumAttempts, prefix, lane,onlyKey]);
   const row = rows[0];
   if (!row) return null;
   return { key: String(row.key), kind: row.kind as CollectionJob["kind"], ticker: String(row.ticker),
@@ -199,6 +210,7 @@ const CLAIM_SQL = `with candidate as (
     (status = 'pending' and available_at <= now() or status = 'running' and leased_until <= now())
     and attempts < $3::integer
     and starts_with(key,$4)
+    and ($6::text is null or key=$6)
   order by case
     when $4='kis:history:' and starts_with(key,'kis:history:paired_v1:final_us:') then -1
     when right(key,length(':research_v1'))=':research_v1' then 2

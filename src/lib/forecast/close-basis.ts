@@ -41,6 +41,24 @@ export function comparableQuantity(a:Mark,b:Mark) {
   return Math.abs(ratio-1)<=Math.min(0.001,tolerance(a)+tolerance(b))+Number.EPSILON;
 }
 
+// Hypothetical adjusted-price index for unscored historical replays only.
+// Fix weights once at the opening, with no subsequent rebalancing.
+export function adjustedReplayPath(assets:WeightAsset[],marks:Mark[][],opening:Mark[],capital:number) {
+  if(!assets.length || !marks.length || !matchesOpening(assets,opening) || !(capital>0) ||
+     assets.reduce((s,a)=>s+a.valueKrw,0)!==capital || marks[0].length!==opening.length ||
+     opening.some((m,i)=>m.price!==marks[0][i].price || m.fx!==marks[0][i].fx ||
+       m.adjustment!==marks[0][i].adjustment))return null;
+  const value=(m:Mark)=>m.price*m.adjustment*m.fx;
+  const path:number[]=[];
+  for(const row of marks){
+    if(row.length!==assets.length || row.some(m=>![m.price,m.adjustment,m.fx].every(x=>Number.isFinite(x)&&x>0)))return null;
+    const index=row.reduce((sum,m,i)=>sum+assets[i].valueKrw*(value(m)/value(opening[i])),0)/capital;
+    if(!(index>0 && Number.isFinite(index)))return null;
+    path.push(index);
+  }
+  return path;
+}
+
 // Use unadjusted closes for held quantities. A discontinuity in the adjustment
 // factor may be a split. Wait for corporate action evidence in that case.
 export function frozenPath(assets:WeightAsset[],marks:Mark[][],opening:Mark[],capital:number) {

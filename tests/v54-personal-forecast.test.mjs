@@ -4,7 +4,7 @@ import {shiftRiskDate} from '../src/lib/portfolio-risk-calendar.ts';
 import assert from 'node:assert/strict';
 import {importWithPorts} from './helpers/import-with-ports.mjs';
 import {distributions,accountPath,policyLevels,scorePath,summarizePersonalRuns} from '../src/lib/forecast/personal-paths.ts';
-import {closeBasis,matchesOpening,frozenPath} from '../src/lib/forecast/close-basis.ts';
+import {adjustedReplayPath,closeBasis,matchesOpening,frozenPath} from '../src/lib/forecast/close-basis.ts';
 import {simulationExpectedServiceDates} from '../src/lib/shared-domain/simulation-market-calendar.ts';
 
 test('personal origin with stored gold requires reconciled totals, repricing is preview-only and gaps stay gaps',async t=>{
@@ -22,11 +22,13 @@ test('personal origin with stored gold requires reconciled totals, repricing is 
       {...stamp,assetType:"commodity",market:"korea",currency:"KRW",ticker:null,assetName:"금현물",quantity:1,marketValueKrw:250},
       {...stamp,assetType:"etf",market:"us",currency:"USD",ticker:"VOO",assetName:"A",quantity:2,marketValueKrw:1000},
     ]};
-  let fx=100;
+  let fx=100,invalidSubset=false,missingOutcome=false,reads=0,conflict=false;
   const saved=[];
+  let original,changeFactor=false;
   const [{personalReport}]=await importWithPorts(["src/lib/forecast/server-personal.ts"],{
     "@/db/queries/portfolio-target-policy":{createInitialPortfolioTargetReadPorts:()=>assert.fail(),getReadOnlyTenantPortfolioTargetPolicyModel:()=>assert.fail()},
-    "@/db/queries/personal-forecasts":{archiveRows:async()=>[],storeForecast:async (_owner,_scope,source)=>{saved.push(source.run.id);return true;}},
+    "@/db/queries/personal-forecasts":{archiveRows:async(_owner,_scope,id)=>id&&id===original?.run.id?[{original,issued_at:origin}]:[],
+      storeForecast:async (_owner,_scope,source)=>{original=source;saved.push(source.run.id);return true;}},
     "@/db/queries/investment-lab":{readResearchRevision:async()=>1},
     "@/db/queries/investment-lab-scope-evidence":{getReadOnlyTenantInvestmentLabAnalysisScopeEvidence:async()=>evidence},
     "@/lib/forecast/enabled":{forecastEnabled:()=>true},
@@ -36,16 +38,29 @@ test('personal origin with stored gold requires reconciled totals, repricing is 
     "@/db/queries/tenant-simulation-history":{
       getLatestCommonTenantRawServiceDate:()=>assert.fail(),
       getReadOnlyTenantRawHistory:async({selection:{instruments},endServiceDate,returnStepCount,onCloses})=>{
-        assert.deepEqual(instruments.map(r=>r.ticker),["VOO"]);
+        reads++;
         const dates=simulationExpectedServiceDates(["us"],"2024-01-01",endServiceDate).slice(-returnStepCount-1);
         const mark=date=>({status:"ready",sourcePriceDate:date,sourceFxDate:date});
         const price=d=>d>origin?"6":"5";
-        onCloses({prices:dates.map(d=>({...instruments[0],priceDate:d,closePrice:price(d),adjustedClosePrice:price(d)})),
-          fx:fx?dates.map(rateDate=>({rateDate,usdKrw:String(fx)})):[]});
-        return {status:"ready",requestedServiceDates:dates,matrix:{status:"ready",instruments,blockers:[],exclusions:[],
+        const listed=instruments.filter(r=>r.ticker==="VOO");
+        const ready={status:"ready",requestedServiceDates:dates,matrix:{status:"ready",instruments:listed,blockers:[],exclusions:[],
           policy:{priceField:"adjusted_close_price_only"},matrix:dates.slice(1).map((serviceDate,i)=>({
             serviceDate,previousServiceDate:dates[i],cells:[{instrumentKey:"us|USD|VOO",previous:mark(dates[i]),current:mark(serviceDate),
               value:Number(price(serviceDate))/Number(price(dates[i]))-1}]}))}};
+        onCloses({prices:dates.map(d=>({...listed[0],priceDate:d,closePrice:price(d),adjustedClosePrice:changeFactor&&d>origin?"5":price(d)})),
+          fx:fx?dates.map(rateDate=>({rateDate,usdKrw:String(fx)})):[],
+          revalidate:subset=>{
+            assert.deepEqual(subset.instruments.map(r=>[r.ticker,r.weightBps]),[["VOO",10000]]);
+            return invalidSubset?{...ready,status:"incomplete"}:ready;
+          }});
+        if(instruments.length>1){
+          assert.equal(endServiceDate,origin);
+          return {status:"incomplete",scopeAdmission:{status:"ready"},requestedServiceDates:dates,
+            instruments:instruments.map(r=>({...r,admissionStatus:r.ticker==="VOO"?"ready":"price_history_incomplete",
+              provenance:{status:"complete",issues:conflict&&r.ticker==="XYZ"?["conflicting_provider_binding"]:[]}})),
+            matrix:{...ready.matrix,status:"incomplete",instruments}};
+        }
+        return missingOutcome && endServiceDate>origin?{status:"blocked"}:ready;
       },
     },
   });
@@ -69,6 +84,17 @@ test('personal origin with stored gold requires reconciled totals, repricing is 
   const [past]=(await run(false)).runs;
   assert.equal(past.frozen.at(-1),1.2);
   assert.equal(past.adjusted,null);
+  changeFactor=true;
+  const index=(await run(false)).runs[0];
+  assert.equal(index.adjustedReplay,true);
+  assert.equal(index.frozen.at(-1),1);
+  assert.equal(index.adjusted,null);
+  assert.equal(summarizePersonalRuns([index]),null);
+  const archive=await personalReport({...request,serviceDate:"2025-06-01",future:true,id:forecast.id});
+  assert.equal(archive.issue,"outcome");
+  assert.equal(archive.runs[0].frozen,null);
+  assert.equal(archive.runs[0].adjustedReplay,undefined);
+  changeFactor=false;
   point.valueKrw=1500;
   point.components[0].fountValueKrw=250;
   assert.equal((await run(true)).issue,"anchor");
@@ -90,6 +116,41 @@ test('personal origin with stored gold requires reconciled totals, repricing is 
   assert.equal((await run(true)).issue,"market");
   point.valueKrw=1000;
   assert.equal((await run(true)).issue,"anchor");
+  fx=100;
+  point.valueKrw=evidence.snapshotRows[0].totalMarketValue=2000;
+  evidence.anchorPositionRows.push({...evidence.anchorPositionRows[1],ticker:"XYZ",assetName:"B",marketValueKrw:750});
+  assert.equal((await run(true)).issue,"market");
+  reads=0;
+  const [partial]=(await run(false)).runs;
+  assert.equal(reads,2);
+  assert.equal(partial.coverage.includedRatio,.5);
+  assert.equal(partial.adjustedReplay,true);
+  assert.deepEqual(partial.coverage.missingHistory,["XYZ"]);
+  assert.equal(partial.frozen.at(-1),1.2);
+  assert.equal(partial.adjusted,null);
+  assert.equal(summarizePersonalRuns([partial]),null);
+  missingOutcome=true;
+  const skipped=await run(false);
+  assert.equal(skipped.skippedWindows,1);
+  assert.equal(skipped.issue,"outcome");
+  assert.deepEqual(skipped.runs,[]);
+  conflict=true;
+  assert.equal((await run(false)).issue,"market");
+  conflict=false;
+  invalidSubset=true;
+  assert.equal((await run(false)).issue,"market");
+  assert.deepEqual(saved,[forecast.id]);
+});
+
+test("adjusted replay keeps opening weights and dated FX separate from actual held quantities",()=>{
+  const assets=[{valueKrw:200,quantity:1},{valueKrw:100,quantity:1}];
+  const start=[{price:2,fx:100,adjustment:.5},{price:100,fx:1,adjustment:1}];
+  const end=[{price:1,fx:110,adjustment:1},{price:90,fx:1,adjustment:1}];
+  const rows=[start,[start[0],end[1]],end];
+  assert.equal(frozenPath(assets,rows,start,300),null);
+  assert.deepEqual(adjustedReplayPath(assets,rows,start,300),[1,290/300,310/300]);
+  assert.equal(adjustedReplayPath(assets,rows,[{...start[0],adjustment:.4},start[1]],300),null);
+  assert.equal(adjustedReplayPath(assets,[start,[{...end[0],fx:0},end[1]]],start,300),null);
 });
 
 test('replay holds the joint row and never trains on future returns',()=>{

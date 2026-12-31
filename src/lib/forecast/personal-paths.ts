@@ -13,10 +13,11 @@ export type Run = {
   assets:{ticker:string; weight:number}[]; rate:number|null; carried:boolean;
   model:Distribution; baseline:Distribution; frozen:number[]|null; dates:string[];
   adjusted:number[]|null; issued?:string; eligible?:boolean;
-  coverage?:BasketCoverage; repriced?:boolean;
+  coverage?:BasketCoverage; repriced?:boolean; adjustedReplay?:boolean;
 };
 export type Saved = Pick<Run,"id"|"origin"|"lookback"|"horizon"> & {median:number};
 export type Report = {
+  skippedWindows?:number;
   runs:Run[]; saved:Saved[]; archive:boolean; receipt?:string; issue?:"anchor"|"market"|"rates"|"outcome"|"calendar"|"disabled"|"preview";
 };
 
@@ -118,8 +119,8 @@ export function scorePath(d:Distribution,frozen:number[]):ReplayScore {
     drawdown:100*Math.abs(drop-d.drawdown)};
 }
 
-export function previewOnly(run:Pick<Run,"coverage"|"repriced">){
-  return !!(run.repriced || run.coverage?.estimated || run.coverage?.exclusions.length);
+export function previewOnly(run:Pick<Run,"coverage"|"repriced"|"adjustedReplay">){
+  return !!(run.adjustedReplay || run.repriced || run.coverage?.estimated || run.coverage?.exclusions.length || run.coverage?.missingHistory?.length);
 }
 export function summarizePersonalRuns(runs:Run[]){
   const matched=runs.filter(r=>!previewOnly(r)&&!r.issued&&r.frozen&&r.rate!==null).sort((a,b)=>a.origin.localeCompare(b.origin));

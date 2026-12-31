@@ -87,10 +87,73 @@ export async function getLatestCommonTenantRawServiceDate({selection,serviceDate
 }
 
 export type CloseEvidence = {
+  revalidate?: (subset:SimulationResearchUniverseSelection)=>ReturnType<typeof buildPrivateOwnerRawHistory>;
   prices:readonly {market:string;currency:string;ticker:string;priceDate:string;closePrice:string|null;adjustedClosePrice:string|null}[];
   fx:readonly {rateDate:string;usdKrw:string|null}[];
 };
-export async function getReadOnlyTenantRawHistory({selection, endServiceDate, returnStepCount = SIMULATION_MARKET_PERIOD_POLICY.defaultSteps, onCloses}: {
+// Keep approved public marks only for the lifetime of this replay. Re-apply
+// each window's exact dates, universe and admission before forming its matrix.
+type ReplayWindow={selection:SimulationResearchUniverseSelection;endServiceDate:string;returnStepCount:SimulationMarketSteps};
+export type ReplayBatch={windows:ReplayWindow[];signal?:AbortSignal;read?:ReturnType<typeof readReplayRows>};
+type Range={from:string;to:string;instrument:PrivateOwnerRawHistoryInstrumentInput};
+async function readReplayRows({windows,signal}:Pick<ReplayBatch,"windows"|"signal">) {
+  signal?.throwIfAborted();
+  if(!windows.length||windows.length>16)throw new RangeError("invalid_replay_windows");
+  const ranges:Range[]=[];
+  for(const {selection,endServiceDate,returnStepCount} of windows){
+    const candidates=modeledInstruments(selectedInstruments(selection));
+    if(!candidates.length||candidates.length>64||!SIMULATION_MARKET_PERIOD_POLICY.allowedSteps.includes(returnStepCount))continue;
+    const {queryRange}=planSimulationPeriodPreflightScan({candidates,endServiceDate,returnStepCount});
+    if(!queryRange||queryRange.sourceDateTo>SIMULATION_MARKET_CALENDAR.sourceDateTo||
+       queryRange.sourceDateTo<SIMULATION_MARKET_CALENDAR.sourceDateFrom)continue;
+    for(const instrument of candidates){
+      const from=queryRange.sourceDateFrom<SIMULATION_MARKET_CALENDAR.sourceDateFrom
+        ?SIMULATION_MARKET_CALENDAR.sourceDateFrom:queryRange.sourceDateFrom;
+      ranges.push({instrument,from,to:queryRange.sourceDateTo});
+    }
+  }
+  if(!ranges.length)throw new RangeError("empty_replay_windows");
+  // Stable public query keys independent of holdings weights and account.
+  ranges.sort((a,b)=>a.instrument.instrumentKey.localeCompare(b.instrument.instrumentKey)||a.from.localeCompare(b.from));
+  const merged:Range[]=[];
+  for(const r of ranges){
+    const last=merged.at(-1);
+    if(last && last.instrument.instrumentKey===r.instrument.instrumentKey && r.from<=shiftRiskDate(last.to,1)){
+      if(last.to<r.to)last.to=r.to;
+    }else merged.push(r);
+  }
+  const prices=await researchPriceSource();
+  // Bound the size of individual public cache entries, including metadata.
+  const chunks:Range[][]=[];
+  let days=0;
+  for(const range of merged){
+    const span=(Date.parse(range.to)-Date.parse(range.from))/86400000+1;
+    if(!chunks.length||days+span>3800||chunks.at(-1)!.length>=32){chunks.push([]);days=0;}
+    chunks.at(-1)!.push(range);
+    days+=span;
+  }
+  const fx=merged.filter(r=>r.instrument.currency==="USD");
+  async function priceBatch(){
+    const rows:Awaited<ReturnType<typeof priceQuery>>=[];
+    for(let i=0;i<chunks.length;i+=2){
+      signal?.throwIfAborted();
+      const blocks=await Promise.all(chunks.slice(i,i+2).map(chunk=>{
+        const condition=or(...chunk.map(({instrument,from,to})=>and(identityPredicate(prices,[instrument]),
+          gte(prices.priceDate,from),lte(prices.priceDate,to))));
+        return readSharedMarketHistory("instrument-price-history",priceQuery(prices,condition));
+      }));
+      for(const block of blocks)rows.push(...block);
+    }
+    return rows;
+  }
+  const [priceRows,fxRows]=await Promise.all([priceBatch(),fx.length
+    ? readSharedMarketHistory("fx-history",fxQuery(fx.map(r=>r.from).sort()[0],fx.map(r=>r.to).sort().at(-1)!))
+    : Promise.resolve([])]);
+  return {priceRows,fxRows};
+}
+
+export async function getReadOnlyTenantRawHistory({selection, endServiceDate, returnStepCount = SIMULATION_MARKET_PERIOD_POLICY.defaultSteps, onCloses,replay}: {
+  replay?:ReplayBatch;
   onCloses?: (evidence:CloseEvidence)=>void;
   selection: SimulationResearchUniverseSelection;
   endServiceDate: string;
@@ -114,9 +177,41 @@ export async function getReadOnlyTenantRawHistory({selection, endServiceDate, re
   const {sourceDateTo} = plan.queryRange;
   const sourceDateFrom = plan.queryRange.sourceDateFrom < SIMULATION_MARKET_CALENDAR.sourceDateFrom
     ? SIMULATION_MARKET_CALENDAR.sourceDateFrom : plan.queryRange.sourceDateFrom;
-  const assetPriceSnapshots = await researchPriceSource();
-  const [priceRows, fxRows] = await Promise.all([
-    readSharedMarketHistory("instrument-price-history", db.select({
+  const {priceRows,fxRows}=await (async()=>{
+    if(replay){
+      const rows=await (replay.read??=readReplayRows(replay));
+      replay.signal?.throwIfAborted();
+      const keys=new Set(modeled.map(i=>i.instrumentKey));
+      return {
+        priceRows:rows.priceRows.filter(p=>p.priceDate>=sourceDateFrom && p.priceDate<=sourceDateTo &&
+          keys.has([p.market,p.currency,p.ticker].join("|"))),
+        fxRows:plan.requiresFx?rows.fxRows.filter(f=>f.rateDate>=sourceDateFrom&&f.rateDate<=sourceDateTo):[],
+      };
+    }
+    const prices=await researchPriceSource();
+    const [priceRows,fxRows]=await Promise.all([
+      readSharedMarketHistory("instrument-price-history",priceQuery(prices,and(identityPredicate(prices,modeled),
+        gte(prices.priceDate,sourceDateFrom),lte(prices.priceDate,sourceDateTo)))),
+      plan.requiresFx ? readSharedMarketHistory("fx-history",fxQuery(sourceDateFrom,sourceDateTo)) : Promise.resolve([]),
+    ]);
+    return {priceRows,fxRows};
+  })();
+  const input={requireAdjusted:true,requireExactFx:returnStepCount!==90,sourceDateFrom,requestedEndServiceDate:endServiceDate,returnStepCount,instruments,priceRows,fxRows};
+  const result=buildPrivateOwnerRawHistory(input);
+  onCloses?.({prices:priceRows,fx:fxRows,revalidate:selection=>{
+    const subset=selectedInstruments(selection);
+    const keys=new Set(subset.map(i=>i.instrumentKey));
+    return buildPrivateOwnerRawHistory({...input,instruments:subset,
+      priceRows:priceRows.filter(p=>keys.has([p.market,p.currency,p.ticker].join("|")))});
+  }});
+  // Replays never suggest alternate windows or use the FX comparison chart.
+  if(replay)return {...result,calendar:"not_requested",common:null,verifiedEndServiceDate:null,fxRatios:undefined};
+  return {...result,...simulationHistoryCoverage(input,result),fxRatios:historicalFxRatios(result.matrix,fxRows)};
+}
+
+function priceQuery(assetPriceSnapshots:ResearchPriceSource,condition:ReturnType<typeof and>) {
+  if(!condition)throw new RangeError("missing_price_predicate");
+  return db.select({
       market: sql<string>`lower(trim(${assetPriceSnapshots.market}))`.as("market"),
       currency: sql<string>`upper(trim(${assetPriceSnapshots.currency}))`.as("currency"),
       ticker: sql<string>`upper(trim(${assetPriceSnapshots.ticker}))`.as("ticker"),
@@ -128,20 +223,16 @@ export async function getReadOnlyTenantRawHistory({selection, endServiceDate, re
       adjustedCloseFetchedAt: sql<string | null>`${assetPriceSnapshots.adjustedCloseFetchedAt}::text`.as("adjusted_close_fetched_at"),
       source: assetPriceSnapshots.source, providerSymbol: assetPriceSnapshots.providerSymbol,
       providerExchange: assetPriceSnapshots.providerExchange, fetchedAt: sql<string | null>`${assetPriceSnapshots.fetchedAt}::text`.as("fetched_at"),
-    }).from(assetPriceSnapshots).where(and(
-      identityPredicate(assetPriceSnapshots, modeled), gte(assetPriceSnapshots.priceDate,sourceDateFrom),
-      lte(assetPriceSnapshots.priceDate,sourceDateTo), eq(assetPriceSnapshots.isSample,false),
-    )).orderBy(asc(assetPriceSnapshots.priceDate),asc(assetPriceSnapshots.market),asc(assetPriceSnapshots.currency),asc(assetPriceSnapshots.ticker))),
-    plan.requiresFx ? readSharedMarketHistory("fx-history", db.select({
+    }).from(assetPriceSnapshots).where(and(condition,eq(assetPriceSnapshots.isSample,false)))
+    .orderBy(asc(assetPriceSnapshots.priceDate),asc(assetPriceSnapshots.market),asc(assetPriceSnapshots.currency),asc(assetPriceSnapshots.ticker));
+}
+
+function fxQuery(sourceDateFrom:string,sourceDateTo:string) {
+  return db.select({
       rateDate: fxRates.rateDate, usdKrw: fxRates.usdKrw,
       status: sql<string>`lower(trim(${fxRates.status}))`.as("status"),
     }).from(fxRates).where(and(
       gte(fxRates.rateDate,sourceDateFrom),lte(fxRates.rateDate,sourceDateTo),
       eq(fxRates.isSample,false),eq(sql<string>`lower(trim(${fxRates.status}))`,"ok"),
-    )).orderBy(asc(fxRates.rateDate))) : Promise.resolve([]),
-  ]);
-  const input={requireAdjusted:true,requireExactFx:returnStepCount!==90,sourceDateFrom,requestedEndServiceDate:endServiceDate,returnStepCount,instruments,priceRows,fxRows};
-  const result=buildPrivateOwnerRawHistory(input);
-  onCloses?.({prices:priceRows,fx:fxRows});
-  return {...result,...simulationHistoryCoverage(input,result),fxRatios:historicalFxRatios(result.matrix,fxRows)};
+    )).orderBy(asc(fxRates.rateDate));
 }

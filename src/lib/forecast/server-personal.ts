@@ -3,8 +3,8 @@ import {createHash} from "node:crypto";
 import {archiveRows,storeForecast,type ArchiveOriginal} from "@/db/queries/personal-forecasts";
 import {getReadOnlyTenantInvestmentLabAnalysisScopeEvidence} from "@/db/queries/investment-lab-scope-evidence";
 import {readResearchRevision} from "@/db/queries/investment-lab";
-import {historicalBasket,market,type MarketCache} from "../v54-weight-source";
-import {frozenPath,matchesOpening} from "./close-basis";
+import {historicalBasket,historicalTrainingSubset,market,type MarketCache} from "../v54-weight-source";
+import {adjustedReplayPath,frozenPath,matchesOpening} from "./close-basis";
 import {shiftRiskDate} from "../portfolio-risk-calendar";
 import {SIMULATION_MARKET_CALENDAR,simulationExpectedServiceDates} from "../shared-domain/simulation-market-calendar";
 import type {SimulationRunOptions} from "../cairn-v2/simulation-service";
@@ -22,23 +22,27 @@ const calendar=SIMULATION_MARKET_CALENDAR.version;
 const calendarEnd=shiftRiskDate(SIMULATION_MARKET_CALENDAR.sourceDateTo,1);
 const through=(date:string)=>date<calendarEnd?date:calendarEnd;
 const markets=(selection:ArchiveOriginal["selection"])=>[...new Set(selection.instruments.map(i=>i.market))];
-async function observed(original:ArchiveOriginal,serviceDate:string,cache:MarketCache) {
+async function observed(original:ArchiveOriginal,serviceDate:string,cache:MarketCache,mode:"archive"|"past"|"subset"="archive") {
   const {run,assets,selection}=original;
   if(original.calendar!==calendar||original.version!==version)return null;
   const axis=simulationExpectedServiceDates(markets(selection),shiftRiskDate(run.origin,-1),through(serviceDate));
   if(axis[0]!==run.origin||!axis[run.horizon])return null;
   const outcome=await market(selection,axis[run.horizon],assets,run.horizon,false,cache);
-  if(!outcome||!("basis" in outcome)||outcome.dates.some((d,i)=>d!==axis[i]))return null;
-  const frozen=frozenPath(assets,outcome.basis,original.opening,run.capital);
+  if(!outcome||!("basis" in outcome)||outcome.dates.length!==run.horizon+1||
+    outcome.dates.some((d,i)=>d!==axis[i]))return null;
+  // A change in adjustment factors cannot establish continuous share counts.
+  // Use an explicitly hypothetical index only for retrospective comparisons.
+  const held=mode==="subset"?null:frozenPath(assets,outcome.basis,original.opening,run.capital);
+  const frozen=held??(mode==="archive"?null:adjustedReplayPath(assets,outcome.basis,original.opening,run.capital));
   if(!frozen)return null;
-  return {frozen,dates:outcome.dates,carried:run.carried||!!outcome.carriedFxDates.length};
+  return {frozen,...(!held?{adjustedReplay:true}:{}),dates:outcome.dates,carried:run.carried||!!outcome.carriedFxDates.length};
 }
 
 async function readInputs(input:Input,report:Report,revision:string){
   const {scope,tenantContext,serviceDate,lookback,horizon,future}=input;
   const from=shiftRiskDate(serviceDate,future?-14:-Math.min(3650,horizon*13+30));
   const evidence=await getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
-    scope,tenantContext,includeEffectiveNativeTrades:true,personalOnly:true,
+    scope,tenantContext,includeEffectiveNativeTrades:true,personalOnly:true,reviewedHoldings:!future,
     period:{startServiceDate:from,endServiceDate:serviceDate},
   });
   const history=evidence.personalHistory;
@@ -62,7 +66,7 @@ async function readInputs(input:Input,report:Report,revision:string){
     if(!axes.has(key))axes.set(key,simulationExpectedServiceDates(keys,shiftRiskDate(from,-1),through(shiftRiskDate(serviceDate,15))));
     return axes.get(key)!;
   };
-  const starts: Array<NonNullable<ReturnType<typeof historicalBasket>>&{origin:string;next:string}>=[];
+  const starts: Array<NonNullable<ReturnType<typeof historicalBasket>>&{origin:string;next:string;end:string}>=[];
   const union=axisFor(["us","korea"]);
   const indexes=new Map(union.map((d,i)=>[d,i]));
   let boundary=serviceDate;
@@ -80,23 +84,32 @@ async function readInputs(input:Input,report:Report,revision:string){
     if(future){
       if(!axis[i+1]||axis[i+1]<=serviceDate)continue;
     }else if(!axis[i+horizon]||axis[i+horizon]>boundary)continue;
-    starts.push({...basket,origin,next:axis[i+1]});
+    starts.push({...basket,origin,next:axis[i+1],end:axis[i+horizon]});
     boundary=origin;
     if(future||starts.length===8)break;
   }
   if(!starts.length){report.issue=serviceDate>=calendarEnd?"calendar":"anchor";return;}
   const asOf=new Date().toISOString();
   const cache:MarketCache=new Map();
-  const observations=await (async()=>{
+  if(!future)cache.replay={signal:input.signal,windows:starts.flatMap(({selection,origin,end})=>[
+    {selection,endServiceDate:origin,returnStepCount:lookback},
+    {selection,endServiceDate:end,returnStepCount:horizon===63?90:252},
+  ])};
+  const state= (async()=>{
     if(!forecastEnabled()){report.issue="disabled";return [];}
     const {sqlClient}=await import("@/db/client");
     return readStateHistory((q,p)=>sqlClient.query(q,p,{fetchOptions:{signal:AbortSignal.timeout(6500)}}),
       asOf,shiftRiskDate(starts.at(-1)!.origin,-lookback*2-40),starts[0].origin);
-  })().catch(()=>{report.issue="disabled";return [];});
-  for(const {selection,assets:stored,origin,next,coverage} of starts){
+  })().catch(()=>{report.issue??="disabled";return [];});
+  for(const start of starts){
     input.signal?.throwIfAborted();
-    const training=await market(selection,origin,stored,lookback,false,cache);
-    if(!training||!("basis" in training)){report.issue="market";continue;}
+    cache.clear();
+    const {origin,next}=start;
+    const full=await market(start.selection,origin,start.assets,lookback,false,cache);
+    const subset=!future && !full ? await historicalTrainingSubset(start,origin,lookback,cache) : null;
+    const {selection,assets:stored,coverage}=subset??start;
+    const training=subset?.training??(full && "basis" in full ? full : null);
+    if(!training){report.issue="market";continue;}
     const opening=training.basis.at(-1)!;
     // A different closing basis is a separate hypothetical comparison.
     // Use the exact recorded quantities with independently sourced marks,
@@ -105,7 +118,7 @@ async function readInputs(input:Input,report:Report,revision:string){
     const assets=repriced ? stored.map((a,i)=>({...a,valueKrw:a.quantity!*opening[i].price*opening[i].fx})) : stored;
     const capital=assets.reduce((s,a)=>s+a.valueKrw,0);
     if(!Number.isFinite(capital)||!matchesOpening(assets,opening)){report.issue="anchor";continue;}
-    const levels=policyLevels(observations,training.dates,STATE_POLICY.lagDays[0],STATE_POLICY.maxAge[0]);
+    const levels=policyLevels(await state,training.dates,STATE_POLICY.lagDays[0],STATE_POLICY.maxAge[0]);
     const weights=assets.map(a=>a.valueKrw/capital);
     const samples=distributions(training,origin,lookback,horizon,weights,levels);
     // Preserve the receipt of existing fully listed forecasts on retry.
@@ -133,12 +146,15 @@ async function readInputs(input:Input,report:Report,revision:string){
       run.eligible=!report.issue&&asOf<nextOpen;
     }else{
       input.signal?.throwIfAborted();
-      const outcome=await observed(source,serviceDate,cache);
+      const outcome=await observed(source,serviceDate,cache,subset?"subset":"past");
       if(!outcome){report.issue="outcome";continue;}
-      Object.assign(run,outcome,{adjusted:previewOnly(run)||coverage.goldExcludedKrw>0?null:accountPath(evidence.personalHistory,outcome.dates)});
+      Object.assign(run,outcome);
+      if(!previewOnly(run)&&!coverage.goldExcludedKrw)run.adjusted=accountPath(evidence.personalHistory,outcome.dates);
     }
     report.runs.push(run);
   }
+  await state;
+  if(!future && starts.length>report.runs.length)report.skippedWindows=starts.length-report.runs.length;
 }
 
 export async function personalReport(input:Input):Promise<Report>{

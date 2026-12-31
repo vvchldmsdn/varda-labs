@@ -72,11 +72,23 @@ function previousUsTradingDayOnOrBefore(date: string) {
   return current;
 }
 
+// Holiday sets depend only on the market and year. Keep the research calendar
+// bounded and private; observations, portfolios and service dates are not cached.
+const koreaYears = new Map<number, ReadonlySet<string>>();
+const usYears = new Map<number, ReadonlySet<string>>();
+function holidays(cache:Map<number,ReadonlySet<string>>, year:number, build:(year:number)=>Set<string>) {
+  const existing = cache.get(year);
+  if (existing) return existing;
+  const days = build(year);
+  if (year>=2015 && year<=2027) cache.set(year,days);
+  return days;
+}
+
 function isKoreaTradingDay(date: string) {
   return (
     Boolean(date) &&
     !isWeekend(date) &&
-    !koreaMarketHolidays(Number(date.slice(0, 4))).has(date)
+    !holidays(koreaYears,Number(date.slice(0, 4)),koreaMarketHolidays).has(date)
   );
 }
 
@@ -84,7 +96,7 @@ function isUsTradingDay(date: string) {
   return (
     Boolean(date) &&
     !isWeekend(date) &&
-    !usMarketHolidays(Number(date.slice(0, 4))).has(date)
+    !holidays(usYears,Number(date.slice(0, 4)),usMarketHolidays).has(date)
   );
 }
 

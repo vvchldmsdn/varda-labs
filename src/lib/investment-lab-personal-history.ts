@@ -20,7 +20,11 @@ const same = (a:unknown,b:unknown) => JSON.stringify(a) === JSON.stringify(b);
 const near = (a:unknown,b:number,tolerance=0.01) => a != null && Math.abs(Number(a)-b)<=tolerance;
 const key = (r:{snapshotDate:string;accountId:string|null;source?:string|null}) => JSON.stringify([r.snapshotDate,r.accountId,r.source]);
 
-export function verifyClose(row:Row, marks:Mark[], approval:{hash:string;history:AccountHistoryReview}, p:ReviewedHistoryPoint) {
+export function verifyClose(row:Row, marks:Mark[], approval:{hash:string;history:AccountHistoryReview;capturedRevision?:number}, p:ReviewedHistoryPoint, requireRevision=false) {
+  if (requireRevision && (!approval.history.materialized || approval.history.basis!=="reviewed_holdings_excluding_cash" ||
+      approval.capturedRevision == null || !Number.isSafeInteger(approval.capturedRevision) ||
+      row.closeRevision == null || !Number.isSafeInteger(row.closeRevision) || row.closeRevision<0 ||
+      row.closeRevision>approval.capturedRevision || (row.receipt as {revision?:unknown}|null)?.revision!==row.closeRevision)) return null;
   const receipt = parseCanonicalClose(row.receipt, dayBefore(row.snapshotDate));
   if (!receipt || !p.positions || p.valueKrw === null || !near(row.totalMarketValue,p.valueKrw) ||
       receipt.reviewEvidenceHash !== approval.hash || p.returnPct !== receipt.returnPct ||
@@ -46,6 +50,7 @@ export function verifyClose(row:Row, marks:Mark[], approval:{hash:string;history
 export function personalObservations(input:{
   rows: readonly Row[]; marks: readonly Mark[]; selected: readonly Mark[]; whole: readonly Row[];
   expected: (date:string)=>string[]; approvals:ApprovedHistory; from?:string; to?:string;
+  requireReviewRevision?:boolean;
 }): Omit<PersonalHistory,"revision"> {
   const buckets = new Map<string,Mark[]>(), selected = new Set(input.selected);
   const whole = new Set(input.whole);
@@ -90,7 +95,7 @@ export function personalObservations(input:{
         continue;
       }
       const approval=input.approvals.get(id), p=approved.get(id)?.get(date);
-      const receipt=reviewed.length && approval && p ? verifyClose(row,marks,approval,p) : null;
+      const receipt=reviewed.length && approval && p ? verifyClose(row,marks,approval,p,input.requireReviewRevision) : null;
       if (reviewed.length && !receipt) {
         reasons.add("마감 검토 이력과 현재 원장·평가 근거 재확인 필요");
         continue;

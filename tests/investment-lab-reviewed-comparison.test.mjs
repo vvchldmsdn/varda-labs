@@ -4,6 +4,7 @@ import {buildInvestmentLabAnalysisScopeEvidence as build} from "../src/lib/inves
 import {sliceInvestmentLabCounterfactualInput as slice} from "../src/lib/investment-lab-period-selection.ts";
 import {validateInvestmentLabReturnEvidence as check} from "../src/lib/investment-lab-return-evidence.ts";
 import {LAB_CUTOFF_SOURCE} from "../src/lib/investment-lab-source-segment-authority.ts";
+import {personalObservations} from "../src/lib/investment-lab-personal-history.ts";
 import {buildInvestmentLabCounterfactualReadModel} from "../src/lib/investment-lab-counterfactual-read-model.ts";
 
 const day = i => new Date(Date.UTC(2025,10,25+i)).toISOString().slice(0,10);
@@ -38,6 +39,29 @@ function sample(size=384) {
   return {comparisonApprovals, positions,provenanceRows,events,scope:{kind:"account",accountId:"a",accountCode:"brokerage"},
     accounts:[{id:"a",code:"brokerage",isActive:true}],requireDailyCoverage:true};
 }
+
+test("personal replay checks individual published holdings without requesting or inventing trades",()=>{
+  const input=sample(4);
+  input.events=[];
+  for(const row of input.provenanceRows)delete row.receipt.reviewedTrades;
+  for(const p of input.comparisonApprovals.get("a").history.points)delete p.trades;
+  const read=()=>build({...input,holdingsOnly:true});
+  const result=read();
+  assert.equal(result.snapshotRows.length,4);
+  assert.equal(result.anchorPositionRows.length,4);
+  assert.ok(result.snapshotRows.every(r=>r.source===LAB_CUTOFF_SOURCE));
+  assert.deepEqual(result.eventRows,[]);
+  assert.ok(build(input).snapshotRows.every(r=>r.source!==LAB_CUTOFF_SOURCE));
+  const history=()=>personalObservations({marks:input.positions,selected:input.positions,
+    rows:input.provenanceRows,whole:input.provenanceRows,expected:()=>["a"],
+    approvals:input.comparisonApprovals,requireReviewRevision:true});
+  assert.equal(history().excludedDays,0);
+  input.provenanceRows[2].receipt.revision++;
+  assert.equal(history().excludedDays,1);
+  input.provenanceRows[1].receipt.reviewEvidenceHash="f".repeat(64);
+  input.positions[3].quantity++;
+  assert.deepEqual(read().snapshotRows.filter(r=>r.source===LAB_CUTOFF_SOURCE).map(r=>r.snapshotDate),[day(0)]);
+});
 
 test("384 reviewed closes use one account basket, one flow after the anchor, and no invented balance",()=>{
   const source=sample(), result=build(source);

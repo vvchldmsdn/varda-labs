@@ -6,6 +6,53 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { PGlite } from '@electric-sql/pglite';
 import { importWithPorts } from './helpers/import-with-ports.mjs';
 import { buildPortfolioDashboardSnapshotTrend } from '../src/lib/portfolio-dashboard-snapshots.ts';
+import { simulationExpectedServiceDates } from '../src/lib/shared-domain/simulation-market-calendar.ts';
+
+it('replay batches preserve the individual price, FX and matrix boundaries and honor cancellation', async () => {
+  const pg = new PGlite();
+  try {
+    const [schema] = await importWithPorts(['src/db/schema.ts'], {});
+    let reads = 0;
+    const [{ getReadOnlyTenantRawHistory: read }] = await importWithPorts(['src/db/queries/tenant-simulation-history.ts'], {
+      '@/db/client': { db: drizzle(pg) },
+      './shared-market-history-cache': { readSharedMarketHistory: async (_, query) => { reads++; return await query; } },
+      './research-price-source': { researchPriceSource: async () => schema.assetPriceSnapshots },
+    });
+    const dates = simulationExpectedServiceDates(['us'], '2025-09-01', '2026-06-15');
+    await pg.exec(`
+      create table fx_rates(date date,usdkrw numeric,status text,is_sample boolean);
+      create table asset_price_snapshots(market text,currency text,ticker text,date date,close_price numeric,
+        adjusted_close_price numeric, adjusted_close_basis text, adjusted_close_provider text,adjusted_close_source text,
+        adjusted_close_fetched_at timestamptz, source text,provider_symbol text,provider_exchange text,fetched_at timestamptz,is_sample boolean);
+    `);
+    await pg.query(`insert into fx_rates select d-1, 1300 + (d-date '2025-09-01'), 'ok',false from unnest($1::date[]) t(d)`, [dates]);
+    await pg.exec(`insert into asset_price_snapshots select 'us','USD',ticker,date,usdkrw/10,usdkrw/10,
+      'provider_adjusted_close_v1','kis','kis_overseas_dailyprice:NAS:adjusted_v1','2026-07-01',
+      'kis_overseas_dailyprice:NAS:raw_v2',ticker,'NAS','2026-07-01',false
+      from fx_rates cross join (values ('TEST'),('NEXT')) as stocks(ticker)`);
+    const windows = [['TEST',dates.at(-46)],['NEXT',dates.at(-1)]].map(([ticker,endServiceDate]) => ({
+      endServiceDate, returnStepCount: 90, selection: { status: 'valid', instruments: [{
+        market: 'us', currency: 'USD', ticker, instrumentKey: 'us|USD|'+ticker, classification: 'listed_instrument', weightBps: 10000,
+      }] },
+    }));
+    const run = async (window, replay) => {
+      let evidence;
+      const result = await read({ ...window, replay, onCloses: ({prices,fx}) => { evidence = {prices,fx}; } });
+      assert.ok(result.matrix);
+      assert.ok(evidence.prices.length >= 91 && evidence.fx.length >= 91);
+      return { evidence, matrix: result.matrix, instruments: result.instruments };
+    };
+    const individual = await Promise.all(windows.map(w => run(w)));
+    assert.equal(reads, 4);
+    reads = 0;
+    const controller = new AbortController();
+    const replay = { windows, signal: controller.signal };
+    assert.deepEqual(await Promise.all(windows.map(w => run(w, replay))), individual);
+    assert.equal(reads, 2);
+    controller.abort();
+    await assert.rejects(run(windows[0], replay), { name: 'AbortError' });
+  } finally { await pg.close(); }
+});
 
 const owner = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const accountId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';

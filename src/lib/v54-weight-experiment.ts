@@ -6,6 +6,7 @@ export type WeightMethod = "current" | "equal" | "rebalance" | "max" | "quiet" |
   | "original" | "split" | "voo" | "kodex" | "shares" | "target" | "fundTarget" | "shortfall";
 export type BasketCoverage = {
   goldExcludedKrw:number; includedRatio:number; estimated:boolean; exclusions:string[];
+  missingHistory?:string[];
 };
 export type WeightAsset = { key: string; name: string; ticker: string; valueKrw: number; quantity?:number };
 export type WeightSeries = { dates: string[]; prices: number[][]; carriedFxDates: string[] };

@@ -62,6 +62,19 @@ async function workerFixture() {
 
 describe("durable market collection and distributed provider budgets",()=>{
   after(async()=>{await pg?.close();});
+  it("claims only the requested research bucket and leaves other history and final closes pending",async()=>{
+    const {queue,pg}=await fixture();
+    const target=historyTarget("BBB");
+    await queue.enqueueResearchHistory([target,historyTarget("AAA")]);
+    await queue.enqueueMarketCollection([target]);
+    await queue.enqueueFinalUsCloses([{ticker:"BBB",priceDate:target.endDate}]);
+    const claimed=await queue.claimResearchHistory(target);
+    assert.equal(claimed.key,normalizeCollectionJobs([target])[0].key+":research_v1");
+    assert.equal(await queue.claimResearchHistory(target),null);
+    assert.equal(await queue.claimResearchHistory(historyTarget("CCC")),null);
+    await assert.rejects(queue.claimResearchHistory({...target,startDate:"2026-01-01"}),/invalid_research/);
+    assert.equal((await pg.query("select count(*)::int n from market_collection_jobs where status='pending'")).rows[0].n,3);
+  });
   it("backs off only explicitly empty research windows and continues the next claim", async()=>{
     const {queue,worker,pg,state}=await workerFixture();
     await assert.rejects(queue.enqueueResearchHistory([target()]),/invalid_research_history_jobs/);

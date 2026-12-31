@@ -32,6 +32,21 @@ it('persists the existing and candidate raw evidence in the same paired-write st
  assert.equal(pair[0].adjusted_close_source,legacy.adjustedCloseSource);
  assert.equal(Number((await db.query("select close_price from asset_price_snapshots where date='2026-07-30'")).rows[0].close_price),91);
  assert.equal((await writeKisPairedHistory(query,claim,[{...legacy,adjustedClosePrice:'80'}],[],true)).conflictCount,1);
+ for(const [market,currency,source,eligible] of [
+   ['us','USD','kis_overseas_dailyprice',true],['us','USD','kis_backfill',true],
+   ['korea','KRW','naver_sise_json_backfill',true],['korea','KRW','kis_backfill',true],
+   ['us','USD','naver_sise_json_backfill',false],['korea','KRW','kis_overseas_dailyprice',false],
+   ['us','KRW','kis_backfill',false],['us','USD','manual',false],
+ ]) {
+   await db.query("update asset_price_snapshots set market=$1,currency=$2,source=$3 where date='2026-07-30'",[market,currency,source]);
+   const eligibleRow=async()=> (await db.query("select count(*)::int as n from cairn_market.unbound_imports where date='2026-07-30'")).rows[0].n;
+   assert.equal(await eligibleRow(),Number(eligible));
+   if(eligible) for(const field of ['provider_symbol','adjusted_close_basis']){
+     await db.exec("update asset_price_snapshots set "+field+"='known' where date='2026-07-30'");
+     assert.equal(await eligibleRow(),0);
+     await db.exec("update asset_price_snapshots set "+field+"=null where date='2026-07-30'");
+   }
+ }
  await db.exec("update asset_price_snapshots set source='manual' where date='2026-07-30'");
  assert.equal(Number((await db.query("select close_price from cairn_market.simulation_prices where date='2026-07-30'")).rows[0].close_price),91);
  assert.equal((await writeKisPairedHistory(query,claim,[legacy],[],true)).conflictCount,1);

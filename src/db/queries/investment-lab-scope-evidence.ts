@@ -36,9 +36,10 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
   scope,
   tenantContext,
   includeEffectiveNativeTrades = false,
-  period, personalOnly=false,
+  period, personalOnly=false, reviewedHoldings=false,
 }: {
   personalOnly?: boolean;
+  reviewedHoldings?: boolean;
   scope: PortfolioAnalysisScope;
   tenantContext: TenantContext;
   includeEffectiveNativeTrades?: boolean;
@@ -337,7 +338,8 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
     directMemberships,
     assetMemberships: memberships.assetMemberships,
     requireDailyCoverage: readNative,
-    comparisonApprovals: readNative && !personalOnly ? approvals : undefined,
+    comparisonApprovals: readNative && (!personalOnly || reviewedHoldings) ? approvals : undefined,
+    holdingsOnly: personalOnly && reviewedHoldings,
     observe: readNative ? (marks,selected,rows,whole)=>{
       const starts=new Map(selectedAccounts.map(a=>[a.id,
         a.cutoffStart ?? [a.firstRecord,earliest.get(a.id)].filter((v):v is string=>!!v).sort()[0] ??
@@ -351,6 +353,7 @@ export async function getReadOnlyTenantInvestmentLabAnalysisScopeEvidence({
         return !account.cutoffStart || !account.emptySince || !!account.invested || date<account.emptySince;
       };
       const history = personalObservations({marks,selected,rows,whole,approvals,
+        requireReviewRevision:personalOnly && reviewedHoldings,
         from:bounded ? startDate : undefined, to:bounded ? endDate : undefined,
         expected:date=>scope.kind==="portfolio_group" ? expectedMemberships.filter(m=>m.validFrom<=date &&
           (!m.validTo || m.validTo>date) && expectedAccount(m.targetId,date)).map(m=>m.targetId) :

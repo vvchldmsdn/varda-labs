@@ -22,19 +22,26 @@ type Mode = { monthly: null } | { monthly: number; anchor: string };
 // The selected universe is always derived from the server-authorized holdings.
 // A gap outside the experiment is harmless only when provenance is intact.
 // Never retry a missing observation under a different FX policy.
-export type MarketCache = Map<string,Promise<{history:Awaited<ReturnType<typeof getReadOnlyTenantRawHistory>>;closes?:import("@/db/queries/tenant-simulation-history").CloseEvidence}>>;
-export async function market(selection: SimulationResearchUniverseSelection, endServiceDate: string,
-  assets: WeightAsset[], steps: WeightSteps | 90 | 504, train: boolean, cache?:MarketCache) {
-  const returnStepCount = steps === 504 || train && steps === 252 ? 504 : !train && steps <= 90 ? 90 : 252;
+export type MarketCache = Map<string,Promise<{history:Awaited<ReturnType<typeof getReadOnlyTenantRawHistory>>;closes?:import("@/db/queries/tenant-simulation-history").CloseEvidence}>> & {
+  replay?:import("@/db/queries/tenant-simulation-history").ReplayBatch;
+};
+function marketRead(selection: SimulationResearchUniverseSelection, endServiceDate:string,
+  returnStepCount:90|252|504, train:boolean, cache?:MarketCache) {
   const key=JSON.stringify([selection.instruments,endServiceDate,returnStepCount]);
   const request=cache?.get(key)??(async()=>{
     let closes:import("@/db/queries/tenant-simulation-history").CloseEvidence|undefined;
-    const history=await getReadOnlyTenantRawHistory({selection,endServiceDate,returnStepCount,
+    const history=await getReadOnlyTenantRawHistory({selection,endServiceDate,returnStepCount,replay:cache?.replay,
       ...(cache||train?{onCloses:(value:NonNullable<typeof closes>)=>{closes=value;}}:{})});
     return {history,closes};
   })();
   cache?.set(key,request);
-  const {history,closes}=await request;
+  return request;
+}
+
+export async function market(selection: SimulationResearchUniverseSelection, endServiceDate: string,
+  assets: WeightAsset[], steps: WeightSteps | 90 | 504, train: boolean, cache?:MarketCache) {
+  const returnStepCount = steps === 504 || train && steps === 252 ? 504 : !train && steps <= 90 ? 90 : 252;
+  const {history,closes}=await marketRead(selection,endServiceDate,returnStepCount,train,cache);
   if (history.status === "blocked" || !history.matrix || history.matrix.matrix.length !== returnStepCount ||
       history.requestedServiceDates.at(-1) !== endServiceDate) return null;
   const keys = assets.map(a => a.key);
@@ -47,6 +54,44 @@ export async function market(selection: SimulationResearchUniverseSelection, end
   if(!series)return null;
   const basis=closes && closeBasis(closes,history.matrix.matrix.slice(-steps),keys);
   return basis?{...series,basis}:cache?null:series;
+}
+
+// Reuse the same verified price read. Never select by the outcome, drop a
+// session, change exchanges, shorten training or apply this to issued forecasts.
+export async function historicalTrainingSubset(start: NonNullable<ReturnType<typeof historicalBasket>>,
+  origin:string, steps:90|252|504, cache:MarketCache) {
+  const {history,closes}=await marketRead(start.selection,origin,steps,false,cache);
+  const {matrix,instruments,requestedServiceDates:dates}=history;
+  if (!closes || history.status!=="incomplete" || history.scopeAdmission.status!=="ready" ||
+      matrix?.status!=="incomplete" || matrix.blockers.length || matrix.exclusions.length ||
+      matrix.matrix.length!==steps || dates.at(-1)!==origin ||
+      instruments.some(i=>!i.provenance || i.provenance.issues?.some(issue=>issue==="conflicting_provider_binding")) ||
+      instruments.length!==start.assets.length || matrix.instruments.length!==instruments.length ||
+      new Set(matrix.instruments.map(i=>i.instrumentKey)).size!==instruments.length ||
+      !start.assets.every(a=>instruments.some(i=>i.instrumentKey===a.key) &&
+        matrix.instruments.some(i=>i.instrumentKey===a.key))) return null;
+  const included=new Set(instruments.filter(i=>i.admissionStatus==="ready" && i.provenance?.status==="complete")
+    .map(i=>i.instrumentKey));
+  const assets=start.assets.filter(a=>included.has(a.key));
+  if(!assets.length || assets.length===start.assets.length) return null;
+  const weights=allocateBasisPointsByValue(assets.map(a=>({key:a.key,value:a.valueKrw})));
+  if(!weights || assets.some(a=>!weights.get(a.key))) return null;
+  const selected=start.selection.instruments.filter(i=>included.has(i.instrumentKey))
+    .map(i=>({...i,weightBps:weights.get(i.instrumentKey)!}));
+  if(start.selection.instruments.some(i=>!selected.some(s=>s.market===i.market)))return null;
+  const keys=assets.map(a=>a.key);
+  const selection={...start.selection,instruments:selected};
+  const verified=closes.revalidate?.(selection);
+  if(verified?.status!=="ready" || verified.matrix?.status!=="ready" ||
+      verified.requestedServiceDates.length!==steps+1 || dates.length!==steps+1 ||
+      verified.requestedServiceDates.some((d,i)=>d!==dates[i]))return null;
+  const series=weightExperimentSeries(verified.matrix,keys,dates,steps,false);
+  const basis=series && closeBasis(closes,verified.matrix.matrix,keys);
+  if(!series||!basis)return null;
+  const coverage={...start.coverage,
+    includedRatio:start.coverage.includedRatio*assets.reduce((s,a)=>s+a.valueKrw,0)/start.capital,
+    missingHistory:start.assets.filter(a=>!included.has(a.key)).map(a=>a.ticker)};
+  return {selection,assets,coverage,training:{...series,basis}};
 }
 
 type Targets=Awaited<ReturnType<typeof getReadOnlyTenantPortfolioTargetPolicyModel>>;
@@ -184,7 +229,7 @@ export function historicalBasket(evidence: Awaited<ReturnType<typeof getReadOnly
       (managed>0 && evidence.fountAdjustment?.status!=="applied") ||
       Math.abs(full - point.valueKrw) > .01 ||
       Math.abs(scoped - snapshots.reduce((s,r) => s + Number(r.totalMarketValue), 0)) > .01) return null;
-  const coverage={goldExcludedKrw,includedRatio:capital/full,estimated:point.components.some(c=>c.estimated),
+  const coverage: NonNullable<WeightReport["coverage"]>={goldExcludedKrw,includedRatio:capital/full,estimated:point.components.some(c=>c.estimated),
     exclusions:[...new Set([...point.components.flatMap(c=>c.exclusions),...(managed>0?["FOUNT"]:[])])]};
   const weights = allocateBasisPointsByValue(assets.map(a => ({key:a.key, value:a.valueKrw})));
   if (!weights || assets.some(a => !weights.get(a.key))) return null;

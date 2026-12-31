@@ -25,6 +25,7 @@ const dayKey = (row: {snapshotDate: string; accountId: string | null}) => row.ac
 export function reviewedComparison(input: {
   approvals: ApprovedHistory; whole: readonly Row[]; rows: readonly Row[];
   positions: Mark[]; events: Event[];
+  holdingsOnly?: boolean;
 }) {
   const marks = byDay(input.positions.filter(r => r.source === manual));
   // Earlier imports/reconstructions are not competing daily writers.
@@ -38,19 +39,33 @@ export function reviewedComparison(input: {
     const { history, capturedRevision } = approval;
     if (!history.materialized || history.basis !== "reviewed_holdings_excluding_cash" ||
         capturedRevision == null || !Number.isSafeInteger(capturedRevision)) continue;
-    const dates = new Set<string>(), trades: Event[] = [];
-    let previous: number | undefined;
-    const valid = history.points.every(p => {
-      if (p.valueKrw === null) return previous === undefined && !p.trades?.length;
+    const verifiedDay = (p: typeof history.points[number]) => {
       const key = accountId + "/" + p.date, candidates = rows.get(key);
       if (candidates?.length !== 1) return false;
       const [row] = candidates, positions = marks.get(key) ?? [];
       if (!whole.has(row) || row.source !== manual || row.ruleVersion !== CANONICAL_REVIEW_RULE ||
-          row.numAssets !== positions.length || row.closeRevision == null ||
-          !Number.isSafeInteger(row.closeRevision) || row.closeRevision < 0 || row.closeRevision > capturedRevision) return false;
-      const receipt = verifyClose(row, positions, approval, p);
-      const raw = row.receipt as {revision?:unknown; reviewedTrades?:unknown} | undefined;
-      if (!receipt || raw?.revision !== row.closeRevision) return false;
+          row.numAssets !== positions.length) return false;
+      const receipt = verifyClose(row, positions, approval, p, true);
+      if (!receipt) return false;
+      const raw = row.receipt as {reviewedTrades?:unknown};
+      return { key, row, receipt, raw };
+    };
+    // Personal forecasts need the holdings at one close. Their bounded query
+    // omits trades, so never infer a flow or publish a verified trade history.
+    if (input.holdingsOnly) {
+      for (const point of history.points) {
+        const day = point.valueKrw !== null && verifiedDay(point);
+        if (day) covered.add(day.key);
+      }
+      continue;
+    }
+    const dates = new Set<string>(), trades: Event[] = [];
+    let previous: number | undefined;
+    const valid = history.points.every(p => {
+      if (p.valueKrw === null) return previous === undefined && !p.trades?.length;
+      const day = verifiedDay(p);
+      if (!day) return false;
+      const { key, row, receipt, raw } = day;
       const verified = projectReviewedHistoryTrades(raw.reviewedTrades);
       if (!verified || JSON.stringify(verified) !== JSON.stringify(projectReviewedHistoryTrades(p.trades)) ||
           !verified.every(canonicalBasketIncludes(receipt))) return false;
@@ -78,6 +93,9 @@ export function reviewedComparison(input: {
     return row.source === manual ? [{...row, source: LAB_CUTOFF_SOURCE, ruleVersion: LAB_CUTOFF_RULE}] : [];
   });
   const remapped = remap(input.rows);
+  if (input.holdingsOnly) {
+    return {positions: remap(input.positions), provenanceRows: remapped, events: input.events};
+  }
   return {
     positions: remap(input.positions), provenanceRows: remapped,
     events: [...input.events.filter(e => !covered.has(serviceKey(e))), ...flows]

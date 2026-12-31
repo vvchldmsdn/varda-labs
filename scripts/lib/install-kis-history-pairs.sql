@@ -21,9 +21,15 @@ REVOKE ALL ON cairn_market.kis_history_pairs FROM PUBLIC, varda_tenant_app;
 --> statement-breakpoint
 -- Only unbound legacy observations may have an independent research companion.
 -- An updated primary source immediately supersedes its old companion.
-CREATE VIEW cairn_market.unbound_imports AS
+-- This statement alone also upgrades the installed view in place. The
+-- additional import labels must have no provider or adjustment provenance.
+CREATE OR REPLACE VIEW cairn_market.unbound_imports AS
   SELECT market,currency,ticker,date FROM public.asset_price_snapshots
-  WHERE NOT is_sample AND legacy_base44_id IS NOT NULL AND source IN ('yahoo','kis')
+  WHERE NOT is_sample AND legacy_base44_id IS NOT NULL
+    AND (source IN ('yahoo','kis') OR (adjusted_close_basis IS NULL AND (
+      (market='korea' AND currency='KRW' AND source IN ('kis_backfill','naver_sise_json_backfill'))
+      OR (market='us' AND currency='USD' AND source IN ('kis_backfill','kis_overseas_dailyprice'))
+    )))
     AND provider_symbol IS NULL AND provider_exchange IS NULL AND fetched_at IS NULL
     AND adjusted_close_provider IS NULL AND adjusted_close_source IS NULL AND adjusted_close_fetched_at IS NULL;
 REVOKE ALL ON cairn_market.unbound_imports FROM PUBLIC, varda_tenant_app;

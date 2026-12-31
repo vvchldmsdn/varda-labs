@@ -111,6 +111,7 @@ export function buildInvestmentLabAnalysisScopeEvidence({
   provenanceRows,
   observe,
   comparisonApprovals,
+  holdingsOnly = false,
   requireDailyCoverage = false,
   scope,
 }: {
@@ -122,6 +123,7 @@ export function buildInvestmentLabAnalysisScopeEvidence({
   positions: readonly InvestmentLabScopePositionCandidate[];
   provenanceRows: readonly InvestmentLabScopeSnapshotProvenance[];
   comparisonApprovals?: ApprovedHistory;
+  holdingsOnly?: boolean;
   observe?: (marks: readonly InvestmentLabScopePositionCandidate[], selected: readonly InvestmentLabScopePositionCandidate[],
     rows: readonly InvestmentLabScopeSnapshotProvenance[], whole: readonly InvestmentLabScopeSnapshotProvenance[]) =>
     import("./investment-lab-personal-history").PersonalHistory;
@@ -160,7 +162,7 @@ export function buildInvestmentLabAnalysisScopeEvidence({
   if (requireDailyCoverage && comparisonApprovals?.size) {
     ({positions: selectedPositions, events: selectedEvents, provenanceRows} = reviewedComparison({
       approvals: comparisonApprovals, rows: provenanceRows, whole: selectedCashProvenance,
-      positions: selectedPositions, events: selectedEvents,
+      positions: selectedPositions, events: selectedEvents, holdingsOnly,
     }));
     selectedCashProvenance = provenanceRows.filter(wholeAccount);
   }
