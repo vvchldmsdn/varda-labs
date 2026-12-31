@@ -55,7 +55,7 @@ export async function runPeriodAttributionCases({ page, check, url, output }) {
         await page.goto(url + "/qa-beta-visual?mode=domain&scope=all&currency=USD" + (modal ? "" : "&workspace=history"));
         if (modal) {
           await expect(page.locator("[data-beta-root]")).toHaveAttribute("data-beta-ready", "true");
-          await page.getByRole("navigation", { name:"홈 화면 선택" }).getByRole("button", { name:"자산 흐름 그래프" }).click();
+          await page.getByRole("group", { name:"홈 바로가기" }).getByRole("button", { name:"자산 추이", exact:true }).click();
         }
         const openHistory = page.getByRole("button", { name:"추이 상세",exact:true });
         if (modal) await openHistory.click();
@@ -63,6 +63,7 @@ export async function runPeriodAttributionCases({ page, check, url, output }) {
         if (modal) {
           // The home dialog renders V28History, not the standalone history page.
           await expect(screen.getByText("금액가중수익률 · XIRR", {exact:true})).toBeVisible();
+          await screen.getByText("장기 조회", {exact:true}).click();
           await expect(screen.getByRole("button", {name:"전체",exact:true})).toBeVisible();
           const date = screen.locator("input[type=date]");
           await date.fill("2026-09-23");
@@ -74,9 +75,12 @@ export async function runPeriodAttributionCases({ page, check, url, output }) {
           await expect(result.locator("[data-period-selection]")).toHaveCount(0);
           await expect(result.locator("[data-factor=price]")).toContainText("1,700");
           await expect(result.locator("[data-factor=fx]")).toContainText("450");
-          await expect(screen.getByRole("link",{name:"이날 거래 보기"})).toBeVisible();
+          const trades = screen.getByRole("link",{name:"이날 거래 보기"});
+          await expect(trades).toBeVisible();
+          await expect(trades).toHaveAttribute("href", /[?&]date=2026-09-23(&|$)/);
           await date.fill("2026-09-24");
-          await expect.poll(() => requests.at(-1)?.start).toBe("2026-09-24");
+          await expect.poll(() => requests.at(-1)).toEqual({start:"2026-09-24",end:"2026-09-24"});
+          await expect(trades).toHaveAttribute("href", /[?&]date=2026-09-24(&|$)/);
           await page.keyboard.press("Escape");
           await expect(openHistory).toBeFocused();
           return;

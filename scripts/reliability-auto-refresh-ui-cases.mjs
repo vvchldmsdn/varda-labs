@@ -57,13 +57,26 @@ export async function runAutoRefreshUiCases({admin,browser,owner,identityToken,u
         const expectPrice=async price=>{
           await expect(visible()).toContainText((surface==='today'?(price-100)*10:price*10).toLocaleString('en-US'),{timeout:30000});
           if(surface==='beta')await expect(movement).toContainText(((price-100)*10).toLocaleString('en-US'));
-          await expect(movement).toContainText(`${(price-100).toFixed(2)}%`);
+          const rate=`${(price-100).toFixed(2)}%`;
+          if(mobileBeta){
+            // v54 shows the aggregate return in the evidence sheet, separately from each holding's return.
+            const headline=movement.getByRole('button');
+            const panels=page.getByRole('dialog');
+            const evidence=panels.getByRole('button',{name:/^거래 근거/});
+            await headline.click();
+            await evidence.click();
+            await expect(panels.last().getByText('오늘 수익률',{exact:true}).locator('+ dd')).toContainText(rate);
+            await page.keyboard.press('Escape');
+            await expect(evidence).toBeFocused();
+            await page.keyboard.press('Escape');
+            await expect(headline).toBeFocused();
+          }else await expect(movement).toContainText(rate);
         };
         await expectPrice(200);
         if(surface==='beta') {
           // The initial value is server-rendered. Exercise a real control so
           // focus events are tested after client handlers have hydrated.
-          const valueButton=mobileBeta?visible():visible().getByRole('button',{name:'현재 평가액',exact:true});
+          const valueButton=mobileBeta?page.getByRole('button',{name:/^보유손익/}):visible().getByRole('button',{name:'현재 평가액',exact:true});
           await valueButton.click();
           await expect(page.getByRole('dialog')).toBeVisible();
           await page.keyboard.press('Escape');

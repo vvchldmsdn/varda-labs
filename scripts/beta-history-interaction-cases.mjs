@@ -18,7 +18,7 @@ export async function fulfillHistoryReturns(route) {
 async function contrastOf(label, { gradient = false } = {}) {
   let pixel = null;
   if (gradient) {
-    // The mobile allocation labels sit directly on a translucent gradient.
+    // Sample the painted mobile holding detail behind its labels.
     await label.evaluate(el => el.setAttribute("data-contrast-sample", ""));
     try {
       const image = await label.screenshot({animations:"disabled", scale:"css", caret:"initial", style:"[data-contrast-sample], [data-contrast-sample] * {color:transparent!important;text-shadow:none!important}"});
@@ -60,6 +60,20 @@ async function contrastOf(label, { gradient = false } = {}) {
 }
 
 export async function runHistoryInteractionCases({ page, check, url, output }) {
+  const endpoint = "**/beta/api/history/period-attribution?*";
+  await page.route(endpoint, fulfillHistoryReturns);
+  try {
+    // Desktop requests the return series on load. Keep the fixture inside the six-month window.
+    await page.clock.setSystemTime(new Date("2026-10-03T02:00:00Z"));
+    await runHistoryCharts({ page, check, url, output });
+  } finally {
+    await page.unroute(endpoint, fulfillHistoryReturns);
+    await page.clock.setSystemTime(new Date());
+  }
+  await runTouchAndSettings({ page, check, url, output });
+}
+
+async function runHistoryCharts({ page, check, url, output }) {
   for (const [width, height] of [[1440, 900], [390, 844], [360, 800]]) {
     await check(`beta-history-interaction-${width}`, async () => {
       await page.setViewportSize({ width, height });
@@ -67,12 +81,13 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       await expect(page.locator("[data-beta-root]")).toHaveAttribute("data-beta-ready", "true");
       await page.evaluate(() => document.fonts.ready.then(() => true));
       const mobile = width !== 1440;
-      if (mobile) await page.getByRole("button", { name: "자산 흐름 그래프", exact: true }).click();
+      const actions = page.getByRole("group", {name:"홈 바로가기"});
+      if (mobile) await actions.getByRole("button", { name: "자산 추이", exact: true }).click();
       const history = page.locator("[data-beta-card=history]:visible");
       const structureTrigger = width === 1440
         ? page.getByRole("button", {name:"포트 구조 확대",exact:true})
-        : page.getByRole('button',{name:'종목 구성 상세 보기',exact:true});
-      const followingSection = page.locator(mobile ? '[data-mobile-movement]' : '[data-beta-card=heatmap]');
+        : page.getByRole("region",{name:"보유 종목",exact:true}).getByRole("button",{name:/^VOO · A ·/});
+      const followingSection = mobile ? actions : page.getByRole("region",{name:"오늘 변동",exact:true});
       await expect(followingSection).toBeVisible();
       const plot = history.locator("[data-history-plot] svg");
       // Measure layout without the card group's entrance transform or viewport scrolling.
@@ -85,7 +100,7 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       const value = modes.getByRole("button", {name:"평가액",exact:true});
       const returns = modes.getByRole("button", {name:"수익률",exact:true});
       await expect(value).toHaveAttribute("aria-pressed","true");
-      await expect(returns).toHaveAttribute("aria-pressed","false");
+      await expect(returns).toHaveAttribute("aria-pressed", String(!mobile));
       await expect(history.locator("button[data-impact]")).toHaveCount(0);
       const firstTrace = plot.locator("[data-history-series=value] [data-history-trace]").first();
       // The compact reading can wrap onto a second line. Compare the trace in
@@ -99,47 +114,40 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
           x + "," + ((Number(y) - top) / (bottom - top)).toFixed(6));
         return { curve, ticks: labels.map(label => label.textContent) };
       });
+      const returnTrace = plot.locator("[data-history-series=return] [data-history-trace]").first();
+      if (!mobile) {
+        await expect(returnTrace).toBeVisible();
+        await expect(history.getByText("각 선은 독립 눈금")).toBeVisible();
+        await returns.click();
+      }
+      await expect(returns).toHaveAttribute("aria-pressed", "false");
+      await expect(plot.locator("[data-history-series=return]")).toHaveCount(0);
+      await expect(value).toBeDisabled();
+      await expect(firstTrace).toBeVisible();
       const beforeTrace = await traceReading();
       const before = await docY();
       const dashboard = page.locator("[data-home-dashboard]");
-      if (mobile && await dashboard.getAttribute("data-cairn-v42") !== null) {
-        const endpoint = "**/beta/api/history/period-attribution?*";
-        await page.route(endpoint, fulfillHistoryReturns);
-        try {
-          // Keep the fixture's return dates inside the mobile six-month window.
-          await page.clock.setSystemTime(new Date("2026-10-03T02:00:00Z"));
-          const returnTrace = plot.locator("[data-history-series=return] [data-history-trace]").first();
-          for (let press = 0; press < 2; press++) {
-            await returns.click();
-            await expect(returns).toHaveAttribute("aria-pressed", "true");
-            await expect(value).toHaveAttribute("aria-pressed", "false");
-            await expect(plot.locator("[data-history-series=value]")).toHaveCount(0);
-            await expect(returnTrace).toBeVisible();
-            assert.equal(await docY(), before, `${width}px: selecting returns keeps the next card in place`);
-          }
-          await value.click();
-          await expect(value).toHaveAttribute("aria-pressed", "true");
-          await expect(returns).toHaveAttribute("aria-pressed", "false");
-          await expect(plot.locator("[data-history-series=return]")).toHaveCount(0);
-          await expect.poll(traceReading).toEqual(beforeTrace);
-          assert.equal(await docY(), before, `${width}px: restoring value keeps the next card in place`);
-        } finally {
-          await page.unroute(endpoint, fulfillHistoryReturns);
-          await page.clock.setSystemTime(new Date());
-        }
-      } else {
-        await returns.click();
-        await expect(returns).toHaveAttribute("aria-pressed","true");
-        await expect(value).toHaveAttribute("aria-pressed","true");
-        await expect.poll(traceReading).toEqual(beforeTrace);
-        assert.equal(await docY(), before, `${width}px: enabling returns keeps the next card in place`);
-        await value.click();
-        await expect(plot.locator("[data-history-series=value]")).toHaveCount(0);
-        await returns.click();
-        await expect(returns).toHaveAttribute("aria-pressed","true");
-        await value.click();
-        await returns.click();
-      }
+      await returns.click();
+      await expect(returns).toHaveAttribute("aria-pressed","true");
+      await expect(value).toHaveAttribute("aria-pressed","true");
+      await expect(returnTrace).toBeVisible();
+      await expect.poll(traceReading).toEqual(beforeTrace);
+      assert.equal(await docY(), before, `${width}px: enabling returns keeps the next card in place`);
+      await value.click();
+      await expect(value).toHaveAttribute("aria-pressed","false");
+      await expect(plot.locator("[data-history-series=value]")).toHaveCount(0);
+      await expect(returns).toBeDisabled();
+      await returns.press("Enter");
+      await expect(returns).toHaveAttribute("aria-pressed","true");
+      await expect(returnTrace).toBeVisible();
+      assert.equal(await docY(), before, `${width}px: selecting returns keeps the next card in place`);
+      await value.click();
+      await returns.click();
+      await expect(value).toHaveAttribute("aria-pressed","true");
+      await expect(returns).toHaveAttribute("aria-pressed","false");
+      await expect(plot.locator("[data-history-series=return]")).toHaveCount(0);
+      await expect.poll(traceReading).toEqual(beforeTrace);
+      assert.equal(await docY(), before, `${width}px: restoring value keeps the next card in place`);
       await plot.scrollIntoViewIfNeeded();
       const box = await plot.boundingBox();
       let lastDate;
@@ -157,7 +165,7 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       await expect(dashboard).toHaveAttribute("data-home-theme", "dark");
       if (width === 1440) {
         const calculate = page.locator('[data-beta-card=contribution]').getByRole('button', {name:'계산',exact:true});
-        const flowTrigger = followingSection.getByRole('button', {name:'종목 흐름 확대',exact:true});
+        const flowTrigger = page.getByRole('button', {name:'종목 흐름 확대',exact:true});
         for (const control of [structureTrigger, calculate, flowTrigger]) {
           await control.hover();
           await expect(control).toBeEnabled();
@@ -170,9 +178,13 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       await structureTrigger.click();
       const dialog = page.getByRole("dialog");
       const facts = mobile
-        ? dialog.getByText(/^(종목 · 평가액|현재|목표)$/)
+        ? dialog.getByText(/^(현재 평가액|현재 비중|목표 비중)$/)
         : dialog.locator("aside dl dt");
-      if (mobile) await expect(facts).toHaveCount(3);
+      if (mobile) {
+        await expect(facts).toHaveCount(3);
+        await expect(dialog).toContainText("8,102,864원");
+        await expect(dialog).toContainText("24.2%");
+      }
       await expect(facts.first()).toBeVisible();
       for (const label of await facts.all()) {
         const contrast = await contrastOf(label, { gradient: mobile });
@@ -182,10 +194,11 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
         const picker = page.getByRole("dialog").locator("aside [aria-haspopup=listbox]");
         assert.ok((await contrastOf(picker)) >= 4.5);
         await picker.click();
-        const choice = page.getByRole("option").first();
+        const choice = dialog.getByRole("listbox").getByRole("option").first();
         await expect(choice).toBeVisible();
         assert.ok((await contrastOf(choice)) >= 4.5);
         await choice.click();
+        await expect(picker).toHaveAttribute("aria-expanded","false");
       }
       await page.keyboard.press("Escape");
       await expect(structureTrigger).toBeFocused();
@@ -206,6 +219,9 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       await page.getByRole("button", { name: "라이트 모드로 전환" }).click();
     });
   }
+}
+
+async function runTouchAndSettings({ page, check, url, output }) {
   await check("beta-history-touch-360", async () => {
     const phone = await page.context().browser().newPage({
       viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true, reducedMotion: "reduce", locale: "ko-KR",
@@ -214,12 +230,13 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       await phone.route("**/*", route => new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort());
       await phone.goto(url + "/qa-beta-visual?mode=domain&scope=all&currency=KRW", { waitUntil: "domcontentloaded" });
       await expect(phone.locator("[data-beta-root]")).toHaveAttribute("data-beta-ready", "true", {timeout:30000});
-      const pages = phone.getByRole("navigation", { name:"홈 화면 선택" });
-      const graphPage = pages.getByRole("button", { name:"자산 흐름 그래프" });
-      const summaryPage = pages.getByRole("button", { name:"평가액 요약" });
+      const pages = phone.getByRole("group", { name:"홈 바로가기" });
+      const graphPage = pages.getByRole("button", { name:"자산 추이" });
+      const summaryPage = pages.getByRole("button", { name:"자산 요약" });
       await graphPage.tap();
-      await expect(graphPage).toHaveAttribute("aria-current", "true");
       const card = phone.locator("[data-beta-card=history]:visible");
+      await expect(summaryPage).toBeVisible();
+      await expect(card).toHaveAttribute("aria-hidden", "false");
       const svg = card.locator("[data-history-plot] svg");
       await svg.scrollIntoViewIfNeeded();
       const box = await svg.boundingBox();
@@ -242,14 +259,18 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       await touch.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[end]});
       await touch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
       await expect(svg).not.toHaveAttribute("aria-label",selected);
-      await expect(graphPage).toHaveAttribute("aria-current", "true");
+      await expect(card).toHaveAttribute("aria-hidden", "false");
+      const inspectedDate = await svg.getAttribute("aria-label");
       await touch.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[start]});
       await touch.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[end]});
       await touch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
-      await expect(summaryPage).toHaveAttribute("aria-current", "true");
+      await expect(card).toHaveAttribute("aria-hidden", "true");
+      await expect(graphPage).toBeVisible();
+      await expect(phone.getByRole("button", {name:/^평가액 33,482,910 원/})).toBeVisible();
       // Chromium suppresses a tap immediately after a native pan; start the next interaction by keyboard.
       await graphPage.press("Enter");
-      await expect(graphPage).toHaveAttribute("aria-current", "true");
+      await expect(card).toHaveAttribute("aria-hidden", "false");
+      await expect(svg).toHaveAttribute("aria-label", inspectedDate);
       await svg.scrollIntoViewIfNeeded();
       const [chartBox, menuBox] = await Promise.all([svg.boundingBox(), nav.boundingBox()]);
       assert.ok(chartBox && menuBox && chartBox.y + chartBox.height <= menuBox.y, "floating navigation leaves the V38 chart unobstructed");
@@ -260,7 +281,8 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
       await touch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
       await touch.detach();
       await expect(svg).toHaveAttribute("aria-label",heldDate);
-      await expect(graphPage).toHaveAttribute("aria-current", "true");
+      await expect(card).toHaveAttribute("aria-hidden", "false");
+      await expect(summaryPage).toBeVisible();
       await expect(card.getByRole("group",{name:"추이 지표"})).toBeVisible();
       await phone.screenshot({ path: path.join(output, "history-touch-360.png") });
     } finally {
@@ -270,6 +292,7 @@ export async function runHistoryInteractionCases({ page, check, url, output }) {
   await check("beta-workspace-display-settings", async () => {
     const tablet = await page.context().browser().newPage({ viewport: { width: 768, height: 800 } });
     try {
+      await tablet.route("**/*", route => new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort());
       await tablet.goto(url + "/qa-beta-visual?mode=domain&scope=all&currency=KRW&workspace=history");
       const root = tablet.locator("[data-beta-root]");
       await expect(root).toHaveAttribute("data-beta-ready", "true");

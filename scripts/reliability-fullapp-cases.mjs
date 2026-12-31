@@ -450,7 +450,9 @@ export async function runFullAppCases({ admin, worker, tenant, report, output, s
         await page.setViewportSize({width,height:844});
         const prior=calls.length;
         await page.goto(url+'/beta?mode=domain&scope=account%3A'+account+'&currency=USD');
-        const refresh=page.getByRole('button',{name:'실시간 시세 갱신',exact:true});
+        // The mobile header includes the live status and optional quote time.
+        const refresh=page.getByRole('button',{name:width===1440 ? /^실시간 시세 갱신$/ : /^시세 갱신 · .+/})
+          .and(page.locator('[data-home-refresh]'));
         await expect(refresh).toBeEnabled();
         await page.clock.runFor(360000);
         await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
