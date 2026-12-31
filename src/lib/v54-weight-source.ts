@@ -1,6 +1,6 @@
 import "server-only";
 
-import { getReadOnlyTenantPortfolioStructureForScope } from "@/db/queries/portfolio-structure";
+import { createInitialPortfolioTargetReadPorts, getReadOnlyTenantPortfolioTargetPolicyModel } from "@/db/queries/portfolio-target-policy";
 import { getLatestCommonTenantRawServiceDate, getReadOnlyTenantRawHistory } from "@/db/queries/tenant-simulation-history";
 import { getReadOnlyTenantInvestmentLabAnalysisScopeEvidence } from "@/db/queries/investment-lab-scope-evidence";
 import { readResearchRevision } from "@/db/queries/investment-lab";
@@ -9,10 +9,12 @@ import { allocateBasisPointsByValue } from "./shared-domain/basis-point-allocati
 import { SIMULATION_RESEARCH_UNIVERSE_SPECIAL_IDENTITIES } from "./shared-domain/simulation-research-universe-preflight-policy";
 import { simulationExpectedServiceDates } from "./shared-domain/simulation-market-calendar";
 import { resolveInvestmentLabAnchorSelection } from "./investment-lab-anchor-basket-anchor";
+import { DECISION_SUPPORT_SPECIAL_HOLDING_DECISIONS } from "./portfolio-analysis-special-holding-authority";
+import { closeBasis, comparableQuantity, type Mark } from "./forecast/close-basis";
 import { shiftRiskDate } from "./portfolio-risk-calendar";
 import type { SimulationResearchUniverseSelection } from "./simulation-research-universe-preflight";
 import type { SimulationRunOptions } from "./cairn-v2/simulation-service";
-import { compareWeights, weightExperimentSeries, type WeightResult, type WeightAsset, type WeightSteps } from "./v54-weight-experiment";
+import { compareWeights, weightExperimentSeries, type WeightReport, type WeightResult, type WeightAsset, type WeightSteps } from "./v54-weight-experiment";
 
 type Scope = Pick<SimulationRunOptions, "scope" | "tenantContext" | "serviceDate">;
 type Mode = { monthly: null } | { monthly: number; anchor: string };
@@ -28,7 +30,7 @@ export async function market(selection: SimulationResearchUniverseSelection, end
   const request=cache?.get(key)??(async()=>{
     let closes:import("@/db/queries/tenant-simulation-history").CloseEvidence|undefined;
     const history=await getReadOnlyTenantRawHistory({selection,endServiceDate,returnStepCount,
-      ...(cache?{onCloses:(value:NonNullable<typeof closes>)=>{closes=value;}}:{})});
+      ...(cache||train?{onCloses:(value:NonNullable<typeof closes>)=>{closes=value;}}:{})});
     return {history,closes};
   })();
   cache?.set(key,request);
@@ -42,20 +44,60 @@ export async function market(selection: SimulationResearchUniverseSelection, end
         (row.admissionStatus === "ready" || row.admissionStatus === "price_history_incomplete" ||
           row.admissionStatus === "fx_incomplete"))))) return null;
   const series=weightExperimentSeries(history.matrix, keys, history.requestedServiceDates, steps, train);
-  if(!series||!cache)return series;
-  if(!closes)return null;
-  const {closeBasis}=await import("./forecast/close-basis");
-  const basis=closeBasis(closes,history.matrix.matrix.slice(-steps),keys);
-  return basis?{...series,basis}:null;
+  if(!series)return null;
+  const basis=closes && closeBasis(closes,history.matrix.matrix.slice(-steps),keys);
+  return basis?{...series,basis}:cache?null:series;
+}
+
+type Targets=Awaited<ReturnType<typeof getReadOnlyTenantPortfolioTargetPolicyModel>>;
+function approvedWeights(model: Targets | null, assets:WeightAsset[]):Pick<WeightReport,"targetIssue"|"targetApproval">&{targetBps?:number[]} {
+  if(!model)return {targetIssue:"unavailable" as const};
+  if(model.policyValidation.status==="missing")return {targetIssue:"missing" as const};
+  const mismatch={targetIssue:"mismatch" as const};
+  if(model.approvedPolicy.status!=="available"||model.policyValidation.status!=="available")return mismatch;
+  const totals=new Map<string,number>();
+  for(const row of model.rows){
+    if(!row.targetExplicit||!Number.isSafeInteger(row.targetWeightBps)||row.targetWeightBps<0)return mismatch;
+    const key=[row.market,row.currency,row.ticker].join("|");
+    totals.set(key,(totals.get(key)??0)+row.targetWeightBps);
+  }
+  const targetBps=assets.map(asset=>totals.get(asset.key)??-1);
+  if(targetBps.some(n=>n<0)||targetBps.reduce((a,b)=>a+b,0)!==10000)return mismatch;
+  const {effectiveServiceDate,approvalRevision,approvedAt}=model.approvedPolicy.policy;
+  return {targetBps,targetApproval:{effectiveDate:effectiveServiceDate,revision:approvalRevision,approvedAt:approvedAt.toISOString()}};
+}
+
+function currentShareValues(portfolio:Targets["structure"],assets:WeightAsset[],basis:Mark[][]){
+  const values:number[]=[];
+  for(const [i,asset] of assets.entries()){
+    const rows=portfolio.holdingRows.filter(r=>[r.market.trim().toLowerCase(),r.currency.trim().toUpperCase(),
+      r.ticker?.trim().toUpperCase()].join("|")===asset.key);
+    if(!rows.length || Math.abs(rows.reduce((s,r)=>s+r.currentValueKrw,0)-asset.valueKrw)>.01)return;
+    const opening=basis[0][i];
+    // No backcast through a possible split or from a residual KRW-only balance.
+    if(basis.some((r,t)=>t&&!comparableQuantity(basis[t-1][i],r[i])))return;
+    let quantity=0;
+    for(const row of rows){
+      const fx=row.currency==="KRW"?1:portfolio.usdKrwRate;
+      if(!fx || !(row.quantity>0) || Math.abs(row.quantity*row.currentPrice*fx-row.currentValueKrw)>.01)return;
+      quantity+=row.quantity;
+    }
+    values.push(quantity*opening.price*opening.fx);
+  }
+  return values;
 }
 
 async function oneTime(input: Scope, steps: WeightSteps): Promise<WeightResult> {
-  const portfolio = await getReadOnlyTenantPortfolioStructureForScope(input);
+  // Share the initial scope read. A policy-only failure must not hide the
+  // valuation, while a failed valuation still rejects the experiment.
+  const ports=createInitialPortfolioTargetReadPorts();
+  const model=await ports.targets(input).catch(()=>null);
+  const portfolio=model?.structure ?? await ports.structure(input);
   const candidate = buildSimulationOwnerInputCandidate({scopeKey:input.scope.key, portfolio});
   const {summary, instruments} = candidate;
   const gold = SIMULATION_RESEARCH_UNIVERSE_SPECIAL_IDENTITIES.krxGold;
   if (!candidate.selection || candidate.status !== "ready_for_historical_preflight" ||
-      instruments.some(row => !row.weightBps || (row.classification !== "listed_instrument" &&
+      instruments.some(row => row.weightBps == null || row.weightBps < 0 || (row.classification !== "listed_instrument" &&
         !(row.classification === gold.classification && row.ticker === gold.ticker &&
           row.currency === gold.currency && row.market === gold.market)))) return {status:"holdings"};
   // The experiment redistributes only capital for which market returns exist.
@@ -76,9 +118,14 @@ async function oneTime(input: Scope, steps: WeightSteps): Promise<WeightResult> 
   const assets = listed.map(row => ({key:row.instrumentKey, ticker:row.ticker, name:row.name, valueKrw:row.currentValueKrw}));
   const series = await market(selection, end, assets, steps, true);
   if (!series) return {status:"missing"};
-  const result = compareWeights({assets, series, steps, monthly:null,
+  const targets=approvedWeights(model,assets);
+  const shareValues="basis" in series ? currentShareValues(portfolio,assets,series.basis) : undefined;
+  const result = compareWeights({assets, series, steps, monthly:null,shareValues,targetBps:targets.targetBps,
     fountExcluded:summary.fountExcludedHoldingCount > 0 || summary.fountExcludedValuationGapCount > 0});
-  return goldExcluded && result.status === "ready" ? {...result, goldExcluded} : result;
+  if(result.status!=="ready")return result;
+  const goldExcludedKrw=instruments.filter(r=>r.classification!== "listed_instrument").reduce((s,r)=>s+r.currentValueKrw,0);
+  return {...result,goldExcluded,targetIssue:targets.targetIssue,targetApproval:targets.targetApproval,
+    coverage:{goldExcludedKrw,includedRatio:result.capital/(result.capital+goldExcludedKrw),estimated:false,exclusions:[]}};
 }
 
 // Never substitute the current universe for a historical account. Query only
@@ -100,37 +147,55 @@ async function recurring(input: Scope, steps: WeightSteps, anchor: string, month
   if (dates[0] !== anchor || !dates[steps]) return {status:"period"};
   const series = await market(selection, dates[steps], assets, steps, false);
   if (!series || series.dates.at(-steps - 1) !== anchor) return {status:"missing"};
-  return compareWeights({assets, series, steps, monthly, fountExcluded:evidence.fountAdjustment.status === "applied"});
+  const targets=approvedWeights(await getReadOnlyTenantPortfolioTargetPolicyModel(input).catch(()=>null),assets);
+  const result=compareWeights({assets, series, steps, monthly,targetBps:targets.targetBps,
+    fountExcluded:evidence.fountAdjustment.status === "applied"});
+  return result.status==="ready"?{...result,coverage:start.coverage,goldExcluded:start.coverage.goldExcludedKrw>0,
+    targetIssue:targets.targetIssue,targetApproval:targets.targetApproval}:result;
 }
 
 export function historicalBasket(evidence: Awaited<ReturnType<typeof getReadOnlyTenantInvestmentLabAnalysisScopeEvidence>>, anchor: string) {
   const point = evidence.personalHistory?.points.find(p => p.date === anchor);
   const snapshots = evidence.snapshotRows.filter(row => row.snapshotDate === anchor);
   if (!point || point.valueKrw === null || point.missing || !point.components.length ||
-      point.components.some(c => c.estimated || c.exclusions.length) || !snapshots.length ||
+      !Number.isFinite(point.valueKrw) || !snapshots.length ||
       snapshots.some(row => row.totalMarketValue == null || !(Number(row.totalMarketValue) > 0))) return null;
   const basket = resolveInvestmentLabAnchorSelection({includeQuantities:true,account:evidence.engineAccount, requestedAnchorDate:anchor,
     serviceDates:[anchor, shiftRiskDate(anchor,1)], snapshotRows:snapshots, positionRows:evidence.anchorPositionRows});
   if (basket.status !== "ready" || basket.selectedAnchorDate !== anchor) return null;
+  const manual=basket.instruments.filter(i=>i.valuationModel==="stored_manual");
+  if(manual.some(i=>i.productKey!==DECISION_SUPPORT_SPECIAL_HOLDING_DECISIONS.decisions.krxGold.productKey ||
+      !(i.storedMarketValueKrw>0)))return null;
+  const goldExcludedKrw=manual.reduce((sum,i)=>sum+i.storedMarketValueKrw,0);
+  const listed=basket.instruments.filter(i=>i.valuationModel==="listed_close");
   const assets: WeightAsset[] = [];
-  for (const item of basket.instruments) {
-    if (item.valuationModel !== "listed_close" || !item.ticker || !/^[A-Z0-9][A-Z0-9._^-]{0,49}$/.test(item.ticker))
+  for (const item of listed) {
+    if (!item.ticker || !/^[A-Z0-9][A-Z0-9._^-]{0,49}$/.test(item.ticker))
       return null;
     assets.push({key:[item.market,item.currency,item.ticker].join("|"), name:item.label, ticker:item.ticker, valueKrw:item.storedMarketValueKrw, quantity:item.storedQuantity});
   }
   const capital = assets.reduce((s,r) => s + r.valueKrw, 0);
-  if (Math.abs(capital - point.valueKrw) > .01 ||
-      Math.abs(capital - snapshots.reduce((s,r) => s + Number(r.totalMarketValue), 0)) > .01) return null;
+  // Personal observations include managed holdings. The lab snapshot already
+  // excludes them. Only reconcile using identified marks for this exact scope/day.
+  const managed=point.components.reduce((sum,c)=>sum+(c.fountValueKrw??0),0);
+  const scoped=capital+goldExcludedKrw;
+  const full=scoped+managed;
+  if (!assets.length || !Number.isFinite(full) || managed<0 ||
+      (managed>0 && evidence.fountAdjustment?.status!=="applied") ||
+      Math.abs(full - point.valueKrw) > .01 ||
+      Math.abs(scoped - snapshots.reduce((s,r) => s + Number(r.totalMarketValue), 0)) > .01) return null;
+  const coverage={goldExcludedKrw,includedRatio:capital/full,estimated:point.components.some(c=>c.estimated),
+    exclusions:[...new Set([...point.components.flatMap(c=>c.exclusions),...(managed>0?["FOUNT"]:[])])]};
   const weights = allocateBasisPointsByValue(assets.map(a => ({key:a.key, value:a.valueKrw})));
   if (!weights || assets.some(a => !weights.get(a.key))) return null;
   const selection: SimulationResearchUniverseSelection = {
     status:"valid", rawValue:"server-derived-historical-basket", issues:[], totalWeightBps:10_000,
-    instruments:basket.instruments.map(({market,currency},i) => ({
+    instruments:listed.map(({market,currency},i) => ({
       instrumentKey:assets[i].key, market, currency, ticker:assets[i].ticker,
       weightBps:weights.get(assets[i].key)!, classification:"listed_instrument" as const,
     })),
   };
-  return {selection, assets, capital};
+  return {selection, assets, capital, coverage};
 }
 
 export async function readWeightExperiment(input: Scope, steps: WeightSteps, mode: Mode) {

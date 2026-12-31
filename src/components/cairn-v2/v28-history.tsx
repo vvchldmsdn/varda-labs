@@ -1,7 +1,7 @@
 "use client";
 
 import { metricStatus } from "@/lib/cairn-v2/metric-status";
-import { useEffect, useId, useMemo, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { Button, ChoiceGroup, Field, Input, Status } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { useMeasuredPlot } from "@/components/use-measured-plot";
@@ -123,6 +123,10 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
     return { valuation, valueRows, data, axis, values, visibleReturns, rate, records, available };
   }, [view, period, performance, currency]);
   const date = historyDate && axis.dates.includes(historyDate) ? historyDate : axis.dates.at(-1);
+  const [fallback, setFallback] = useState<{ requested: string; shown: string; period: string } | null>(null);
+  const missingDate = fallback && fallback.period === period && fallback.shown === date &&
+    !axis.dates.includes(fallback.requested) ? fallback.requested : null;
+  const inputDate = missingDate ?? date;
   const selected = { value: values.find(row => row.date === date), return: visibleReturns.find(row => row.date === date) };
   const { width, height, margin, x, plots, dateLabels } = useMemo(() => {
     const width = size.width || 460, height = size.height || 242;
@@ -192,6 +196,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
     if (!hasPlot || !plot.current) return;
     const rect = plot.current.getBoundingClientRect();
     const fraction = Math.max(0, Math.min(1, ((clientX - rect.left) / rect.width * width - margin.left) / (margin.right - margin.left)));
+    setFallback(null);
     setHistoryDate(axis.nearest(axis.start + (axis.end - axis.start) * fraction));
   }
   function inspect(event: PointerEvent<SVGSVGElement>) { inspectX(event.clientX); }
@@ -237,11 +242,15 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
     if (!hasPlot || !delta && event.key !== "Home" && event.key !== "End") return;
     event.preventDefault();
     const index = event.key === "Home" ? 0 : event.key === "End" ? axis.dates.length - 1 : Math.min(axis.dates.length - 1, Math.max(0, chosenIndex + delta));
+    setFallback(null);
     setHistoryDate(axis.dates[index]);
   }
   function selectDate(requested: string) {
     const day = axis.day(requested);
-    if (hasPlot && Number.isFinite(day)) setHistoryDate(axis.nearest(day));
+    if (!hasPlot || !requested || !Number.isFinite(day)) return;
+    const shown = axis.nearest(day);
+    setFallback(requested === shown ? null : {requested, shown, period});
+    setHistoryDate(shown);
   }
   const controls = <ChoiceGroup appearance="segmented" label={t("추이 지표", "History series")} className={styles.metrics}>
     {metrics.map(metric => <Button key={metric} variant="bare" type="button" data-history-metric={metric} aria-pressed={series[metric]} aria-disabled={series[metric] && !(series.value && series.return) || undefined} onClick={() => onToggle(metric)}>
@@ -268,8 +277,11 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
             {series.return && <strong data-return-reading data-status={metric.state} title={t(...metric.label)}>{returnText}</strong>}
           </div>
         </div>
-        {mobileDetail ? controls : <PeriodControls summary={!detail} allPeriods={weighted} />}
-        {detail && hasPlot && <Field style={tension ? {"--tx-date":JSON.stringify(date?.replaceAll("-",".")||t("날짜 선택","Select date"))} as CSSProperties : undefined} className={styles.dateInput}><span className={mobileDetail ? styles.help : undefined}>{t("날짜 선택", "Select date")}</span><Input type="date" min={axis.dates[0]} max={axis.dates.at(-1)} value={date ?? ""} onChange={event => selectDate(event.currentTarget.value)} /></Field>}
+        {mobileDetail ? controls : <PeriodControls summary={!detail} />}
+        {detail && hasPlot && <Field style={tension ? {"--tx-date":JSON.stringify(inputDate?.replaceAll("-",".")||t("날짜 선택","Select date"))} as CSSProperties : undefined} className={styles.dateInput}><span className={mobileDetail ? styles.help : undefined}>{t("날짜 선택", "Select date")}</span><Input type="date" min={axis.dates[0]} max={axis.dates.at(-1)} value={inputDate ?? ""} onChange={event => selectDate(event.currentTarget.value)} aria-describedby={missingDate ? descriptionId + "-nearest" : undefined} /></Field>}
+        {detail && hasPlot && missingDate && date && <p role="status" className={styles.nearest} id={descriptionId + "-nearest"}>
+          {t(`${missingDate} 기록이 없어 가장 가까운 ${date} 기록을 표시해요.`, `No record for ${missingDate}. Showing the closest record, ${date}.`)}
+        </p>}
       </div>
       <span id={descriptionId} className={styles.help}>{t("평가액은 실선, 수익률은 점선입니다. 금액과 수익률은 각각 다른 눈금을 써요. 방향키로 날짜를 선택할 수 있어요.", "Solid line for value, dashed line for return. Value and return use different scales. Use the arrow keys to choose a date.")}</span>
       <div ref={measurePlot} className={styles.plot} data-history-plot>
@@ -345,7 +357,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
       <div className={styles.dates} aria-hidden="true">
         {dateLabels.map(day => <span key={day} style={{ left: 100 * x(day) / width + "%" }}>{day.slice(5).replace("-", ".")}</span>)}
       </div>
-      {mobileDetail && <div className={styles.detailPeriods}><PeriodControls summary /></div>}
+      {mobileDetail && <div className={styles.detailPeriods}><PeriodControls /></div>}
       {detail && series.return && available.return && (data ? <PerformanceCaption data={data} /> : <p className={styles.note}>{t("저장·복구 수익률은 기준이 다른 구간을 이어 그리지 않아요.", "Saved and reconstructed returns with different bases are shown separately.")}</p>)}
     </div>
     {detail && series.value && series.return && <small className={styles.note}>
@@ -358,7 +370,6 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
     {detail && evidence && <HistoryDateEvidence date={date} row={valueRows.find(row => row.date === date)}
       live={selected.value?.live || selected.return?.live} basisDate={series.return ? selected.return?.basisDate : undefined}
       period={period} metric={series.value ? "value" : "return"} scopeLabel={view.scopeLabel} {...evidence} />}
-    {mobileDetail && weighted && <details><summary>{t("장기 조회","Longer periods")}</summary><PeriodControls allPeriods /></details>}
     {weighted && <WeightedReturns key={evidence.context.scope} performance={performance} onRequest={onRequestWeighted}/>}
   </section>;
 }

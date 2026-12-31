@@ -9,7 +9,7 @@ import { ChevronRight, Grid2X2, Wallet } from "lucide-react";
 import { formatQuoteTime, V16RefreshStones, V16WealthRefresh } from "./v16-refresh";
 import { V16InvestmentDraftProvider } from "./v16-investment-draft";
 import {useV42} from "./v42/mobile";
-import { DailyCards, PerformanceStrip, StructureCard } from "./v16-home-summary";
+import { DailySummary, ContributorCard, PerformanceStrip, StructureCard } from "./v16-home-summary";
 import { HomeHoldings, MobileHomeHoldings, MobileHoldingsDialog } from "./v16-home-holdings";
 import v16 from "./v16-home.module.css";
 import { MobileHome, type MobileOverlay } from "./v38-mobile-home";
@@ -263,11 +263,14 @@ export function BetaHome({
     ? originalValue.amount === null ? "—" : Number(originalValue.amount).toLocaleString("ko-KR", {maximumFractionDigits: context.currency === "USD" ? 2 : 0})
     : displayMoney(view.rows.length ? view.totalKrw : null, context.currency);
   const {returnPct:todayReturn, scope:dayScope,market:dayMarket} = investmentDay(view);
+  const dayLabel = dayScope === "partial"
+    ? dayMarket?.estimatedFx ? t("오늘 소계 · 추정", "Today subtotal · est.") : t("오늘 소계", "Today subtotal")
+    : dayScope === "estimated" || dayMarket?.estimatedFx ? t("오늘 추정", "Today estimate") : t("오늘", "Today");
   const homeSummary = {
     count: originalValue?.coverage?.positions ?? (view.domain ? null : view.rows.length),
     balance: formattedValue === "—" ? null : `${originalValue && !originalValue.complete ? t("확인 소계 ", "Confirmed subtotal ") : ""}${formattedValue} ${unit}`,
     change: context.currency === "KRW" && todayReturn != null
-      ? `${dayScope==="partial" ? t("오늘 소계","Today subtotal") : dayScope==="estimated" || dayMarket?.estimatedFx ? t("오늘 추정","Today estimate") : t("오늘", "Today")} ${todayReturn > 0 ? "+" : ""}${todayReturn.toFixed(2)}%` : null,
+      ? `${dayLabel} ${todayReturn > 0 ? "+" : ""}${todayReturn.toFixed(2)}%` : null,
   };
   const historyChart = (mobileHome: boolean) => <>
       <V28History evidence={mobileHome ? {context, read} : undefined} mobileHome={mobileHome} view={chartView} currency={context.currency} series={series} onToggle={toggleSeries} onExpand={button => open("history", button)} />
@@ -300,7 +303,8 @@ export function BetaHome({
       {mobile !== true && <div className={v16.dashboard} data-desktop-home>
         <section className={daily.lead} aria-label={t("자산 추이와 오늘의 브리핑","Value history and daily briefing")}>
           <div className={v16.column} data-beta-card="history">{historyChart(false)}</div>
-          <DailyMovement view={view} currency={context.currency} briefing open={open}/>
+          <DailyMovement view={view} currency={context.currency} briefing open={open}
+            summary={<DailySummary view={view} currency={context.currency} context={context} open={open}/>}/>
         </section>
         <DailyMovement key={binding} view={view} currency={context.currency} tableOnly/>
         <section className={v16.overview} aria-label={t("자산 요약", "Portfolio overview")}>
@@ -325,7 +329,7 @@ export function BetaHome({
                 : t("예시 · 10.02 07:00", "Sample · Oct 2, 07:00")} · {view.scopeLabel}</p>
             </Card>
           </div>
-          <DailyCards view={view} currency={context.currency} context={context} open={open}/>
+          <ContributorCard view={view} currency={context.currency} open={open}/>
           <div className={v16.quote}><V16WealthRefresh/></div>
           <PerformanceStrip view={view} currency={context.currency} context={context}/>
         </section>
@@ -354,6 +358,12 @@ export function BetaHome({
         <div className={v16.mobileOnly}><MobileHomeHoldings key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition} onOpen={open} onAllHoldings={openHoldings}/></div>
       </div>}
       {holdingsOrigin && <MobileHoldingsDialog backStepRef={holdingsBack} key={context.scope + ":" + context.currency} view={view} currency={context.currency} composition={composition} origin={holdingsOrigin} onClosed={() => setHoldingsOrigin(null)}/>}
+      {mobileOverlay?.kind === "realized" && read?.displayBinding && read.context.scope === context.scope &&
+        read.context.currency === context.currency && <BetaDialog v16 homeMotion origin={mobileOverlay.origin}
+          label={t("누적 실현손익", "Cumulative realized P&L")}
+          onClosed={() => { if (!dismissHome()) setMobileOverlay(null); }}>
+          <RealizedProfitSection scope={context.scope} currency={context.currency} binding={read.displayBinding} standalone/>
+        </BetaDialog>}
       {expanded && <BetaDialog homeMotion v16 drawerKind={expanded.kind}
           onShowFlow={mobile && expanded.kind === "history" ? () => setExpanded({...expanded, kind:"heatmap"}) : undefined}
           onBack={parentCard ? () => setExpanded({...expanded, kind:parentCard}) : undefined}

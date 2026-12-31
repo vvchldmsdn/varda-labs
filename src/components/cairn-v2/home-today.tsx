@@ -7,6 +7,7 @@ import { useI18n } from "@/components/i18n/locale-provider";
 import { displayReadMoney, type BetaView } from "@/lib/cairn-v2/read-contract";
 import { movementDisplay } from "@/lib/cairn-v2/read-display";
 import { investmentDay } from "@/lib/cairn-v2/investment-day";
+import { dailyHeading } from "./daily/daily";
 import type { BetaContext, BetaCurrency } from "@/lib/cairn-v2/navigation";
 import { ManualPriceNotes } from "./home-today-manual";
 import { MovementBreakdown } from "./movement-breakdown";
@@ -19,6 +20,7 @@ export function HomeToday({ view, currency, context, onMobileDetail }: { view: B
   const tension = useV42();
   const domain = view.domain;
   const { market, review:reviewChange, changeKrw, returnPct:rate, scope, manualMarks } = investmentDay(view);
+  const heading = dailyHeading({market, scope}, t);
   const manualNotes = manualMarks.length > 0 && <ManualPriceNotes marks={manualMarks} context={context}/>;
   const change = domain ? changeKrw : movementDisplay(view).value;
   const amount = displayReadMoney(view, change, currency, true, "dashboard");
@@ -44,7 +46,7 @@ export function HomeToday({ view, currency, context, onMobileDetail }: { view: B
   if (currency === "USD" && rate != null) notes.push("변동률은 KRW 기준");
   if (onMobileDetail) return <div data-mobile-daily>
     <Button variant="bare" type="button" onClick={e => onMobileDetail(e.currentTarget)} aria-haspopup="dialog">
-      <span>{market?.basis === "current_quantity_price_fx" ? t("현재 수량 기준 변동","Fixed-quantity change") : scope === "partial" ? t("오늘 소계","Today · subtotal") : t("오늘 투자손익","Today’s investment P&L")}</span><b data-tone={change == null || change === 0 ? "neutral" : change < 0 ? "negative" : "positive"}>
+      <span>{heading}</span><b data-tone={change == null || change === 0 ? "neutral" : change < 0 ? "negative" : "positive"}>
         {amount}{!unavailable && (currency === "KRW" ? t("원"," KRW") : " USD")}</b>
       {tension ? <ChevronRight aria-hidden size={15}/> : rate != null && <><span aria-hidden>·</span><b data-tone={rate === 0 ? "neutral" : rate < 0 ? "negative" : "positive"}>{scope==="estimated" ? "≈ " : ""}{formatPercent(rate,2,true)}</b></>}
     </Button>
@@ -62,7 +64,7 @@ export function HomeToday({ view, currency, context, onMobileDetail }: { view: B
     <div className={styles.headline}>
       {unavailable
         ? <p className={styles.unavailable} role="status">{missingConversion ? t("환산할 환율 확인 전","Conversion rate needed") : hasLocalPriceEvidence ? t("원화 변동액 확인 전","KRW change unavailable") : reason || t("비교 근거 확인 전","Comparison unavailable")}</p>
-        : <span aria-label={`오늘 투자손익 · ${currency}`} data-tone={change === 0 ? "neutral" : change !== null && change < 0 ? "negative" : "positive"}>{amount}<small>{currency === "KRW" ? "원" : "USD"}</small></span>}
+        : <span aria-label={`${heading} · ${currency}`} data-tone={change === 0 ? "neutral" : change !== null && change < 0 ? "negative" : "positive"}>{amount}<small>{currency === "KRW" ? t("원"," KRW") : "USD"}</small></span>}
       {rate != null && <strong data-daily-rate aria-label={scope==="partial" ? "소계 수익률 · KRW 기준" : scope==="estimated" ? "오늘 추정 수익률 · KRW 기준" : "오늘 변동률 · KRW 기준"} data-tone={rate === 0 ? "neutral" : rate > 0 ? "positive" : "negative"}>{scope==="estimated" ? "≈ " : ""}{formatPercent(rate, 2, true)}</strong>}
     </div>
     {showFactors && <MovementBreakdown compact view={view} currency={currency}

@@ -5,7 +5,7 @@ import {useI18n} from "@/components/i18n/locale-provider";
 import {SIMULATION_BINDING_HEADER} from "@/lib/cairn-v2/home-simulation-read";
 import type {SimulationRead} from "@/lib/cairn-v2/simulation-contract";
 import type {BetaContext} from "@/lib/cairn-v2/navigation";
-import {scorePath,summarizePersonalRuns,type Report,type Run} from "@/lib/forecast/personal-paths";
+import {previewOnly,scorePath,summarizePersonalRuns,type Report,type Run} from "@/lib/forecast/personal-paths";
 import css from "./forecast.module.css";
 
 export type VerificationProps={read:SimulationRead;name?:string;change:(context:BetaContext)=>void};
@@ -26,7 +26,8 @@ function Plot({run,money,setMoney,adjust,setAdjust}:{run:Run;money:boolean;setMo
   const {t}=useI18n();
   const [at,setAt]=useState(run.horizon as number);
   const {horizon,capital,model:{bands},frozen,adjusted}=run;
-  const path=adjust?adjusted:null;
+  const comparable=!previewOnly(run)&&!run.coverage?.goldExcludedKrw;
+  const path=adjust&&comparable?adjusted:null;
   const format=(v:number)=>money?won(v*capital):pct(v);
   const focus=frozen?.[at]??bands[at].mid, {mid,lo,hi}=bands[at];
   const stamp=run.dates[at]?day(run.dates[at]):at?t(at+"일 뒤","Day "+at):t("시작일","Start");
@@ -60,7 +61,7 @@ function Plot({run,money,setMoney,adjust,setAdjust}:{run:Run;money:boolean;setMo
       {frozen&&draw(line(frozen),"cv-fixed")}{path&&draw(line(path),"cv-adjusted")}
     </svg>
     <div className="cv-trace" style={{left:100*x(at)/width+"%"}}>{dot(mid,"mid")}{frozen&&dot(focus,"frozen")}{path&&dot(path[at],"adjusted")}</div>
-    <Input presentation="bare" type="range" aria-label={t("비교 시점","Comparison step")} aria-valuetext={label+" "+format(focus)+" · "+verdict}
+    <Input presentation="bare" type="range" aria-label={t("예측 비교 시점","Forecast comparison step")} aria-valuetext={label+" "+format(focus)+" · "+verdict}
       min={0} max={horizon} value={at} step={1} onChange={e=>setAt(Number(e.target.value))}/>
     </div>
     <div className="cv-axis"><span>{day(run.origin)}</span><span>{at} / {horizon}{t("일","d")}</span>
@@ -70,12 +71,12 @@ function Plot({run,money,setMoney,adjust,setAdjust}:{run:Run;money:boolean;setMo
       {path&&<span><i className="cv-legend-adj"/>{t("매매 반영","Adjusted")}</span>}</div>
     <div className="cv-values"><div><b>{verdict}</b><small>{t("예측 300개 중 가운데 80%","Middle 80% of 300 paths")}</small></div>
       <div>{format(lo)} ~ {format(hi)}</div></div>
-    <div className="cv-filter">{!run.issued&&frozen&&<Button type="button" variant="bare" data-action="adjust" aria-pressed={adjust}
+    <div className="cv-filter">{comparable&&!run.issued&&frozen&&<Button type="button" variant="bare" data-action="adjust" aria-pressed={adjust}
       onClick={()=>setAdjust(!adjust)}>{t("중간에 매매한 경우도 보기","Show trading effects")}</Button>}
       <div className="cv-tools">{[false,true].map(v=><Button key={String(v)} type="button" variant="bare" aria-pressed={money===v}
         onClick={()=>setMoney(v)}>{v?t("평가액","Value"):t("수익률","Return")}</Button>)}</div>
     </div>
-    {adjust&&frozen&&!run.issued&&<div className="cv-row"><span>{t("매매 반영 · 입출금 효과 제외","Adjusted for flows")}</span>
+    {comparable&&adjust&&frozen&&!run.issued&&<div className="cv-row"><span>{t("매매 반영 · 입출금 효과 제외","Adjusted for flows")}</span>
       <b data-v="adjusted">{path?format(path[at]):t("연결 수익률 부족","Incomplete history")}</b></div>}
   </>;
 }
@@ -83,10 +84,12 @@ function Plot({run,money,setMoney,adjust,setAdjust}:{run:Run;money:boolean;setMo
 function Scores({runs,run}:{runs:Run[];run:Run}){
   const {t}=useI18n();
   const scores=summarizePersonalRuns(runs);
-  if(!scores)return <p role="status">{t("정책금리 이력이 부족해 금리 미반영 결과만 표시해요.","Rate history missing. Uniform model only.")}</p>;
+  if(!scores)return null;
   const [a,b]=scores,gap=b.error-a.error;
   function row(label:string,fmt:(s:typeof a)=>string){return <tr><th scope="row">{label}</th><td>{fmt(a)}</td><td>{fmt(b)}</td></tr>;}
   return <section className="cv-data"><h3>{t("다른 시기에도 맞았을까요?","How often was it close?")}</h3>
+    {runs.some(r=>r.coverage?.goldExcludedKrw)&&<p>{t("각 시작일의 상장 종목 기준이에요. 금현물은 제외했어요.","Listed holdings at each origin. Physical gold excluded.")}</p>}
+    {a.count<runs.length&&<p>{t("금리·평가 근거가 확인된 구간만 집계했어요.","Only windows with verified rates and valuations are scored.")}</p>}
     <p>{t("시작일을 바꿔 비교한 "+a.count+"번 중 ","In "+a.count+" windows, ")}<strong>{a.hits}{t("번","")}</strong>{t("은 마지막 수익률이 예측 범위 안에 있었어요."," ended inside the interval.")}</p>
     <table><thead><tr><th>{t("비교 기준","Metric")}</th><th>{t("금리 반영","Rates")}</th><th>{t("금리 미반영","Baseline")}</th></tr></thead><tbody>
       {row(t("평균 예측 오차","Mean error"),s=>pp(s.error))}
@@ -98,7 +101,7 @@ function Scores({runs,run}:{runs:Run[];run:Run}){
       {Math.abs(gap)<.005?t("거의 같았어요.","similar."):pp(Math.abs(gap))+(gap>0?t(" 더 작았어요."," lower."):t(" 더 컸어요."," higher."))}</strong>
       {t(" 범위가 넓으면 그 안에 들기도 쉬워요."," Wider intervals are easier to hit.")}</p>
     <details><summary>{t("시작일별 예측과 결과","By origin")}</summary><table><thead><tr><th>{t("시작일","Start")}</th><th>{t("예측 중앙값","Median")}</th><th>{t("보유 결과","Held")}</th></tr></thead>
-      <tbody>{runs.filter(r=>r.rate!==null).map(r=><tr key={r.id} className={r.id===run.id?"cv-chosen":undefined}><th>{day(r.origin)}</th>
+      <tbody>{runs.filter(r=>r.rate!==null&&!previewOnly(r)).map(r=><tr key={r.id} className={r.id===run.id?"cv-chosen":undefined}><th>{day(r.origin)}</th>
         <td>{pct(r.model.bands.at(-1)!.mid)}</td><td>{pct(r.frozen!.at(-1)!)}</td></tr>)}</tbody></table></details>
   </section>;
 }
@@ -114,7 +117,8 @@ function Details({run}:{run:Run}){
     <details><summary>{t("예측은 어떻게 계산하나요?","Calculation")}</summary>
       <p>{t("출발일의 원화 평가 비중으로 같은 날의 종목별 수익률을 함께 뽑아요. 가격은 수정주가, 환율은 해당 평가일 기준이에요.","Opening KRW weights and joint adjusted returns with dated FX.")}</p>
       <p>{t("출발일과 미국 정책금리가 비슷했던 날을 더 자주 뽑아요. 기본 모형은 모든 날의 확률이 같아요. 띠는 각 시점의 가운데 80%예요.","The policy model favors similar US rates. The baseline draws uniformly. Bands cover the middle 80% at each step.")}</p>
-      {!run.issued&&run.frozen&&<p>{t("지금 다시 계산한 과거 재현이에요. 수정된 시세와 금리 자료가 포함될 수 있어요. 매매 반영 선은 일별 수익률을 이어 출발일 평가액에 적용해요.","Retrospective replay can use revised data. The trading overlay compounds linked daily returns.")}</p>}
+      {!run.issued&&run.frozen&&<p>{t("지금 다시 계산한 과거 재현이에요. 수정된 시세와 금리 자료가 포함될 수 있어요.","Retrospective replay can use revised data.")}</p>}
+      {run.adjusted&&<p>{t("매매 반영 선은 일별 수익률을 이어 출발일 평가액에 적용해요.","The trading overlay compounds linked daily returns.")}</p>}
     </details>
     {run.frozen&&<details><summary>{t("오차와 낙폭은 어떻게 읽나요?","Error and drawdown")}</summary><p>{t("보유 유지 결과와 예측 중앙값의 차이를 비교해요. 최대 낙폭은 이전 고점에서 가장 크게 떨어진 비율이에요.","We compare frozen holdings with the median. Drawdown measures the largest peak-to-trough decline.")}</p></details>}
   </section>;
@@ -126,6 +130,7 @@ export function Verification({read}:VerificationProps){
   const [i,select]=useState(0),[money,setMoney]=useState(false),[adjust,setAdjust]=useState(false);
   const [saved,open]=useState(""),[retry,reload]=useState(0);
   const [saving,setSaving]=useState(""),[feedback,notify]=useState("");
+  const [checking,check]=useState("");
   const binding=read.displayBinding,scope=read.context.scope;
   const url="/beta/api/personal-forecast?"+new URLSearchParams({scope,lookback:String(lookbacks[look]),horizon:String(horizons[length]),mode:future?"future":"past"});
   const key=JSON.stringify([url,saved,retry,binding,read.readReceipt]);
@@ -144,28 +149,37 @@ export function Verification({read}:VerificationProps){
   const runs=report?.runs??[],run=runs[i]??runs[0];
   const dates=runs.map(r=>day(r.origin));
   const already=run&&(report?.receipt===run.id||report?.saved.some(r=>r.id===run.id));
-  function reset(){select(0);open("");notify("");}
+  function reset(){select(0);open("");notify("");check("");}
   async function save(){
     if(!run||!binding||saving)return;
     setSaving(key);
+    check("");notify("");
+    let conflict=false;
     try{
       const res=await fetch(url,{method:"POST",cache:"no-store",credentials:"same-origin",
         headers:{[SIMULATION_BINDING_HEADER]:binding,"X-Cairn-Forecast":run.id}});
+      conflict=res.status===409;
       if(!res.ok||res.headers.get(SIMULATION_BINDING_HEADER)!==binding)throw Error("changed");
       const result:Report=await res.json();
       if(result.receipt!==run.id)throw Error("changed");
       receive({key,report:result});
       notify(t("예측 보관함에 저장했어요.","Saved."));
-    }catch{notify(t("저장 여부를 확인하지 못했어요. 다시 조회해 주세요.","Refresh to confirm the save."));}
+    }catch{
+      check(run.id);
+      notify(conflict?t("저장 조건이 바뀌었어요. 최신 예측을 확인해 주세요.","Conditions changed. Review the updated forecast."):
+        t("저장 여부를 확인하지 못했어요. 보관함을 다시 확인해 주세요.","Save unconfirmed. Check the archive again."));
+      reload(n=>n+1);
+    }
     finally{setSaving("");}
   }
-  const captions={anchor:t("출발일에 검증된 보유 구성과 평가액이 필요해요.","Missing verified holdings at origin."),
+  const captions={preview:t("미리보기만 가능해요. 저장하거나 채점하지 않아요.","Preview only. Saving and scoring are unavailable."),
+    anchor:t("출발일에 검증된 보유 구성과 평가액이 필요해요.","Missing verified holdings at origin."),
     market:t("선택한 과거 구간의 가격·환율이 부족해요.","Incomplete training prices or FX."),
-    outcome:t("이후 가격·환율이 부족해요.","Outcome prices or FX unavailable."),
+    outcome:t("이후 가격·환율이나 수량 유지 근거가 부족해요.","Cannot verify later prices, FX or unchanged quantities."),
     calendar:t("거래일 자료가 부족해요.","Calendar unavailable."),rates:t("금리 이력 부족","Rates unavailable"),disabled:t("현재 이용할 수 없어요.","Unavailable.")};
   return <div className={css.root}>
     <div className="cv-tabs"><div>{[false,true].map(v=><Button key={String(v)} type="button" variant="bare" aria-pressed={v===future}
-      disabled={!!saving} onClick={()=>{reset();setFuture(v);}}>{v?t("새 예측","New forecast"):t("과거와 비교","Past comparison")}</Button>)}</div>
+      disabled={!!saving} onClick={()=>{if(v!==future){reset();setFuture(v);}}}>{v?t("새 예측","New forecast"):t("과거와 비교","Past comparison")}</Button>)}</div>
       <small>{future?run?.issued?t("저장 원본","Original"):t("새 예측","New"):t("과거 재현","Replay")} · {t("거래일 기준","Sessions")}</small></div>
     <div className="cv-layout"><div className="cv-primary">
       <p className="cv-intro">{run?.rate===null?t("금리 이력이 부족해 금리 미반영 모형으로 계산했어요.","Insufficient rate history. Uniform model shown."):
@@ -177,18 +191,28 @@ export function Verification({read}:VerificationProps){
         <Picker name={t("참고한 과거","Lookback")} labels={lookbacks.map(n=>n+t("일","d"))} value={look} change={saving?undefined:n=>{reset();setLook(n);}}/>
         <Picker name={t("예측 기간","Horizon")} labels={horizons.map(n=>n+t("일","d")+(n===252?t(" (실험)"," (trial)"):""))} value={length} change={saving?undefined:n=>{reset();setLength(n);}}/>
       </div>
+      {run?.coverage&&<div className="cv-note">
+        {run.coverage.goldExcludedKrw>0&&<div>{t("저장 평가액 중 상장 종목 ","Listed share of stored value ")}{(run.coverage.includedRatio*100).toFixed(2)}% · {t("금현물 제외 ","Physical gold excluded ")}{won(run.coverage.goldExcludedKrw)}</div>}
+        {run.coverage.estimated&&<div>{t("출발일 기록에 추정치가 있어요.","The opening record includes estimates.")}</div>}
+        {!!run.coverage.exclusions.length&&<div>{t("비교 제외","Excluded from comparison")} · {run.coverage.exclusions.join(", ")}</div>}
+        {run.repriced&&<div>{t("저장 평가와 달라 당시 수량에 종가와 환율을 다시 적용했어요.","Stored marks differed. Recorded quantities repriced at closing prices and FX.")}</div>}
+        {previewOnly(run)&&<div>{captions.preview}</div>}
+      </div>}
       {run?<><Plot key={run.id} {...{run,money,setMoney,adjust,setAdjust}}/>{run.carried&&<small>{t("일부 최근 확인 환율 적용","Includes carried FX")}</small>}</>:
         <section className="cv-data" role="status"><p>{!binding?t("계좌를 다시 확인해 주세요.","Refresh account."):report===undefined?t("계산 중…","Calculating…"):report?.issue?captions[report.issue]:t("조회하지 못했어요.","Read failed.")}</p>
           {binding&&report!==undefined&&<Button type="button" variant="bare" onClick={()=>reload(n=>n+1)}>{t("다시 확인","Retry")}</Button>}</section>}
     </div>
     <aside>{future&&report?<section className="cv-data">
       <h3>{t("예측 보관함","Forecast archive")}<small>{t("이 계좌 범위","Selected scope")}</small></h3>
-      <p>{!report.archive?t("저장소에 연결할 수 없어요.","Archive unavailable."):report.issue?captions[report.issue]:run?.eligible===false?t("거래 시작 후 저장한 예측은 사전 채점에서 제외해요.","Late saves are not scored."):
-        t("선택한 조건과 예측 범위를 저장해 다시 볼 수 있어요.","Save the forecast and reopen it later.")}</p>
+      {!report.archive?<p>{t("저장소에 연결할 수 없어요.","Archive unavailable.")}</p>:
+        run&&report.issue!=="preview"&&report.issue!=="rates"&&<p>{report.issue?captions[report.issue]:run.eligible===false?t("거래 시작 후 저장한 예측은 사전 채점에서 제외해요.","Late saves are not scored."):
+        t("선택한 조건과 예측 범위를 저장해 다시 볼 수 있어요.","Save the forecast and reopen it later.")}</p>}
       {run?.eligible&&run.issued&&run.frozen&&<p>{t("사전 예측 오차","Forecast error")} {pp(scorePath(run.model,run.frozen).error)}</p>}
       {run&&<Button type="button" variant="bare" className="cv-save" disabled={!report.archive||!!report.issue||!!saving||already||!!run.issued} onClick={save}>
         {already||run.issued?t("이미 저장한 예측이에요","Already saved"):saving?t("저장 중…","Saving…"):t("이 예측 저장하기","Save forecast")}</Button>}
-      <div role="status" className="cv-note">{feedback}</div>
+      <div role="status" className="cv-note">{checking&&report.saved.some(r=>r.id===checking)
+        ?t("보관함에서 저장한 예측을 확인했어요.","Confirmed in the archive."):feedback}</div>
+      {(checking||!report.archive)&&<Button type="button" variant="bare" disabled={!!saving} onClick={()=>reload(n=>n+1)}>{t("보관함 다시 확인","Refresh archive")}</Button>}
       {report.saved.map(r=><div className="cv-tail" key={r.id}><span>{day(r.origin)} · {r.lookback}{t("일","d")} → {r.horizon}{t("일","d")}
         <small>{t("예측 중앙값 ","Median ")}{pct(r.median)} {run?.id===r.id&&!run.frozen&&t("· 결과 대기","· Pending")}</small></span>
         <Button variant="bare" type="button" disabled={!!saving} onClick={()=>{reset();setLook(lookbacks.indexOf(r.lookback));setLength(horizons.indexOf(r.horizon));open(r.id);}}>

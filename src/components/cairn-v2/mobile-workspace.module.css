@@ -185,7 +185,8 @@
  }
  .root .grip[data-edge=left]{left:env(safe-area-inset-left,0px);right:auto;border-radius:0 21px 21px 0}
  .root .grip[data-folded=false]:not(:focus-visible){clip-path:inset(50%);pointer-events:none}
- .grip[data-folded] span {width:4px;height:25px;background:currentColor;opacity:.52;border-radius:9px}
+ .grip[data-folded] span {width:10px;height:10px;border:solid currentColor;border-width:0 2px 2px 0;opacity:.75;transform:rotate(135deg)}
+ .grip[data-edge=left] span {transform:rotate(-45deg)}
  @media(prefers-reduced-motion:reduce){.nav{transition:none}}
  .root[data-reduced=true] .nav{transition:none}
  .root[data-mobile-v38][data-mobile-workspace=lab]>main{padding-bottom:calc(var(--v38-nav-bottom) + max(52px,3.25rem) + 16px + env(safe-area-inset-bottom,0px))}

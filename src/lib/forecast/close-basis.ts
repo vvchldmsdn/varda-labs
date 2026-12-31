@@ -32,6 +32,15 @@ export function matchesOpening(assets:WeightAsset[],row:Mark[]) {
     Math.abs(a.quantity*row[i].price*row[i].fx-a.valueKrw)<=.5);
 }
 
+// A changed adjustment ratio is not proof of a split or dividend. Without
+// action records, allow only the rounding range of two quoted closes.
+export function comparableQuantity(a:Mark,b:Mark) {
+  const ratio=b.adjustment/a.adjustment;
+  if(!Number.isFinite(ratio)||ratio<=0)return false;
+  const tolerance=(m:Mark)=>0.005/(m.price*m.adjustment);
+  return Math.abs(ratio-1)<=Math.min(0.001,tolerance(a)+tolerance(b))+Number.EPSILON;
+}
+
 // Use unadjusted closes for held quantities. A discontinuity in the adjustment
 // factor may be a split. Wait for corporate action evidence in that case.
 export function frozenPath(assets:WeightAsset[],marks:Mark[][],opening:Mark[],capital:number) {
@@ -42,7 +51,7 @@ export function frozenPath(assets:WeightAsset[],marks:Mark[][],opening:Mark[],ca
     if(marks[i].length!==assets.length)return null;
     let value=0;
     for(const [j,p] of marks[i].entries()){
-      if(Math.abs(p.adjustment/marks[i-1][j].adjustment-1)>.1)return null;
+      if(!comparableQuantity(marks[i-1][j],p))return null;
       value+=assets[j].quantity!*p.price*p.fx;
     }
     if(!(value>0&&Number.isFinite(value)))return null;

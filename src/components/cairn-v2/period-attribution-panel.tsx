@@ -51,6 +51,9 @@ export function PeriodAttributionPanel({ scope, binding, receipt }: ReadContext)
       <Button type="submit" variant="primary">{t("기간 적용", "Apply dates")}</Button>
       {error && <ValidationMessage id={errorId} className={styles.error}>{error}</ValidationMessage>}
     </Form>}
+    {preset === "custom" && custom && (draft.start !== custom.start || draft.end !== custom.end) &&
+      <p role="status">{t(`변경한 기간 미적용 · 아래는 이전 기간(${rangeLabel(custom)})의 결과예요.`,
+        `Dates not applied. The results below are for ${rangeLabel(custom)}.`)}</p>}
     {range && <PeriodRead key={JSON.stringify([binding, receipt, scope, range.start, range.end])}
       range={range} scope={scope} binding={binding} />}
     {preset === "thisMonth" && !range && <p role="status">{t("이번 달의 첫 마감 평가를 기다리고 있어요.", "Waiting for this month's first completed valuation.")}</p>}

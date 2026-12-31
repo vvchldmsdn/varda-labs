@@ -187,8 +187,9 @@
 .history[data-v38-history-detail] .detailPeriods [data-cairn-choice] button[data-cairn-button][aria-pressed=true] {border-radius:16px;background:var(--v16-surface)}
 .history[data-v38-history-detail] .plot {height:clamp(220px,38dvh,360px)}
 .history[data-v38-history-detail] .axis {fill:currentColor}
+.nearest {grid-column:1/-1;flex-basis:100%;margin:0;color:var(--plot-label);font-size:13px;line-height:1.5}
 .detailPeriods {display:flex;justify-content:center;margin:9px 0}
-@container (max-width:330px) {
+@container (max-width:400px) {
   .history[data-v38-chart] {grid-template-rows:auto auto auto minmax(104px,1fr) auto auto auto minmax(44px,auto)}
   .history[data-v38-chart] .dates {grid-column:1/-1;justify-content:center}
   .history[data-v38-chart] .toolbar [data-cairn-choice] {grid-row:6;grid-column:1/-1;justify-self:center;flex-wrap:wrap;justify-content:center}

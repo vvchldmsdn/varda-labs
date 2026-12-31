@@ -30,7 +30,7 @@ type Props = {
   researchRefreshEnabled?: boolean;
   shortcuts: {title:string; href:string; active:boolean}[];
   stamp?: string;
-  onShortcut: () => void;
+  activeTool: React.ReactNode;
 };
 
 export function WorkspaceLinks({ items, current, className, tradeHref, onTrade }: Pick<Props, "items" | "tradeHref" | "onTrade"> & {current?: Destination; className: string}) {
@@ -51,7 +51,7 @@ export function WorkspaceLinks({ items, current, className, tradeHref, onTrade }
   </>;
 }
 
-export function V16Navigation({ pending, items, onDetail, onHoldings, scopeLabel, currency, dark, toggleTheme, settingsOpen, scopeOpen, settings, scope, tradeHref, onTrade, researchTitle, researchRefreshEnabled, shortcuts, onShortcut, stamp }: Props) {
+export function V16Navigation({ pending, items, onDetail, onHoldings, scopeLabel, currency, dark, toggleTheme, settingsOpen, scopeOpen, settings, scope, tradeHref, onTrade, researchTitle, researchRefreshEnabled, shortcuts, activeTool, stamp }: Props) {
   const menuId = useId();
   const { t } = useI18n();
   const links = (pills: boolean) => items.map(item => {
@@ -91,7 +91,7 @@ export function V16Navigation({ pending, items, onDetail, onHoldings, scopeLabel
       <Link href={items[0].href} prefetch={false} className={css.wordmark} data-brand54="" data-home-focus-anchor>cairn labs</Link>
       <nav aria-label={t("투자 도구","Tools")}>
         {shortcuts.map(item => item.active && researchTitle
-          ? <CairnButton variant="bare" key={item.href} type="button" aria-current="page" data-launch-origin="" onClick={event=>{event.currentTarget.focus({preventScroll:true});onShortcut();}}>{item.title}</CairnButton>
+          ? <Fragment key={item.href}>{activeTool ?? <span>{item.title}</span>}</Fragment>
           : <Link key={item.href} prefetch={false} href={item.href} aria-current={item.active ? "page" : undefined}>{item.title}</Link>)}
       </nav>
       <div className={css.actions}>

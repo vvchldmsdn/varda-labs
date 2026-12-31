@@ -121,14 +121,14 @@ export function HomeSalesAmount({currency,compact=true}:{currency:BetaCurrency; 
   return <>{ledger.total===null?t("실현 소계","Realized subtotal"):t("실현손익","Realized P&L")} <b title={full+unit}>{ledger.estimatedSales ? "≈ " : ""}{compact ? compactHomeWon(full,unit) ?? full+unit : full+unit}</b></>;
 }
 
-export function RealizedProfitSection({ scope, binding, currency }: Identity & {currency:BetaCurrency}) {
+export function RealizedProfitSection({ scope, binding, currency, standalone = false }: Identity & {currency:BetaCurrency; standalone?:boolean}) {
   const {t} = useI18n();
   const parent = useContext(LedgerRead);
   const shared = parent?.scope===scope && parent.binding===binding ? parent : null;
   const local = useLedgerRead({scope,binding},!shared);
   const {result,retry} = shared ?? local;
   return <section className={styles.section} aria-label={t("누적 실현손익", "Cumulative realized P&L")}>
-    <SectionHeading title={t("누적 실현손익", "Cumulative realized P&L")} />
+    {!standalone && <SectionHeading title={t("누적 실현손익", "Cumulative realized P&L")} />}
     {result && "data" in result ? <RealizedProfitResult data={result.data} currency={currency}/> :
       <p role="status">{!result ? t("매도 손익을 조회하고 있습니다.", "Loading realized P&L.") :
         result.error === "session" ? t("계좌 연결을 다시 확인해 주세요.", "Refresh to check the account connection.") : t("매도 손익을 불러오지 못했습니다.", "Could not load realized P&L.")}</p>}

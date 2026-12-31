@@ -1,10 +1,17 @@
 
 import type { investmentDay } from "@/lib/cairn-v2/investment-day";
 import type { BetaMovementRow, BetaView } from "@/lib/cairn-v2/read-contract";
+import { instrumentLabel } from "../../../lib/instrument-display.ts";
 
 type Domain = NonNullable<BetaView["domain"]>;
 type Day = ReturnType<typeof investmentDay>;
 type DayInput = Pick<Day, "market" | "scope" | "changeKrw">;
+export function dailyHeading({scope, market}: Pick<Day, "scope" | "market">, t: (ko: string, en: string) => string = ko => ko) {
+  const title = market?.basis === "current_quantity_price_fx"
+    ? t("현재 수량 기준 변동", "Fixed-quantity change") : t("오늘 투자손익", "Today's investment P&L");
+  return title + (scope === "partial" ? t(" 소계", " subtotal") : "")
+    + (scope === "estimated" || market?.estimatedFx ? t(" · 추정", " · estimated") : "");
+}
 const finite = (n: number | null | undefined) => typeof n === "number" && Number.isFinite(n) ? n : null;
 
 function readRow(row: BetaMovementRow) {
@@ -14,7 +21,7 @@ function readRow(row: BetaMovementRow) {
   return {
     key: row.key,
     matched,
-    name: ticker || name || "종목 확인 전",
+    name: ticker || name ? instrumentLabel(row) : "종목 확인 전",
     fullName: name || null,
     account: matched ? row.accountLabel || row.account || "계좌 확인 전" : "연결 확인 전",
     priceChangeKrw: finite(row.priceChangeKrw),
@@ -37,20 +44,21 @@ export function dailyRead(domain: Pick<Domain, "state" | "snapshotDate"> | undef
   if (!market) return null;
   const rows = market.rows.map(readRow);
   const changeKrw = scope === "unavailable" ? null : finite(day.changeKrw);
-  const partial = Boolean(scope === "partial" || market.partial || market.excludedCount);
+  // Reconciled manual marks are carried at their confirmed price. They remain
+  // outside the quote comparison but inside the estimated portfolio return.
+  const partial = scope === "partial";
   const verified = market.basis === "execution_adjusted_price_fx";
   const estimated = scope === "estimated" || !!market.estimatedFx;
-  const title = verified ? "오늘 투자손익" : "현재 수량 기준 변동";
   const largest = largestMovement(rows);
   return {
-    title: title + (partial ? " 소계" : "") + (estimated ? " · 추정" : ""),
+    title: dailyHeading(day),
     snapshotDate: domain.snapshotDate,
     verified, estimated, partial,
     estimatedFx: !!market.estimatedFx,
     includedCount: market.includedCount,
     excludedCount: market.excludedCount,
-    exclusions: (market.exclusions ?? []).filter(x => x.subject !== "aggregate")
-      .map(x => ({ asset: x.ticker || x.assetName || "종목 확인 전", reason: x.reason })),
+    exclusions: scope === "estimated" ? [] : (market.exclusions ?? []).filter(x => x.subject !== "aggregate")
+      .map(x => ({ asset: x.assetName || x.ticker || "종목 확인 전", reason: x.reason })),
     changeKrw,
     priceChangeKrw: changeKrw == null ? null : finite(market.priceChangeKrw),
     fxChangeKrw: changeKrw == null ? null : finite(market.fxChangeKrw),

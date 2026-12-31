@@ -3,7 +3,10 @@ import { isRiskDate } from "./portfolio-risk-calendar.ts";
 
 export type WeightSteps = 63 | 126 | 252;
 export type WeightMethod = "current" | "equal" | "rebalance" | "max" | "quiet" | "defense" | "sharpe"
-  | "original" | "split" | "voo" | "kodex";
+  | "original" | "split" | "voo" | "kodex" | "shares" | "target" | "fundTarget" | "shortfall";
+export type BasketCoverage = {
+  goldExcludedKrw:number; includedRatio:number; estimated:boolean; exclusions:string[];
+};
 export type WeightAsset = { key: string; name: string; ticker: string; valueKrw: number; quantity?:number };
 export type WeightSeries = { dates: string[]; prices: number[][]; carriedFxDates: string[] };
 export type WeightPath = {
@@ -27,6 +30,9 @@ export type WeightReport = {
   carriedFxDates: string[];
   fountExcluded: boolean;
   goldExcluded?: boolean;
+  coverage?: BasketCoverage;
+  targetIssue?: "missing" | "mismatch" | "unavailable";
+  targetApproval?: {effectiveDate:string;revision:number;approvedAt:string};
 };
 export type WeightResult = WeightReport | {status: "missing" | "anchor" | "holdings" | "single" | "period"};
 
@@ -99,7 +105,7 @@ function random(seed: number) {
 // Deposits and rebalances occur after the period's valuation. Daily returns
 // use the preceding post-flow balance, so deposits never count as gains.
 function replay(prices: number[][], weights: number[], capital: number, deposits?: {
-  steps: Set<number>; amount: number; split: number[] | null;
+  steps: Set<number>; amount: number; split: number[] | null; shortfall:boolean;
 }, rebalance?: Set<number>) {
   const shares = weights.map((w,i) => capital * w / prices[0][i]);
   let last = capital, peak = 1, index = 1, drawdown = 0;
@@ -116,8 +122,11 @@ function replay(prices: number[][], weights: number[], capital: number, deposits
     last = before;
     if (deposits?.steps.has(t)) {
       last += deposits.amount;
+      const split = deposits.shortfall && deposits.split
+        ? normalize(deposits.split.map((w,i) => Math.max(0, last * w - shares[i] * row[i])))
+        : deposits.split;
       shares.forEach((q,i) => {
-        shares[i] = deposits.split ? q + deposits.amount * deposits.split[i] / row[i] : q * (last / before);
+        shares[i] = split ? q + deposits.amount * split[i] / row[i] : q * (last / before);
       });
     }
     if (rebalance?.has(t)) weights.forEach((w,i) => { shares[i] = last * w / row[i]; });
@@ -172,6 +181,7 @@ function pairedRanges(prices: number[][], paths: WeightPath[]) {
 
 export function compareWeights(input: {
   assets: WeightAsset[]; series: WeightSeries; steps: WeightSteps; monthly: number | null; fountExcluded: boolean;
+  targetBps?: number[]; shareValues?:number[];
 }): WeightResult {
   const {assets, series, steps, monthly, fountExcluded} = input;
   if (assets.length < 2) return {status: "single"};
@@ -186,11 +196,13 @@ export function compareWeights(input: {
     i && date.slice(0,7) !== dates[i-1].slice(0,7) ? [i] : []));
   const amounts = assets.map(a => a.valueKrw), capital = sum(amounts);
   const current = normalize(amounts), equal = assets.map(() => 1 / assets.length);
+  const target = input.targetBps?.length === assets.length && input.targetBps.every(v=>Number.isSafeInteger(v) && v>=0)
+    && sum(input.targetBps)===10000 ? normalize(input.targetBps) : null;
   const paths: WeightPath[] = [];
   const add = (method: WeightMethod, initial: number[], split: number[] | null = null) => {
     const weights = normalize(initial);
     const {values, returns, drawdown, volatility} = replay(prices, weights, capital,
-      monthly === null ? undefined : {steps:firstOfMonth, amount:monthly, split},
+      monthly === null ? undefined : {steps:firstOfMonth, amount:monthly, split, shortfall:method==="shortfall"},
       method === "rebalance" ? firstOfMonth : undefined);
     paths.push({method, weights, values, returns, drawdown, volatility, range:null});
   };
@@ -199,6 +211,8 @@ export function compareWeights(input: {
     add("current", current);
     add("equal", equal);
     add("rebalance", equal);
+    if(input.shareValues?.length===assets.length && input.shareValues.every(positive)) add("shares",input.shareValues);
+    if(target) add("target",target);
     if (start >= 60) {
       trainedFrom = series.dates[start - 60];
       for (const [method, {weights}] of candidates(series.prices.slice(start - 60, start + 1), equal)) add(method, weights);
@@ -209,6 +223,10 @@ export function compareWeights(input: {
       throw new RangeError("invalid_payment");
     add("original", current);
     add("split", current, equal);
+    if(target) {
+      add("fundTarget",current,target);
+      add("shortfall",current,target);
+    }
     for (const [method, key] of [["voo", "us|USD|VOO"], ["kodex", "korea|KRW|069500"]] as const) {
       if (assets.some(a => a.key === key)) add(method, current, assets.map(a => Number(a.key === key)));
     }

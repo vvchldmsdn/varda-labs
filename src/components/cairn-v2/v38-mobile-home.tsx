@@ -34,7 +34,7 @@ import { MobileAllocationControl } from "./v38-mobile-allocation";
 import s from "./v38-mobile-home.module.css";
 
 export type MobileOverlay =
-  | {kind: "allocation" | "movement"; origin: ExpansionOrigin}
+  | {kind: "allocation" | "movement" | "realized"; origin: ExpansionOrigin}
   | {kind: "holding"; origin: ExpansionOrigin; key: string}
   | {kind: "brief"; origin: ExpansionOrigin; child?: {origin: ExpansionOrigin; drivers: boolean}};
 
@@ -121,7 +121,6 @@ export function MobileHome({ view, currency, composition, context, read, amount,
   const [compact,setCompact] = useState(true);
   const shortAmount = tension && balance ? compactHomeWon(amount, unit) : null;
   const heroAmount = compact && shortAmount ? shortAmount : amount;
-  const toggleLabel = shortAmount ? " · " + (compact ? t("원 단위로 보기","Show full amount") : t("단위 줄이기","Shorten amounts")) : "";
   const estimate = holdingPerformance && "estimated" in holdingPerformance && holdingPerformance.estimated ? "≈ " : "";
   const profitAmount = pnl != null && Number.isFinite(pnl)
     ? pnl.toLocaleString("ko-KR", {signDisplay: "exceptZero", maximumFractionDigits: currency === "USD" ? 2 : 0})
@@ -194,8 +193,9 @@ export function MobileHome({ view, currency, composition, context, read, amount,
     if (tension) onOverlay({kind:"movement",origin:{trigger:button,rect:button.getBoundingClientRect()}});
     else open("today",button);
   }
-  const hasEvidence = context.mode === "domain" && !!read?.displayBinding && !!view.domain &&
-    view.domain.state !== "unauthorized" && view.domain.state !== "loading";
+  const hasEvidence = context.mode === "domain" && !!read?.displayBinding &&
+    read.context.scope === context.scope && read.context.currency === currency &&
+    (view.domain?.state === "ready" || view.domain?.state === "partial" || view.domain?.state === "empty");
   const movement = overlay?.kind === "movement" ? {origin: overlay.origin, drivers:false}
     : overlay?.kind === "brief" ? overlay.child : null;
   const firstScreen = <>
@@ -213,8 +213,12 @@ export function MobileHome({ view, currency, composition, context, read, amount,
                 <Button variant="bare" type="button" disabled={!chooseScope} aria-haspopup="dialog" onClick={event=>chooseScope?.(event.currentTarget)}>
                   {view.scopeLabel} <ChevronDown size={14} aria-hidden/>
                 </Button> : t("평가액","Value")}</h1>
-                {context.mode!=="domain" && <span>{t("예시","Demo")}</span>}</div>
-              <Button variant="bare" type="button" className={s.valuation} data-short={heroAmount !== amount} style={{"--digits":heroAmount.length} as CSSProperties} data-beta-card="value" aria-label={t("평가액", "Value") + " " + (balance ?? amount) + toggleLabel} title={balance ?? undefined} aria-haspopup={shortAmount ? undefined : "dialog"} onClick={e=>shortAmount ? setCompact(value=>!value) : open("value",e.currentTarget)}>
+                {context.mode!=="domain" && <span>{t("예시","Demo")}</span>}
+                {shortAmount && <Button variant="bare" type="button" className={s.toggleAmount} onClick={()=>setCompact(value=>!value)}>
+                  {compact ? t("원 단위로 보기","Show full amount") : t("단위 줄이기","Shorten amounts")}
+                </Button>}
+              </div>
+              <Button variant="bare" type="button" className={s.valuation} data-short={heroAmount !== amount} style={{"--digits":heroAmount.length} as CSSProperties} data-beta-card="value" aria-label={t("평가액 상세", "Value details") + " " + (balance ?? amount)} title={balance ?? undefined} aria-haspopup="dialog" onClick={e=>open("value",e.currentTarget)}>
                 <strong aria-live="polite">{heroAmount}</strong>{balance && <small>{unit}</small>}{!tension && <V16RefreshStones/>}</Button>
               {(partial || !balance) && <small className={s.warning}>{partial ? t("확인된 평가 소계","Confirmed subtotal") : state === "empty" ? t("보유 종목 없음","No holdings") : t("평가액 확인 전","Valuation unavailable")}</small>}
               {(!tension || rows.length>0 || ranked.length>0 || state!=="empty") && <HomeToday view={view} currency={currency} context={context} onMobileDetail={openToday}/>}
@@ -231,7 +235,9 @@ export function MobileHome({ view, currency, composition, context, read, amount,
             aria-label={t("보유손익","Unrealized") + " " + profit} onClick={e=>open("value",e.currentTarget)}>
             {t("보유손익","Unrealized")} <b data-tone={pnl != null ? tone(pnl) : undefined}>{shortProfit ? estimate + shortProfit : profit}</b>
           </Button>
-          <Button variant="bare" type="button" aria-haspopup="dialog" onClick={e=>open(hasEvidence ? "value" : "today",e.currentTarget)}>
+          <Button variant="bare" type="button" aria-haspopup="dialog" onClick={e=>hasEvidence
+            ? onOverlay({kind:"realized",origin:{trigger:e.currentTarget,rect:e.currentTarget.getBoundingClientRect()}})
+            : open("today",e.currentTarget)}>
             {hasEvidence ? <HomeSalesAmount compact={compact} currency={currency}/> : t("오늘 상세","Day details")}
           </Button>
         </div>}

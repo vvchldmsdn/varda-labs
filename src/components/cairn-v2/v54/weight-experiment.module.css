@@ -62,6 +62,9 @@
   background:currentColor;
 }
 .root .periods {justify-content:center;gap:0 24px;padding-block:4px 12px;font-size:13px}
+.root .periods button {min-width:44px;min-height:44px;text-align:center}
+.mobileExtra label {display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--sub)}
+.mobileExtra label select {color:var(--text);background:transparent;max-width:100%;border:0}
 .root .form {
   display:grid;
   grid-template-columns:minmax(140px,1fr) minmax(0,1fr);
@@ -223,6 +226,7 @@
   .root .form button[data-variant=primary] {grid-column:3}
 }
 @container tool (min-width:720px) {
+  .mobileExtra {display:none}
   .layout {
     display:grid;
     grid-template-columns:minmax(178px,24fr) minmax(0,76fr);
@@ -260,7 +264,7 @@
   .results button:hover {color:var(--compare)}
 }
 @media (prefers-reduced-motion:no-preference) {
-  .plot svg {animation:reveal 240ms cubic-bezier(.2,.8,.25,1)}
-  .root .methods button {transition:background-color 140ms ease-out}
+  :global(body:not(:has([data-reduced=true]))) .plot svg {animation:reveal 240ms cubic-bezier(.2,.8,.25,1)}
+  :global(body:not(:has([data-reduced=true]))) .root .methods button {transition:background-color 140ms ease-out}
 }
 @keyframes reveal {from {opacity:.55;clip-path:inset(0 18% 0 0)} to {opacity:1;clip-path:inset(0)}}

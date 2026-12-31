@@ -10,7 +10,7 @@ import {SIMULATION_MARKET_CALENDAR,simulationExpectedServiceDates} from "../shar
 import type {SimulationRunOptions} from "../cairn-v2/simulation-service";
 import {forecastEnabled} from "./enabled";
 import {readStateHistory,STATE_POLICY} from "./state-input";
-import {accountPath,distributions,policyLevels,type Report,type Run} from "./personal-paths";
+import {accountPath,distributions,policyLevels,previewOnly,type Report,type Run} from "./personal-paths";
 import type {Lookback,Horizon} from "./account-validation";
 
 type Input=Pick<SimulationRunOptions,"scope"|"tenantContext"|"serviceDate"> & {
@@ -93,19 +93,28 @@ async function readInputs(input:Input,report:Report,revision:string){
     return readStateHistory((q,p)=>sqlClient.query(q,p,{fetchOptions:{signal:AbortSignal.timeout(6500)}}),
       asOf,shiftRiskDate(starts.at(-1)!.origin,-lookback*2-40),starts[0].origin);
   })().catch(()=>{report.issue="disabled";return [];});
-  for(const {selection,assets,origin,capital,next} of starts){
+  for(const {selection,assets:stored,origin,next,coverage} of starts){
     input.signal?.throwIfAborted();
-    const training=await market(selection,origin,assets,lookback,false,cache);
+    const training=await market(selection,origin,stored,lookback,false,cache);
     if(!training||!("basis" in training)){report.issue="market";continue;}
     const opening=training.basis.at(-1)!;
-    if(!matchesOpening(assets,opening)){report.issue="anchor";continue;}
+    // A different closing basis is a separate hypothetical comparison.
+    // Use the exact recorded quantities with independently sourced marks,
+    // and never issue or score this path as an observed account valuation.
+    const repriced=!matchesOpening(stored,opening);
+    const assets=repriced ? stored.map((a,i)=>({...a,valueKrw:a.quantity!*opening[i].price*opening[i].fx})) : stored;
+    const capital=assets.reduce((s,a)=>s+a.valueKrw,0);
+    if(!Number.isFinite(capital)||!matchesOpening(assets,opening)){report.issue="anchor";continue;}
     const levels=policyLevels(observations,training.dates,STATE_POLICY.lagDays[0],STATE_POLICY.maxAge[0]);
     const weights=assets.map(a=>a.valueKrw/capital);
     const samples=distributions(training,origin,lookback,horizon,weights,levels);
-    const inputs=hash([version,calendar,revision,scope.key,training,assets,levels,horizon,lookback]);
+    // Preserve the receipt of existing fully listed forecasts on retry.
+    const identity=[version,calendar,revision,scope.key,training,assets,levels,horizon,lookback];
+    const inputs=coverage.goldExcludedKrw>0 || previewOnly({coverage,repriced})
+      ? hash([...identity,coverage,repriced]) : hash(identity);
     const run:Run={...samples,id:hash([inputs,tenantContext.ownerUserId]),origin,lookback,horizon,capital,
       assets:assets.map((a,i)=>({ticker:a.ticker,weight:weights[i]})),rate:levels?.at(-1)??null,
-      carried:!!training.carriedFxDates.length,dates:[],frozen:null,adjusted:null};
+      carried:!!training.carriedFxDates.length,dates:[],frozen:null,adjusted:null,coverage,repriced};
     // Use the first possible regular session for the original exchanges.
     // A late save remains readable but cannot become an advance score.
     const day=shiftRiskDate(next,-1);
@@ -114,6 +123,7 @@ async function readInputs(input:Input,report:Report,revision:string){
     if(future){
       if(!simulationExpectedServiceDates(markets(selection),origin,through(shiftRiskDate(origin,horizon*2+20)))[horizon-1])report.issue="calendar";
       if(!levels)report.issue??="rates";
+      if(previewOnly(run))report.issue="preview";
       if(input.save){
         if(report.issue||run.id!==input.id||revision!==await readResearchRevision(input))throw Error("forecast_changed");
         const created=await storeForecast(tenantContext,scope.key,source);
@@ -125,7 +135,7 @@ async function readInputs(input:Input,report:Report,revision:string){
       input.signal?.throwIfAborted();
       const outcome=await observed(source,serviceDate,cache);
       if(!outcome){report.issue="outcome";continue;}
-      Object.assign(run,outcome,{adjusted:accountPath(evidence.personalHistory,outcome.dates)});
+      Object.assign(run,outcome,{adjusted:previewOnly(run)||coverage.goldExcludedKrw>0?null:accountPath(evidence.personalHistory,outcome.dates)});
     }
     report.runs.push(run);
   }

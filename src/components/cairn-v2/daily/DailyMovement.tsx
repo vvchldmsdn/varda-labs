@@ -6,13 +6,14 @@ import { BriefingIcon } from "./HomeActions";
 import { Button, Field, Select } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { investmentDay } from "@/lib/cairn-v2/investment-day";
+import { instrumentLabel } from "@/lib/instrument-display";
 import { originalCurrentComposition } from "@/lib/cairn-v2/current-value-presentation";
 import type { BetaCurrency } from "@/lib/cairn-v2/navigation";
 import { displayReadMoney, type BetaView } from "@/lib/cairn-v2/read-contract";
 import { percentOrNull } from "@/lib/portfolio-math";
 import { comparisonReason, movementExclusionLabel } from "../movement-exclusion-label";
 import { formatPercent } from "../ui/format";
-import { contributionPct, dailyRead, largestMovement, sortMovements, type DailyRow, type DailySort } from "./daily";
+import { contributionPct, dailyHeading, dailyRead, largestMovement, sortMovements, type DailyRow, type DailySort } from "./daily";
 import s from "./daily.module.css";
 
 type Props = {
@@ -20,6 +21,7 @@ type Props = {
   currency: BetaCurrency;
   briefing?: boolean;
   tableOnly?: boolean;
+  summary?: ReactNode;
   open?: (kind: "today" | "structure" | "drift" | "contributors", trigger: HTMLElement) => void;
   onMovement?: (trigger: HTMLElement, drivers: boolean) => void;
   comparison?: ReactNode;
@@ -30,7 +32,7 @@ function demoRows(view: BetaView): DailyRow[] {
   return view.rows.map(row => {
     const change = row.priceMove + row.fxMove;
     return {
-      key: row.key, matched: true, name: row.ticker || row.name, fullName: row.name, account: row.account,
+      key: row.key, matched: true, name: instrumentLabel(row), fullName: row.name, account: row.account,
       changeKrw: change, currentValueKrw: row.valueKrw, previousValueKrw: null, tradeFlowKrw: null,
       priceChangeKrw: row.priceMove, fxChangeKrw: row.fxMove, returnPct: percentOrNull(change, row.valueKrw - change),
     };
@@ -64,13 +66,15 @@ function AllocationBrief({ view, currency, open, onMovement }: Props) {
   </>;
 }
 
-export function DailyMovement({ view, currency, briefing, tableOnly, open, onMovement, comparison }: Props) {
+export function DailyMovement({ view, currency, briefing, tableOnly, summary, open, onMovement, comparison }: Props) {
   const { t, locale } = useI18n();
   const [sort, setSort] = useState<DailySort>("impact");
+  const [expanded, setExpanded] = useState(false);
   const day = investmentDay(view);
   const d = view.domain;
   const read = dailyRead(d, day);
   const rows = d ? read?.rows ?? [] : demoRows(view);
+  const preview = tableOnly && rows.length > 6;
   const total = d ? read?.changeKrw ?? null : rows.length ? view.todayMoveKrw : null;
   const price = d ? read?.priceChangeKrw ?? null : total == null ? null : view.priceMoveKrw;
   const fx = d ? read?.fxChangeKrw ?? null : total == null ? null : view.fxMoveKrw;
@@ -106,13 +110,12 @@ export function DailyMovement({ view, currency, briefing, tableOnly, open, onMov
     if (onMovement) onMovement(trigger, drivers);
     else open?.(drivers ? "contributors" : "today", trigger);
   }
-  const title = read && !read.verified ? t("현재 수량 기준 변동","Fixed-quantity change") : t("오늘 투자손익","Today's investment P&L");
   const options: [DailySort, string][] = [
     ["impact",t("영향 큰 순","Largest impact")], ["price",t("가격 영향순","Price impact")], ["fx",t("환율 영향순","FX impact")],
     ["rising",t("상승순","Gains first")], ["falling",t("하락순","Losses first")],
     ["value",t("평가액순","Value")], ["rate",t("등락률순","Return")], ["name",t("이름순","Name")],
   ];
-  const heading = title + (read?.partial ? t(" 소계"," subtotal") : "") + (read?.estimated ? t(" · 추정"," · estimated") : "");
+  const heading = dailyHeading(day, t);
   const sentence = mobileBrief && total != null && currency === "KRW" && !read?.partial && !read?.estimated;
   const totalHeading = <>
     <span className={!briefing && !read?.partial && !read?.estimated && (read?.verified || !d) ? s.srOnly : undefined}>
@@ -120,8 +123,8 @@ export function DailyMovement({ view, currency, briefing, tableOnly, open, onMov
     </span>
     <span>{money(total)}{sentence && t("이에요.","")}</span>
   </>;
-  return <section className={s.daily} data-daily-brief={mobileBrief || undefined} aria-label={briefing ? t("오늘의 브리핑","Daily briefing") : t("오늘 변동","Daily changes")}>
-    {!tableOnly && <>
+  return <section className={s.daily} data-daily-table={tableOnly || undefined} data-daily-brief={mobileBrief || undefined} aria-label={briefing ? t("오늘의 브리핑","Daily briefing") : t("오늘 변동","Daily changes")}>
+    {summary ?? (!tableOnly && <>
       <p className={briefing && !mobileBrief ? s.srOnly : undefined}>{view.scopeLabel}{d ? read?.snapshotDate && <> · <time dateTime={read.snapshotDate}>{read.snapshotDate.replaceAll("-",".")}</time> {t("기준","baseline")}</> : t(" · 예시"," · Demo")}</p>
       {briefing ? <Button className={s.total} type="button" variant="bare" aria-haspopup="dialog" onClick={e=>move(e.currentTarget)}>{totalHeading}</Button>
         : <div className={s.total}>{totalHeading}</div>}
@@ -134,6 +137,8 @@ export function DailyMovement({ view, currency, briefing, tableOnly, open, onMov
         <span>{briefing ? t("환율 영향","FX impact") : t("환율","FX")} {money(fx)}</span>
       </div>}
       {read?.partial && <p role="status">{t(`비교 ${read.includedCount}종목 · 제외 ${read.excludedCount}종목`,`${read.includedCount} included · ${read.excludedCount} excluded`)}</p>}
+      {read && day.scope === "estimated" && <p>{t(`시세 비교 ${read.includedCount}종목 · 확인가 유지 `, `${read.includedCount} quoted · Unchanged manual prices for `)}
+        {day.manualMarks.map(mark => mark.name).join(", ")}</p>}
       {read?.estimatedFx && <p>{t("체결 환율이 추정치예요.","Estimated trade FX rates.")}</p>}
       {read && !read.verified && <p>{t("현재 수량을 고정하고 가격과 환율만 비교했어요.", "Price and FX changes use current quantities.")}</p>}
       {read?.quantityChangeKrw != null && read.quantityChangeKrw !== 0 && <p>{t("손익과 구분한 순매수","Net purchases excluded from P&L")} {money(read.quantityChangeKrw)}</p>}
@@ -141,8 +146,10 @@ export function DailyMovement({ view, currency, briefing, tableOnly, open, onMov
       {read && read.exclusions.length > 0 && <details><summary>{t("제외된 종목과 사유","Exclusions")}</summary>
         {read.exclusions.map(({asset,reason},i)=><p key={i}>{asset} · {comparisonReason([reason],t) || t(movementExclusionLabel(reason),"Evidence needed")}</p>)}
       </details>}
-    </>}
-    {!rows.length && <p role="status">{message}</p>}
+    </>)}
+    {summary && read?.quantityChangeKrw != null && read.quantityChangeKrw !== 0 &&
+      <p>{t("손익과 구분한 순매수","Net purchases excluded from P&L")} {money(read.quantityChangeKrw)}</p>}
+    {!rows.length && !summary && <p role="status">{message}</p>}
     {briefing ? <div className={s.brief}>
       <h3><BriefingIcon/>{t("오늘의 브리핑","Daily briefing")}</h3>
       {largest ? <Button type="button" variant="bare" aria-haspopup="dialog" onClick={e=>move(e.currentTarget)}>
@@ -172,7 +179,7 @@ export function DailyMovement({ view, currency, briefing, tableOnly, open, onMov
       <div className={s.columns} aria-hidden>
         {[t("종목","Holding"),t("평가액","Value"),t("가격 영향","Price impact"),t("환율 영향","FX impact"),t("손익 합계","Total change"),t("등락률","Return")].map(x=><span key={x}>{x}</span>)}
       </div>
-      {sortMovements(rows,sort,locale).map(row => {
+      {sortMovements(rows,sort,locale).slice(0,preview && !expanded ? 6 : undefined).map(row => {
         const share = contributionPct(row.changeKrw,total);
         return <details className={s.row} key={row.key} style={{"--order":marks.get(row.key)} as CSSProperties}>
           <summary>
@@ -201,6 +208,9 @@ export function DailyMovement({ view, currency, briefing, tableOnly, open, onMov
           </div>
         </details>;
       })}
+      {preview && <Button className={s.showAll} type="button" variant="bare" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+        {expanded ? t("6종목만 보기", "Show six holdings") : t(`전체 ${rows.length}종목 보기`, `Show all ${rows.length} holdings`)}
+      </Button>}
     </>}
   </section>;
 }

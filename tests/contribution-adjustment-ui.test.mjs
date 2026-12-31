@@ -223,7 +223,7 @@ describe("contribution assumption display", () => {
       assert.match(detail, /결제 전 주문 예산<\/dt><dd>0원/);
       assert.match(detail, /주문 후 잔액<\/dt><dd>0원/);
       if (shares) assert.ok(detail.includes("매도 결제 후 매수 원금</dt><dd>" + target + "원"));
-      if (bucket === "A") assert.match(detail, /결제 후 매수에 배정한 새 투자금 50원/);
+      if (bucket === "A") assert.match(visibleText(detail), /결제 후 매수에 배정한 새 투자금 50원/);
       if (secondSale) assert.match(detail, /현금화할 매도대금 · Test · 50원/);
       if (bucket === "B") assert.match(detail, /현금화할 매도대금 · Test · 100원/);
     }

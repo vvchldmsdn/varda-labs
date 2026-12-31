@@ -11,6 +11,7 @@ import { useI18n } from "@/components/i18n/locale-provider";
 import { RecoveryJourneyLink } from "@/components/recovery/recovery-return";
 import { betaHref, type BetaContext } from "@/lib/cairn-v2/navigation";
 import { investmentDay } from "@/lib/cairn-v2/investment-day";
+import { dailyHeading } from "./daily/daily";
 import { movementDisplay } from "@/lib/cairn-v2/read-display";
 import { displayReadMoney, type BetaView } from "@/lib/cairn-v2/read-contract";
 import { instrumentLabel } from "@/lib/instrument-display";
@@ -95,8 +96,8 @@ export function MovementJourney({origin,view,context,onClosed,drivers,fromBrief,
   const positive=rising.reduce((sum,row)=>sum+row.changeKrw,0),negative=falling.reduce((sum,row)=>sum+row.changeKrw,0);
   const domain = view.domain;
   const unavailable = domain && ["loading", "unavailable", "unauthorized"].includes(domain.state);
-  const {review, market, changeKrw, returnPct:rate, manualMarks} = investmentDay(view);
-  const partial = !review && market && (market.partial || market.excludedCount > 0) ? market : null;
+  const {review, market, changeKrw, returnPct:rate, manualMarks, scope} = investmentDay(view);
+  const partial = scope === "partial" ? market : null;
   const excluded = market?.exclusions?.filter(row => row.subject !== "aggregate") ?? [];
   const manualNames = review?.manualNames.join(", ");
   const net=domain?changeKrw:movementDisplay(view).value;
@@ -117,7 +118,7 @@ export function MovementJourney({origin,view,context,onClosed,drivers,fromBrief,
   const caption=context.mode==="domain"?view.scopeLabel:t("예시","Demo");
   const title = tension ? t("오늘 변동", "Today’s movement") : t("종목별 변동", "Holding changes");
   const summary = <div className={css.summary}>
-    <span>{market?.basis === "current_quantity_price_fx" ? t("현재 수량 기준 변동", "Fixed-quantity change") : partial ? t("오늘 투자손익 소계", "Today's P&L subtotal") : t("오늘 투자손익", "Today’s investment P&L")}</span>
+    <span>{dailyHeading({market,scope},t)}</span>
     <div>
       <strong data-tone={tone(net)}>{amountWithUnit(net)}</strong>
       {rate != null && <b data-tone={tone(rate)}>{manualNames || market?.estimatedFx ? "≈ " : ""}{formatPercent(rate, 2, true)}</b>}

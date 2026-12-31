@@ -8,7 +8,7 @@ import {resolveCurrentTenantContext} from '@/lib/auth/current-tenant-context';
 import {PortfolioReadAccessBoundary} from '@/components/portfolio-read-access-boundary';
 import {BetaProvider} from '@/components/cairn-v2/beta-provider';
 export const dynamic='force-dynamic';
-export const metadata:Metadata={title:'Cairn Labs · 개발용 베타',robots:{index:false,follow:false}};
+export const metadata:Metadata={title:'Cairn Labs',robots:{index:false,follow:false}};
 // Set a CSS marker before the streamed dashboard paints. React owns the switch after hydration.
 const initialTheme = `(()=>{
   let t;

@@ -1,8 +1,96 @@
 import test from 'node:test';
+import {registerHooks} from 'node:module';
+import {shiftRiskDate} from '../src/lib/portfolio-risk-calendar.ts';
 import assert from 'node:assert/strict';
 import {importWithPorts} from './helpers/import-with-ports.mjs';
 import {distributions,accountPath,policyLevels,scorePath,summarizePersonalRuns} from '../src/lib/forecast/personal-paths.ts';
 import {closeBasis,matchesOpening,frozenPath} from '../src/lib/forecast/close-basis.ts';
+import {simulationExpectedServiceDates} from '../src/lib/shared-domain/simulation-market-calendar.ts';
+
+test('personal origin with stored gold requires reconciled totals, repricing is preview-only and gaps stay gaps',async t=>{
+  // The service imports its query client lazily, after importWithPorts has released its hooks.
+  const hook=registerHooks({resolve(name,context,next){
+    if(name==="@/db/client" && context.parentURL?.includes("/forecast/server-personal.ts?test-ports="))
+      return {url:"data:text/javascript,export const sqlClient={}",shortCircuit:true};
+    return next(name,context);
+  }});
+  t.after(()=>hook.deregister());
+  const origin="2025-01-03",stamp={snapshotDate:origin,account:"brokerage",source:"approved"};
+  const point={date:origin,valueKrw:1250,missing:0,components:[{estimated:false,exclusions:[]}]};
+  const evidence={engineAccount:"brokerage",personalHistory:{points:[point]},snapshotRows:[{...stamp,totalMarketValue:1250}],
+    anchorPositionRows:[
+      {...stamp,assetType:"commodity",market:"korea",currency:"KRW",ticker:null,assetName:"금현물",quantity:1,marketValueKrw:250},
+      {...stamp,assetType:"etf",market:"us",currency:"USD",ticker:"VOO",assetName:"A",quantity:2,marketValueKrw:1000},
+    ]};
+  let fx=100;
+  const saved=[];
+  const [{personalReport}]=await importWithPorts(["src/lib/forecast/server-personal.ts"],{
+    "@/db/queries/portfolio-target-policy":{createInitialPortfolioTargetReadPorts:()=>assert.fail(),getReadOnlyTenantPortfolioTargetPolicyModel:()=>assert.fail()},
+    "@/db/queries/personal-forecasts":{archiveRows:async()=>[],storeForecast:async (_owner,_scope,source)=>{saved.push(source.run.id);return true;}},
+    "@/db/queries/investment-lab":{readResearchRevision:async()=>1},
+    "@/db/queries/investment-lab-scope-evidence":{getReadOnlyTenantInvestmentLabAnalysisScopeEvidence:async()=>evidence},
+    "@/lib/forecast/enabled":{forecastEnabled:()=>true},
+    "./state-input":{STATE_POLICY:{lagDays:[1],maxAge:[7]},readStateHistory:async()=>Array.from({length:400},(_,i)=>({
+      date:shiftRiskDate(origin,-i),series:"us_fed_target_midpoint",value:4
+    }))},
+    "@/db/queries/tenant-simulation-history":{
+      getLatestCommonTenantRawServiceDate:()=>assert.fail(),
+      getReadOnlyTenantRawHistory:async({selection:{instruments},endServiceDate,returnStepCount,onCloses})=>{
+        assert.deepEqual(instruments.map(r=>r.ticker),["VOO"]);
+        const dates=simulationExpectedServiceDates(["us"],"2024-01-01",endServiceDate).slice(-returnStepCount-1);
+        const mark=date=>({status:"ready",sourcePriceDate:date,sourceFxDate:date});
+        const price=d=>d>origin?"6":"5";
+        onCloses({prices:dates.map(d=>({...instruments[0],priceDate:d,closePrice:price(d),adjustedClosePrice:price(d)})),
+          fx:fx?dates.map(rateDate=>({rateDate,usdKrw:String(fx)})):[]});
+        return {status:"ready",requestedServiceDates:dates,matrix:{status:"ready",instruments,blockers:[],exclusions:[],
+          policy:{priceField:"adjusted_close_price_only"},matrix:dates.slice(1).map((serviceDate,i)=>({
+            serviceDate,previousServiceDate:dates[i],cells:[{instrumentKey:"us|USD|VOO",previous:mark(dates[i]),current:mark(serviceDate),
+              value:Number(price(serviceDate))/Number(price(dates[i]))-1}]}))}};
+      },
+    },
+  });
+  const request={scope:{key:"all"},tenantContext:{ownerUserId:"owner"},horizon:63,lookback:90,id:null,save:false};
+  const run=future=>personalReport({...request,future,serviceDate:future?origin:"2025-06-01"});
+  const [forecast]=(await run(true)).runs;
+  assert.equal(forecast.capital,1000);
+  assert.equal(forecast.coverage.includedRatio,.8);
+  assert.equal(forecast.repriced,false);
+  const save=id=>personalReport({...request,future:true,serviceDate:origin,save:true,id});
+  assert.equal((await run(true)).issue,undefined);
+  await save(forecast.id);
+  for(const field of ["estimated","exclusions"]) {
+    const old=point.components[0][field];
+    point.components[0][field]=field==="estimated"?true:["excluded"];
+    const blocked=await run(true);
+    assert.equal(blocked.issue,"preview");
+    await assert.rejects(save(blocked.runs[0].id),/forecast_changed/);
+    point.components[0][field]=old;
+  }
+  const [past]=(await run(false)).runs;
+  assert.equal(past.frozen.at(-1),1.2);
+  assert.equal(past.adjusted,null);
+  point.valueKrw=1500;
+  point.components[0].fountValueKrw=250;
+  assert.equal((await run(true)).issue,"anchor");
+  evidence.fountAdjustment={status:"applied"};
+  const mixed=await run(true);
+  assert.equal(mixed.issue,"preview");
+  assert.equal(mixed.runs[0].coverage.includedRatio,2/3);
+  assert.deepEqual(mixed.runs[0].coverage.exclusions,["FOUNT"]);
+  delete point.components[0].fountValueKrw;
+  point.valueKrw=1250;
+  fx=120;
+  const preview=await run(true);
+  assert.equal(preview.issue,"preview");
+  assert.equal(preview.runs[0].capital,1200);
+  assert.equal(preview.runs[0].repriced,true);
+  await assert.rejects(personalReport({...request,future:true,serviceDate:origin,save:true,id:preview.runs[0].id}),/forecast_changed/);
+  assert.deepEqual(saved,[forecast.id]);
+  fx=null;
+  assert.equal((await run(true)).issue,"market");
+  point.valueKrw=1000;
+  assert.equal((await run(true)).issue,"anchor");
+});
 
 test('replay holds the joint row and never trains on future returns',()=>{
   for(const n of [90,252,504]){
@@ -23,10 +111,14 @@ test('two-phase comparison never admits saved or overlapping forecasts into the 
   const [scores]=summarizePersonalRuns([source,{...source,issued:"2026-01-01"}]);
   assert.equal(scores.count,1);assert.equal(scores.hits,1);assert.ok(Math.abs(scores.error-5)<1e-8);
   assert.throws(()=>summarizePersonalRuns([source,source]));
+  for(const flags of [{repriced:true},{coverage:{estimated:true,exclusions:[]}},{coverage:{estimated:false,exclusions:["excluded"]}}])
+    assert.equal(summarizePersonalRuns([{...source,...flags}]),null);
 });
 test('no revised opening, FX gap, or unsupported quantity change can produce a held result',()=>{
   const assets=[{quantity:1,valueKrw:100}];
   const mark=price=>({price,fx:1,adjustment:1});
+  const before=[{...mark(105),adjustment:100/105}];
+  assert.equal(frozenPath([{quantity:20,valueKrw:2100}],[before,[mark(100)]],before,2100),null);
   const basis=[mark(100)];
   assert.ok(matchesOpening(assets,basis));
   assert.deepEqual(frozenPath(assets,[basis,[mark(121)]],basis,100),[1,1.21]);

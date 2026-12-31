@@ -12,6 +12,7 @@ import { eventNumber } from "@/lib/cairn-v2/event-display";
 import { movementDisplay } from "@/lib/cairn-v2/read-display";
 import { metricStatus } from "@/lib/cairn-v2/metric-status";
 import { investmentDay } from "@/lib/cairn-v2/investment-day";
+import { dailyHeading } from "./daily/daily";
 import { betaHref, betaReadHref, type BetaContext } from "@/lib/cairn-v2/navigation";
 import { useBetaReadFreshness } from "./beta-provider";
 import styles from "./today-detail.module.css";
@@ -66,7 +67,7 @@ export function TodayDetail({view,context,read,contributorsOnly=false}:{
   <header className={styles.heading}>
    <dl className={styles.primaryMetrics}>
     <Metric label={scope==="partial"?"소계 수익률":status.estimated?"오늘 추정 수익률":"오늘 수익률"} value={formatPercent(returnPct,2,true)} size="hero" tone={tone(returnPct)} note={status.state==="unknown" ? "확인 필요 · 기준 평가액 또는 거래 근거" : scope==="partial" ? "일부 산출 · 비교 종목 기준" : scope==="estimated" ? "오전 7시 마감 평가액 대비 · 원화 기준" : reviewChange ? "오전 7시 마감 평가액 대비" : adjusted ? "시작 평가액 대비 · KRW" : "KRW 기준"} />
-    <Metric label={!reviewChange && (market?.partial || market?.excludedCount) ? "비교 종목 소계" : "오늘 투자손익"} value={money(changeKrw,true)} unit={context.currency} tone={tone(changeKrw)} note={!reviewChange && market?.partial ? "비교 가능한 종목의 소계" : undefined} />
+    <Metric label={dailyHeading({market,scope})} value={money(changeKrw,true)} unit={context.currency} tone={tone(changeKrw)} note={scope==="partial" ? "비교 가능한 종목의 소계" : undefined} />
    </dl>
    <div className={styles.basis}>
     <span>비교 기준</span>

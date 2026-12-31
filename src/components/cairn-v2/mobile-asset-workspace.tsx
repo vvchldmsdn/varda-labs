@@ -52,7 +52,8 @@ function allocationArcs(rows: SummaryRow[]) {
   });
 }
 
-function AssetSummary({ rows, count, colors, total, partial, searching, grouped, unit, groupSelection, setGroupSelection }: {
+function AssetSummary({ rows, count, colors, total, label, partial, searching, grouped, unit, groupSelection, setGroupSelection }: {
+  label: string;
   rows: SummaryRow[]; count: number | null; colors: Map<string,string>;
   total: string; partial: boolean; searching: boolean; grouped: boolean; unit?: string;
   groupSelection: string; setGroupSelection: (key: string) => void;
@@ -68,8 +69,7 @@ function AssetSummary({ rows, count, colors, total, partial, searching, grouped,
   const detail = active ? t("목표 ", "Target ") : grouped ? t("가장 큰 그룹 ", "Largest group ")
     : t(`상위 ${largest.length}종목 `, `Top ${largest.length} `);
   const detailValue = percent(active ? active.target : combined);
-  const label = partial ? t("확인 가능한 소계", "Confirmed subtotal") : t("전체 평가액", "Total value");
-  const account = active && rows.some(row => row !== active && row.name === active.name) ? active.account : null;
+  const account = active?.account;
   function pick(row?: SummaryRow) {
     (grouped ? setGroupSelection : setSelected)(!row || row === active ? "" : row.key);
   }
@@ -182,6 +182,9 @@ export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding
   const total = usdMissing ? "—" : composition?.amount != null ? Number(composition.amount).toLocaleString("ko-KR", {maximumFractionDigits:context.currency === "KRW" ? 0 : 2})
     : source || !hasValues ? "—" : displayReadMoney(view, partial ? view.domain?.knownSubtotalKrw ?? null : view.totalKrw, context.currency);
   const weightLabel = partial ? t("확인된 소계 내 비중", "Weight in confirmed subtotal") : t("현재 비중", "Current weight");
+  const totalLabel = context.scope === "all"
+    ? partial ? t("확인 가능한 소계", "Confirmed subtotal") : t("전체 평가액", "Total value")
+    : view.scopeLabel + (partial ? t(" · 확인 소계", " · Confirmed subtotal") : t(" · 평가액", " · Value"));
   const term = query.trim().toLocaleLowerCase();
   const groups = useMemo(() => groupTab ? assetGroupModel(rows,view,context,t) : null, [groupTab,rows,view,context,t]);
   const colors = new Map(rows.map((row,index) => [row.key,mobileAllocationColor(index, tension ? row.key : undefined, "paletteIndex" in row ? row.paletteIndex : undefined)]));
@@ -218,13 +221,13 @@ export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding
 
   return <section data-tx-assets="" data-asset-list={tension ? currentTab : undefined} className={css.workspace} aria-label={t("자산", "Assets")}>
     {tension && hasValues && !usdMissing ?
-      <AssetSummary rows={groups?.summary ?? rows} count={groups ? groups.summary.length : count}
+      <AssetSummary label={totalLabel} rows={groups?.summary ?? rows} count={groups ? groups.summary.length : count}
         colors={groups ? new Map(groups.summary.map(g => [g.key,g.color])) : colors}
         groupSelection={groupSelection} setGroupSelection={setGroupSelection}
         grouped={groupTab} unit={rows[0]?.unit} total={total} partial={partial} searching={searchMode}/>
     : <section className={css.overview} aria-label={t("보유 자산 요약", "Asset summary")}>
       <div className={css.valueTitle}>
-        <span>{partial ? t("확인 가능한 소계", "Confirmed subtotal") : t("전체 평가액", "Total value")}</span>
+        <span>{totalLabel}</span>
       <div className={css.currency} role="group" aria-label={t("자산 평가액 표시 통화", "Asset display currency")}>
         {(["KRW","USD"] as const).map(currency => <Button key={currency} type="button" variant="bare"
           aria-pressed={context.currency===currency} onClick={()=>{if (context.currency!==currency) onCurrency(currency);}}>{currency}</Button>)}
@@ -292,7 +295,7 @@ export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding
               if(expanded && row.key!==expanded) anchor.current={row:el,top:el.getBoundingClientRect().top};
               if(tension && row.key!==expanded) setSelected(row.key);
               setExpanded(row.key===expanded ? null : row.key);
-            }} aria-controls={panelId + "-asset-" + row.key}><i aria-hidden="true" className={css.stone}/><span className={css.rowTitle} data-tx-name=""><b>{row.name}{tension && (targetTab || !context.scope.startsWith("account:")) && !noAccounts && row.account && <span className="txAccount" aria-label={t("계좌 ","Account ")+row.account}> · {row.account}</span>}</b>
+            }} aria-controls={panelId + "-asset-" + row.key}><i aria-hidden="true" className={css.stone}/><span className={css.rowTitle} data-tx-name=""><b>{row.name}{tension && !noAccounts && row.account && <span className="txAccount" aria-label={t("계좌 ","Account ")+row.account}> · {row.account}</span>}</b>
               {targetTab ? target == null ? !allTargetsUnknown && <small>{targetStatus}</small> : <small>{gap}</small> : row.fullName!==row.name ? <small data-asset-full-name>{row.fullName}</small> : row.ticker && row.ticker!==row.name ? <small>{row.ticker}</small> : null}
               {(!tension || !row.account) && !noAccounts && <small>{row.account || t("계좌 정보 미제공","Account unavailable")}</small>}</span>
               {targetTab ? allTargetsUnknown ? <span>{percent(row.weight)}</span> : <span className={css.targetValues} data-tx-pair=""><span>{percent(row.weight)}</span><b>{percent(target)}</b></span> : <span className={css.rowValue} data-wide={row.amount.length>12 || undefined}><strong><Price amount={row.amount} unit={row.unit}/></strong><small>{percent(row.weight)}</small></span>}

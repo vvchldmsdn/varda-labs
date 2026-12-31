@@ -184,6 +184,12 @@ it('renders transaction types in both languages and retains decimal display with
   assert.match(summary,/≈7\.51 USD/);assert.match(summary,/0\.010709/);
   assert.doesNotMatch(summary,/7\.509835062264|VOO · VOO/);
   assert.match(journal,/7\.509835062264/);
+  const compact = record => renderToStaticMarkup(createElement(view.NativeRecordItem,{record,locale:'ko',journal:true,compact:true})).split('</summary>')[0];
+  assert.match(compact(record), /10\.30 · 16:00.*Retain exact execution/);
+  const dateOnly = projectNativeLedgerRecord(row({...event,memo:"두 번째 거래",at:'2026-10-30T10:00:00.000Z',
+    dateEvidence:{precision:'date_only',reportedDate:'2026-10-30',timeZone:'Asia/Seoul',policy:'service_day_midpoint'}}),account);
+  assert.match(compact(dateOnly),/10\.30 · 날짜만 확인.*두 번째 거래/);
+  assert.doesNotMatch(compact(dateOnly),/19:00|10:00/);
   const settled=renderToStaticMarkup(createElement(view.NativeRecordItem,{record:{...record,settlementUnconfirmed:false,
     amounts:[{kind:'settlement',amount:'518000',currency:'KRW'}]},locale:'ko',journal:true}));
   assert.match(settled.match(/<summary>(.*?)<\/summary>/s)?.[1],/정산 기준금액 518,000 KRW/);

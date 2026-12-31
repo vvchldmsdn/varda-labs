@@ -113,7 +113,7 @@ it('includes an unchanged dated manual mark in the verified account value while 
   assert.equal(partial.previousValueKrw, 1000);
   assert.equal(partial.returnPct, -10);
   const mobile = renderToStaticMarkup(createElement(HomeToday, {view:movementView(movement, null),currency:"USD",onMobileDetail:()=>{}}));
-  for (const label of ["오늘 소계", "비교 1종목 · 제외 1종목", "변동률은 원화 기준", "환산 환율 확인 필요", "-10.00%"]) assert.ok(mobile.includes(label), label);
+  for (const label of ["오늘 투자손익 소계", "비교 1종목 · 제외 1종목", "변동률은 원화 기준", "환산 환율 확인 필요", "-10.00%"]) assert.ok(mobile.includes(label), label);
   assert.match(homeMarkup(view),/-10\.00%/);
   assert.match(homeMarkup(view),/소계/);
   assert.doesNotMatch(homeMarkup(view),/확인가 적용|manual-gold/);
@@ -213,7 +213,7 @@ it('keeps the restored account value bridge separate from unverified daily P&L',
 });
 
 it('daily change and contributor controls open distinct panels through the same scoped read', async () => {
-  const [{DailyCards}, {ReadSummary}, {cardTitles}] = await importUiWithPorts([
+  const [{DailySummary, ContributorCard}, {ReadSummary}, {cardTitles}] = await importUiWithPorts([
     'src/components/cairn-v2/v16-home-summary.tsx', 'src/components/cairn-v2/read-summary.tsx',
     'src/components/cairn-v2/card-definition.ts',
   ], {
@@ -228,9 +228,9 @@ it('daily change and contributor controls open distinct panels through the same 
   });
   const calls = [];
   const view = { rows: [] };
-  const cards = DailyCards({view, currency:'KRW', open:(kind, trigger)=>calls.push([kind,trigger])});
+  const props = {view, currency:'KRW', open:(kind, trigger)=>calls.push([kind,trigger])};
   const trigger = {};
-  for (const section of cards.props.children) {
+  for (const section of [DailySummary(props), ContributorCard(props).props.children]) {
     const [actions, heading] = section.props.children;
     actions.props.children[1].props.onClick({currentTarget:trigger});
     heading.props.children.props.onClick({currentTarget:trigger});
@@ -290,7 +290,7 @@ it('compact home movement preserves signed totals, independent factors and every
     exclusions: [{ subject: 'holding', assetName: '금현물', reason: 'missing_quoted_instrument' },
       { subject: 'holding', assetName: 'VOO', reason: 'missing_baseline_fx' }] });
   const before = structuredClone(view), markup = homeMarkup(view);
-  assert.match(markup, /오늘 투자손익 · KRW[^>]*>-1,000/);
+  assert.match(markup, /오늘 투자손익 소계 · KRW[^>]*>-1,000/);
   assert.doesNotMatch(markup, /-1.25%/);
   assert.match(markup, /-1,500원/); assert.match(markup, /\+500원/);
   assert.match(markup, /<details[^>]*><summary>2종목 제외<\/summary>/);

@@ -1,5 +1,6 @@
 "use client";
 import { useI18n } from "@/components/i18n/locale-provider";
+import { MetricList } from "../ui/metric-list";
 import { formatNumber } from "../ui/format";
 import type { SimulationPathDetail } from "@/lib/simulation-path-detail";
 
@@ -17,15 +18,15 @@ export function FutureEconomy({ factors, step }: {
   return <section className="futureEconomy">
     <h4>{t("경제지표", "Indicators")}<small>{step === 0 ? t("출발 시점", "At start") : t("가상 값 · 시작 대비", "Simulated · since start")}</small></h4>
     {!factors.length ? <p>— {t("제공된 지표가 없어요.", "No indicators supplied.")}</p> :
-      <dl>{factors.map(({ key, label, unit, value, values }) => {
+      <MetricList>{factors.map(({ key, label, unit, value, values }) => {
         const valid = Number.isFinite(value);
         const delta = step > 0 && valid && Number.isFinite(values[0]) ? Number((value - values[0]).toFixed(2)) : null;
         const suffix = unit === "KRW / USD" ? t("원/달러", "KRW/USD") : unit === "pp" ? t("%p", "pp") : unit;
-        return <div key={key} style={{ overflowWrap: "anywhere" }}>
+        return <div key={key}>
           <dt>{labels[key] ?? label}</dt>
           <dd>{valid ? <>{number(value)}<small>{suffix}</small></> : "—"}</dd>
-          <dd className="futureDelta">{delta == null ? "—" : (delta > 0 ? "+" : "") + number(delta || 0) + (unit === "%" ? t("%p", "pp") : suffix)}</dd>
+          {step > 0 && <dd>{delta == null ? "—" : (delta > 0 ? "+" : "") + number(delta || 0) + (unit === "%" ? t("%p", "pp") : suffix)}</dd>}
         </div>;
-      })}</dl>}
+      })}</MetricList>}
   </section>;
 }

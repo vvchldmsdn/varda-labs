@@ -1,6 +1,6 @@
 import {createMulberry32} from "../shared-domain/simulation-prng.ts";
 import {isRiskDate, shiftRiskDate} from "../portfolio-risk-calendar.ts";
-import type {WeightSeries} from "../v54-weight-experiment.ts";
+import type {BasketCoverage,WeightSeries} from "../v54-weight-experiment.ts";
 import type {Horizon, Lookback} from "./account-validation.ts";
 import type {PersonalHistory} from "../investment-lab-personal-history.ts";
 import type {Observation} from "./state-input.ts";
@@ -13,10 +13,11 @@ export type Run = {
   assets:{ticker:string; weight:number}[]; rate:number|null; carried:boolean;
   model:Distribution; baseline:Distribution; frozen:number[]|null; dates:string[];
   adjusted:number[]|null; issued?:string; eligible?:boolean;
+  coverage?:BasketCoverage; repriced?:boolean;
 };
 export type Saved = Pick<Run,"id"|"origin"|"lookback"|"horizon"> & {median:number};
 export type Report = {
-  runs:Run[]; saved:Saved[]; archive:boolean; receipt?:string; issue?:"anchor"|"market"|"rates"|"outcome"|"calendar"|"disabled";
+  runs:Run[]; saved:Saved[]; archive:boolean; receipt?:string; issue?:"anchor"|"market"|"rates"|"outcome"|"calendar"|"disabled"|"preview";
 };
 
 // Policy levels known before the sampled return, using the shared publication
@@ -117,8 +118,11 @@ export function scorePath(d:Distribution,frozen:number[]):ReplayScore {
     drawdown:100*Math.abs(drop-d.drawdown)};
 }
 
+export function previewOnly(run:Pick<Run,"coverage"|"repriced">){
+  return !!(run.repriced || run.coverage?.estimated || run.coverage?.exclusions.length);
+}
 export function summarizePersonalRuns(runs:Run[]){
-  const matched=runs.filter(r=>!r.issued&&r.frozen&&r.rate!==null).sort((a,b)=>a.origin.localeCompare(b.origin));
+  const matched=runs.filter(r=>!previewOnly(r)&&!r.issued&&r.frozen&&r.rate!==null).sort((a,b)=>a.origin.localeCompare(b.origin));
   if(!matched.length)return null;
   if(matched.some((r,i)=>r.horizon!==matched[0].horizon||r.lookback!==matched[0].lookback||
      i>0&&matched[i-1].dates.at(-1)!>r.origin))throw Error("mixed_or_overlapping_sample");

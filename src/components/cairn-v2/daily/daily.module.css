@@ -54,6 +54,7 @@
 .daily summary {cursor:pointer;min-height:44px;align-content:center}
 .tools {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:20px}
 .tools h3 small {margin-left:3px;font-weight:425}
+.daily .showAll {display:block;min-height:44px;margin:4px auto;color:var(--dim-text);font:inherit}
 .tools label {display:flex;align-items:center;position:relative;color:var(--dim-text);margin-left:auto}
 .tools label svg {position:absolute;right:0;pointer-events:none}
 .tools select {appearance:none;text-align:right;text-align-last:right;padding:0 19px 0 6px;letter-spacing:inherit;font:430 .8125rem var(--font-v54,SUIT,sans-serif);cursor:pointer;background:transparent;color:var(--dim-text);min-height:44px}

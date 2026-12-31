@@ -70,3 +70,17 @@ test("1,001 frozen close ids are projected once in bounded reads and a missing r
   missing=true;
   await assert.rejects(()=>query.loadLabNativeCutoffs({ownerUserId:"a"},ids),/incomplete/);
 });
+
+test("managed value is a component of the same observation only in its selected scope",()=>{
+  const row={snapshotDate:day(0),accountId:"a",account:"irp",source:"varda_manual_daily_snapshot",
+    ruleVersion:"varda-manual-daily-snapshot-v1",numAssets:2,totalMarketValue:500};
+  const marks=[{...row,marketValueKrw:300,assetName:"Fount 일임서비스",market:"korea",currency:"KRW",assetType:"etf"},
+    {...row,marketValueKrw:200,assetName:"QA"}];
+  const input={rows:[row],marks,expected:()=>["a"],approvals:new Map()};
+  const whole=personalObservations({...input,whole:[row],selected:marks}).points[0];
+  assert.equal(whole.valueKrw,500);
+  assert.equal(whole.components[0].fountValueKrw,300);
+  const subset=personalObservations({...input,whole:[],selected:[marks[1]]}).points[0];
+  assert.equal(subset.valueKrw,200);
+  assert.equal(subset.components[0].fountValueKrw,undefined);
+});

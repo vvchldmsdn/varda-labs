@@ -4,7 +4,7 @@ import { InfoDisclosure } from "@/components/cairn-ui";
 import { useMemo, type ReactNode } from "react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { SimulationRead } from "@/lib/cairn-v2/simulation-contract";
-import research from "./mobile-research.module.css";
+import { MetricList } from "./ui/metric-list";
 import { ResearchHighlight } from "./research-summary";
 import { ResearchDisclosure } from "./research-disclosure";
 import { SimulationFanExplorer } from "./reused/simulation-fan-explorer";
@@ -53,12 +53,12 @@ export function EconomicSimulationResult({ read, evidence, dirty, inspectPathAct
         <ResearchHighlight label={t("종료 수익률 중앙값","Median final return")}
           value={formatPercent(result.terminal.p50ReturnPct,2,true)}
           note={t(`경제지표 · 가상 ${result.assumptions.horizon}단계`,`Economic · ${result.assumptions.horizon} simulated steps`)} />
-        <dl className={research.resultStats}>
+        <MetricList>
         <div><dt>{t("손실로 끝난 경로","Paths ending in loss")}</dt><dd>{formatPercent(result.terminal.lossProbabilityPct,1)}</dd></div>
-        <div><dt>{t("최대 낙폭 중앙값","Median maximum drawdown")}</dt><dd>{formatPercent(result.terminal.maxDrawdownP50Pct,1)}</dd><small>P90 {formatPercent(result.terminal.maxDrawdownP90Pct,1)}</small></div>
+        <div><dt>{t("최대 낙폭 중앙값","Median maximum drawdown")}</dt><dd>{formatPercent(result.terminal.maxDrawdownP50Pct,1)}</dd><dd>P90 {formatPercent(result.terminal.maxDrawdownP90Pct,1)}</dd></div>
         <div><dt>{t("P5 종료수익률","P5 final return")}</dt><dd>{formatPercent(result.terminal.p5ReturnPct,2,true)}</dd></div>
         <div><dt>{t("종료수익률 하위 5% 평균","Bottom 5% mean return")}</dt><dd>{formatPercent(result.terminal.lowerTailMeanReturnPct,2,true)}</dd></div>
-        </dl>
+        </MetricList>
       </>}
       {ready ? <InfoDisclosure summary={t("조회 및 계산 기간","Record and simulation periods")}><SimulationPeriodSummary read={read} /></InfoDisclosure>
         : <SimulationPeriodSummary read={read} />}
@@ -66,14 +66,14 @@ export function EconomicSimulationResult({ read, evidence, dirty, inspectPathAct
         {ready && economic.source?.priceBasis === "provider_adjusted_close" &&
           <p>{t(`공급사 조정종가와 날짜별 환율로 계산한 원화 수익률 ${economic.source.returnStepCount}개를 사용해요. 조정종가의 배당 반영 여부는 확인되지 않았어요. 수수료와 세금은 제외해요.`,
             `The model uses ${economic.source.returnStepCount} KRW returns from provider-adjusted closes and dated exchange rates. Dividend treatment is unverified. Fees and taxes are excluded.`)}</p>}
-        {ready && <dl className={styles.methodGrid}>{result.currentFactors.map(factor =>
+        {ready && <MetricList>{result.currentFactors.map(factor =>
           <div key={factor.factorKey}>
             <dt>{factor.factorKey === "usdkrw" ? t("원·달러 환율", "USD/KRW")
               : factor.factorKey === "us_10y_yield" ? t("미국 10년 국채금리", "US 10-year yield")
               : t("미국 10년−2년 금리차", "US 10Y−2Y spread")}</dt>
             <dd>{formatNumber(factor.value)}{factor.factorKey === "usdkrw" ? t("원", " KRW")
-              : factor.factorKey === "us_10y_yield" ? "%" : t("%p", "pp")} · {factor.factorDate}</dd>
-          </div>)}</dl>}
+              : factor.factorKey === "us_10y_yield" ? "%" : t("%p", "pp")}</dd><dd>{factor.factorDate}</dd>
+          </div>)}</MetricList>}
         {evidence}
       </InfoDisclosure>
       {instruments.length > 0 && <InfoDisclosure className={styles.disclosure} open={!ready} summary={t("포함 종목과 제외 사유", "Holdings and exclusions")}>

@@ -1,0 +1,45 @@
+.list {
+  container-type: inline-size;
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 17px;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+.list > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+.list dt, .list dd + dd, .list small {
+  color: var(--mobile-muted, var(--cairn-v2-muted, currentColor));
+  font-size: 13px;
+  font-weight: 480;
+}
+.list dd {
+  margin: 0;
+  text-align: end;
+  letter-spacing: -.015em;
+  font-size: 15px;
+  font-weight: 620;
+}
+.list dd + dd { grid-column: 2; }
+.list dd small { margin-inline-start: 2px; font-size: 12px; }
+.list [data-emphasis] { border-top: 1px solid var(--mobile-line, var(--cairn-v2-line)); }
+.list [data-emphasis] dd { font-size: 18px; }
+@container (min-width: 302px) {
+  .list > div:has(dd + dd) { grid-template-columns: 1fr 1fr 1fr; }
+  .list dd + dd { grid-column: 3; }
+}
+@container (max-width: 235px) {
+  .list > div { grid-template-columns: minmax(0, 1fr); }
+  .list dd, .list dd + dd { grid-column: 1; text-align: start; }
+}

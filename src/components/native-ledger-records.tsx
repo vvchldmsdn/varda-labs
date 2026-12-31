@@ -500,13 +500,14 @@ export function NativeRecordItem({ record, locale, journal = false, compact = fa
       <span>
         <em>{typeLabel}</em>{record.ticker || record.assetName}
         <small>
-          <time dateTime={date} aria-label={stamp}>{date.slice(5).replace("-", ".")}</time>
+          <time dateTime={record.reportedDate ?? record.at} aria-label={stamp}>{date.slice(5).replace("-", ".")}{!record.income && " · " + time}</time>
           {record.quantity && " · " + nativeRecordNumber(record.quantity) + t("", " ") + quantityUnit}
           {record.unitPrice && " · " + nativeRecordNumber(record.unitPrice.amount) + (record.unitPrice.currency === "KRW" ? t("원"," KRW") : " USD")}
           {record.direction && " · " + (record.direction === "in" ? t("받음", "Incoming") : t("보냄", "Outgoing"))}
           {record.fractionalOrder && <span className={styles.fractionalBadge}>{t("소수점", "Fractional")}</span>}
           {record.settlementUnconfirmed && t(" · 정산 미확인", " · Settlement unconfirmed")}
         </small>
+        {record.memo && <small className={styles.memoPreview}>{record.memo}</small>}
       </span>
       <span>{value}</span>
       <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden><path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.15"/></svg>
@@ -514,6 +515,7 @@ export function NativeRecordItem({ record, locale, journal = false, compact = fa
       {(record.type === "buy" || record.type === "sell") && <span aria-hidden="true" className={styles.side} data-side={record.type}>{typeLabel}</span>}
       <span><strong>{record.assetName || record.ticker || typeLabel}</strong>
         <small>{[record.reportedDate ?? koreaDate.format(new Date(record.at)), time, record.direction ? t(record.direction === "in" ? "받음" : "보냄",record.direction === "in" ? "Incoming" : "Outgoing") : null].filter(Boolean).join(" · ")}{record.fractionalOrder && <span className={styles.fractionalBadge}>{t("소수점", "Fractional")}</span>}</small>
+        {record.memo && <small className={styles.memoPreview}>{record.memo}</small>}
       </span>
       <span className={styles.journalAmount}>
         {value}

@@ -111,9 +111,9 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
     const focusedIdentity = focusedPath === null ? null : simulationFanPathIdentity(source, focusedPath);
     const terminal = useMemo(() => inline ? summarizeEnds(source, execution.assumptions.horizon) : undefined,
         [inline, source, execution.assumptions.horizon]);
-    const endValue = focusedPath == null ? null : terminal?.ends[focusedPath];
-    const tone = endTone(endValue);
-    const terminalColor = tone === "gain" ? "var(--mobile-up)" : tone === "loss" ? "var(--mobile-down)" : "var(--mobile-ink)";
+    const pointValue = pathPoint?.indexValue;
+    const tone = endTone(pointValue);
+    const pointColor = tone === "gain" ? "var(--mobile-up)" : tone === "loss" ? "var(--mobile-down)" : "var(--mobile-ink)";
     const markerColor = inline ? "var(--mobile-muted)" : "var(--negative)";
     const selectedLine = useMemo(() => {
         if (focusedPath === null)
@@ -282,7 +282,7 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
               <path d={geometry.median} fill="none" stroke={inline ? "var(--paper)" : "var(--accent)"} strokeWidth={inline ? 4.3 : mobileReading ? 9 : 6} strokeOpacity={inline ? .65 : .12}/>
               <path d={geometry.median} fill="none" stroke={inline ? "var(--mobile-ink)" : "var(--accent)"} strokeWidth={inline ? 1.75 : 2.1} strokeLinecap="round"/>
               {inline && selectedLine && <path d={selectedLine} fill="none" stroke="var(--paper)" strokeWidth="4.7" opacity=".8" pointerEvents="none"/>}
-              {selectedLine && <path d={selectedLine} fill="none" stroke={inline ? terminalColor : "var(--negative)"} strokeWidth={inline ? 2.35 : 2.1} strokeLinecap="round" data-selected-simulation-path={focusedIdentity}/>}
+              {selectedLine && <path d={selectedLine} fill="none" stroke={inline ? pointColor : "var(--negative)"} strokeWidth={inline ? 2.35 : 2.1} strokeLinecap="round" data-selected-simulation-path={focusedIdentity}/>}
             </> : <>
             {mode === "band" ? <>
               <path d={geometry.upperArea} fill="var(--accent)" opacity=".10"/>
@@ -306,8 +306,8 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
                   <line x1={activeX} x2={activeX} y1={geometry.y(band.p10)} y2={geometry.y(band.p90)} stroke="var(--negative)" strokeWidth="2" strokeOpacity=".22"/>
                   <circle cx={activeX} cy={geometry.y(band.p10)} r={inline ? 2.5 : 3} fill={markerColor}/>
                   <circle cx={activeX} cy={geometry.y(band.p90)} r={inline ? 2.5 : 3} fill={markerColor}/>
-                  <circle cx={activeX} cy={geometry.y(pathPoint?.indexValue ?? band.p50)} r={inline ? 10 : 11} fill={inline ? terminalColor : "var(--accent)"} fillOpacity=".12"/>
-                  <circle cx={activeX} cy={geometry.y(pathPoint?.indexValue ?? band.p50)} r="4.2" fill={inline ? terminalColor : "var(--accent)"} stroke="var(--paper)" strokeWidth="2"/>
+                  <circle cx={activeX} cy={geometry.y(pathPoint?.indexValue ?? band.p50)} r={inline ? 10 : 11} fill={inline ? pointColor : "var(--accent)"} fillOpacity=".12"/>
+                  <circle cx={activeX} cy={geometry.y(pathPoint?.indexValue ?? band.p50)} r="4.2" fill={inline ? pointColor : "var(--accent)"} stroke="var(--paper)" strokeWidth="2"/>
                 </> : pathPoint ? <line x1={activeX - 5} x2={activeX + 5} y1={geometry.y(pathPoint.indexValue)} y2={geometry.y(pathPoint.indexValue)} stroke="var(--ink)" strokeWidth="2"/> : null}
               </g>) : null}
           </svg>) : (<div className="flex h-full items-center justify-center text-sm text-[var(--muted)]">
@@ -388,9 +388,9 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
           <span><i/>{t("중앙값","Median")}</span>
         </div>}
         {focusedIdentity != null ?
-          <p>{t("경로 ","Path ")}{focusedIdentity + 1} · {t(`${execution.assumptions.horizon}단계에서 `,`Step ${execution.assumptions.horizon} `)}
+          <p>{t("경로 ","Path ")}{focusedIdentity + 1} · {t(`${displayedStep}단계에서 `,`Step ${displayedStep} `)}
             {unit==="return"?t("수익률 ","return "):t("지수 ","index ")}
-            <b style={{color:terminalColor}}>{endValue == null ? t("미확인","Unavailable") : format(endValue).replace(/^-/, "−")}</b></p> :
+            <b style={{color:pointColor}}>{tone === "missing" || pointValue == null ? t("미확인","Unavailable") : format(pointValue).replace(/^-/, "−")}</b></p> :
           <p>{displayedStep === 0 ? t("시작","Start") : t(`${displayedStep}단계`,`Step ${displayedStep}`)}{t(" · 가운데 80% 범위 "," · Middle 80% ")}
             <b>{format(band.p10).replace(/^-/, "−")} ~ {format(band.p90).replace(/^-/, "−")}</b></p>}
       </section>}
@@ -490,6 +490,10 @@ function PathNumber({label,path,count,select}:{
   const {t}=useI18n();
   const [invalid,setInvalid]=useState<string|null>(null);
   const error=useId();
+  const hasError=invalid!==null;
+  useEffect(()=>{
+    if(hasError) document.getElementById(error)?.scrollIntoView({block:"nearest",behavior:"instant"});
+  },[hasError,error]);
   return <>
     <CairnInput aria-label={label} type="number" inputMode="numeric" min={1} max={count} step={1}
       value={invalid ?? (path===null ? "" : path+1)} placeholder={`1–${count}`}
@@ -503,8 +507,8 @@ function PathNumber({label,path,count,select}:{
         select(raw==="" ? null : n-1);
       }}/>
     {invalid!==null && <span id={error} role="alert">
-      {t(`1~${count} 사이의 경로 번호를 입력해 주세요.`,`Enter a path number from 1 to ${count}.`)}
-      {path!==null && t(` 현재 경로 ${path+1}의 결과입니다.`,` Showing results for path ${path+1}.`)}
+      {t(`경로 1~${count} 입력`,`Enter 1–${count}`)}
+      {path!==null && t(` · 현재 ${path+1}번 표시 중`,` · Showing path ${path+1}`)}
     </span>}
   </>;
 }

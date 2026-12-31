@@ -16,26 +16,39 @@ test("one-time experiments disclose excluded manual gold and compare only invest
   const gold = {instrumentKey:"krx-gold|KRW|GOLD_9999_1KG",market:"krx-gold",currency:"KRW",ticker:"GOLD_9999_1KG",
     classification:"physical_commodity_position",currentValueKrw:250,weightBps:2000};
   rows.push(gold);
-  let reads = 0;
+  let reads = 0, failTargets=false, failValuation=false;
+  const structure={holdingRows:rows.map(r=>({...r,quantity:1,currentPrice:r.currentValueKrw})),usdKrwRate:1};
   const [{readWeightExperiment}] = await importWithPorts(["src/lib/v54-weight-source.ts"], {
-    "@/db/queries/portfolio-structure":{getReadOnlyTenantPortfolioStructureForScope:async () => ({})},
+    "@/db/queries/portfolio-target-policy":{getReadOnlyTenantPortfolioTargetPolicyModel:()=>assert.fail(),
+      createInitialPortfolioTargetReadPorts:()=>({
+        structure:async()=>{if(failValuation)throw Error("valuation");return structure;},
+        targets:async()=>{
+          if(failTargets)throw Error("policy");
+          return {structure,policyValidation:{status:"available"},approvedPolicy:{status:"available",policy:{
+            effectiveServiceDate:"2025-01-01",approvalRevision:12,approvedAt:new Date("2024-12-31T16:05:00Z")}},
+            rows:rows.map((r,i)=>({...r,targetExplicit:true,targetWeightBps:[6000,4000,0][i]}))};
+        },
+      })},
     "./shared-domain/simulation-owner-input-candidate":{buildSimulationOwnerInputCandidate:() => ({
-      status:"ready_for_historical_preflight",summary:{},selection:{instruments:rows},instruments:rows,
+      status:"ready_for_historical_preflight",summary:{fountExcludedHoldingCount:1},selection:{instruments:rows},instruments:rows,
     })},
     "@/db/queries/investment-lab":{readResearchRevision:async () => 1},
     "@/db/queries/investment-lab-scope-evidence":{getReadOnlyTenantInvestmentLabAnalysisScopeEvidence:() => assert.fail()},
     "@/db/queries/tenant-simulation-history":{
       getLatestCommonTenantRawServiceDate:async ({selection,serviceDate})=>{
-        assert.deepEqual(selection.instruments.map(i=>i.weightBps),[7500,2500]);
+        assert.deepEqual(selection.instruments.map(i=>i.weightBps),rows[1].weightBps===0?[9999,1]:[7500,2500]);
         return serviceDate;
       },
-      getReadOnlyTenantRawHistory:async ({selection:{instruments},returnStepCount,endServiceDate})=>{
+      getReadOnlyTenantRawHistory:async ({selection:{instruments},returnStepCount,endServiceDate,onCloses})=>{
         reads++;
         const dates = simulationExpectedServiceDates(["korea","us"],"2024-01-01",endServiceDate).slice(-returnStepCount-1);
+        onCloses({prices:dates.flatMap(priceDate=>instruments.map(row=>({...row,priceDate,closePrice:"250",adjustedClosePrice:"250"}))),
+          fx:dates.map(rateDate=>({rateDate,usdKrw:"1"}))});
+        const mark=date=>({status:"ready",sourcePriceDate:date,sourceFxDate:date});
         return {status:"ready", requestedServiceDates:dates, matrix:{status:"ready",instruments,
           policy:{priceField:"adjusted_close_price_only"}, blockers:[],exclusions:[],
           matrix:dates.slice(1).map((serviceDate,i)=>({serviceDate,previousServiceDate:dates[i],
-            cells:instruments.map(({instrumentKey})=>({instrumentKey,previous:{status:"ready"},current:{status:"ready"},value:0}))}))}};
+            cells:instruments.map(({instrumentKey})=>({instrumentKey,previous:mark(dates[i]),current:mark(serviceDate),value:0}))}))}};
       },
     },
   });
@@ -45,11 +58,31 @@ test("one-time experiments disclose excluded manual gold and compare only invest
   assert.equal(report.goldExcluded,true);
   assert.equal(report.capital,1000);
   assert.equal(report.assets.length,2);
+  assert.deepEqual(report.paths.find(p=>p.method==="shares").weights,[.5,.5]);
+  assert.deepEqual(report.paths.find(p=>p.method==="target").weights,[.6,.4]);
+  assert.deepEqual(report.targetApproval,{effectiveDate:"2025-01-01",revision:12,approvedAt:"2024-12-31T16:05:00.000Z"});
+  assert.equal(report.coverage.includedRatio,.8);
+  assert.equal(report.fountExcluded,true);
+  failTargets=true;
+  const fallback=await run();
+  assert.equal(fallback.targetIssue,"unavailable");
+  assert.equal(fallback.targetApproval,undefined);
+  assert.deepEqual(fallback.paths,report.paths.filter(p=>p.method!=="target"));
+  failValuation=true;
+  await assert.rejects(run(),/valuation/);
+  failValuation=false;
   const offCalendar = await readWeightExperiment({scope:{key:"all"},serviceDate:"2025-12-29"},63,{monthly:null});
   assert.equal(offCalendar.status,"missing");
+  rows[0].currentValueKrw=1199920;
+  rows[0].weightBps=5000;
+  rows[1].currentValueKrw=80;
+  rows[1].weightBps=0;
+  gold.currentValueKrw=1200000;
+  gold.weightBps=5000;
+  assert.equal((await run()).status,"ready");
   gold.ticker = "OTHER";
   assert.equal((await run()).status,"holdings");
-  assert.equal(reads,2);
+  assert.equal(reads,4);
 });
 function input(n=64) {
   const dates = Array.from({length:n},(_,i) => shiftRiskDate("2025-01-01",i));
@@ -92,6 +125,22 @@ test("weight experiment funds every strategy after valuation and never counts de
   near(voo.values[32],1950);
   near(kodex.values[32],1850);
   assert.throws(() => compareWeights({...request,monthly:-100}),/invalid_payment/);
+});
+
+test("target split and shortfall use the same deposits and opening portfolio without backdating a trade",()=>{
+  const request={...input(),monthly:100,targetBps:[6000,4000]};
+  request.series.prices[32][0]=2;
+  const result=compareWeights(request);
+  const split=result.paths.find(p=>p.method==="fundTarget"),shortfall=result.paths.find(p=>p.method==="shortfall");
+  near(split.values[32],1910);
+  near(shortfall.values[32],1850);
+  near(shortfall.returns[32],750/1100);
+  for(const p of [split,shortfall]){
+    assert.deepEqual(p.weights,[.75,.25]);
+    near(p.values[31],1100);near(p.returns[31],0);
+  }
+  for(const targetBps of [[9000,0],[0,10000.1],[10000],[-1,10001]])
+    assert.ok(!compareWeights({...request,targetBps}).paths.some(p=>p.method==="shortfall"));
 });
 
 test("weight rankings never see evaluation returns, respect the cap and share paired markets", () => {
@@ -210,7 +259,7 @@ test("monthly replay uses the exact owned starting basket and rejects missing, c
   const calls = [];
   let revision = 1, change = false, gap = null;
   const [{readWeightExperiment}] = await importWithPorts(["src/lib/v54-weight-source.ts"], {
-    "@/db/queries/portfolio-structure":{getReadOnlyTenantPortfolioStructureForScope:() => assert.fail("current portfolio read")},
+    "@/db/queries/portfolio-target-policy":{createInitialPortfolioTargetReadPorts:()=>assert.fail(),getReadOnlyTenantPortfolioTargetPolicyModel:async () => ({policyValidation:{status:"missing"}})},
     "@/db/queries/investment-lab":{readResearchRevision:async () => revision},
     "@/db/queries/investment-lab-scope-evidence":{getReadOnlyTenantInvestmentLabAnalysisScopeEvidence:async request => {
       assert.equal(request.tenantContext.ownerUserId,"tenant");
@@ -268,6 +317,26 @@ test("monthly replay uses the exact owned starting basket and rejects missing, c
   }
   assert.equal(calls.length,7);
   gap = null;
+  const gold={...stamp,market:"korea",currency:"KRW",ticker:null,assetName:"금현물",assetType:"commodity",quantity:1,marketValueKrw:250};
+  evidence.anchorPositionRows.push(gold);
+  evidence.fountAdjustment.status="applied";
+  assert.equal((await run()).status,"anchor");
+  evidence.snapshotRows[0].totalMarketValue=point.valueKrw=1250;
+  const listed=await run();
+  assert.equal(listed.capital,1000);
+  assert.equal(listed.goldExcluded,true);
+  assert.equal(listed.fountExcluded,true);
+  point.valueKrw=1350;
+  assert.equal((await run()).status,"anchor");
+  point.valueKrw=1250;
+  assert.equal(listed.coverage.includedRatio,.8);
+  assert.deepEqual(calls.at(-1).instruments,calls[0].instruments);
+  assert.equal(listed.targetIssue,"missing");
+  point.components[0]={estimated:true,exclusions:["excluded"]};
+  assert.deepEqual((await run()).coverage,{estimated:true,exclusions:["excluded"],goldExcludedKrw:250,includedRatio:.8});
+  gold.assetName="UNKNOWN";
+  assert.equal((await run()).status,"anchor");
+  gold.assetName="금현물";
   change = true;
   await assert.rejects(run(),/lab_revision_changed/);
 });

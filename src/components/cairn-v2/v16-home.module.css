@@ -62,7 +62,8 @@
 .performance>div {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .performance [data-stone] {flex:none;width:17px;height:10px;border-radius:60% 40% 23% 27% / 68% 65% 25% 28%;background:#879eaa;box-shadow:inset -2px -1px 0 #ffffff42,0 2px 3px #23374423}
 .performance button:nth-child(2) [data-stone] {background:#c7a08e}
-.stats,.features {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;min-width:0}
+.stats,.features {display:grid;gap:15px;min-width:0}
+.features {grid-template-columns:repeat(2,minmax(0,1fr))}
 .stat {display:flex;min-width:0;min-height:294px;flex-direction:column;padding:19px 22px;border-radius:39px/26px}
 .statTop,.featureTitle,.chartTop,.sectionHeading,.holdingHead,.structureFoot {display:flex;align-items:center;justify-content:space-between;gap:8px}
 .statTop>svg {box-sizing:border-box;width:28px;height:26px;padding:5px;border:1px solid color-mix(in srgb,var(--v16-rise) 28%,transparent);border-radius:50%;color:var(--v16-rise);stroke-width:1.4}
@@ -83,7 +84,14 @@
 .stat [data-impact]>span:first-child::before {content:"";display:inline-block;width:5px;height:5px;margin-right:5px;border-radius:50%;background:var(--v16-rise)}
 .stat [data-impact=fx]>span:first-child::before {background:var(--v16-fall)}
 .stat [data-available]>div:last-child {justify-content:flex-start}
-.stat [data-available]>div:last-child :is(p,summary) {font-size:10px;min-height:0}
+.stat [data-available]>div:last-child :is(p,summary) {font-size:12px}
+.dashboard .daySummary {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;min-height:0;padding:0 0 12px;margin-bottom:8px;background:none;border:0;border-bottom:1px solid var(--v16-line);border-radius:0;box-shadow:none}
+.daySummary h2 {grid-area:1/1;margin:0}
+.daySummary .statTop {grid-area:1/2}
+.daySummary .statTop>svg {display:none}
+.daySummary [data-available] {grid-column:1/-1}
+.daySummary [data-available]>div:first-child {flex-direction:row;align-items:center;justify-content:start}
+.daySummary [data-compact] {padding-top:8px}
 .leaders {display:grid;gap:16px;margin:10px 0;flex:1;align-content:start}
 .leaders>div {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:1px 5px}
 .leaders span {display:block;grid-column:1;grid-row:2;font-size:11px;color:var(--v16-muted)}
@@ -187,8 +195,19 @@
 .performance {grid-area:performance;align-self:start}
 @media(min-width:761px) {
   .dashboard {row-gap:24px}
+  .overview {grid-template-columns:minmax(0,1.6fr) minmax(260px,1fr)}
+  .stats .stat {min-height:0}
   .column>.sectionHeading {min-height:44px;margin-bottom:10px}
   .features {column-gap:16px}
+}
+@media(min-width:1260px) {
+  .dashboard[data-desktop-home] {grid-template-columns:minmax(700px,1.72fr) minmax(0,1fr);align-items:start}
+  .dashboard[data-desktop-home]>:not([data-daily-table],.overview) {grid-column:1/-1}
+  .dashboard .overview {grid-template-columns:minmax(0,1fr);grid-template-areas:"wealth" "quote" "performance" "stats";margin-top:18px;row-gap:8px}
+  .overview .miniValue {font-size:clamp(16px,1.35vw,21px);overflow-wrap:anywhere}
+  .overview .performance {margin-top:8px}
+  .overview .stats .stat {border-radius:20px;padding:14px 18px}
+  .overview .stat h2 {margin-top:0}
 }
 @media(max-width:1100px) {
   .overview,.middle {column-gap:18px}

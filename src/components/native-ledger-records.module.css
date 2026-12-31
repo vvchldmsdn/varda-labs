@@ -238,3 +238,11 @@
   :global([data-beta-workspace=ledger]) .journal .journalRow summary{min-height:67px}
   :global([data-beta-workspace=ledger]) .journalRow .editButton{top:12px;background:none;border:0;color:var(--teal54)}
 }
+.journalRow details summary small.memoPreview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

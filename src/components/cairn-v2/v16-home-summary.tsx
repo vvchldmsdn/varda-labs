@@ -7,6 +7,7 @@ import { ArrowDownRight, ArrowUpRight, ChartNoAxesCombined, Grid2X2 } from "luci
 import { CairnMark } from "@/components/brand-logo";
 import { RecoveryJourneyLink as Link } from "@/components/recovery/recovery-return";
 import { investmentDay } from "@/lib/cairn-v2/investment-day";
+import { dailyHeading } from "./daily/daily";
 import type { BetaContext, BetaCurrency } from "@/lib/cairn-v2/navigation";
 import { originalCurrentComposition } from "@/lib/cairn-v2/current-value-presentation";
 import { ownedManagementHref } from "@/lib/cairn-v2/owned-management-contract";
@@ -238,17 +239,11 @@ export function rankedDailyMovements(view: BetaView) {
   return dailyMovements(view).sort((a, b) => b.changeKrw - a.changeKrw);
 }
 
-export function DailyCards({ view, currency, context, open }: { view: BetaView; currency: BetaCurrency; context: BetaContext; open: Open }) {
+export function DailySummary({ view, currency, context, open }: { view: BetaView; currency: BetaCurrency; context: BetaContext; open: Open }) {
   const { t } = useI18n();
-  const ranked = rankedDailyMovements(view);
-  const { market, review, changeKrw } = investmentDay(view);
-  const subtotal = !review && changeKrw != null && (market?.partial || !!market?.excludedCount);
-  const high = ranked[0]?.changeKrw > 0 ? ranked[0] : null;
-  const last = ranked.at(-1);
-  const low = last && last.changeKrw < 0 ? last : null;
+  const day = investmentDay(view);
   return (
-    <div className={s.stats}>
-      <section className={s.stat} data-beta-card="today">
+      <section className={`${s.stat} ${s.daySummary}`} data-beta-card="today">
         <div className={s.statTop}>
           <ChartNoAxesCombined aria-hidden />
           <CairnButton
@@ -262,11 +257,22 @@ export function DailyCards({ view, currency, context, open }: { view: BetaView; 
         </div>
         <h2>
           <CairnButton variant="bare" onClick={(e) => open("today", e.currentTarget)}>
-            {subtotal ? t("오늘 투자손익 소계", "Today's P&L subtotal") : t("오늘 투자손익", "Today’s investment P&L")}
+            {dailyHeading(day, t)}
           </CairnButton>
         </h2>
         <HomeToday view={view} currency={currency} context={context} />
       </section>
+  );
+}
+
+export function ContributorCard({ view, currency, open }: { view: BetaView; currency: BetaCurrency; open: Open }) {
+  const { t } = useI18n();
+  const ranked = rankedDailyMovements(view);
+  const high = ranked[0]?.changeKrw > 0 ? ranked[0] : null;
+  const last = ranked.at(-1);
+  const low = last && last.changeKrw < 0 ? last : null;
+  return (
+    <div className={s.stats}>
       <section className={s.stat} data-beta-card="today-contributors">
         <div className={s.statTop}>
           <Grid2X2 aria-hidden />

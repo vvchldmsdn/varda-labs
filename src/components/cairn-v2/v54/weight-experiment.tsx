@@ -21,6 +21,10 @@ function methods(t:Translate, count:number): Record<WeightMethod, [string,string
   const share = 1000 % count === 0 ? (100/count)+"%씩" : "같은 금액씩";
   return {
     current:[t("현재 비중","Current weights"),t("지금 비중대로 사서 유지","Buy and hold at current weights")],
+    shares:[t("현재 수량","Current shares"),t("지금 수량을 출발일 종가와 환율로 평가하고 같은 투자금으로 비중을 맞췄어요.","Today's quantities valued at opening closes and FX, scaled to the same capital.")],
+    target:[t("목표 비중","Target weights"),t("조회한 목표 비중으로 출발일에 매수해 보유해요.","Buy at the retrieved targets and hold.")],
+    fundTarget:[t("목표 비중대로 추가","Target split"),t("매달 추가금을 조회한 목표 비중대로 나눠요.","Split each deposit using the retrieved targets.")],
+    shortfall:[t("목표에 맞추기","Move toward target"),t("입금 후 목표 금액에 모자라는 만큼에 비례해 추가금을 나눠요.","Allocate deposits in proportion to shortfalls from the retrieved targets after the deposit.")],
     equal:[t("동일 비중","Equal weights"),t(`처음에 ${count}종목을 ${share} 샀다면?`,`What if you split the investment equally across ${count} assets?`),t("처음에만 같은 금액씩 투자","Start with equal amounts")],
     rebalance:[t("매월 동일 비중","Monthly rebalance"),t(`매달 ${count}종목의 비중을 같게 맞췄다면?`,"What if you rebalanced to equal weights each month?"),t("월초마다 종목별 금액을 같게 조정","Rebalance each month")],
     max:[t("수익률 1위","Top return"),t("직전 60구간 수익률 1위 조합을 골랐다면?","What if you chose the best prior return?"),t("시작 전 수익률이 가장 높았던 조합","Best prior return")],
@@ -163,7 +167,9 @@ function Comparison({report,periods,method,choose,additional,add}:{
   choose:(method:WeightMethod)=>void; additional:string; add:(value:string)=>void;
 }) {
   const {t} = useI18n();
-  const {dates,monthly,assets,paths,capital,trainedFrom} = report;
+  const {dates,monthly,assets,paths,capital,trainedFrom,targetApproval} = report;
+  const targetStamp=targetApproval && t("목표 승인 ","Target approval ")+targetApproval.revision+t("차 · "," · ")+
+    new Date(targetApproval.approvedAt).toLocaleString("sv-SE",{timeZone:"Asia/Seoul"})+" KST";
   const labels = methods(t,assets.length);
   const [at,setAt] = useState(dates.length - 1);
   const primary = paths.slice(1).find(p => p.method === method) ?? paths[1];
@@ -177,12 +183,23 @@ function Comparison({report,periods,method,choose,additional,add}:{
   const direction = Number(gapText) === 0 ? 0 : Math.sign(gap);
   const money = (v:number) => Math.round(v).toLocaleString("ko-KR") + t("원"," KRW");
   const select = (method:WeightMethod) => {choose(method); if (extra === method) add("");};
-  const missing = t("자료 부족","Insufficient data");
-  const unavailable = monthly
-    ? [t("목표 비중 유지","Monthly target"),t("목표에 맞추기","Move toward target"),t("당시 추천","Past recommendation"),
-      ...(["voo","kodex"] as const).filter(m => !paths.some(p => p.method === m)).map(m => labels[m][0])]
-    : [t("현재 수량","Current shares"), t("목표 비중","Target weights"),
-      ...(["max","quiet","defense","sharpe"] as const).filter(m => !paths.some(p => p.method === m)).map(m => labels[m][0])];
+  const targetReason=report.targetIssue==="missing"?t("승인한 목표가 없어요.","No approved targets."):
+    report.targetIssue==="unavailable"?t("목표를 조회하지 못했어요.","Target lookup failed."):
+    t("유효한 목표와 비교 종목이 일치해야 해요.","Valid targets must cover the compared holdings.");
+  const requested:WeightMethod[]=monthly?["fundTarget","shortfall","voo","kodex"]:["shares","target","max","quiet","defense","sharpe"];
+  const unavailable=requested.filter(m=>!paths.some(p=>p.method===m)).map(m=>labels[m][0]+" · "+(
+    ["fundTarget","shortfall","target"].includes(m)?targetReason:
+    m==="shares"?t("수량·출발 종가·환율 또는 주식 분할 확인이 필요해요.","Quantities, opening prices, FX or splits need verification."):
+    monthly?t("출발일에 보유하지 않았어요.","Not held on the starting date."):
+    trainedFrom?t("변동성이 없어 비율을 계산할 수 없어요.","No volatility to compute this ratio."):
+      t("출발 직전 60구간의 수익률이 필요해요.","Requires 60 prior returns.")));
+  if(monthly)unavailable.push(t("당시 추천 · 출발일별로 저장한 추천 기록이 필요해요.","Past recommendations require dated archives."));
+  const extraLine=<Field presentation="bare">{t("비교 방법 추가","Add a line")}
+    <Select presentation="bare" aria-label={t("비교 방법 추가","Add a line")} value={extra} onChange={e => add(e.target.value)}>
+      <option value="">{t("없음","None")}</option>
+      {paths.slice(1).filter(p => p.method !== chosen).map(p => <option key={p.method} value={p.method}>{labels[p.method][0]}</option>)}
+    </Select>
+  </Field>;
   return <div className={styles.layout}>
     <aside className={styles.methods}>
       <span>{t(`${labels[base.method][0]}${monthly?"와":"과"} 비교할 방법`,`Compare against ${labels[base.method][0]}`)}</span>
@@ -190,13 +207,8 @@ function Comparison({report,periods,method,choose,additional,add}:{
         onClick={() => select(path.method)} aria-pressed={chosen === path.method}>
         {labels[path.method][0]}<small>{labels[path.method][2] ?? labels[path.method][1]}</small>
       </Button>)}
-      {unavailable.map(name => <div key={name}>{name} · {missing}</div>)}
-      <Field presentation="bare">{t("비교 방법 추가","Add a line")}
-        <Select presentation="bare" value={extra} onChange={e => add(e.target.value)}>
-          <option value="">{t("없음","None")}</option>
-          {paths.slice(1).filter(p => p.method !== chosen).map(p => <option key={p.method} value={p.method}>{labels[p.method][0]}</option>)}
-        </Select>
-      </Field>
+      {extraLine}
+      {unavailable.map(name => <div key={name}>{name}</div>)}
     </aside>
     <div className={styles.main}>
       <div className={styles.head}>
@@ -205,20 +217,26 @@ function Comparison({report,periods,method,choose,additional,add}:{
           <Select presentation="bare" aria-label={t("비교 방법","Comparison method")} value={chosen}
             onChange={e => select(e.target.value as WeightMethod)}>
             {paths.slice(1).map(p => <option key={p.method} value={p.method}>{labels[p.method][0]}</option>)}
-            {unavailable.map(name => <option disabled key={name}>{name} · {missing}</option>)}
+            {unavailable.map(name => <option disabled key={name}>{name}</option>)}
           </Select>
           <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.4">
             <path d="m4 6 4 4 4-4"/>
           </svg>
         </span>
         <p>{labels[chosen][1]}</p>
-        {report.goldExcluded && <p>{t("금현물 제외 · 상장 종목만 비교","Listed holdings only · physical gold excluded")}</p>}
+        {report.fountExcluded && !report.coverage?.exclusions.includes("FOUNT") && <p>{t("FOUNT는 비교 금액과 비중 계산에서 제외했어요.","FOUNT excluded from capital and weight calculations.")}</p>}
+        {report.goldExcluded && report.coverage && <p>{monthly ? t("출발일 평가액 중 상장 종목 비중","Listed share of opening value") : t("비교 기준액 중 상장 종목 비중","Listed share of the comparison basis")} {pct(report.coverage.includedRatio)}</p>}
+        {report.coverage?.estimated&&<p>{t("출발일 평가에 추정치가 포함된 모의 비교예요.","Simulated using estimated opening records.")}</p>}
+        {!!report.coverage?.exclusions.length&&<p>{t("비교 제외","Excluded from comparison")} · {report.coverage.exclusions.join(", ")}</p>}
+        {targetApproval&&lines.some(p=>["target","shortfall","fundTarget"].includes(p.method))&&
+          <small>{targetStamp}<br/>{t("과거에 적용한 모의 결과 · 목표 적용 시작일 ","Projected back · Target effective date ")}{dateLabel(targetApproval.effectiveDate)}</small>}
         <div className={styles.hero}><b data-tone={tone(diff)}>{money(Math.abs(diff))}</b>
           {diff > 0 ? t("더 많아요","more") : diff < 0 ? t("더 적어요","less") : t("차이가 없어요","difference")}</div>
         <small>{monthly ? t(`매달 ${money(monthly)}씩 보유 비율대로 넣었을 때와 비교`,`Compared with adding ${money(monthly)} proportionally each month`) :
           t("지금 비중대로 샀을 때와 비교","Compared with buying at current weights")}</small>
       </div>
-      <Chart key={chosen + extra} dates={dates} at={at} setAt={setAt} lines={lines}/>
+      <div className={styles.mobileExtra}>{extraLine}</div>
+      <Chart key={chosen + extra} labels={labels} dates={dates} at={at} setAt={setAt} lines={lines}/>
       {periods}
       <div className={styles.details}>
         <table><thead><tr><th>{dateLabel(dates[at])}</th><th>{t("평가액","Value")}</th><th>{t("수익률","Return")}</th></tr></thead>
@@ -235,7 +253,7 @@ function Comparison({report,periods,method,choose,additional,add}:{
               `Each simulation invested ${money(capital)} in today's holdings. Selecting current holdings biases this comparison with past results.`)}</p>
         {!monthly && <p>{t("현재 종목으로 과거를 비교한 모의 결과로, 실제 계좌 수익률과 다를 수 있어요.",
           "This simulation may differ from your actual account return.")}</p>}
-        {trainedFrom && !["equal","rebalance"].includes(chosen) && <p>{t("실험 시작 전 60구간을 보고 221개 조합 중 하나를 골랐어요. 그래프는 그 뒤의 성과예요.",
+        {trainedFrom && ["max","quiet","defense","sharpe"].includes(chosen) && <p>{t("실험 시작 전 60구간을 보고 221개 조합 중 하나를 골랐어요. 그래프는 그 뒤의 성과예요.",
           "The graph shows performance after selection from 221 candidates using 60 prior returns.")}</p>}
         <InfoDisclosure summary={t("투자 방법별 최종 성과","Final results by method")}>
           <p>{t("최대 낙폭은 고점에서 가장 많이 떨어졌을 때의 하락률이에요. 연 변동성은 가격이 흔들린 정도를 1년 단위로 나타낸 값이에요.",
@@ -268,11 +286,8 @@ function Comparison({report,periods,method,choose,additional,add}:{
             "출발까지 60개 수익률로 후보 221개를 비교했어요. 상한은 40%와 동일 비중에 5%p를 더한 값 중 큰 값이며, 샤프 계산의 무위험수익률은 0%예요. 순위는 후보 안에서만 유효해요.",
             "Ranked 221 candidates on 60 prior returns. Cap per asset is the greater of 40% or equal weight plus 5 percentage points. Sharpe uses a zero risk-free rate. Rankings cover these candidates only.")}</p>}
           {monthly && <p>{t("추가 투자일","Deposit dates")} · {report.payments.map(dateLabel).join(", ")}</p>}
-          <p>{monthly ? t("당시 목표·추천 이력이 확인되지 않아요. VOO와 KODEX 200은 출발일에 보유한 경우만 비교해요.",
-            "No verified historical targets or recommendations. VOO and KODEX 200 require verified holdings on the starting date.") :
-            t("당시 목표와 현재 수량의 출발일 평가 근거가 부족해요. 이전 60구간이나 변동성 자료가 부족하면 일부 후보를 비교할 수 없어요.",
-            "Historical targets and starting values for current share counts are unverified. Ranking requires 60 prior returns and Sharpe requires nonzero volatility.")}</p>
-          {report.fountExcluded && <p>{t("FOUNT 제외","FOUNT excluded")}</p>}
+          {targetApproval&&<p>{targetStamp}<br/>{t("조회 당시 승인된 목표를 과거에 적용한 모의 결과예요.","The targets approved at lookup time were projected back in time.")}</p>}
+          {unavailable.map(reason=><p key={reason}>{reason}</p>)}
           {!!report.carriedFxDates.length && <p>{t("이전 환율 적용일","Dates using carried FX")} · {report.carriedFxDates.map(dateLabel).join(", ")}</p>}
         </InfoDisclosure>
       </div>
@@ -293,7 +308,7 @@ function PairedRanges({lines,labels}:{lines:WeightPath[];labels:ReturnType<typeo
   </div>);
 }
 
-function Chart({lines,dates,at,setAt}:{lines:WeightPath[];dates:string[];at:number;setAt:(n:number) => void}) {
+function Chart({lines,dates,at,setAt,labels}:{lines:WeightPath[];dates:string[];at:number;setAt:(n:number) => void;labels:ReturnType<typeof methods>}) {
   const {t} = useI18n();
   const values = lines.flatMap(line => line.returns);
   const low = Math.min(...values,0), high = Math.max(...values,0);
@@ -311,7 +326,7 @@ function Chart({lines,dates,at,setAt}:{lines:WeightPath[];dates:string[];at:numb
       <span className={styles.cursor} style={{left:x(at)+"%"}}/>
       {lines.map((p,i) => <i key={p.method} data-series={i} style={{left:x(at)+"%",top:y(p.returns[at])+"%"}}/>)}
       <Input presentation="bare" type="range" min={0} max={dates.length - 1} value={at}
-        aria-label={t("비교 시점","Comparison date")} aria-valuetext={dateLabel(dates[at]) + " · " + lines.map(p => pct(p.returns[at],true)).join(" · ")}
+        aria-label={t("비중 실험 비교 시점","Weight experiment comparison date")} aria-valuetext={dateLabel(dates[at]) + " · " + lines.map(p => labels[p.method][0]+" "+pct(p.returns[at],true)).join(" · ")}
         onChange={e => setAt(Number(e.target.value))}/>
     </div>
     <div><span>{dateLabel(dates[0])}</span><span>{dateLabel(dates.at(-1)!)}</span></div>

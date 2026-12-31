@@ -17,7 +17,7 @@ import { formatNumber, formatPercent } from "./ui/format";
 import styles from "./simulation-result.module.css";
 import { ResearchHighlight } from "./research-summary";
 import { ResearchDisclosure } from "./research-disclosure";
-import research from "./mobile-research.module.css";
+import { MetricList } from "./ui/metric-list";
 import { SimulationPeriodSummary } from "./simulation-period-summary";
 
 export function ownerResearchChart(model: OwnerSimulationModel, identity: string, name = "현재 보유") {
@@ -150,10 +150,10 @@ export default function SimulationResultDetail({ read, context, fixed, heading =
             <span>P90 {formatPercent(lastBand.p90-100,2,true)}</span>
           </span>}
         </>} />
-      <dl className={research.resultStats}>
+      <MetricList>
         <div><dt>손실로 끝난 경로</dt><dd>{formatPercent(terminal.lossProbabilityPct,1)}</dd></div>
-        <div><dt>최대 낙폭 중앙값</dt><dd>{formatPercent(terminal.maxDrawdownP50Pct,1)}</dd><small>P90 {formatPercent(terminal.maxDrawdownP90Pct,1)}</small></div>
-      </dl>
+        <div><dt>최대 낙폭 중앙값</dt><dd>{formatPercent(terminal.maxDrawdownP50Pct,1)}</dd><dd>P90 {formatPercent(terminal.maxDrawdownP90Pct,1)}</dd></div>
+      </MetricList>
       {fixed && <InfoDisclosure summary={<span className={styles.combined}>
         {t("수동 평가액 포함 · 종료 중앙값","Median ending value incl. fixed holdings")}
         <b>{formatNumber(fixed.outcomes[1].endKrw,{maximumFractionDigits:0})}{t("원"," KRW")}</b>

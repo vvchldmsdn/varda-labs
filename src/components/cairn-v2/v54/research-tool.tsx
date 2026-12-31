@@ -51,13 +51,13 @@ export function ResearchTool(props: Props & {anchor: HTMLElement | null}) {
       </div>);
   return <>
     {props.anchor && createPortal(<Button ref={triggerRef} type="button" variant="bare" className="tool54" data-launch54={props.kind} aria-haspopup={props.anchor.closest("[data-workspace-bar]") ? "dialog" : undefined}
-      aria-expanded={!!open} aria-label={title} onClick={event => {
+      aria-current={props.anchor.closest("[data-top54]") ? "page" : undefined} aria-expanded={!!open} aria-label={props.anchor.closest("[data-top54]") ? sheetTitle : title} onClick={event => {
         const source = document.activeElement;
         const trigger = source instanceof HTMLElement && source.matches("[data-launch-origin]") ? source : event.currentTarget;
         origin.current = trigger;
         const root = trigger.closest<HTMLElement>("[data-beta-root]");
         if (root && !open) setOpen({trigger, root, desktop: !matchMedia(V38_MOBILE_QUERY).matches});
-      }}><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round"><path d={iconPath}/></svg><span>{title}</span></Button>, props.anchor)}
+      }}><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round"><path d={iconPath}/></svg><span>{props.anchor.closest("[data-top54]") ? sheetTitle : title}</span></Button>, props.anchor)}
     {open && (open.desktop ?
       <DesktopTool title={sheetTitle} onClosed={() => setOpen(null)} restore={restore}>{contents}</DesktopTool> :
       createPortal(<ResearchSheet localPreview focusLauncher={restore} trigger={open.trigger} title={sheetTitle} onClosed={() => setOpen(null)}>

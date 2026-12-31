@@ -230,18 +230,18 @@ export async function runBetaVisualCases({page,check,url,output}) {
       const movement=actions.getByRole('button',{name:'오늘 변동'});
       const panels=page.getByRole('dialog');
       const structureTrigger=page.getByRole('button',{name:'포트 구조 확대',exact:true});
-      const headline=mobile ? today.getByRole('button') : today.getByRole('button',{name:'오늘 투자손익 소계',exact:true});
+      const headline=mobile ? today.getByRole('button') : today.getByRole('button',{name:'현재 수량 기준 변동 소계',exact:true});
       await expect(headline).toBeVisible();
       // One holding has no baseline. Preserve the eight comparable amounts
       // without presenting their percentage as the whole portfolio return.
       await expect(today.getByLabel('오늘 변동률 · KRW 기준',{exact:true})).toHaveCount(0);
-      const amount=mobile ? headline.locator('b').first() : today.getByLabel('오늘 투자손익 · KRW',{exact:true});
+      const amount=mobile ? headline.locator('b').first() : today.getByLabel('현재 수량 기준 변동 소계 · KRW',{exact:true});
       await expect(amount).toContainText('+32,000');
       assert.ok(await amount.evaluate(el=>parseFloat(getComputedStyle(el).fontSize))>=(mobile ? 14 : 22));
       const contribution=home.locator('[data-beta-card=contribution]');
       const settings=mobile ? actions.getByRole('button',{name:'추가 투자'}) : contribution.getByRole('button',{name:'추가 투자 설정',exact:true});
       if(mobile){
-        await expect(headline).toHaveAccessibleName('현재 수량 기준 변동 +32,000원');
+        await expect(headline).toHaveAccessibleName('현재 수량 기준 변동 소계 +32,000원');
         await expect(today.getByText('비교 8종목 · 제외 1종목',{exact:true})).toBeVisible();
         await headline.click();
         await expect(panels).toContainText('비교 8종목 · 제외 1종목');
@@ -250,6 +250,23 @@ export async function runBetaVisualCases({page,check,url,output}) {
         await expect(panels).toContainText('환율 -7,000원');
         await page.keyboard.press('Escape');
         await expect(headline).toBeFocused();
+        const realized = mobileHome.getByRole('button',{name:/^실현/});
+        await realized.click();
+        const realizedDialog = page.getByRole('dialog',{name:'누적 실현손익',exact:true});
+        await expect(realizedDialog).toContainText('취득원가 미확인 1건');
+        await expect(realizedDialog.locator('[data-value-detail]')).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await expect(realized).toBeFocused();
+        const valuation = mobileHome.getByRole('button',{name:/^평가액 상세/});
+        const compactValue = await valuation.innerText();
+        await mobileHome.getByRole('button',{name:'원 단위로 보기'}).click();
+        await expect(valuation).not.toHaveText(compactValue);
+        await expect(panels).toHaveCount(0);
+        await mobileHome.getByRole('button',{name:'단위 줄이기'}).click();
+        await valuation.click();
+        await expect(panels.locator('[data-value-detail]')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(valuation).toBeFocused();
       }else{
         await expect(today.getByLabel('소계 수익률 · KRW 기준',{exact:true})).toContainText('+0.10%');
         await expect(today.locator('[data-impact="price"]')).toHaveText('가격 +39,000원');
@@ -560,12 +577,10 @@ export async function runBetaVisualCases({page,check,url,output}) {
       const periodTargets=await periods.getByRole('button').evaluateAll(els=>els.map(el=>({height:el.getBoundingClientRect().height,width:el.getBoundingClientRect().width,duration:getComputedStyle(el).transitionDuration,underlineDuration:getComputedStyle(el,'::after').transitionDuration})));
       assert.ok(periodTargets.every(button=>button.height>=44&&button.width>=44&&button.duration==='0s'&&button.underlineDuration==='0s'),'period choices retain touch targets and reduced motion');
       if(mobile){
-        const longer=dialog.getByText('장기 조회',{exact:true});
-        await longer.click();
-        const year=dialog.locator('details').filter({hasText:'장기 조회'}).getByRole('button',{name:'1년',exact:true});
+        const year=periods.getByRole('button',{name:'1년',exact:true});
+        await expect(year).toBeVisible();
         await year.click();
         await expect(year).toHaveAttribute('aria-pressed','true');
-        await longer.click();
       }else await periods.getByRole('button',{name:'전체',exact:true}).click();
       await quarter.click();
       const history=dialog.locator('[data-history-plot] svg');await chartGeometry(history);await history.focus();await page.keyboard.press('Home');
@@ -641,7 +656,7 @@ export async function runBetaVisualCases({page,check,url,output}) {
   await check('beta-visual-currency-basis',async()=>{
     await page.goto(url+'/qa-beta-visual?mode=domain&scope=all&currency=USD');
     const today=page.locator('[data-beta-card="today"]');
-    await expect(today.getByLabel('오늘 투자손익 · USD',{exact:true})).toContainText('+22.86');
+    await expect(today.getByLabel('현재 수량 기준 변동 소계 · USD',{exact:true})).toContainText('+22.86');
     await expect(today).toContainText('비교 8종목 소계');
     await expect(today.getByLabel('오늘 변동률 · KRW 기준',{exact:true})).toHaveCount(0);
     await expect(today.getByLabel('소계 수익률 · KRW 기준',{exact:true})).toContainText('+0.10%');

@@ -139,6 +139,18 @@ test("원장 미확인 비교는 고정 수량으로 명시",()=>{
   assert.equal(x.verified,false);
   assert.equal(x.quantityChangeKrw,null);
 });
+test("확인가를 유지한 평가와 비교 종목 소계는 구분하고 국내 종목명을 일관되게 표시",()=>{
+  const quoted = {...holding, market:"korea", ticker:"069500", name:"KODEX 200"};
+  const patch = {partial:true, excludedCount:1, rows:[quoted], exclusions:[{subject:"holding",assetName:"금현물",reason:"missing_quoted_instrument"}]};
+  const carried = evaluate(patch,{scope:"estimated"});
+  assert.equal(carried.title,"오늘 투자손익 · 추정");
+  assert.equal(carried.partial,false);
+  assert.equal(carried.rows[0].name,"KODEX 200");
+  assert.deepEqual(carried.exclusions,[]);
+  const partial = evaluate({...patch,basis:"current_quantity_price_fx"},{scope:"partial"});
+  assert.equal(partial.title,"현재 수량 기준 변동 소계");
+  assert.equal(partial.exclusions[0].asset,"금현물");
+});
 test("권한·로딩·데이터 미연결 상태에서 표를 만들지 않음",()=>{
   for(const state of ["loading","unauthorized","unavailable"]) assert.equal(dailyRead({state},{market,scope:"full",changeKrw:30}),null);
   assert.equal(dailyRead({state:"empty"},{market:{...market,includedCount:0,rows:[]},scope:"unavailable",changeKrw:null}),null);

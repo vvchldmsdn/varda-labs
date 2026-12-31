@@ -109,6 +109,7 @@ export function MobileWorkspaceNavigation({ active, hrefs, tradeOpen, onTrade, o
   return <>
     <Button type="button" variant="bare" className={css.grip} ref={grip} data-folded={!!edge} data-edge={edge??undefined}
       aria-expanded={!edge} {...gestures}
+      aria-description={edge === "left" ? t("오른쪽으로 끌어 펼치기","Drag right to expand") : edge ? t("왼쪽으로 끌어 펼치기","Drag left to expand") : t("메뉴를 좌우로 밀어 접기","Swipe the menu sideways to collapse")}
       aria-label={edge?t("메뉴 펼치기","Expand menu"):t("메뉴 접기","Collapse menu")}
       onKeyDown={e=>{
         if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();settle(edge?null:e.key==="ArrowLeft"?"left":"right",true);}

@@ -312,7 +312,7 @@ export function BetaShell({ researchAction, pending = false, contributionAmount,
           { title:t("비중 실험","Weights"), href:readHref(researchNav.past)+"#tool-experiment", active:labView==="past" },
           { title:t("예측 검증","Validation"), href:readHref(researchNav.future)+"#tool-verify", active:labView==="future" },
         ]}
-        onShortcut={() => toolHost?.querySelector<HTMLButtonElement>("[data-launch54]")?.click()}
+        activeTool={!isMobile ? launcher : null}
         stamp={readView?.domain?.refreshedAt ? formatQuoteTime(readView.domain.refreshedAt) : undefined}
         dark={dark} toggleTheme={toggle} onDetail={onHomeDetail} onHoldings={onHomeHoldings} scope={openScope} settings={openSettings}
         scopeLabel={selectedScope.label} currency={context.currency} scopeOpen={!!scopeOrigin} settingsOpen={!!settingsOrigin} tradeHref={tradeHref} onTrade={tradeHref ? openTrade : undefined}
@@ -330,7 +330,6 @@ export function BetaShell({ researchAction, pending = false, contributionAmount,
             if (currentLink(sub.href!)) event.preventDefault();
             else researchNav.rememberInputs();
           }} aria-current={currentLink(sub.href!)}>{translateLabel(sub.label)}</Link>)}
-        {!isMobile && launcher}
       </nav>}
       {researchAction && <DesktopToolNavigation.Provider value={{dismiss:dismissDesktopTool,closeChild:popover ? closePopover : null}}>
         {researchAction(toolHost)}

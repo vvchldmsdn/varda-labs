@@ -1,5 +1,6 @@
 "use client";
 
+import { MetricList } from "./ui/metric-list";
 import { useId } from "react";
 import { Status } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
@@ -80,11 +81,12 @@ export function ContributionOrderPreview({basis, preview, formatWon}: {
   }
   return <section className={styles.orderPanel} aria-labelledby={id}>
     <div className={styles.head}>
-      <h3 id={id}>{t("수량으로 환산한 주문", "Estimated order quantities")}</h3>
-      <span>{t("입력한 투자금 기준", "Based on entered funding")}</span>
+      <h3 id={id}>{t("예상 주문", "Estimated order quantities")}</h3>
+      <span>{t("수량 기준 · 결제 전", "Based on entered funding")}</span>
     </div>
     {strategy.priorityProceedsKrw != null && (strategy.totalTrimProceedsKrw > 0 || strategy.rows.some(row => row.requestedTrimKrw > 0)) && <>
-      <dl className={styles.totals}>
+      <details className={styles.sales}><summary>{t("매도대금과 배분","Sales and allocations")}</summary>
+      <MetricList>
         <div><dt>{t("신규 투자금", "New contribution")}</dt><dd>{formatWon(strategy.cashAmountKrw)}</dd></div>
         <div><dt>{t("예상 순매도대금", "Estimated net proceeds")}</dt><dd>{netSaleProceedsKrw === null ? "—" : formatWon(netSaleProceedsKrw)}</dd></div>
         <div><dt>{t("총 매도 계획", "Planned sales")}</dt><dd>{formatWon(strategy.totalTrimProceedsKrw)}</dd></div>
@@ -94,36 +96,44 @@ export function ContributionOrderPreview({basis, preview, formatWon}: {
           saleFees.USD > 0 && "USD " + displayOrderNativeAmount(saleFees.USD, "USD"),
         ].filter(Boolean).join(" · ")}</dd></div>}
         <div><dt>{t("총 매수 배분", "Planned buys")}</dt><dd>{formatWon(strategy.totalAllocatedKrw)}</dd></div>
-      </dl>
+      </MetricList>
       <ul className={styles.orderList} aria-label={t("종목별 매도대금 분류", "Sale proceeds by holding")}>
         {rows.map(item => item.row).filter(row => row.saleBucket && row.trimAmountKrw > 0).map(row =>
           <li key={row.allocationKey}><span>{instrumentLabel(row)}<small>{row.accountName} · {saleClassification(row)}</small></span>
             <span>{formatWon(row.trimAmountKrw)}</span></li>)}
-      </ul>
+      </ul></details>
       {deferredSales.map(({row, remainingKrw}) =>
         <p key={row.allocationKey}>{instrumentLabel(row)} · {t("매도 목표", "Sale target")} {formatWon(row.requestedTrimKrw)} · {t("실행 보류", "Deferred")} {formatWon(remainingKrw)} · {saleLimitReason(row)}</p>)}
     </>}
     {result ? <>
-      <dl className={styles.totals}>
-        {newBudgetTargetKrw !== null && <div><dt>{t("신규 자금 투입 목표", "Planned new funds")}</dt><dd>{formatWon(newBudgetTargetKrw)}</dd></div>}
+      <MetricList>
         <div><dt>{t("결제 전 주문 예산", "Order budget before settlement")}</dt><dd>{orderBudgetKrw === null ? "—" : formatWon(orderBudgetKrw)}</dd></div>
         <div><dt>{t("결제 전 예상 매수 원금", "Estimated buy principal before settlement")}</dt><dd>{formatWon(result.principalKrw)}</dd></div>
-        {settlementPrincipalKrw > 0 && <div><dt>{t("매도 결제 후 매수 원금", "Buy principal after settlement")}</dt><dd>{formatWon(settlementPrincipalKrw)}</dd></div>}
         <div><dt>{t("지금 주문 예상 비용", "Estimated fees now")}</dt><dd>{formatWon(result.feesKrw)}</dd></div>
-        {settlementFeesKrw > 0 && <div><dt>{t("결제 후 매수 수수료", "Buy fees after settlement")}</dt><dd>{formatWon(settlementFeesKrw)}</dd></div>}
-        <div><dt>{t("주문 후 잔액", "Unspent order budget")}</dt><dd>{remainingOrderBudgetKrw === null ? "—" : formatWon(remainingOrderBudgetKrw)}</dd></div>
-        {unusedAmountKrw !== null && <div><dt>{t("이번 미사용 금액", "Unused in this plan")}</dt><dd>{formatWon(unusedAmountKrw)}</dd></div>}
-        {Number.isFinite(strategy.minimumExecutionTargetKrw) && strategy.minimumExecutionTargetKrw > 0 && <>
-          <div><dt>{t("처음 계획한 최소 매수액", "Original minimum purchase target")}</dt><dd>{formatWon(strategy.minimumExecutionTargetKrw)}</dd></div>
-          <div><dt>{t("결제 후 주문까지 반영한 부족액", "Shortfall including settlement orders")}</dt><dd>{minimumShortfallKrw == null ? "—" : formatWon(minimumShortfallKrw)}</dd></div>
-        </>}
-      </dl>
-      {reservedKrw > 0 && <p>{t("결제 후 매수에 배정한 새 투자금", "New funds reserved for orders after settlement")} {formatWon(reservedKrw)}</p>}
-      {(remainingOrderBudgetKrw ?? 0) > 0 && <p>{t("가격·수량 단위와 매수 상한을 적용하고 남은 주문 예산이에요.", "The order budget left after applying unit prices, increments and caps.")}</p>}
+        <div data-emphasis=""><dt>{t("주문 후 잔액", "Unspent order budget")}</dt><dd>{remainingOrderBudgetKrw === null ? "—" : formatWon(remainingOrderBudgetKrw)}</dd></div>
+      </MetricList>
+      {(newBudgetTargetKrw !== null || settlementPrincipalKrw > 0 || settlementFeesKrw > 0 || reservedKrw > 0 ||
+        unusedAmountKrw !== null || strategy.minimumExecutionTargetKrw > 0) &&
+        <details className={styles.sales}>
+          <summary>{t("투입 목표와 결제 후 내역", "Target and settlement details")}
+            {minimumShortfallKrw != null && minimumShortfallKrw > 0 && <b>{t("부족 ", "Shortfall ")}{formatWon(minimumShortfallKrw)}</b>}
+          </summary>
+          <MetricList>
+            {newBudgetTargetKrw !== null && <div><dt>{t("신규 자금 투입 목표", "Planned new funds")}</dt><dd>{formatWon(newBudgetTargetKrw)}</dd></div>}
+            {reservedKrw > 0 && <div><dt>{t("결제 후 매수에 배정한 새 투자금", "New funds reserved for orders after settlement")}</dt><dd>{formatWon(reservedKrw)}</dd></div>}
+            {settlementPrincipalKrw > 0 && <div><dt>{t("매도 결제 후 매수 원금", "Buy principal after settlement")}</dt><dd>{formatWon(settlementPrincipalKrw)}</dd></div>}
+            {settlementFeesKrw > 0 && <div><dt>{t("결제 후 매수 수수료", "Buy fees after settlement")}</dt><dd>{formatWon(settlementFeesKrw)}</dd></div>}
+            {unusedAmountKrw !== null && <div><dt>{t("이번 미사용 금액", "Unused in this plan")}</dt><dd>{formatWon(unusedAmountKrw)}</dd></div>}
+            {Number.isFinite(strategy.minimumExecutionTargetKrw) && strategy.minimumExecutionTargetKrw > 0 && <>
+              <div><dt>{t("처음 계획한 최소 매수액", "Original minimum purchase target")}</dt><dd>{formatWon(strategy.minimumExecutionTargetKrw)}</dd></div>
+              <div><dt>{t("결제 후 주문까지 반영한 부족액", "Shortfall including settlement orders")}</dt><dd>{minimumShortfallKrw == null ? "—" : formatWon(minimumShortfallKrw)}</dd></div>
+            </>}
+          </MetricList>
+        </details>}
       {orders.length ? <ul className={styles.orderList}>{orders.map(order => {
         const row = rowsByKey.get(order.key)!;
-        return <li key={row.key}><span>{instrumentLabel(row)}<small>{row.accountName}</small></span>
-          <span>{formatBuyQuantity(order, row, t)}<small>{formatOrderUnitPrice(row, t)}</small>
+        return <li key={row.key}><span>{instrumentLabel(row)}<small>{row.accountName} · {formatOrderUnitPrice(row, t)}</small></span>
+          <span>{formatBuyQuantity(order, row, t)}
             <small>{order.currency === "KRW" ? formatWon(order.principalKrw) : `USD ${displayOrderNativeAmount(order.principalMinor, "USD")} · ${formatWon(order.principalKrw)}`}</small></span></li>;
       })}</ul> : conditionalBuys.length === 0 && <p>{t("현재 주문 예산과 조건에서 산출된 매수 수량이 없어요.", "No immediate buy size was selected within the current budget and terms.")}</p>}
       {(remainingOrderBudgetKrw ?? 0) > 0 && cappedOrders.length > 0 && <details className={styles.sales}>
@@ -159,7 +169,7 @@ export function ContributionOrderPreview({basis, preview, formatWon}: {
           <span>{quantityText(sale.quantity,row.unit)}<small>{formatWon(sale.principalKrw)}</small></span></li>;
       })}</ul><p>{t("설정한 매도 단위와 보유 수량을 적용했어요.", "Estimated sales use your sell increments and available holdings.")}</p>
     </details>}
-    {constraints.length > 0 && <ul>{constraints.map(reason => <li key={reason}>{t(...constraintText[reason])}</li>)}</ul>}
+    {constraints.length > 0 && <details className={styles.sales}><summary>{t("배분 제한","Allocation limits")} · {constraints.length}</summary><ul>{constraints.map(reason => <li key={reason}>{t(...constraintText[reason])}</li>)}</ul></details>}
     {basis.unavailable.length > 0 && <p>{t("주문 단가·단위 확인 필요", "Order prices or increments needed")} · {basis.unavailable.join(", ")}</p>}
     <p className={styles.basis}>{t("평가 단가·환율 기준 추정 · 미입력 수수료는 0원 가정 · 세금 미반영", "At valuation prices and FX · blank fees assumed zero · taxes excluded")}{conversions.length > 0 && t(" · 환전 수수료·스프레드 미포함", " · excludes FX fees and spread")}</p>
   </section>;

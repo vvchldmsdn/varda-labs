@@ -1,5 +1,6 @@
 import type { AccountHistoryReview, ReviewedHistoryPoint } from "../db/queries/account-history-review";
 import { CANONICAL_REVIEW_RULE, canonicalBasketIncludes, parseCanonicalClose } from "./cairn-v2/canonical-close.ts";
+import { matchesDecisionSupportSpecialHolding } from "./portfolio-analysis-special-holding-authority.ts";
 import { reviewedPositionKey } from "./cairn-v2/reviewed-history-positions.ts";
 import { INVESTMENT_LAB_CURRENT_SNAPSHOT_SOURCE as manual, LAB_CUTOFF_SOURCE, isLabWriterRule } from "./investment-lab-source-segment-authority.ts";
 import type { InvestmentLabScopePositionCandidate, InvestmentLabScopeSnapshotProvenance } from "./investment-lab-analysis-scope";
@@ -10,7 +11,7 @@ type Row = InvestmentLabScopeSnapshotProvenance & {closeRevision?:number; totalM
 type Component = {
   account: string; source: string; ruleVersion: string; valueKrw: number;
   returnPct: number | null; dailyReturnPct: number | null; segment: string | null;
-  estimated: boolean; exclusions: string[]; basis: string;
+  estimated: boolean; exclusions: string[]; basis: string; fountValueKrw?: number;
 };
 type Point = {date:string; valueKrw:number|null; returnPct:number|null; components:Component[]; missing:number};
 export type PersonalHistory = {points:Point[]; excludedDays:number; reasons:string[]; revision:string};
@@ -95,16 +96,21 @@ export function personalObservations(input:{
         continue;
       }
       const full=whole.has(row);
-      const valueKrw=(full ? marks : subset).reduce((sum,r)=>sum+Number(r.marketValueKrw),0);
+      const included=full ? marks : subset;
+      const valueKrw=included.reduce((sum,r)=>sum+Number(r.marketValueKrw),0);
+      const fountValueKrw=included.reduce((sum,r)=>matchesDecisionSupportSpecialHolding(r,"fount") ?
+        sum+Number(r.marketValueKrw) : sum,0);
       if (full && row.source===manual && !near(row.totalMarketValue,valueKrw,1)) {
         reasons.add("계좌 합계와 종목 평가 불일치");
         continue;
       }
       const confirmed=full ? receipt : null;
       components.push({account:row.account,source:row.source,ruleVersion:row.ruleVersion!,valueKrw,
+        ...(fountValueKrw>0 ? {fountValueKrw} : {}),
         returnPct:confirmed?.returnPct ?? null,dailyReturnPct:confirmed?.dailyReturnPct ?? null,
         segment:confirmed?.segment ?? null,estimated:receipt?.reviewEstimated ?? false,
-        exclusions:receipt ? [...receipt.excludedLabels,...receipt.excludedTickers] : [],
+        exclusions:!receipt ? [] : full ? [...receipt.excludedLabels,...receipt.excludedTickers] :
+          receipt.excludedLabels.length || receipt.excludedTickers.length ? ["계좌 마감 제외 항목 있음"] : [],
         basis:"invested_assets_excluding_cash"});
       const current=components.at(-1)!;
       const link=previous.get(id);

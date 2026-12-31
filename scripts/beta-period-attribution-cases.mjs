@@ -63,7 +63,7 @@ export async function runPeriodAttributionCases({ page, check, url, output }) {
         if (modal) {
           // The home dialog renders V28History, not the standalone history page.
           await expect(screen.getByText("금액가중수익률 · XIRR", {exact:true})).toBeVisible();
-          await screen.getByText("장기 조회", {exact:true}).click();
+          await expect(screen.getByRole("button", {name:"1년",exact:true})).toBeVisible();
           await expect(screen.getByRole("button", {name:"전체",exact:true})).toBeVisible();
           const date = screen.locator("input[type=date]");
           await date.fill("2026-09-23");
@@ -110,6 +110,13 @@ export async function runPeriodAttributionCases({ page, check, url, output }) {
         await expect(result.locator("[data-factor=price]")).toContainText("2,000");
         await expect(result.locator("[data-factor=fx]")).toContainText("500");
         await expect(result.locator("[data-factor=total]")).toContainText("1,500");
+        const appliedCount = requests.length;
+        await panel.getByLabel("종료일",{exact:true}).fill("2025-02-06");
+        await expect(panel.getByText(/변경한 기간 미적용/)).toContainText("2025.02.03 – 2025.02.05");
+        await expect(result.locator("[data-factor=total]")).toContainText("1,500");
+        assert.equal(requests.length, appliedCount);
+        await panel.getByLabel("종료일",{exact:true}).fill("2025-02-05");
+        await expect(panel.getByText(/변경한 기간 미적용/)).toHaveCount(0);
         const chart = result.locator("[data-period-selection]");
         const valuation = chart.locator("[data-period-valuation-plot]");
         const impacts = chart.locator("[data-period-impact-plot]");

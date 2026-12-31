@@ -842,18 +842,9 @@ html:has([data-cairn-v42]):has(.firstScreen),body:has([data-cairn-v42]):has(.fir
 [data-cairn-v42] .futureInline>section>header strong {font-size:clamp(1.5rem,6.9vw,1.9rem)}
 [data-cairn-v42] .futureInline>section>header p {margin:2px 0 0}
 [data-cairn-v42] .futureInline>section>header+section {margin-top:var(--c-inset)}
-[data-cairn-v42] .futureEconomy {padding:var(--c-row) 0 var(--c-inset); border-block:1px solid var(--mobile-line)}
-[data-cairn-v42] .futureEconomy h4 {display:flex; align-items:baseline; justify-content:space-between}
-[data-cairn-v42] .futureEconomy h4 small,[data-cairn-v42] .futureEconomy dt {color:var(--mobile-muted); font-size:var(--c-axis); font-weight:500}
-[data-cairn-v42] .futureEconomy dl {display:grid; grid-template-columns:1.18fr 1fr 1fr; gap:6px; padding-top:var(--c-row)}
-[data-cairn-v42] .futureEconomy dl>div:not(:first-child) {text-align:end}
-[data-cairn-v42] .futureEconomy dd {font-size:var(--c-value); font-weight:620; letter-spacing:-.025em; padding-top:3px}
-[data-cairn-v42] .futureEconomy dd small {margin-left:1px; font-weight:500; font-size:var(--c-axis)}
-[data-cairn-v42] .futureEconomy dd.futureDelta {font-size:var(--c-meta); font-weight:530; color:var(--mobile-muted); letter-spacing:-.01em}
-[data-cairn-v42] dialog .futureEconomy dl {grid-template-columns:1fr}
-[data-cairn-v42] dialog .futureEconomy dl>div {display:grid; grid-template-columns:auto 1fr; align-items:baseline; text-align:end}
-[data-cairn-v42] dialog .futureEconomy dt {text-align:start}
-[data-cairn-v42] dialog .futureEconomy .futureDelta {grid-column:1/-1}
+[data-cairn-v42] .futureEconomy {padding:var(--c-row) 0}
+[data-cairn-v42] .futureEconomy h4 {display:flex; flex-wrap:wrap; gap:4px 12px; align-items:baseline; justify-content:space-between; margin:0 0 10px}
+[data-cairn-v42] .futureEconomy h4 small {color:var(--mobile-muted); font-size:var(--c-axis); font-weight:500}
 [data-cairn-v42] .futureInline>section .futureEconomy+section {padding-top:var(--c-row)}
 [data-cairn-v42] .futureInline>section details>summary {min-height:44px}
 [data-cairn-v42] .futureInline>section details>summary b {font:600 var(--c-value)/1.35 SUIT,sans-serif; letter-spacing:-.02em}
