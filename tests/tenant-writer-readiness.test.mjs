@@ -28,6 +28,7 @@ const RELEASE_WRITER_TABLE_POLICIES = [
   })),
   { table: "cairn_market.kis_history_pairs", classification: "shared_reference", canonicalOwnerRolloutScope: "not_applicable" },
   { table: "contribution_effects", classification: "user_owned", canonicalOwnerRolloutScope: "not_applicable" },
+  { table: "personal_forecasts", classification: "user_owned", canonicalOwnerRolloutScope: "not_applicable" },
   { table: "instrument_catalog", classification: "shared_reference", canonicalOwnerRolloutScope: "not_applicable" },
   { table: "daily_valuation_fx", classification: "shared_reference", canonicalOwnerRolloutScope: "not_applicable" },
   { table: "drizzle.__drizzle_migrations", classification: "admin_system", canonicalOwnerRolloutScope: "not_applicable" },
@@ -267,6 +268,17 @@ describe("tenant writer Phase 1D-A readiness", () => {
     assert.doesNotMatch(readFileSync(join(ROOT, "src/lib/market-data/twelve-data-budget.ts"), "utf8"), /canonical_owner_user_id|owner_user_id/);
     assert.equal(TENANT_WRITER_REGISTRY.filter(({ implementationPaths }) => implementationPaths.includes("src/lib/market-data/twelve-data-budget.ts")).length, 1);
   });
+  it("restricts the personal forecast archive to inserts from the verified owner", () => {
+    const writer = TENANT_WRITER_REGISTRY.find(({ id }) => id === "session_personal_forecasts");
+    assert.equal(writer.authorization, "server_verified_session");
+    assert.deepEqual(writer.entrypoints, ["src/app/beta/api/personal-forecast/route.ts"]);
+    assert.deepEqual(writer.targets, [{ table: "personal_forecasts", classification: "user_owned", operations: ["insert"], ownerPolicy: "trusted_context_required" }]);
+    const source = readFileSync(join(ROOT, writer.implementationPaths[0]), "utf8");
+    assert.match(source, /set_config\('app.current_user_id',\$1,true\).*tenant.ownerUserId/);
+    assert.match(source, /insert into personal_forecasts\(owner_user_id,scope_key,id/);
+    assert.match(source, /on conflict do nothing returning id/);
+    assert.doesNotMatch(source, /\b(?:update|delete from) personal_forecasts/i);
+  });
   it("registers approximate portfolio drafts as a verified-session writer independent of actual holdings", () => {
     const writer = TENANT_WRITER_REGISTRY.find(({ id }) => id === "session_portfolio_drafts");
     assert.equal(writer.authorization, "server_verified_session");
@@ -310,8 +322,8 @@ describe("tenant writer Phase 1D-A readiness", () => {
     ].sort();
 
     assert.deepEqual(registeredPaths, discoveredPaths);
-    assert.equal(TENANT_WRITER_REGISTRY.length, 57);
-    assert.equal(registeredPaths.length, 73);
+    assert.equal(TENANT_WRITER_REGISTRY.length, 58);
+    assert.equal(registeredPaths.length, 74);
     assert.equal(
       new Set(TENANT_WRITER_REGISTRY.map(({ id }) => id)).size,
       TENANT_WRITER_REGISTRY.length,
@@ -384,7 +396,7 @@ describe("tenant writer Phase 1D-A readiness", () => {
     assert.deepEqual(scopeCounts, {
       in_scope: 27,
       intentionally_skipped_legacy: 1,
-      not_applicable: 29,
+      not_applicable: 30,
     });
 
     const legacyWriter = TENANT_WRITER_REGISTRY.find(

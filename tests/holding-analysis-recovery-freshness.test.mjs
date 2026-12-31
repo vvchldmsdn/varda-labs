@@ -10,7 +10,7 @@ test('both beta research screens discard recovery reads during owner refresh and
   const ports={
     "next/dynamic": { default: () => () => null },
     '@/components/i18n/locale-provider':{useI18n:()=>({t:ko=>ko})},
-    react:{useState:initial=>[typeof initial==='function'?initial():initial,()=>{}],useTransition:()=>[false,()=>{}],useLayoutEffect:()=>{},useMemo:fn=>fn(),useSyncExternalStore:(_subscribe,_snapshot,server)=>server()},
+    react:{useState:initial=>[typeof initial==='function'?initial():initial,()=>{}],useTransition:()=>[false,()=>{}],useLayoutEffect:()=>{},useMemo:fn=>fn(),useCallback:fn=>fn,useSyncExternalStore:(_subscribe,_snapshot,server)=>server()},
     'next/navigation':{useRouter:()=>({}),usePathname:()=>'/beta/investment-lab',useSearchParams:()=>new URLSearchParams(context)},
     'next/link': { default: () => null, useLinkStatus: () => ({ pending: false }) },
     '@/components/holding-analysis-recovery':{HoldingAnalysisRecovery:Recovery},

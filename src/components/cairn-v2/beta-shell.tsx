@@ -8,6 +8,7 @@ import "./v42/mobile-v43.css";
 import "./v42/mobile-v46.css";
 import "./v42/lab-v46.css";
 import "./v54/surface.css";
+import { DesktopToolNavigation, type DismissTool } from "./v54/desktop-tool-navigation";
 import { MobileResearchMenu } from "./mobile-research-tabs";
 import { TradeSnapshotStatus } from "@/components/trade-snapshot-status";
 import { Check, Moon, Sun } from "lucide-react";
@@ -124,14 +125,23 @@ export function BetaShell({ researchAction, pending = false, contributionAmount,
     setPopover(null);
   }
   const dismissPopover = useTransientBack(!!popover, closePopover);
-  function selectScope(scope: string) {
+  const dismissDesktopTool = useRef<DismissTool | null>(null);
+  function selectScope(scope: string, currency = context.currency) {
+    const changed = scope !== context.scope || currency !== context.currency;
     const navigate = () => {
-      if (scope !== context.scope) setContext({ ...context, scope });
+      if (changed) setContext({ ...context, scope, currency });
     };
     if (dismissPopover(navigate)) return;
-    // No transient entry (for example, browser history is unavailable).
+    // A scope picker over a desktop tool shares its history entry. Let Back
+    // finish before navigating, otherwise the tool's cleanup undoes the switch.
     setPopover(null);
+    if (changed && dismissDesktopTool.current?.(navigate)) return;
     navigate();
+  }
+  function selectCurrency(currency: BetaContext["currency"]) {
+    if (currency === context.currency) return;
+    if (dismissDesktopTool.current) selectScope(context.scope, currency);
+    else setContext({...context, currency});
   }
   const scopeOrigin = popover?.kind === 'scope' ? popover.origin : null;
   const settingsOrigin = popover?.kind === 'settings' ? popover.origin : null;
@@ -272,7 +282,7 @@ export function BetaShell({ researchAction, pending = false, contributionAmount,
     return () => window.removeEventListener("hashchange", launch);
   }, [toolHost, labView, isMobile, pending]);
   const mobileHeader = <MobileWorkspaceHeader dark={dark} onTheme={toggle} onMenu={openMobileMenu} expanded={popover?.kind === "menu"} mobile={isMobile} pending={pending}
-    screen={mobileWorkspace} researchAction={isMobile ? launcher : null} researchTitle={tension && labView ? <MobileResearchMenu key={labView} context={context} screen={labView}/> : undefined} pageTitle={pageLabels[pathname]} detail={detail} demo={context.mode!=="domain"}/>;
+    screen={mobileWorkspace} researchAction={isMobile ? launcher : null} researchTitle={tension && labView ? <MobileResearchMenu key={labView} context={context} screen={labView} pending={pending}/> : undefined} pageTitle={pageLabels[pathname]} detail={detail} demo={context.mode!=="domain"}/>;
   const shell = <div ref={rootRef} className={`${mobile.root} ${styles.scope} ${tokens.scope} ${v28 || isMobile ? v16.frame : [styles.shell, styles.workspaceShell, homeNavigation.shell, homeDesign.shell, controls.workspaceFrame].join(" ")}`} data-home-theme={dark ? "dark" : "light"} data-cairn-v42={tension ? "" : undefined} data-mobile-v38="" data-mobile-workspace={mobileWorkspace} data-beta-workspace={workspace} data-home-dashboard={!workspace || undefined} data-v28-research={research || undefined} data-reduced={reduceEffects} data-read-mode={pending ? undefined : context.mode ?? "demo"} data-beta-root data-navigation-pending={pending || undefined}>
     {!v28 && <aside className={styles.navigation} data-mobile-replaced="" aria-label="목적별 내비게이션">
       <Link prefetch={context.mode === "domain" ? false : undefined} className={styles.brand} href={readHref(betaHref("/beta", context))}><BrandLogo /></Link>
@@ -322,7 +332,9 @@ export function BetaShell({ researchAction, pending = false, contributionAmount,
           }} aria-current={currentLink(sub.href!)}>{translateLabel(sub.label)}</Link>)}
         {!isMobile && launcher}
       </nav>}
-      {researchAction?.(toolHost)}
+      {researchAction && <DesktopToolNavigation.Provider value={{dismiss:dismissDesktopTool,closeChild:popover ? closePopover : null}}>
+        {researchAction(toolHost)}
+      </DesktopToolNavigation.Provider>}
       {workspace && !research && <details data-mobile-replaced="" className={controls.mobileMenu}>
         <summary>{translateLabel(presentation?.menuLabel ?? '작업 메뉴')}<span aria-hidden>⌄</span></summary>
         <nav aria-label={translateLabel(presentation?.menuLabel ?? '작업 메뉴')}>{subnav.map(sub => sub.beta && sub.href ? <Link key={sub.label} prefetch={false} href={readHref(sub.href)} aria-current={currentLink(sub.href)} onClick={e=>{const menu=e.currentTarget.closest('details');menu?.removeAttribute('open');menu?.querySelector('summary')?.focus({preventScroll:true});}}>{translateLabel(sub.label)}</Link> : 'note' in sub ? <span key={sub.label}>{translateLabel(sub.label)}</span> : <a key={sub.label} href={sub.href}>{translateLabel(sub.label)}</a>)}</nav>
@@ -375,7 +387,7 @@ export function BetaShell({ researchAction, pending = false, contributionAmount,
     </BetaDialog>}
     {scopeOrigin && <BetaDialog v16={v28 || isMobile} homeMotion={v28} popover={!v28} compactScope={v28} label={t("조회 범위","Scope")} origin={scopeOrigin} onClosed={()=>closePopover()}>
       <div data-scope-content className={`${styles.scopeContent} ${v28 ? homeDesign.scopeMenu : ""}`}><CairnSectionTitle level="h2">{t("조회 범위","Scope")}</CairnSectionTitle>{(!v28 || scopes.length > 6) && <CairnField><span className={styles.visuallyHidden}>{t("계좌 또는 범위 찾기","Find an account or group")}</span><CairnInput type="search" placeholder={t("계좌 또는 범위 찾기","Find an account or group")} value={search} onChange={(e) => setSearch(e.target.value)} /></CairnField>}
-        {(v28 || isMobile) && !fixedAnalysisCurrency && <div data-scope-currency className={v16.currency} role="group" aria-label="표시 통화">{(["KRW","USD"] as const).map(currency=><CairnButton variant="bare" key={currency} type="button" aria-pressed={context.currency === currency} onClick={()=>setContext({...context,currency})}>{currency}</CairnButton>)}</div>}
+        {(v28 || isMobile) && !fixedAnalysisCurrency && <div data-scope-currency className={v16.currency} role="group" aria-label="표시 통화">{(["KRW","USD"] as const).map(currency=><CairnButton variant="bare" key={currency} type="button" aria-pressed={context.currency === currency} onClick={()=>selectCurrency(currency)}>{currency}</CairnButton>)}</div>}
         <div className={styles.scopeOptions} role="group" aria-label={context.mode === "domain" ? "소유 조회 범위" : "가상 조회 범위"}>{scopes.filter((s) => `${s.label} ${s.detail}`.toLowerCase().includes(search.toLowerCase())).map((s) => <CairnButton variant="selection" type="button" key={s.key} aria-pressed={s.key === context.scope} onClick={() => selectScope(s.key)}><span>{s.label}<small>{!workspace && s.key === context.scope && homeSummary?.balance ? homeSummary.balance : s.detail}</small></span><span className={workspace ? undefined : homeDesign.scopeSelection}>{!workspace && s.key === context.scope && homeSummary?.change && <small>{homeSummary.change}</small>}{s.key === context.scope && <Check size={14} aria-hidden />}</span></CairnButton>)}{scopes.filter((s) => `${s.label} ${s.detail}`.toLowerCase().includes(search.toLowerCase())).length === 0 && <p className={styles.empty}>{t("일치하는 범위 없음","No matching scopes")}</p>}</div>
         {context.mode === "domain" ? existingCrudAvailable ? <Link prefetch={false} className={styles.scopeManage} href={readHref(ownedManagementHref("groups",context))} replace>{t("분석 범위 관리","Manage groups")}</Link> : <p className={styles.scopeManage}>기존 조회 범위 선택만 지원 · 계좌·범위 생성/편집 미연결</p> : <a className={styles.scopeManage} href={originalHref("/portfolio/groups", context)}>분석 범위 관리 · 기존 화면에서 계속</a>}
       </div>

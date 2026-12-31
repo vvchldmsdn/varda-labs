@@ -1,7 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useState, useRef, useCallback, useLayoutEffect, type ReactNode } from "react";
+import { useState, useRef, useCallback, useContext, useImperativeHandle, useLayoutEffect, type ReactNode } from "react";
+import { DesktopToolNavigation } from "./desktop-tool-navigation";
 import { createPortal } from "react-dom";
 import { useTransientBack } from "../use-transient-back";
 import { V38_MOBILE_QUERY } from "../use-v38-mobile";
@@ -70,7 +71,15 @@ function DesktopTool({title,children,onClosed,restore}:{
 }) {
   const {t} = useI18n();
   const region = useRef<HTMLElement>(null);
-  const back = useTransientBack(true, onClosed);
+  const navigation = useContext(DesktopToolNavigation);
+  const back = useTransientBack(true, leaving => {
+    if (!leaving && navigation?.closeChild) {
+      navigation.closeChild();
+      return false;
+    }
+    onClosed();
+  });
+  useImperativeHandle(navigation?.dismiss ?? null, () => back, [back]);
   function close(){ if(!back()) onClosed(); }
   useLayoutEffect(() => {
     const y = window.scrollY;

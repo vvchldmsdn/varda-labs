@@ -80,7 +80,7 @@ function useLabDestinations(context: BetaContext) {
   return { destinations, epoch, rememberInputs, t };
 }
 
-export function MobileResearchMenu({context, screen}: {context:BetaContext; screen:Screen}) {
+export function MobileResearchMenu({context, screen, pending=false}: {context:BetaContext; screen:Screen; pending?:boolean}) {
   const { destinations, epoch, rememberInputs, t } = useLabDestinations(context);
   const { positions } = useBetaPreferences();
   const [open, setOpen] = useState(false);
@@ -109,7 +109,8 @@ export function MobileResearchMenu({context, screen}: {context:BetaContext; scre
     };
   }, [open]);
   return <div ref={host} className="labPick45" onKeyDown={event => {
-    if (!["ArrowUp","ArrowDown","Home","End"].includes(event.key)) return;
+    // The loading shell is replaced on arrival, so its menu cannot stay open.
+    if (pending || !["ArrowUp","ArrowDown","Home","End"].includes(event.key)) return;
     event.preventDefault();
     const links = Array.from(event.currentTarget.querySelectorAll("a"));
     const i = links.indexOf(event.target as HTMLAnchorElement);
@@ -118,7 +119,7 @@ export function MobileResearchMenu({context, screen}: {context:BetaContext; scre
     setOpen(true);
     requestAnimationFrame(() => links[next]?.focus({preventScroll:true}));
   }}>
-    <h1 tabIndex={-1}><Button ref={button} variant="bare" data-research-title type="button" aria-controls={menu} aria-expanded={open}
+    <h1 tabIndex={-1}><Button ref={button} variant="bare" data-research-title type="button" disabled={pending} aria-controls={menu} aria-expanded={open}
       onClick={()=>setOpen(!open)}>{destinations[order.indexOf(screen)].label}<ChevronDown size={17} aria-hidden/></Button></h1>
     <nav hidden={!open} id={menu} aria-label={t("투자 랩 화면", "Investment lab views")}>
       <small>{t("투자 랩","Investment lab")}</small>

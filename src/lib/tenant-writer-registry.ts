@@ -241,6 +241,18 @@ export const TENANT_WRITER_REGISTRY = [
     legacyOwnerEvidence: "not_applicable",
   },
   {
+    id: "session_personal_forecasts",
+    classification: "user_owned",
+    authorization: "server_verified_session",
+    entrypoints: ["src/app/beta/api/personal-forecast/route.ts"],
+    implementationPaths: ["src/db/queries/personal-forecasts.ts"],
+    targets: [userTarget("personal_forecasts", "insert")],
+    transition: USER_API_TRANSITION,
+    canonicalOwnerRolloutScope: "not_applicable",
+    canonicalOwnerHttpInput: "forbidden",
+    legacyOwnerEvidence: "not_applicable",
+  },
+  {
     id: "session_portfolio_drafts",
     classification: "user_owned",
     authorization: "server_verified_session",

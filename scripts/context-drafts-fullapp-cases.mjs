@@ -160,6 +160,36 @@ export async function runContextLabDraftCases({ page, check, account, url, outpu
       await closePeriod();
     });
   }
+  await check('fullapp-desktop-forecast-switch-scope-and-back', async () => {
+    await page.setViewportSize({width:1440,height:900});
+    await page.goto(url+'/beta/simulation?mode=domain&scope=all&currency=KRW');
+    const picker = page.getByRole('button', {name:/KRW 조회 범위/});
+    const panel = page.getByRole('region', {name:'예측 검증',exact:true});
+    await page.locator('[data-launch54="verify"]:visible').click();
+    await expect(panel).toBeVisible();
+    await picker.click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(panel).toBeVisible();
+    await expect(picker).toBeFocused();
+    await picker.click();
+    await page.getByRole('dialog').getByRole('button', {name:/Synthetic legacy.*소유 계좌/}).click();
+    await expect(page).toHaveURL(value => value.searchParams.get('scope') === scope);
+    await expect(picker).toHaveAccessibleName(/Synthetic legacy/);
+    await expect(panel).toBeHidden();
+    await page.goBack();
+    await expect(picker).toHaveAccessibleName(/전체 · KRW 조회 범위/);
+    await expect(panel).toBeHidden();
+    await page.locator('[data-launch54="verify"]:visible').click();
+    await expect(panel).toBeVisible();
+    await picker.click();
+    await page.getByRole('dialog').getByRole('button', {name:'USD',exact:true}).click();
+    await expect(page).toHaveURL(value => value.searchParams.get('currency') === 'USD');
+    await expect(page.getByRole('button',{name:/전체 · USD 조회 범위/})).toBeVisible();
+    await expect(panel).toBeHidden();
+    await page.setViewportSize({width:360,height:800});
+  });
   await check('context-presentation-tabs-locales-and-exact-records', async () => {
     await page.context().addCookies([{name:'varda-locale',value:'ko',url}]);
     await page.goto(url+'/qa-context-presentation');
