@@ -133,7 +133,7 @@ export function BetaSimulation({ read: payload, chart, samples, economicEvidence
     <section className={styles.workspace} data-simulation-state={visible.state} data-simulation-model={selected} data-result-identity={visible.resultIdentity}>
     {example ? <p role="status">{visible.message} <a href="/beta/simulation?mode=domain&scope=all&currency=KRW">{t("내 공간에서 보기","Open my workspace")}</a></p> :
     <ResearchDock future positionKey={JSON.stringify([
-      visible.displayBinding,context.scope,context.currency,selected,visible.periods,visible.personalHistory?.revision
+      selected,visible.periods,visible.personalHistory?.revision,source?.lastServiceDate
     ])}>
       <ResearchDisclosure slot="main" title={t("모형 선택","Choose model")} buttonLabel={selected ? names[selected] : t("모형 선택","Choose model")} caption={caption}
         completed={visible.state === "loading" ? undefined : selected}>

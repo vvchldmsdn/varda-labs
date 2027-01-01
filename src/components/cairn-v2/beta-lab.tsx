@@ -21,7 +21,8 @@ import {BetaShell} from './beta-shell';
 import {MobileResearchTabs} from './mobile-research-tabs';
 import {LabComparisonDetails} from "./lab-comparison-details";
 import {ResearchDisclosure,ResearchDock,ResearchPending,ResearchAlternatives} from './research-disclosure';
-import {useBetaReadFreshness,useBetaExistingCrudAvailable,useBetaPreferences} from './beta-provider';
+import {useBetaReadFreshness,useBetaExistingCrudAvailable} from './beta-provider';
+import {useVisitSlot} from './visit-context';
 import {LabComparisonResult} from './lab-comparison-result';
 import {ObservedHistoryChart} from './reused/lab-observed-chart';
 import {blankDomainView} from '@/lib/cairn-v2/read-contract';
@@ -44,8 +45,8 @@ export function BetaLab({read}:{read:LabRead}){
  const tension = useV42();
  const crudAvailable=useBetaExistingCrudAvailable();
  const {t}=useI18n();
- const {positions}=useBetaPreferences();
- const [selection,setSelection]=useState<{rows:LabModel["comparison"]["rows"];at:number}|null>(null);
+ const dateSlot=useVisitSlot<string>("comparison-date",{coordinates:true});
+ const [selection,setSelection]=useState<{receipt:string;key:string;date:string}|null>(null);
  const router=useRouter(),search=useSearchParams(),freshness=useBetaReadFreshness(),p=labParams(new URLSearchParams(search.toString())),context=labContext(p),key=labKey(p);
  const [pending,startTransition]=useTransition();
  const researchNav=useResearchNavigation(context);
@@ -89,14 +90,16 @@ export function BetaLab({read}:{read:LabRead}){
      if(next.start && next.end) nav({...p,start:next.start,end:next.end,run:"1"});
      else resetDates();
    } : setDraft} apply={applyDates} reset={resetDates} />;
- const savedDate=positions?.past?.key===viewKey ? positions.past.date : null;
- const restored=savedDate ? c?.rows.findIndex(row=>row.serviceDate===savedDate) ?? -1 : -1;
- const index = ready && c ? (selection && selection.rows===c.rows ? Math.min(selection.at,c.rows.length-1) : restored>=0 ? restored : c.rows.length-1) : -1;
+ const initialDate=useMemo(()=>dateSlot?.read(),[dateSlot]);
+ const savedDate=selection?.receipt===receipt && selection.key===key ? selection.date : initialDate;
+ const restored=useMemo(()=>savedDate ? c?.rows.findIndex(row=>row.serviceDate===savedDate) ?? -1 : -1,[savedDate,c]);
+ const index = ready && c ? (restored>=0 ? restored : c.rows.length-1) : -1;
  const current = c?.rows[index];
  const chooseDay=(at:number)=>{
    if(at===index || !c?.rows[at])return;
-   positions?.savePast({key:viewKey,date:c.rows[at].serviceDate});
-   setSelection({rows:c.rows,at});
+   const date=c.rows[at].serviceDate;
+   dateSlot?.save(date);
+   setSelection({receipt,key,date});
  };
  const estimated = !!current && model?.personalHistory?.points.some(point =>
    point.date === current.serviceDate && point.components.some(component => component.estimated));

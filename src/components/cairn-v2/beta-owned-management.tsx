@@ -1,4 +1,5 @@
 'use client';
+import { invalidateBetaVisits } from "@/lib/cairn-v2/visit-memory";
 import { instrumentLabel } from "@/lib/instrument-display";
 import { useI18n } from '@/components/i18n/locale-provider';
 import {nativeLedgerRecordsHref,NATIVE_RECORD_ID} from '@/lib/native-ledger-records';
@@ -38,7 +39,7 @@ export function BetaOwnedManagement({read}:{read:OwnedManagementRead}){
  const readable=!blocked&&['ready','partial','empty'].includes(read.state),enabled=available&&readable;
  const generation=ownedManagementGeneration(read.kind,context,store?.pendingEpoch()??read.readEpoch,read.readReceipt),current=useRef(generation);
  useLayoutEffect(()=>{current.current=generation},[generation]);
- const refresh=useCallback((moveFocus=false)=>{const nextEpoch=crypto.randomUUID();if(moveFocus)focusAfter.current=nextEpoch;store?.begin(nextEpoch);startTransition(()=>router.replace(carryRecoveryFragment(ownedManagementHref(read.kind,context,nextEpoch),location.hash),{scroll:false}));},[read.kind,context,router,store]);
+ const refresh=useCallback((moveFocus=false)=>{const nextEpoch=crypto.randomUUID();if(moveFocus)focusAfter.current=nextEpoch;if (moveFocus) invalidateBetaVisits();store?.begin(nextEpoch);startTransition(()=>router.replace(carryRecoveryFragment(ownedManagementHref(read.kind,context,nextEpoch),location.hash),{scroll:false}));},[read.kind,context,router,store]);
  const afterSuccess=useCallback(()=>refresh(true),[refresh]);
  useLayoutEffect(()=>{if(!blocked&&readable&&focusAfter.current===read.readEpoch){focusDetailHeading(headingRef.current);focusAfter.current=null;}},[blocked,readable,read.readEpoch]);
  useLayoutEffect(()=>{if(previousReceipt.current!==read.readReceipt){previousReceipt.current=read.readReceipt;if(!blocked&&readable&&document.activeElement===document.body)focusDetailHeading(headingRef.current);}},[read.readReceipt,blocked,readable]);

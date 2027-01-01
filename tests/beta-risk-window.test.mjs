@@ -6,6 +6,7 @@ import { composePortfolioRiskReadModel } from "../src/lib/portfolio-risk-read-mo
 import { parseBetaRiskWindow } from "../src/lib/beta-risk-window.ts";
 import { riskController } from "../src/lib/mobile-v42.ts";
 import { riskAtWindow } from "../src/lib/cairn-v2/risk-series.ts";
+import { createVisitMemory, visitKey } from "../src/lib/cairn-v2/visit-memory.ts";
 import { loadPreselectedPortfolioRiskReadModel, normalizePortfolioRiskWindow } from "../src/lib/portfolio-risk-read-loader.ts";
 import { resolveSnapshotCycle } from "../src/lib/snapshots/market-calendar.ts";
 import { portfolioRiskReadModelFixture } from "./fixtures/portfolio-risk-read-model.mjs";
@@ -50,6 +51,68 @@ test("mobile portfolio analysis presents the matrix and observation control befo
   assert.match(html, /KODEX 200 · VOO correlation/);
   assert.match(html, />KODEX 200<\/span>/);
   assert.doesNotMatch(html, />069500<\/span>/);
+});
+
+test("a returning matrix restores its own period and filters without presenting old correlations as current", async () => {
+  const memory = createVisitMemory();
+  const serviceDate = "2026-07-10";
+  const visit = { page: "/beta/investment-lab/portfolio", key: visitKey(query), binding: "current", serviceDate };
+  const repo = repository(100);
+  const prices = await repo.loadPrices();
+  for (const [i, row] of prices.entries()) row.closePrice = 100 + Math.abs(Math.floor(i / 2) - 49);
+  const risk = await loadPreselectedPortfolioRiskReadModel(repo, { now, window: 117 });
+  const first = risk.calculation.instruments[0].instrumentKey;
+  const saved = { scope: scope.key, serviceDate, readEpoch: "fresh", state: "partial", risk };
+  const result = memory.slot(visit, "en", "risk", false);
+  const filters = memory.slot(visit, "en", "risk-filters", false);
+  result.save(saved);
+  filters.save({ period: 117, pair: [first, first], down: true, signed: true });
+  let preview = true;
+  const [{ MobilePortfolioResearch }] = await importUiWithPorts(["src/components/cairn-v2/mobile-portfolio-research.tsx"], {
+    "next/link": { default: ({ children }) => children },
+    "next/navigation": { useRouter: () => ({}) },
+    "@/components/i18n/locale-provider": { useI18n: () => ({ t: (_, english) => english, locale: "en" }) },
+    "@/components/cairn-v2/beta-provider": { useBetaPreferences: () => ({ positions: {} }), useBetaReadFreshness: () => null },
+    "./beta-shell": { BetaShell: ({ children }) => children },
+    "./use-beta-context": { useBetaContext: value => [value] },
+    "./use-beta-view": { useBetaView: (_, read) => read.view },
+    "@/components/cairn-v2/v16-holding-read": { useHoldingRead: () => ({ rows: [], state: "ready" }), HoldingReadStatus: () => null },
+    "./v42/mobile": { useV42: () => true },
+    "./mobile-research-tabs": { MobileResearchTabs: () => null },
+    "./research-sheet": { ResearchSheet: () => null },
+    "./v54/research-tool": { ResearchTool: () => null },
+    "@/components/cairn-v2/visit-context": { useVisitSlot: name => memory.slot(visit, "en", name, preview) },
+  });
+  const render = (changes = {}) => renderToStaticMarkup(createElement(MobilePortfolioResearch, {
+    initialContext: context,
+    read: { context, serviceDate, readEpoch: "fresh", view: { domain: { state: "ready" } },
+      displayBinding: preview ? undefined : "current", ...changes },
+  }));
+  for (preview of [true, false]) {
+    const html = render();
+    // DomainScreen already announces the entire page during a full preview.
+    if (preview) assert.doesNotMatch(html, /Previous analysis · Updating/);
+    else assert.match(html, /Previous analysis · Updating/);
+    assert.match(html, /aria-busy="true"/);
+    assert.match(html, /Only eligible holdings and observations are included/);
+    assert.match(html, /117 observations/);
+    assert.match(html, /Down days 49 \/ 100/);
+    assert.match(html, /data-stress="true"/);
+    assert.match(html, /data-signed="true"/);
+    assert.match(html, /data-index="0"[^>]*aria-pressed="true"/);
+    assert.doesNotMatch(html, /Concentration and exposure|Target vs current/);
+  }
+  for (const changes of [{ displayBinding: undefined }, { serviceDate: "2026-07-11" }, { readEpoch: "other" }]) {
+    assert.doesNotMatch(render(changes), /Pair correlations/);
+  }
+  result.save({ ...saved, scope: "all" });
+  assert.doesNotMatch(render(), /Pair correlations/);
+  result.save(saved);
+  filters.save({ ...filters.read(), period: 90 });
+  assert.doesNotMatch(render(), /Pair correlations/);
+  filters.save({ ...filters.read(), period: 117 });
+  memory.clear();
+  assert.doesNotMatch(render(), /Pair correlations/);
 });
 
 function repository(observations) {

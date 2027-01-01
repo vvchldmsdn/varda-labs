@@ -1,10 +1,11 @@
 'use client';
+import { useVisitChoice } from "./visit-context";
 import { AccountEvidence } from "./account-evidence";
 import { ActionGroup, ActionContent, StatusPill, Button as CairnButton, Status as CairnStatus } from "@/components/cairn-ui";
 
 import { DetailHeader } from './ui/molecules';
 import Link from 'next/link';
-import {useLayoutEffect,useState,useTransition} from 'react';
+import {useLayoutEffect,useTransition} from 'react';
 import {useSearchParams,useRouter} from 'next/navigation';
 import {domainQueryContext} from '@/lib/cairn-v2/read-service';
 import {accountsKey,accountsHref,blankAccounts,type AccountsRead} from '@/lib/cairn-v2/account-contract';
@@ -22,7 +23,7 @@ export function BetaAccounts({read}:{read:AccountsRead}) {
   useLayoutEffect(()=>{observed?.(read.readReceipt,read.readEpoch)},[read.readReceipt,read.readEpoch,observed,epoch]);
   const visible=pending||accountsKey(context)!==read.queryKey||freshness?.store.blocked(read.readReceipt,read.readEpoch)?blankAccounts(context,'loading','사용자·조회 범위를 다시 확인하는 중'):read;
   const managementAvailable=useBetaExistingCrudAvailable();
-  const [filter,setFilter]=useState('active');
+  const [filter,setFilter]=useVisitChoice('accounts-filter','active');
   const active=visible.rows.filter(row=>row.isActive),archived=visible.rows.filter(row=>!row.isActive);
   const rows=filter==='active'?active:filter==='archived'?archived:visible.rows;
   const navigate=(next:typeof context)=>startTransition(()=>router.push(accountsHref(next,freshness?.store.pendingEpoch()),{scroll:false}));

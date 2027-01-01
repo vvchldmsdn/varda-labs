@@ -1,4 +1,5 @@
 'use client';
+import { invalidateBetaVisits } from "@/lib/cairn-v2/visit-memory";
 import { ActionGroup, ActionContent, Button as CairnButton, Status as CairnStatus } from "@/components/cairn-ui";
 import { Wallet } from 'lucide-react';
 
@@ -40,7 +41,7 @@ export function BetaHoldingOnboarding({read,collectionEnabled=false}:{read:Holdi
  const [complete,setComplete]=useState<{scope:string;epoch:string;query:string}|null>(null);
  const afterSuccess=useCallback((accountId:string)=>{
   if(current.current!==generation || !accountIds.includes(accountId))return;
-  const nextEpoch=crypto.randomUUID();store?.begin(nextEpoch);
+  const nextEpoch=crypto.randomUUID();invalidateBetaVisits();store?.begin(nextEpoch);
   setComplete({scope:"account:"+accountId,epoch:nextEpoch,query});
  },[store,generation,accountIds,query]);
 

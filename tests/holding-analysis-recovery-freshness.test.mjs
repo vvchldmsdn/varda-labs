@@ -8,6 +8,7 @@ test('both beta research screens discard recovery reads during owner refresh and
   let blocked=false;
   const Recovery=()=>null;
   const ports={
+    '@/components/cairn-v2/visit-context':{useVisitSlot:()=>null},
     "next/dynamic": { default: () => () => null },
     '@/components/i18n/locale-provider':{useI18n:()=>({t:ko=>ko})},
     react:{useState:initial=>[typeof initial==='function'?initial():initial,()=>{}],useTransition:()=>[false,()=>{}],useLayoutEffect:()=>{},useMemo:fn=>fn(),useCallback:fn=>fn,useSyncExternalStore:(_subscribe,_snapshot,server)=>server()},

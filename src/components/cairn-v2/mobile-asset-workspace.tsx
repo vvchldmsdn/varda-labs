@@ -1,4 +1,6 @@
 "use client";
+import { useVisitSlot } from "./visit-context";
+import type { ResearchPosition } from "./research-position";
 
 import { Button, FactList, Field, Input, Select, StatusPill } from "@/components/cairn-ui";
 
@@ -109,11 +111,13 @@ export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding
   const searchInput = useRef<HTMLInputElement>(null);
   const { positions,setSelected } = useBetaPreferences();
   const pathname = usePathname();
+  const filters = useVisitSlot<NonNullable<ReturnType<ResearchPosition["assetFilters"]>>>("asset-list", {coordinates:true});
   const filterKey = context.mode==="domain" && !displayBinding ? null :
     JSON.stringify([context.mode,context.scope,context.fixture,displayBinding]);
   const [saved] = useState(()=>{
-    if (!filterKey || typeof window==="undefined" || location.hash || new URLSearchParams(location.search).has("assetId")) return;
-    return positions?.assetFilters(filterKey);
+    if (typeof window==="undefined" || location.hash || new URLSearchParams(location.search).has("assetId")) return;
+    if (filters) return filters.read();
+    if (filterKey) return positions?.assetFilters(filterKey);
   });
   const [tab, setTab] = useState<typeof tabs[number]>(saved?.tab ?? "holdings");
   const [searching,setSearching]=useState(saved?.searching ?? false);
@@ -126,8 +130,11 @@ export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding
   const [groupSelection, setGroupSelection] = useState(saved?.groupSelection ?? "");
   const [openGroups, setOpenGroups] = useState<string[]>(saved?.openGroups ?? []);
   useLayoutEffect(()=>{
-    if (filterKey) positions?.saveAssets({key:filterKey,tab,searching,query,sort,expanded,groupSelection,openGroups});
-  },[filterKey,positions,tab,searching,query,sort,expanded,groupSelection,openGroups]);
+    if (!filterKey) return;
+    const value = {key:filterKey,tab,searching,query,sort,expanded,groupSelection,openGroups};
+    if (filters) filters.save(value);
+    else positions?.saveAssets(value);
+  },[filters,filterKey,positions,tab,searching,query,sort,expanded,groupSelection,openGroups]);
   const rememberList = () => positions?.navigate("assets","assets",
     workspaceScrollKey(pathname, context), window.scrollY);
   const source = view.domain?.currentValuePresentation;

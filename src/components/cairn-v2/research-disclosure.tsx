@@ -12,7 +12,8 @@ import { Button } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { useBetaPreferences } from "./beta-provider";
 import { useV38Mobile } from "./use-v38-mobile";
-import { PositionContext } from "./research-position";
+import { PositionContext, type PathPosition } from "./research-position";
+import { useVisitSlot } from "./visit-context";
 import { ResearchSheet } from "./research-sheet";
 import card from "./research-dock.module.css";
 import styles from "./mobile-research.module.css";
@@ -36,7 +37,8 @@ export function ResearchDock({ children, future = false, replayDisabled=false, p
   const dock = useRef<HTMLDivElement>(null);
   const [inlineHost, setInlineHost] = useState<HTMLDivElement|null>(null);
   const { t } = useI18n();
-  const { reduceEffects, positions } = useBetaPreferences();
+  const { reduceEffects } = useBetaPreferences();
+  const slot = useVisitSlot<PathPosition>("simulation-path", {coordinates:true});
   useEffect(() => {
     const surface=dock.current!;
     let press: {id:number; x:number; y:number} | undefined;
@@ -83,7 +85,7 @@ export function ResearchDock({ children, future = false, replayDisabled=false, p
     </div>;
   return <DockContext.Provider value={{desktop,main,settings,point,results,future,setInlineHost}}>
     {toolsFirst && (inlineHost ? createPortal(tools, inlineHost) : tools)}
-    <PositionContext.Provider value={{memory:positions,key:positionKey}}><div className={card.content}>{children}</div></PositionContext.Provider>
+    <PositionContext.Provider value={future ? {key:positionKey,slot} : null}><div className={card.content}>{children}</div></PositionContext.Provider>
     {!toolsFirst && <div ref={dock} className={card.dock} data-panel={desktop || undefined} data-research-dock={future?"future":"past"} data-motion-off={reduceEffects || undefined}>
       <div className={card.top}><div ref={setMain}/>{future && <div ref={setSettings}/>}</div>
       <div className={card.bottom}>

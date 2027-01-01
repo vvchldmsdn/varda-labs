@@ -8,6 +8,7 @@ import {canonicalBetaReadEpoch} from './read-freshness';
 import {domainContext} from './read-service';
 import {snapshotKey,type SnapshotKind} from './snapshot-contract';
 import {readBetaSnapshots} from './snapshot-service';
-export async function getBetaSnapshotRead(params:Record<string,string|string[]|undefined>,kind:SnapshotKind='accounts'){
- return {...await readBetaSnapshots(params,kind,{session:resolveCurrentTenantContext,scopes:getReadOnlyTenantSnapshotScopeContext,accounts:getReadOnlyTenantPortfolioSnapshots,positions:getReadOnlyTenantPositionSnapshots}),queryKey:snapshotKey(domainContext(params),params.date??null,kind),readReceipt:randomUUID(),readEpoch:canonicalBetaReadEpoch(params._betaRead),readAt:new Date().toISOString()};
+import { withAdmission, type Admission } from "./scope-admission";
+export async function getBetaSnapshotRead(params:Record<string,string|string[]|undefined>,kind:SnapshotKind='accounts', admitted?:Admission){
+ return {...await readBetaSnapshots(params,kind,{session:resolveCurrentTenantContext,scopes:withAdmission(getReadOnlyTenantSnapshotScopeContext, admitted),accounts:getReadOnlyTenantPortfolioSnapshots,positions:getReadOnlyTenantPositionSnapshots}),queryKey:snapshotKey(domainContext(params),params.date??null,kind),readReceipt:randomUUID(),readEpoch:canonicalBetaReadEpoch(params._betaRead),readAt:new Date().toISOString()};
 }

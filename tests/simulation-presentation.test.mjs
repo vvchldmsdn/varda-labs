@@ -137,6 +137,33 @@ describe("simulation presentation", () => {
     assert.match(markup, /P10 -15\.0%.*P90 \+28\.0%/);
     assert.match(markup, /data-fan-plot/);
   });
+  it("restores the simulation cursor by path number and reads only the current chart's points", async () => {
+    const [{LocaleProvider}, {SimulationFanExplorer}, {PositionContext}] = await importUiWithPorts([
+      "src/components/i18n/locale-provider.tsx", "src/components/cairn-v2/reused/simulation-fan-explorer.tsx",
+      "src/components/cairn-v2/research-position.ts",
+    ], {});
+    const slot = {read: () => ({key:"revision-a", mode:"paths", unit:"index", step:4, pathIndex:47})};
+    const sample = (pathIndex, indexValue) => ({pathIndex, points:[{stepIndex:4,indexValue}]});
+    const render = (key, id, samplePaths) => renderToStaticMarkup(
+      React.createElement(LocaleProvider, {initialLocale:"en"},
+        React.createElement(PositionContext.Provider, {value:{key,slot}},
+          React.createElement(SimulationFanExplorer, {
+            execution:{...execution,id,samplePaths}, PointSheet:()=>null, mobileReading:true, large:true, initialMode:"band",
+          }))));
+    const previous = render("revision-a", "previous", [sample(47, 116)]);
+    assert.match(previous, /data-fan-mode="paths"/);
+    assert.match(previous, /data-selected-simulation-path="47"/);
+    assert.match(previous, /Step 4 · 116\.0/);
+    const fresh = render("revision-a", "fresh", [sample(12, 116), sample(47, 103)]);
+    assert.match(fresh, /data-selected-simulation-path="47"/);
+    assert.match(fresh, /Step 4 · 103\.0/);
+    const omitted = render("revision-a", "fresh", [sample(12, 116)]);
+    assert.doesNotMatch(omitted, /data-selected-simulation-path/);
+    const revised = render("revision-b", "fresh", [sample(47, 103)]);
+    assert.match(revised, /data-fan-mode="band"/);
+    assert.match(revised, /aria-valuenow="10"/);
+    assert.doesNotMatch(revised, /data-selected-simulation-path/);
+  });
   it("converts normalized index to return without changing the underlying data", () => {
     assert.equal(simulationReturnLabel(110), "+10.0%");
     assert.equal(simulationReturnLabel(80), "-20.0%");

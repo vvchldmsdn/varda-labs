@@ -1,4 +1,5 @@
 "use client";
+import { useVisitChoice } from "./visit-context";
 
 import { useV42 } from "./v42/mobile";
 import { HomeActions } from "./daily/HomeActions";
@@ -119,7 +120,7 @@ export function MobileHome({ view, currency, composition, context, read, amount,
   const chooseScope = useBetaScopePicker();
   const holdingPerformance = tension ? costMetrics(view, currency) : null;
   const pnl = holdingPerformance?.pnl;
-  const [compact,setCompact] = useState(true);
+  const [compact,setCompact] = useVisitChoice('compact',true);
   const shortAmount = tension && balance ? compactHomeWon(amount, unit) : null;
   const heroAmount = compact && shortAmount ? shortAmount : amount;
   const estimate = holdingPerformance && "estimated" in holdingPerformance && holdingPerformance.estimated ? "≈ " : "";
@@ -215,7 +216,7 @@ export function MobileHome({ view, currency, composition, context, read, amount,
                   {view.scopeLabel} <ChevronDown size={14} aria-hidden/>
                 </Button> : t("평가액","Value")}</h1>
                 {context.mode!=="domain" && <span>{t("예시","Demo")}</span>}
-                {shortAmount && <Button variant="bare" type="button" className={s.toggleAmount} aria-label={compact ? t("원 단위로 보기","Show full amount") : t("단위 줄이기","Shorten amounts")} onClick={()=>setCompact(value=>!value)}>
+                {shortAmount && <Button variant="bare" type="button" className={s.toggleAmount} aria-label={compact ? t("원 단위로 보기","Show full amount") : t("단위 줄이기","Shorten amounts")} onClick={()=>setCompact(!compact)}>
                   <ChevronsLeftRight size={16} strokeWidth={1.5} aria-hidden/>
                 </Button>}
               </div>

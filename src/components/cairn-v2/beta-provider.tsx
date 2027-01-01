@@ -5,7 +5,7 @@ import { closeTransientEntry } from "./use-transient-back";
 import { useRouter } from "next/navigation";
 import { useBetaChrome, useReducedEffects } from "./use-home-theme";
 import { createBetaReadFreshness, subscribeRecoveryRead } from "@/lib/cairn-v2/read-freshness";
-import { visitInvalidation } from "@/lib/cairn-v2/visit-memory";
+import { subscribeVisitInvalidation } from "@/lib/cairn-v2/visit-memory";
 
 import type { HistoryPeriod } from "@/lib/cairn-v2/read-presentation";
 import { BetaLoadingScreen } from "./beta-loading-screen";
@@ -68,14 +68,14 @@ export function BetaProvider({ children, existingCrudAvailable = false }: { chil
     let suspended = false;
     let checkGeneration = 0;
     let refreshTimer: number | undefined;
-    const recheck = () => {
+    const recheck = (traversal = false) => {
       checkGeneration++;
       if (!isDomainLocation()) return;
       maskDomainRoots(true);
       const readEpoch = crypto.randomUUID();
       // A loading fallback may temporarily remove every financial root. Still
       // bar cached reads now, before the next financial view can commit.
-      store.begin(readEpoch);
+      store.begin(readEpoch, traversal);
       accessPending.current = false;
       setEpoch(value => value + 1);
       if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
@@ -119,10 +119,12 @@ export function BetaProvider({ children, existingCrudAvailable = false }: { chil
     const restored = (event: PageTransitionEvent) => { if (event.persisted) { suspended = false; recheck(); } };
     // Capture before the router restores a cached page. Keep preferences mounted; only read data is withheld.
     const traverse = (event: PopStateEvent) => {
-      if (!closeTransientEntry(event, suspended || accessPending.current)) recheck();
+      if (!closeTransientEntry(event, suspended || accessPending.current)) recheck(true);
     };
     window.addEventListener("popstate", traverse, true);
-    window.addEventListener(visitInvalidation, store.visits.clear);
+    // Expire even while the current route has no cache consumers.
+    const stopExpiry = store.visits.subscribe(() => {});
+    const unsubscribeVisits = subscribeVisitInvalidation(store.visits.clear);
     const unsubscribeRecovery = subscribeRecoveryRead(store.begin);
     window.addEventListener("pagehide", suspend);
     window.addEventListener("pageshow", restored);
@@ -133,7 +135,8 @@ export function BetaProvider({ children, existingCrudAvailable = false }: { chil
       checkGeneration++;
       if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
       window.removeEventListener("popstate", traverse, true);
-      window.removeEventListener(visitInvalidation, store.visits.clear);
+      stopExpiry();
+      unsubscribeVisits();
       unsubscribeRecovery();
       window.removeEventListener("pagehide", suspend);
       window.removeEventListener("pageshow", restored);

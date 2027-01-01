@@ -1,4 +1,5 @@
 'use client';
+import { invalidateBetaVisits } from "@/lib/cairn-v2/visit-memory";
 import { useI18n } from '@/components/i18n/locale-provider';
 import { carryRecoveryFragment } from '@/lib/recovery-navigation';
 import { RecoveryBackLink, RecoveryJourneyLink } from '@/components/recovery/recovery-return';
@@ -28,7 +29,7 @@ export function BetaTargetEditor({read}:{read:TargetEditorRead}){
  const generation=targetEditorGeneration(context,store?.pendingEpoch()??read.readEpoch,read.readReceipt),current=useRef(generation);
  useLayoutEffect(()=>{if(!pending)current.current=generation},[generation,pending]);
  useLayoutEffect(()=>()=>{current.current='unmounted'},[]);
- const refresh=useCallback((message?:string)=>{const nextEpoch=crypto.randomUUID();current.current='refreshing';if(message){setNotice({epoch:nextEpoch,message});focusAfter.current=nextEpoch;}store?.begin(nextEpoch);startTransition(()=>router.replace(carryRecoveryFragment(targetEditorHref(context,nextEpoch),location.hash),{scroll:false}));},[context,router,store]);
+ const refresh=useCallback((message?:string)=>{const nextEpoch=crypto.randomUUID();current.current='refreshing';if(message){setNotice({epoch:nextEpoch,message});focusAfter.current=nextEpoch;}if (message) invalidateBetaVisits();store?.begin(nextEpoch);startTransition(()=>router.replace(carryRecoveryFragment(targetEditorHref(context,nextEpoch),location.hash),{scroll:false}));},[context,router,store]);
  const action=useCallback(async(previous:PortfolioTargetPolicyActionState,data:FormData)=>{
    const result=await saveBetaTargetPolicy(previous,data);
    const intent=data.get('intent');

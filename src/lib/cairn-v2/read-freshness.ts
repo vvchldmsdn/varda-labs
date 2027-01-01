@@ -9,7 +9,7 @@ export function createBetaReadFreshness() {
   return {
     visits,
     observe(receipt?: string) { if (receipt) seen.add(receipt); },
-    begin(epoch: string) { visits.clear(); barred = new Set(seen); expectedEpoch = epoch; },
+    begin(epoch: string, traversal = false) { if (traversal) visits.traverse(); else visits.clear(); barred = new Set(seen); expectedEpoch = epoch; },
     // Kept as pendingEpoch for href callers: the active generation persists after the pending read settles.
     // Every later domain navigation carries it, so a late response from an older generation stays hidden.
     pendingEpoch() { return expectedEpoch; },

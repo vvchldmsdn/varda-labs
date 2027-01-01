@@ -1,11 +1,12 @@
 "use client";
+import { useVisitChoice } from "./visit-context";
 import { instrumentLabel } from "@/lib/instrument-display";
 import { ActionGroup, ActionContent, Button as CairnButton, Field as CairnField, Select as CairnNativeSelect, SectionTitle as CairnSectionTitle, Status as CairnStatus } from "@/components/cairn-ui";
 
 import Link from 'next/link';
 import { PieChart } from 'lucide-react';
 import { betaHref, betaReadHref } from '@/lib/cairn-v2/navigation';
-import {useLayoutEffect,useState} from 'react';
+import {useLayoutEffect} from 'react';
 import {useRouter} from 'next/navigation';
 import {AnalysisExclusions} from './analysis-exclusions';
 import {displayInstrumentKey,metricReasonLabel} from '@/components/portfolio-risk/portfolio-risk-format';
@@ -33,7 +34,7 @@ export function BetaAnalysis({read}:{read:AnalysisRead}) {
  useLayoutEffect(()=>{observed?.(read.readReceipt,read.readEpoch);},[read.readReceipt,read.readEpoch,observed,epoch]);
  const visible=analysisKey(context)!==analysisKey(read.context)||freshness?.store.blocked(read.readReceipt,read.readEpoch)?blankAnalysis(context,'loading','사용자·분석 조건을 다시 확인하는 중'):read;
  const shell=blankDomainView(visible.state,visible.message);shell.domain!.scopes=visible.scopes;
- const [down,setDown]=useState(false),[selected,setSelected]=useState('');
+ const [down,setDown]=useVisitChoice('down',false),[selected,setSelected]=useVisitChoice('instrument','');
  const model=visible.risk,c=model?.calculation,p=c?.portfolio;
  const period=context.window===undefined?90:parseBetaRiskWindow(context.window);
  const matrix=down?p?.stress.correlationMatrix:p?.correlationMatrix;

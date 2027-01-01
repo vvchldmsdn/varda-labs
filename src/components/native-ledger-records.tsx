@@ -3,7 +3,7 @@
 import {useV42} from "./cairn-v2/v42/mobile";
 import { trackMobileListBar } from "./cairn-v2/mobile-list-bar";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { JournalVisit } from "@/lib/cairn-v2/visit-memory";
+import type { JournalPosition, JournalVisit } from "@/lib/cairn-v2/visit-memory";
 import { Button, Field, Form, Input, Select, SectionTitle, Status } from "@/components/cairn-ui";
 import { nativeRecordAmountLabel, nativeRecordNumber, nativeRecordTypeLabel, type NativeLedgerRecord, type NativeLedgerRecordsRead } from "@/lib/native-ledger-records";
 import { ArrowUp, ChevronDown, ChevronUp, Plus, Search as SearchIcon, X } from "lucide-react";
@@ -14,7 +14,7 @@ import { JournalTotals } from "./cairn-v2/journal-totals";
 import journalStyles from "./cairn-v2/journal.module.css";
 
 type ReadyRecords = Extract<NativeLedgerRecordsRead, { state: "ready" }>;
-type ReadState = { key: string; result: ReadyRecords | null; error: boolean; changed?: boolean };
+type ReadState = { generation?: number; key: string; result: ReadyRecords | null; error: boolean; changed?: boolean };
 
 type EditRecord = (id: string, accountId: string, retainDraft?: boolean, intent?: "void", trigger?: HTMLElement, receipt?: NativeLedgerRecord) => void;
 type Search = { from: string; to: string; q: string };
@@ -24,13 +24,13 @@ const koreaDate = new Intl.DateTimeFormat("sv-SE", {timeZone:"Asia/Seoul",year:"
 const recordDate = (row: NativeLedgerRecord) => row.reportedDate ?? koreaDate.format(new Date(row.at));
 const recordMonth = (row: NativeLedgerRecord) => recordDate(row).slice(0, 7);
 
-function useRecordFilters(initialAssetId?: string) {
+function useRecordFilters(initialAssetId?: string, saved?:JournalPosition | null) {
   const [draft, setDraft] = useState(emptySearch);
   const [applied, setApplied] = useState(emptySearch);
   const [error, setError] = useState<{ field: keyof Search; message: string } | null>(null);
-  const [side, setSide] = useState<Side>("all");
-  const [month, changeMonth] = useState("");
-  const [day, setDay] = useState("");
+  const [side, setSide] = useState<Side>(saved?.side ?? "all");
+  const [month, changeMonth] = useState(saved?.month ?? "");
+  const [day, setDay] = useState(saved?.day ?? "");
   function setMonth(value: string) {
     changeMonth(value);
     setDay("");
@@ -56,7 +56,11 @@ export function NativeLedgerRecords({ journalVisit, review, reviewOpen, accountI
   const [retry, setRetry] = useState(0), [state, setState] = useState<ReadState | null>(null);
   const calendarView = useV42() && journal && !!review;
   const accountTools = useRef<HTMLDetailsElement>(null);
-  const filters = useRecordFilters(initialAssetId);
+  // Only the applied calendar and side survive navigation. Never restore a
+  // search draft, an editor, a pagination cursor or a different ledger version.
+  const memory = journal && !initialAssetId ? journalVisit?.memory : undefined;
+  const positionKey = JSON.stringify([journalVisit?.scopeKey,accountId,sessionKey,refreshKey,locale]);
+  const filters = useRecordFilters(initialAssetId, memory?.journalPosition(positionKey));
   const [page, setPage] = useState<{ cursors: number[]; sequence?: number; refresh?: string | number }>({cursors:[]});
   const cursors = page.refresh === refreshKey ? page.cursors : [];
   const before = cursors.at(-1);
@@ -82,6 +86,7 @@ export function NativeLedgerRecords({ journalVisit, review, reviewOpen, accountI
     if (calendarView && reviewOpen && accountTools.current) accountTools.current.open = true;
   }, [calendarView, reviewOpen]);
   useEffect(() => {
+    const generation = memory?.generation();
     const controller = new AbortController(); let active = true;
     void (async () => {
       try {
@@ -93,19 +98,25 @@ export function NativeLedgerRecords({ journalVisit, review, reviewOpen, accountI
         if (active && ((response.ok && result.sessionKey !== sessionKey) || result.error === "account_changed")) expire.current?.();
         if (active && response.status === 409) { setState({key,result:null,error:true,changed:true}); return; }
         if (!response.ok || result.sessionKey !== sessionKey || result.state !== "ready" || result.account?.id !== accountId || !Array.isArray(result.records) || result.records.some((row: NativeLedgerRecord) => row.accountId !== accountId)) throw new Error("unavailable");
-        if (active) setState({ key, result, error: false });
+        if (active) setState({ key, generation, result, error: false });
       } catch { if (active) setState({ key, result: null, error: true }); }
     })();
     return () => { active = false; controller.abort(); };
-  }, [accountId, sessionKey, key, url]);
+  }, [accountId, sessionKey, key, url, memory]);
 
   const pageRecords = visible?.result?.records ?? [];
   const limited = !!visible?.result?.hasMore || cursors.length > 0;
-  const records = journal ? pageRecords.filter(record =>
+  const {month,day,side} = filters;
+  useEffect(() => {
+    if (visible?.generation !== undefined && !editingDisabled && !filters.searching && !cursors.length)
+      memory?.saveJournalPosition(positionKey,{month,day,side},visible.generation);
+  },[visible,editingDisabled,filters.searching,cursors.length,memory,positionKey,month,day,side]);
+  const filterRows = (rows: ReadyRecords["records"]) => rows.filter(record =>
     (!filters.assetId || record.assetId === filters.assetId)
     && (!filters.month || recordMonth(record) === filters.month)
     && (!filters.day || recordDate(record) === filters.day)
-    && (filters.side === "all" || record.type === filters.side)) : pageRecords;
+    && (filters.side === "all" || record.type === filters.side));
+  const records = journal ? filterRows(pageRecords) : pageRecords;
   const returnTo = useRef<{ids:string[];refresh:typeof refreshKey}|null>(null);
   const edit:EditRecord|undefined = onEdit ? (id,account,retain,intent,trigger,receipt)=>{
     const index = records.findIndex(record => record.id === id);
@@ -157,8 +168,8 @@ export function NativeLedgerRecords({ journalVisit, review, reviewOpen, accountI
     {!calendarView && accountHeader}
     <RecordFilters filters={filters} journal={journal} records={pageRecords} locale={locale} firstPage={firstPage} reset={reset}
       ready={!!visible?.result} limited={limited}/>
-    {journal && journalVisit && !hasFilter && !filters.pending && !retry && !cursors.length && !editingDisabled ?
-      <JournalPreview visit={journalVisit} identity={key} locale={locale} visible={visible} gramAssetIds={gramAssetIds}/> :
+    {journal && journalVisit && !filters.searching && !filters.assetId && !initialAssetId && !filters.pending && !retry && !cursors.length && !editingDisabled ?
+      <JournalPreview filterRows={filterRows} visit={journalVisit} identity={key} locale={locale} visible={visible} gramAssetIds={gramAssetIds}/> :
       !visible && <div className={styles.recordLoading} role="status">
       <p>{t("기록을 불러오고 있어요…", "Loading records…")}</p>
       {journal && <div className={styles.loadingRows} aria-hidden="true"><span /><span /><span /></div>}
@@ -189,14 +200,15 @@ export function NativeLedgerRecords({ journalVisit, review, reviewOpen, accountI
 
 // This component mounts only after a fresh form GET has verified the session,
 // account and ledger sequence/revision. It never supplies editable records.
-function JournalPreview({visit, identity, locale, visible, gramAssetIds}: {
+function JournalPreview({visit, identity, locale, visible, gramAssetIds,filterRows}: {
+  filterRows: (rows:ReadyRecords["records"])=>ReadyRecords["records"];
   visit: JournalVisit; identity: string; locale: "ko" | "en"; visible: ReadState | null; gramAssetIds?: ReadonlySet<string>;
 }) {
   const { memory, scopeKey } = visit;
   const key = JSON.stringify([scopeKey, identity, locale]);
   const previous = useSyncExternalStore(memory.subscribe, () => memory.previousJournal(key), () => null);
   useEffect(() => {
-    if (visible) memory.rememberJournal(key, visible.result);
+    if (visible && (!visible.result || visible.generation === memory.generation())) memory.rememberJournal(key, visible.result);
   }, [visible, key, memory]);
   if (visible) return null;
   if (!previous) return <div className={styles.recordLoading} role="status">
@@ -205,7 +217,7 @@ function JournalPreview({visit, identity, locale, visible, gramAssetIds}: {
   </div>;
   return <>
     <p role="status">{locale === "ko" ? "이전 기록 · 갱신 중" : "Previous records · Updating"}</p>
-    <div inert><RecordJournal records={previous.records} locale={locale} limited={previous.hasMore}
+    <div inert><RecordJournal records={filterRows(previous.records)} locale={locale} limited={previous.hasMore}
       gramAssetIds={gramAssetIds} createAction={null}/></div>
   </>;
 }

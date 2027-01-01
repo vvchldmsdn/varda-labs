@@ -94,7 +94,7 @@ test('one observation in each segment does not form a range, even with two dates
   assert.equal(labTradePeriod(period, segments, { blocked: [issue('2025-01-01')] }), null);
 });
 
-async function comparisonComponents() {
+async function comparisonComponents(savedDate) {
   const query = new URLSearchParams(params);
   return importUiWithPorts([
     'src/components/cairn-v2/beta-lab.tsx', 'src/lib/cairn-v2/lab-contract.ts',
@@ -104,14 +104,15 @@ async function comparisonComponents() {
     'next/link': { default: () => null, useLinkStatus: () => ({pending:false}) },
     '@/components/cairn-v2/beta-provider': { useBetaReadFreshness: () => null, useBetaExistingCrudAvailable: () => false, useBetaPreferences: () => ({ reduceEffects: true, researchTabs: {} }) },
     '@/components/cairn-v2/beta-shell': { BetaShell: ({ children }) => children },
+    '@/components/cairn-v2/visit-context': { useVisitSlot: () => savedDate && { read: () => savedDate } },
     '@/components/holding-analysis-recovery': { HoldingAnalysisRecovery: () => null },
     '@/components/recovery/recovery-notice': { RecoveryNotice: () => null },
     '@/components/investment-lab/investment-lab-comparison-chart': { InvestmentLabComparisonChart: () => { throw Error('rendered a blocked result'); } },
   });
 }
 
-test('the comparison plot has both date handles directly after it without opening a sheet', async () => {
-  const [{ BetaLab }, { labKey }] = await comparisonComponents();
+test('the comparison plot restores an observed date, falls back when removed and keeps both date handles', async () => {
+  const [{ BetaLab }, { labKey }] = await comparisonComponents(dates[1]);
   const rows = dates.map((serviceDate,i) => ({ serviceDate, actualMarketValueKrw: 5000 + i, scenarioMarketValueKrw: 5000 + i * 2,
     differenceKrw: i, valuationPriceDate: serviceDate, valuationCarryDays: 0 }));
   const read = {
@@ -127,6 +128,13 @@ test('the comparison plot has both date handles directly after it without openin
   assert.equal(html.match(/type="range"/g)?.length, 2);
   assert.match(html.slice(bar), /시작일 조절.*종료일 조절.*최대/s);
   assert.doesNotMatch(html, /관측일 순서/);
+  assert.match(html, /data-research-plot[^>]+aria-valuenow="1"/);
+  const renderRows = next => renderToStaticMarkup(createElement(BetaLab, {read:{
+    ...read, displayBinding:'admitted', readReceipt:'fresh',
+    model:{...read.model,comparison:{...read.model.comparison,rows:next}},
+  }}));
+  assert.match(renderRows(rows.slice(1)), /data-research-plot[^>]+aria-valuenow="0"/);
+  assert.match(renderRows(rows.filter(row=>row.serviceDate!==dates[1])), /data-research-plot[^>]+aria-valuenow="2"/);
 });
 
 test('the comparison notice shows the affected publicly named trade, an explicit dated run button, and no financial totals', async () => {

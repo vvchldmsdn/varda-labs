@@ -7,10 +7,11 @@ import { holdingsKey } from './holding-contract';
 import { readBetaHoldings } from './holding-service';
 import { canonicalBetaReadEpoch } from './read-freshness';
 
-export async function getBetaHoldingRead(params: Record<string, string | string[] | undefined>) {
+import { withAdmission, type Admission } from "./scope-admission";
+export async function getBetaHoldingRead(params: Record<string, string | string[] | undefined>, admitted?:Admission) {
   const read = await readBetaHoldings(params, {
     session: resolveCurrentTenantContext,
-    scopes: getReadOnlyTenantPortfolioAnalysisScopeContext,
+    scopes:withAdmission(getReadOnlyTenantPortfolioAnalysisScopeContext, admitted),
     holdings: getReadOnlyTenantHoldings,
   });
   return {

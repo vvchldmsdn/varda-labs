@@ -1,10 +1,11 @@
 'use client';
+import { useVisitChoice } from "./visit-context";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { Button as CairnButton, EmptyState, ActionContent, ActionGroup, FactList, InfoDisclosure, Status as CairnStatus } from "@/components/cairn-ui";
 
 import { DetailHeader } from './ui/molecules';
 import Link from 'next/link';
-import {useLayoutEffect,useState,useTransition} from 'react';
+import {useLayoutEffect,useTransition} from 'react';
 import {useSearchParams,useRouter} from 'next/navigation';
 import {domainQueryContext} from '@/lib/cairn-v2/read-service';
 import {blankHoldings,holdingsKey,holdingsHref,type HoldingsRead} from '@/lib/cairn-v2/holding-contract';
@@ -22,7 +23,7 @@ export function BetaHoldings({read}:{read:HoldingsRead}) {
   const [pending,startTransition]=useTransition(),observed=freshness?.observed,epoch=freshness?.epoch;
   useLayoutEffect(()=>{observed?.(read.readReceipt,read.readEpoch)},[read.readReceipt,read.readEpoch,observed,epoch]);
   const visible=pending||holdingsKey(context)!==read.queryKey||freshness?.store.blocked(read.readReceipt,read.readEpoch)?blankHoldings(context,'loading','사용자·범위·통화를 다시 확인하는 중'):read;
-  const [filter,setFilter]=useState('active');
+  const [filter,setFilter]=useVisitChoice('holding-filter','active');
   const active=visible.rows.filter(row=>row.archivedAt===null),archived=visible.rows.filter(row=>row.archivedAt!==null);
   const rows=filter==='active'?active:filter==='archived'?archived:visible.rows;
   const navigate=(next:typeof context)=>startTransition(()=>router.push(holdingsHref(next,freshness?.store.pendingEpoch()),{scroll:false}));

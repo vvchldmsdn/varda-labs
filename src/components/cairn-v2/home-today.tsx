@@ -53,7 +53,7 @@ export function HomeToday({ view, currency, context, onMobileDetail }: { view: B
       {tension && !unavailable && <Trend aria-hidden size={16} data-tone={change === 0 ? "neutral" : change! < 0 ? "negative" : "positive"}/>}
       <span>{tension ? brief + qualifier + (estimated ? t(" 추정"," est.") : "") : heading}</span><b data-tone={change == null || change === 0 ? "neutral" : change < 0 ? "negative" : "positive"}>
         {amount}{!unavailable && (currency === "KRW" ? t("원"," KRW") : " USD")}</b>
-      {!unavailable && rate != null && <><span aria-hidden>·</span><b data-tone={rate === 0 ? "neutral" : rate < 0 ? "negative" : "positive"}>{scope==="estimated" ? "≈ " : ""}{formatPercent(rate,2,true)}</b></>}
+      {(!unavailable || missingConversion) && rate != null && <><span aria-hidden>·</span><b data-tone={rate === 0 ? "neutral" : rate < 0 ? "negative" : "positive"}>{scope==="estimated" ? "≈ " : ""}{formatPercent(rate,2,true)}</b></>}
     </Button>
     {!tension && showFactors && <MovementBreakdown compact view={view} currency={currency}
       priceChangeKrw={domain ? factors?.priceChangeKrw ?? null : view.priceMoveKrw}

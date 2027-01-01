@@ -6,7 +6,8 @@ import {getReadOnlyTenantPortfolioStructureForScope} from '@/db/queries/portfoli
 import {getReadOnlyTenantPortfolioRiskForScope} from '@/db/queries/portfolio-risk';
 import {readBetaAnalysis} from './analysis-service';
 import {canonicalBetaReadEpoch} from './read-freshness';
-export async function getBetaAnalysisRead(params:Record<string,string|string[]|undefined>) {
- const read=await readBetaAnalysis(params,{session:resolveCurrentTenantContext,scopes:getReadOnlyTenantPortfolioAnalysisScopeContext,structure:getReadOnlyTenantPortfolioStructureForScope,risk:getReadOnlyTenantPortfolioRiskForScope});
+import { withAdmission, type Admission } from "./scope-admission";
+export async function getBetaAnalysisRead(params:Record<string,string|string[]|undefined>, admitted?:Admission) {
+ const read=await readBetaAnalysis(params,{session:resolveCurrentTenantContext,scopes:withAdmission(getReadOnlyTenantPortfolioAnalysisScopeContext, admitted),structure:getReadOnlyTenantPortfolioStructureForScope,risk:getReadOnlyTenantPortfolioRiskForScope});
  return {...read,readReceipt:randomUUID(),readEpoch:canonicalBetaReadEpoch(params._betaRead)};
 }

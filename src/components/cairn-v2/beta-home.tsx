@@ -1,4 +1,5 @@
 "use client";
+import { useVisitChoice } from "./visit-context";
 
 import { T } from "@/components/i18n/localized-text";
 import { useI18n } from "@/components/i18n/locale-provider";
@@ -106,7 +107,7 @@ export function BetaHome({
   const tension = useV42();
   const [series, toggleSeries] = useHistorySelection(mobile === false ? "desktop" : "mobile", metric === "return" ? returnOnly : mobile === false ? bothSeries : initialHistorySeries);
   const [expanded, setExpanded] = useState<{ kind: CardKind; weighted?: boolean; fromStructure?:boolean; entry?: "settings"; investmentAmount?: string; origin: ExpansionOrigin } | null>(null);
-  const [slide, selectSlide] = useState(0);
+  const [slide, selectSlide] = useVisitChoice('slide',0);
   const [mobileOverlay, setMobileOverlay] = useState<MobileOverlay | null>(null);
   const [investment, setInvestment] = useState<{origin: ExpansionOrigin; entry?: "settings" | "calculate"; amount?: string} | null>(null);
   const [holdingsOrigin, setHoldingsOrigin] = useState<ExpansionOrigin | null>(null);
@@ -114,7 +115,7 @@ export function BetaHome({
   const [overlayBinding,setOverlayBinding] = useState(binding);
   if (overlayBinding !== binding) {
     setOverlayBinding(binding);
-    selectSlide(0);
+    // The selected panel is scoped to the admitted visit.
     setInvestment(null);
     setMobileOverlay(null);
     if (expanded?.kind === "contribution") setExpanded(null);

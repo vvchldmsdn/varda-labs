@@ -16,11 +16,21 @@ import { SimulationLandscape } from "./simulation-landscape";
 import landscape from "./simulation-landscape.module.css";
 import { AreaChart, ChartNoAxesCombined, ChevronLeft, ChevronRight, X } from "./icons";
 import { useSimulationChartGeometry } from "../simulation-chart-geometry";
-import { nearestSimulationBand, forEachSimulationFanPathPoint, nearestSimulationFanPath, nearestSimulationFanPathPoint, prepareFanChart, simulatedWeekday, simulationFanPathCount, simulationFanPathIdentity, simulationReturnLabel, type ResearchFanChartData, type ResearchFanChartValueDomain, } from "./simulation-presentation";
+import { nearestSimulationBand, forEachSimulationFanPathPoint, nearestSimulationFanPath, nearestSimulationFanPathPoint, prepareFanChart, simulatedWeekday, simulationFanPathCount, simulationFanPathIdentity, simulationReturnLabel, type ResearchFanChartData, type ResearchFanChartValueDomain, type SimulationFanPathSource } from "./simulation-presentation";
 import styles from "./simulation-fan.module.css";
 import chartStyles from "./simulation-path-chart.module.css";
 import { endTone, summarizeEnds } from "./terminal-paths";
 import { SimulationPathCanvas } from "./simulation-path-canvas";
+
+// A new receipt may reorder or omit samples. Resolve the original path
+// number against the new data instead of restoring an array offset.
+function simulationFanPathOffset(source: SimulationFanPathSource, identity: number | null) {
+    if (identity === null || !Number.isSafeInteger(identity) || identity < 0) return null;
+    if (source.kind === "all") return identity < source.paths.pathCount ? identity : null;
+    const index = source.paths.findIndex(path => path.pathIndex === identity);
+    return index < 0 ? null : index;
+}
+
 export function SimulationFanExplorer({ execution, prepared, valueDomain, large = false, compact = false, preview = false, mobileReading = false, initialMode, PointSheet,
     pathDetail, pathDetailNotice, inspectPathAction, receipt, pathModel = "bootstrap", modeledCurrentValueKrw, fixedHolding, assetComparison }: {
     execution: ResearchFanChartData;
@@ -65,20 +75,24 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
     const inline = useV42() && mobileReading && !!PointSheet;
     const [width, setWidth] = useState(960);
     const [plotHeight, setPlotHeight] = useState(430);
-    const position = useContext(PositionContext);
-    const saved = PointSheet && position?.key && position.memory?.future?.key===position.key ? position.memory.future : undefined;
+    const {key:positionKey, slot} = useContext(PositionContext) ?? {};
+    const [saved] = useState(() => {
+        const previous = PointSheet && positionKey ? slot?.read() : null;
+        return previous?.key === positionKey ? previous : null;
+    });
     const [chosenMode, setMode] = useState<"band" | "paths" | null>(saved?.mode ?? null);
     const mode = chosenMode ?? initialMode ?? (source.kind === "all" ? "paths" : "band");
-    const [activeStep, setActiveStep] = useState<number | null>(saved?.step != null && saved.step<=execution.assumptions.horizon ? saved.step : null);
+    const [activeStep, setActiveStep] = useState<number | null>(saved?.step != null && saved.step >= 0 && saved.step <= execution.assumptions.horizon ? saved.step : null);
     const [chosenUnit, setUnit] = useState<"index" | "return" | null>(saved?.unit ?? null);
     const unit = chosenUnit ?? (mobileReading ? "return" : "index");
     const [hoveredPath, setHoveredPath] = useState<number | null>(null);
-    const [selectedPath, setSelectedPath] = useState<number | null>(saved?.selected != null && saved.selected<pathCount ? saved.selected : null);
+    const [selectedPath, setSelectedPath] = useState(() => simulationFanPathOffset(source, saved?.pathIndex ?? null));
     useEffect(()=>{
-        if (PointSheet && position?.memory && position.key) {
-            position.memory.saveFuture({key:position.key,selected:selectedPath,step:activeStep,mode,unit});
+        if (PointSheet && positionKey && slot && !slot.preview) {
+            const pathIndex = selectedPath === null ? null : simulationFanPathIdentity(source, selectedPath) ?? null;
+            slot.save({key:positionKey,pathIndex,step:activeStep,mode,unit});
         }
-    },[PointSheet,position,selectedPath,activeStep,mode,unit]);
+    },[PointSheet,positionKey,slot,source,selectedPath,activeStep,mode,unit]);
     const [showDistribution, setShowDistribution] = useState(false);
     const [hoverStep, setHoverStep] = useState<number | null>(null);
     const drag = useRef<{ id: number; x: number; y: number; vertical: boolean } | null>(null);

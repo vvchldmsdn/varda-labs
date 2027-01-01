@@ -1,4 +1,5 @@
 'use client';
+import { invalidateBetaVisits } from "@/lib/cairn-v2/visit-memory";
 import {useActionFormReset} from '@/components/cairn-ui/client';
 import { useI18n } from '@/components/i18n/locale-provider';
 import { accountActionMessageKo, accountTypeLabel } from '@/lib/i18n/account-management-copy';
@@ -71,6 +72,7 @@ export function BetaAccountManagement({read}:{read:AccountManagementRead}) {
   const [completion,setCompletion]=useState<{generation:string;message:string|null}|null>(null);
   const reread=useCallback((result?:AccountManagementActionState)=>{
     const nextEpoch=crypto.randomUUID();
+    if (result?.status === 'success') invalidateBetaVisits();
     store?.begin(nextEpoch);
     if(result?.status==='success')setCompletion({generation:managementKey(context)+'|'+nextEpoch,message:result.message});
     startTransition(()=>router.replace(carryRecoveryFragment(managementHref(context,nextEpoch),location.hash),{scroll:false}));

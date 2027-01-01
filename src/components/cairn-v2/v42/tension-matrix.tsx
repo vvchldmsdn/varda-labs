@@ -1,4 +1,5 @@
 "use client";
+import feedback from "../beta-loading-screen.module.css";
 import { Field, Button, Select } from "@/components/cairn-ui";
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
@@ -13,6 +14,8 @@ import type { BetaView, DomainRead, ReadState } from "@/lib/cairn-v2/read-contra
 import type { Listing } from "@/lib/cairn-v2/research-allocation";
 import type { PortfolioRiskReadModel } from "@/lib/portfolio-risk-read-model";
 import { useBetaPreferences, useBetaReadFreshness } from "../beta-provider";
+import type { useVisitSlot } from "../visit-context";
+import type { ResearchPosition } from "../research-position";
 import { HoldingReadStatus, type HoldingSummary } from "../v16-holding-read";
 import { AnalysisExclusions } from "../analysis-exclusions";
 import type { useRiskRead } from "./risk-read";
@@ -24,6 +27,8 @@ export type RiskProps = {
   context: BetaContext; read?: DomainRead; view: BetaView; state: ReadState;
   rows: HoldingSummary[]; markets: { key: Listing; share: number }[];
 };
+export type RiskFilters = Omit<NonNullable<ResearchPosition["risk"]>, "key">;
+export type PreviousRisk = NonNullable<ReturnType<typeof useRiskRead>["data"]>;
 
 export function RiskPicker({ label, value, choices, select }: {
   label: string; value: boolean; choices: [string, string]; select: (next: boolean) => void;
@@ -122,25 +127,46 @@ function Matrix({ model, down, pair, choose }: {
   </>;
 }
 
-export function RiskReport(props: RiskProps & { query: ReturnType<typeof useRiskRead> }) {
-  const { context, read, rows, state } = props;
+export function RiskReport(props: RiskProps & {
+  query: ReturnType<typeof useRiskRead>;
+  visit: ReturnType<typeof useVisitSlot<PreviousRisk>>;
+  filters: ReturnType<typeof useVisitSlot<RiskFilters>>;
+}) {
+  const { context, read, rows, state, visit, filters } = props;
   const { t } = useI18n();
   const { positions } = useBetaPreferences();
   const epoch = useBetaReadFreshness()?.store.pendingEpoch();
   const router = useRouter();
   const key = JSON.stringify([read?.displayBinding, context.mode, context.scope, context.currency, read?.serviceDate, context.window]);
-  const saved = positions.risk?.key === key ? positions.risk : undefined;
+  const saved = filters ? filters.read() : positions.risk?.key === key ? positions.risk : null;
   const [pair, choose] = useState(saved?.pair ?? []);
   const [down, setDown] = useState(saved?.down ?? false);
   const [signed, setSigned] = useState(saved?.signed ?? false);
   const query = props.query;
-  const { data, period, enabled, stale, denied, failed } = query;
+  const { data: current, period, enabled, stale, denied, failed } = query;
   const requiresRefresh = stale || denied;
+  // This fallback belongs only to the matrix, never the current holdings graph.
+  const cached = !current && !failed && (enabled || visit?.preview) ? visit?.read() : null;
+  const previous = cached && cached.scope === context.scope && cached.serviceDate === read?.serviceDate &&
+    cached.readEpoch === read?.readEpoch && cached.risk.selection.window === period ? cached : null;
+  const data = current ?? previous;
   const model = data?.risk, p = model?.provenance;
   useEffect(() => {
-    if (enabled && period !== null) positions.saveRisk({ key, pair, period, down, signed });
-  }, [enabled, positions, key, pair, period, down, signed]);
-  const message = !enabled ? null
+    if (!enabled || period === null || requiresRefresh) return;
+    if (filters) filters.save({ pair, period, down, signed });
+    else positions.saveRisk({ key, pair, period, down, signed });
+  }, [enabled, requiresRefresh, positions, filters, key, pair, period, down, signed]);
+  useEffect(() => {
+    if (!visit || !enabled) return;
+    if (failed || (current && current.state !== "ready" && current.state !== "partial")) visit.save(null);
+    else if (current) {
+      // Keep only this validated window. Never retain the full return series,
+      // or renew the result's lifetime when only the selected pair changes.
+      const { scope, serviceDate, readEpoch, state, risk } = current;
+      visit.save({ scope, serviceDate, readEpoch, state, risk });
+    }
+  }, [visit, enabled, failed, current]);
+  const message = !enabled && !previous ? null
     : period === null ? t("30~252개 사이로 관측 수를 선택해 주세요.", "Choose 30 to 252 observations.")
     : stale ? t("기준일 또는 계좌 정보가 바뀌었어요.", "The service date or account has changed.")
     : denied ? t("로그인과 계좌 조회 권한을 확인해 주세요.", "Check your sign-in and account access.")
@@ -171,11 +197,12 @@ export function RiskReport(props: RiskProps & { query: ReturnType<typeof useRisk
     observer.observe(stats);
     return () => observer.disconnect();
   }, [hasSummary]);
-  return <div className="riskHome" data-analysis-state={data?.state ?? (failed ? "unavailable" : enabled ? "loading" : state)}>
-    <section className="matrixArea matrixSeries" data-stress={down} data-has-matrix={hasSummary || (loading && !!size)}>
+  return <div className="riskHome" data-analysis-state={current?.state ?? (failed ? "unavailable" : enabled || previous ? "loading" : state)}>
+    {previous && !visit?.preview && <div className={feedback.previous} role="status">{t("이전 분석 결과 · 갱신 중", "Previous analysis · Updating")}</div>}
+    <section aria-busy={loading || !!previous} className="matrixArea matrixSeries" data-stress={down} data-has-matrix={hasSummary || (loading && !!size)}>
       <header>
         <h2>{t("상관계수 행렬", "Correlation matrix")}</h2>
-        {enabled && !requiresRefresh && <>
+        {(enabled || previous) && !requiresRefresh && <>
           <Button type="button" variant="bare" className="corrReset" disabled={period === 90}
             aria-label={resetLabel} title={resetLabel} onClick={() => query.select(90, true)}>
             {period == null ? days : t(period + "일", days)}{period !== 90 && <RotateCcw size={13} aria-hidden="true"/>}
@@ -184,7 +211,7 @@ export function RiskReport(props: RiskProps & { query: ReturnType<typeof useRisk
             choices={[t("전체", "All"), t("하락일", "Down days")]} value={down} select={setDown}/>
         </>}
       </header>
-      {!enabled ? context.mode === "domain" ? <HoldingReadStatus state={state} className="riskNote"/> :
+      {!enabled && !previous ? context.mode === "domain" ? <HoldingReadStatus state={state} className="riskNote"/> :
         <p>{t("예시에는 분석에 필요한 종목별 수익률 관측이 부족해요.", "The example has too few return observations.")}</p> : <>
         <div className="corrPanel" ref={panel} style={{ minHeight: loading ? size?.matrix : undefined }}>
           {message && <p role="status">{message}</p>}
@@ -199,13 +226,12 @@ export function RiskReport(props: RiskProps & { query: ReturnType<typeof useRisk
     </section>
     {!requiresRefresh && <div className={styles.report}>
       {(hasSummary || (loading && size)) && <section className="riskStats" ref={summary}
-        style={{ minHeight: loading ? size?.summary : undefined }} aria-busy={loading}>
+        style={{ minHeight: loading ? size?.summary : undefined }} aria-busy={loading || !!previous}>
         {model ? <RiskSummary model={model} partial={data?.state === "partial"}/> :
           <p>{t("위험과 분산을 다시 계산하고 있어요.", "Updating risk and diversification…")}</p>}
       </section>}
       {model && <RiskDetails model={model} signed={signed} setSigned={setSigned} picker={RiskPicker}/>}
-      <Exposure {...props}/>
-      <Targets {...props}/>
+      {!previous && <><Exposure {...props}/><Targets {...props}/></>}
     </div>}
     {p && model && <details className="riskMore">
       <summary>{t("관측과 제외 근거", "Observations and exclusions")}</summary>

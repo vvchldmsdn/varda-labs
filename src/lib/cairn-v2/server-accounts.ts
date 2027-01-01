@@ -7,10 +7,11 @@ import { accountsKey } from './account-contract';
 import { readBetaAccounts } from './account-service';
 import { canonicalBetaReadEpoch } from './read-freshness';
 
-export async function getBetaAccountRead(params: Record<string, string | string[] | undefined>) {
+import { withAdmission, type Admission } from "./scope-admission";
+export async function getBetaAccountRead(params: Record<string, string | string[] | undefined>, admitted?:Admission) {
   const read = await readBetaAccounts(params, {
     session: resolveCurrentTenantContext,
-    scopes: getReadOnlyTenantPortfolioAnalysisScopeContext,
+    scopes:withAdmission(getReadOnlyTenantPortfolioAnalysisScopeContext, admitted),
     accounts: getReadOnlyTenantAccountManagementModel,
   });
   return {

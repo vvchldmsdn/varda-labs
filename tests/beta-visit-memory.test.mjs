@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
 import { createBetaReadFreshness } from "../src/lib/cairn-v2/read-freshness.ts";
-import { visitKey } from "../src/lib/cairn-v2/visit-memory.ts";
+import { visitKey, invalidateBetaVisits, subscribeVisitInvalidation } from "../src/lib/cairn-v2/visit-memory.ts";
 import { importUiWithPorts } from "./helpers/import-ui-with-ports.mjs";
 
 const params = { mode: "domain", scope: "all", currency: "KRW" };
@@ -140,4 +140,137 @@ test("a simulation visit shares the packed chart but never retains path access o
   assert.equal(previous.content.props.read.model.pathDetail, undefined);
   assert.equal(previous.content.props.read.assetComparison, undefined);
   assert.equal(previous.content.props.read.displayBinding, undefined);
+});
+
+test("only presentation coordinates survive a back navigation, never a stale request, scope change or trade", () => {
+  const store = createBetaReadFreshness();
+  const {visits} = store;
+  const request = Promise.resolve();
+  const page = {...home, ticket:visits.ticket(request)};
+  visits.remember(page,"ko",saved);
+  const cursor = visits.slot(page,"ko","period",false,true);
+  cursor.save(117);
+  const risk = visits.slot(page,"ko","risk",false);
+  risk.save({sample:117});
+  for (const patch of [{binding:"other"},{key:visitKey({...params,scope:"group:x"})},{serviceDate:"2026-01-02"}]) {
+    assert.equal(visits.slot({...page,...patch},"ko","risk",true).read(),null);
+  }
+  assert.equal(visits.slot(page,"en","risk",true).read(),null);
+  const preview = visits.slot(page,"ko","risk",true);
+  preview.save({sample:90});
+  assert.deepEqual(risk.read(),{sample:117});
+  const position = {month:"2026-01",day:"2026-01-01",side:"sell"};
+  visits.saveJournalPosition("scope/account/session/seq",position,visits.generation());
+  assert.equal(visits.journalPosition("other/account/session/seq"),null);
+  store.begin("back",true);
+  assert.deepEqual(visits.journalPosition("scope/account/session/seq"),position);
+  assert.equal(visits.previous(home,"ko"), null);
+  assert.equal(visits.slot(home,"ko","period",false,true).read(),117);
+  assert.equal(visits.slot(home,"ko","risk",true).read(),null);
+  store.begin("trade");
+  assert.equal(visits.journalPosition("scope/account/session/seq"),null);
+  visits.remember({...home,ticket:visits.ticket(request)},"ko",saved);
+  cursor.save(90);
+  risk.save({sample:90});
+  assert.equal(visits.previous(home,"ko"),null);
+  assert.equal(visits.slot(home,"ko","risk",true).read(),null);
+  assert.equal(visits.slot(home,"ko","period",false,true).read(),null);
+});
+
+test("newly admitted slots survive rollover while old responses cannot repopulate them", () => {
+  const {visits} = createBetaReadFreshness();
+  const old = {...home, ticket:visits.ticket({})};
+  visits.remember(old,"ko",saved);
+  const next = {...home, serviceDate:"2026-01-02", ticket:visits.ticket({})};
+  const mounted = visits.slot(next,"ko","risk",false);
+  visits.remember(next,"ko",{...saved,serviceDate:next.serviceDate});
+  mounted.save(117);
+  visits.remember(old,"ko",saved);
+  assert.equal(visits.slot(next,"ko","risk",true).read(),117);
+  assert.equal(visits.previous(home,"ko"),null);
+  visits.remember(next,"ko",null);
+  assert.equal(mounted.read(),null);
+  visits.remember(next,"ko",saved);
+  assert.equal(visits.previous(next,"ko"),null);
+});
+
+test("expiry is absolute at two minutes or the next 07:00 KST and each page keeps at most two responses", t => {
+  t.mock.timers.enable({apis:["Date","setTimeout"],now:Date.parse("2026-01-01T06:59:59+09:00")});
+  const {visits} = createBetaReadFreshness();
+  const pages=[1,2,3].map(n=>({...home,key:visitKey({...params,n:String(n)})}));
+  for(const page of pages) visits.remember(page,"ko",saved);
+  assert.equal(visits.previous(pages[0],"ko"),null);
+  assert.equal(visits.previous(pages[1],"ko"),saved);
+  const slot = visits.slot(home,"ko","risk",false);
+  slot.save(1);
+  t.mock.timers.tick(1000);
+  assert.equal(visits.previous(pages[2],"ko"),null);
+  assert.equal(slot.read(),null);
+  slot.save(2);
+  t.mock.timers.tick(119999);
+  visits.slot(home,"ko","risk",true).save(3);
+  assert.equal(slot.read(),2);
+  t.mock.timers.tick(1);
+  assert.equal(slot.read(),null);
+});
+
+test("another tab receives only an eviction signal with no reply loop", t => {
+  const original=Object.getOwnPropertyDescriptor(globalThis,"window");
+  const events=[];
+  let count=0;
+  const channels=[];
+  const target=new EventTarget();
+  target.BroadcastChannel=class {
+    constructor(){channels.push(this);}
+    postMessage(payload){events.push(payload);}
+    close(){events.push("closed");}
+  };
+  Object.defineProperty(globalThis,"window",{configurable:true,value:target});
+  t.after(()=>{if(original)Object.defineProperty(globalThis,"window",original);else delete globalThis.window;});
+  const release=subscribeVisitInvalidation(()=>count++);
+  invalidateBetaVisits();
+  channels[0].onmessage({data:"unexpected"});
+  channels[0].onmessage({data:"clear"});
+  release();
+  invalidateBetaVisits();
+  assert.equal(count,2);
+  assert.deepEqual(events,["clear","closed"]);
+});
+
+test("reference screens reuse the authorized read once and reject denied, failed or mismatched service dates",async () => {
+  const [{readOnlyScreen}] = await importUiWithPorts(["src/app/beta/read-only-screen.tsx"],{
+    "@/components/cairn-v2/domain-screen":{DomainScreen:()=>null},
+  });
+  const render = read => createElement("div", null, read.state);
+  for (const path of ["/beta/portfolio/accounts", "/beta/portfolio/holdings", "/beta/history/snapshots",
+    "/beta/history/position-snapshots", "/beta/history/events", "/beta/analysis", "/beta/etfs"]) {
+    let calls=0;
+    const admitted = Promise.withResolvers();
+    const page = await readOnlyScreen(path, params, admit => {
+      calls++;
+      admit("A",home.serviceDate);
+      return admitted.promise;
+    },render);
+    const {visits} = createBetaReadFreshness();
+    assert.equal(page.props.visit.page,path);
+    admitted.resolve({...saved,state:"ready"});
+    const {previous} = await page.props.result;
+    visits.remember(page.props.visit,"ko",previous);
+    assert.equal(visits.previous(page.props.visit,"ko").content.props.children,"ready");
+    assert.equal(calls,1);
+    const changed = await readOnlyScreen(path,params,async admit=>{
+      admit("A",home.serviceDate);
+      return {...saved,state:"ready",serviceDate:"2026-01-02"};
+    },render);
+    visits.remember(changed.props.visit,"ko",(await changed.props.result).previous);
+    assert.equal(visits.previous(page.props.visit,"ko"),null);
+    const failed = await readOnlyScreen(path,params,async admit=>{
+      admit("A",home.serviceDate);
+      return {...saved,state:"unavailable"};
+    },render);
+    assert.equal((await failed.props.result).previous,null);
+    const denied = await readOnlyScreen(path,params,async()=>({...saved,state:"unauthorized"}),render);
+    assert.equal(denied.props.visit,null);
+    assert.equal((await denied.props.result).previous,null);
+  }
 });
