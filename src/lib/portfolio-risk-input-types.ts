@@ -75,6 +75,7 @@ export type PortfolioRiskValueRow = {
   observations: PortfolioRiskValueObservation[];
   missing: Array<{
     instrumentKey: string;
+    lastSourceDate?: string;
     reason: "missing_price" | "stale_price" | "missing_fx" | "stale_fx";
   }>;
 };

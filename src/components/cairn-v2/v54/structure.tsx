@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState, type ComponentProps } from "react";
 import { Button, Select } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
+import { instrumentLabel } from "@/lib/instrument-display";
 import type { DomainRead, ReadState } from "@/lib/cairn-v2/read-contract";
 import { constellation, strongest } from "@/lib/cairn-v2/structure-layout";
 import { layoutPortfolioTreemap } from "@/lib/portfolio-structure-treemap";
@@ -129,7 +130,7 @@ export function Structure(props: StructureProps) {
     !risk ? t("공통 수익률 조회 중…","Loading aligned returns…") :
     !complete || !risk.calculation.portfolio?.correlationMatrix ?
       t("공통 수익률 부족 · 비중만 표시","Incomplete returns · weights only") : null;
-  const name = (row: typeof item) => row.ticker || row.name;
+  const name = (row: typeof item) => instrumentLabel(row);
   const displayName = (row: typeof item) => items.some(r=>r.key!==row.key && name(r)===name(row)) && row.account
     ? name(row)+" · "+row.account : name(row);
   const best = list.reduce<typeof list[number] | null>((top, next) =>

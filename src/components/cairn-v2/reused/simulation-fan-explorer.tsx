@@ -68,7 +68,7 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
     const position = useContext(PositionContext);
     const saved = PointSheet && position?.key && position.memory?.future?.key===position.key ? position.memory.future : undefined;
     const [chosenMode, setMode] = useState<"band" | "paths" | null>(saved?.mode ?? null);
-    const mode = chosenMode ?? (inline && pathCount ? "paths" : initialMode) ?? (source.kind === "all" ? "paths" : "band");
+    const mode = chosenMode ?? initialMode ?? (source.kind === "all" ? "paths" : "band");
     const [activeStep, setActiveStep] = useState<number | null>(saved?.step != null && saved.step<=execution.assumptions.horizon ? saved.step : null);
     const [chosenUnit, setUnit] = useState<"index" | "return" | null>(saved?.unit ?? null);
     const unit = chosenUnit ?? (mobileReading ? "return" : "index");
@@ -372,13 +372,14 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
         <small><span className="sr-only">{executionName} · </span>{t(`가상 ${displayedStep}단계`,`Simulated step ${displayedStep}`)} · {pathPoint && focusedIdentity != null ? t("경로 " + (focusedIdentity + 1),"Path " + (focusedIdentity + 1)) : t("중앙값","Median")}{unit === "index" && t(" · 지수 (시작 100)"," · Index (base 100)")}</small>
         <strong>{unit === "return" ? simulationReturnLabel(pathPoint?.indexValue ?? band.p50) : format(pathPoint?.indexValue ?? band.p50)}</strong>
         <small className={styles.limits} data-future-limits={inline || undefined}><span>P10 {format(band.p10)}</span><span>P90 {format(band.p90)}</span></small>
-        {fixedHolding && <small className={styles.fixedNote}>{t("변동 종목 기준", "Variable holdings")} · {fixedHolding.label} {fixedHolding.valueKrw.toLocaleString("ko-KR",{maximumFractionDigits:0})}{t("원 고정"," KRW fixed")}</small>}
+        {fixedHolding && !inline && <small className={styles.fixedNote}>{t("변동 종목 기준", "Variable holdings")} · {fixedHolding.label} {fixedHolding.valueKrw.toLocaleString("ko-KR",{maximumFractionDigits:0})}{t("원 고정"," KRW fixed")}</small>}
       </div>}
       <div className={landscape.entry} data-fan-expand><h3>{t("미래 경로","Future paths")}</h3><CairnButton variant="bare" className={landscape.expand} type="button"
         aria-label={t("시뮬레이션 그래프 가로로 확대","Expand simulation chart in landscape")} aria-haspopup="dialog" aria-expanded={!!expansion}
         onClick={event => openExpansion(event.currentTarget, false)}><Expand size={19}/><span>{t("확대","Expand")}</span></CairnButton></div>
       <div ref={inlineChart} style={expansion ? { height: expansion.height } : undefined}>{!expansion && figure}</div>
       {inline && !expansion && terminal && band && pathCount > 0 && <section data-outcome54="" data-style={mode} aria-label={t("가상 경로 결과","Simulated path results")} className={chartStyles.outcome}>
+        {inline && fixedHolding && <p>{t("변동 종목 기준", "Variable holdings")} · {fixedHolding.label} {fixedHolding.valueKrw.toLocaleString("ko-KR",{maximumFractionDigits:0})}{t("원 고정"," KRW fixed")}</p>}
         {mode === "paths" && <div>
           <span>{source.kind === "sample" ? t("표본 최종 결과","Sample results") : t("최종 결과","Final results")}</span>
           <span data-tone="gain"><i/>{t("수익 ","Gain ")}<b>{terminal.counts.gain.toLocaleString(locale)}{t("개","")}</b></span>
@@ -438,15 +439,13 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
           </div>
         </div>
         <InlineFutureTools/>
-        {selected ? inspector : <p className="futureHint">{mode === "paths"
-          ? t("선을 눌러 시점별 평가액과 경제지표를 보세요.", "Tap a line to see its holdings and indicators.")
-          : t("경로 보기에서 선을 선택하세요.", "Switch to paths and select a line.")}</p>}
-        {!selected && band && <section className="median44">
+        {selected ? inspector : mode === "paths" && <p className="futureHint">{t("선을 누르면 종목별 평가액을 볼 수 있어요.", "Tap a line to see its holdings.")}</p>}
+        {!selected && band && <details className="futureDistribution"><summary>{t("구간별 결과", "Percentiles")}</summary><section className="median44">
           <h3>{t("전체 분포","Distribution")}<small>{unit === "return" ? t("수익률","Return") : t("시작값 100","Base 100")}</small></h3>
           <div><span>{t("하위 10%","P10")}</span><b>{format(band.p10)}</b></div>
           <div><span>{t("중앙값","Median")}</span><b data-sign={Math.sign(band.p50-100)}>{format(band.p50)}</b></div>
           <div><span>{t("상위 10%","P90")}</span><b>{format(band.p90)}</b></div>
-        </section>}
+        </section></details>}
         {selected && band && <details className="futureDistribution" open={showDistribution} onToggle={event => setShowDistribution(event.currentTarget.open)}>
           <summary>{t("전체 경로 · " + displayedStep + "단계 분포", "Distribution at step " + displayedStep)}</summary>
           <PercentileSummary title={unit === "return" ? t("수익률", "Return") : t("시작값 100", "Base 100")}

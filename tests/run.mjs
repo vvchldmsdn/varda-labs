@@ -495,6 +495,7 @@ import "./instrument-display.test.mjs";
 import "./manual-native-quotes.test.mjs";
 
 import './display-session.test.mjs';
+import './beta-visit-memory.test.mjs';
 import './quote-refresh-progress.test.mjs';
 import './navigation-context-recovery.test.mjs';
 import './beta-original-current-value.test.mjs';

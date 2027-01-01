@@ -118,11 +118,11 @@
 .home .summary .window {margin-inline:0}
 .home .summary .track {min-height:calc(clamp(250px,35svh,326px) - 54px)}
 .home .summary[data-trend=true] .track {min-height:clamp(322px,45svh,440px)}
-.home .summary .balance {padding:0 6% clamp(22px,4.7svh,46px);align-items:flex-end}
+.home .summary .balance {padding:19px 6% 24px;align-items:center}
 .summary .balanceLabel h1 {min-width:0;font-family:inherit}
-.summary .balanceLabel {gap:8px}
+.summary .balanceLabel {gap:8px;padding-inline:44px}
 .summary .balanceLabel .toggleAmount {
-  min-height:44px;flex:none;padding:0 4px;background:none;color:var(--muted);
+  position:absolute;right:0;min-height:44px;width:44px;display:grid;place-items:center;padding:0;background:none;color:var(--muted);
   font:450 .8125rem/1.4 var(--font-v54,SUIT,sans-serif);text-decoration:underline;text-underline-offset:3px;
 }
 .summary .balanceLabel>span {position:static;flex:none}
@@ -132,21 +132,21 @@
   background:none;color:var(--muted);letter-spacing:-.015em;font:430 .875rem/18px var(--font-v54,SUIT,sans-serif);
   white-space:normal;overflow-wrap:anywhere;
 }
-.home .summary .valuation {margin:4px 0 0;max-width:100%;min-height:clamp(48px,15.3vw,64px);gap:5px;line-height:1.12;font-family:inherit;color:var(--mobile-ink)}
+.home .summary .valuation {margin:0;max-width:100%;min-height:44px;gap:4px;line-height:1.02;font-family:inherit;color:var(--mobile-ink)}
 .home .summary .valuation strong {
   max-width:100%;white-space:normal;overflow-wrap:anywhere;
-  font:585 clamp(1.25rem,min(10.5vw,calc((100vw - 84px) / (var(--digits) * .55))),2.75rem)/1.12 var(--font-v54,SUIT,sans-serif);
+  font:600 clamp(1.25rem,min(12.3vw,calc((100cqi - 30px) / (var(--digits) * .58))),3rem)/1.02 var(--font-v54,SUIT,sans-serif);
   letter-spacing:-.045em;font-variant-numeric:normal;
 }
 .home .summary .valuation[data-short=true] strong {
-  font-size:clamp(2.5rem,12.3vw,3.1875rem);font-weight:600;letter-spacing:-.054em;
+  font-size:clamp(2.125rem,12.3vw,3rem);font-weight:600;letter-spacing:-.0375em;
 }
 .home .summary .valuation small {font:500 .9375rem/1 var(--font-v54,SUIT,sans-serif);color:var(--mobile-ink);margin:0}
 .home .summary .balanceContent:has([data-mobile-daily]>small) {position:relative}
 .home .summary .balance:has([data-mobile-daily]>small) {padding-bottom:clamp(4px,calc(4.7svh - 17px),29px)}
-.home .summary [data-mobile-daily] button {font:400 .8125rem/1.4 var(--font-v54,SUIT,sans-serif);gap:6px;align-items:center;margin-top:1px;letter-spacing:-.018em}
-.home .summary [data-mobile-daily] button b {font-weight:545}
-.home .summary [data-mobile-daily] button svg {width:14px;height:14px;stroke-width:1.35;margin-left:-3px}
+.home .summary [data-mobile-daily] button {font:500 .75rem/1.4 var(--font-v54,SUIT,sans-serif);gap:6px;align-items:center;margin-top:0;letter-spacing:-.018em}
+.home .summary [data-mobile-daily] button b {font:inherit;font-variant-numeric:tabular-nums}
+.home .summary [data-mobile-daily] button svg {width:16px;height:16px;padding:3px;border-radius:50%;background:color-mix(in srgb,currentColor 12%,transparent);stroke-width:2.2}
 .home .summary .refresh {text-align:center}
 .home .summary .refresh:empty {display:none}
 .profit {
@@ -156,12 +156,12 @@
 }
 .home .profit button {
   position:relative;min-width:0;min-height:44px;padding:6px;
-  display:flex;align-items:center;justify-content:center;gap:3px 7px;
-  flex-wrap:wrap;font:400 .8125rem/1.4 var(--font-v54,SUIT,sans-serif);color:var(--muted);
+  display:flex;align-items:center;justify-content:center;gap:3px 5px;
+  flex-wrap:wrap;font:400 .75rem/1.4 var(--font-v54,SUIT,sans-serif);color:var(--muted);
   background:none;white-space:normal;overflow-wrap:anywhere;
 }
-.profit b {font-weight:500;font-size:.875rem;color:var(--ink)}
-.profit button + button::before {content:"";height:20px;position:absolute;left:0;border-left:1px solid var(--mobile-line)}
+.profit b {font-weight:500;font-size:.75rem;color:var(--ink)}
+.profit button + button::before {content:"";height:12px;position:absolute;left:0;border-left:1px solid var(--mobile-line)}
 .home .summary .graph [data-v38-chart]>small {
   grid-column:1/-1;grid-row:3;align-self:center;justify-self:end;
   max-width:calc(100% - 144px);margin:0;font-size:.75rem;text-align:end;
@@ -186,6 +186,7 @@
   transform:none;clip-path:none;border-radius:0;padding:0 6%;
   box-shadow:none;background:transparent;
 }
+.home[data-v38-mobile-home] :global(.positions) tbody tr {cursor:pointer}
 .home[data-v38-mobile-home] :global(.positions) table {table-layout:fixed;width:100%;letter-spacing:-.018em}
 .home[data-v38-mobile-home] :global(.positions) thead tr:first-child th {padding:0}
 .home[data-v38-mobile-home] :global(.positions) header {min-height:44px}

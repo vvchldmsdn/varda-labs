@@ -104,6 +104,7 @@ export function BetaRemainingWorkspace({read,projection,reason,projectionOwner,u
    </div>:<div key={generation} hidden={!ready} inert={!ready} aria-hidden={!ready}>
     {ready&&!selectLedgerAccount&&<div onInputCapture={()=>setSaved(null)}>
      <NativeLedgerView embedded recordsOnly={recordsOnly} scopedAccountId={scopedAccountId}
+      journalVisit={store && {memory:store.visits, scopeKey:read.queryKey}}
       onSwitchAccount={accountId => move({...context,scope:"account:"+accountId})}
       homeHref={home} reportingCurrency={context.currency} {...ledgerNavigation} initialSelection={ledgerSelection}
       onSaved={onLedgerSaved}/>

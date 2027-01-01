@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { composePortfolioRiskReadModel } from "../src/lib/portfolio-risk-read-model.ts";
 import { parseBetaRiskWindow } from "../src/lib/beta-risk-window.ts";
 import { riskController } from "../src/lib/mobile-v42.ts";
+import { riskAtWindow } from "../src/lib/cairn-v2/risk-series.ts";
 import { loadPreselectedPortfolioRiskReadModel, normalizePortfolioRiskWindow } from "../src/lib/portfolio-risk-read-loader.ts";
 import { resolveSnapshotCycle } from "../src/lib/snapshots/market-calendar.ts";
 import { portfolioRiskReadModelFixture } from "./fixtures/portfolio-risk-read-model.mjs";
@@ -46,6 +47,9 @@ test("mobile portfolio analysis presents the matrix and observation control befo
   assert.ok(definitions);
   assert.doesNotMatch(definitions[1], /\bopen\b/);
   assert.match(definitions[2], /ENB.*HHI/);
+  assert.match(html, /KODEX 200 · VOO correlation/);
+  assert.match(html, />KODEX 200<\/span>/);
+  assert.doesNotMatch(html, />069500<\/span>/);
 });
 
 function repository(observations) {
@@ -56,6 +60,96 @@ function repository(observations) {
     loadFxRates: async () => data.fxRows,
   };
 }
+
+test("a single risk series replays each selected window using dated KRW returns, including gaps and down days", async () => {
+  const repo = repository(252);
+  const prices = await repo.loadPrices();
+  prices.forEach((row, i) => { row.closePrice = 200 + Math.sin(i / 5) * 50; });
+  const fx = await repo.loadFxRates();
+  fx.splice(215, 10);
+  const calls = [];
+  const counted = Object.fromEntries(Object.entries(repo).map(([name, read]) =>
+    [name, async (...args) => { calls.push(name); return read(...args); }]));
+  let series;
+  await loadPreselectedPortfolioRiskReadModel(counted, { now, window: 90, onSeries: value => {
+    const wire = JSON.stringify(value);
+    assert.doesNotMatch(wire, /closePrice|usdKrw|quantity|endValueKrw|legacyBase44Id|11111111-/);
+    series = JSON.parse(wire);
+  } });
+  assert.deepEqual(calls, ["loadAssets", "loadPrices", "loadFxRates"]);
+  for (const window of [21, 30, 31, 40, 59, 90, 117, 251, 252]) {
+    const actual = riskAtWindow(series, window);
+    const expected = await loadPreselectedPortfolioRiskReadModel(repo, { now, window });
+    assert.equal(actual.selection.window, window);
+    assert.deepEqual(actual.calculation.portfolio, expected.calculation.portfolio);
+    assert.deepEqual(actual.pathAnalytics, expected.pathAnalytics);
+    assert.deepEqual(actual.inputHealth, expected.inputHealth);
+    assert.equal(actual.provenance.firstServiceDate, expected.provenance.firstServiceDate);
+    assert.equal(actual.provenance.usableReturnObservations, expected.provenance.usableReturnObservations);
+    assert.equal(actual.provenance.weightAsOfServiceDate, expected.provenance.weightAsOfServiceDate);
+  }
+  assert.throws(() => riskAtWindow(series, 29), RangeError);
+
+  const [{ createRiskReadController }, { HISTORY_BINDING_HEADER }] = await importWithPorts([
+    "src/components/cairn-v2/v42/risk-read.ts", "src/lib/cairn-v2/home-history-read.ts",
+  ], {});
+  const request = { scope: scope.key, displayBinding: "current", serviceDate: "2026-07-10" };
+  const events = [], loaded = Promise.withResolvers();
+  let fetches = 0;
+  const controller = createRiskReadController(request, event => {
+    events.push(event);
+    if (event.status !== "loading") loaded.resolve(event.status);
+  }, async (_, init) => {
+    fetches++;
+    assert.equal(init.headers["X-Cairn-Risk-Series"], "1");
+    return Response.json({ ...request, risk: riskAtWindow(series, 90), series, state: "partial" },
+      { headers: { [HISTORY_BINDING_HEADER]: "current" } });
+  });
+  controller.request(90, true);
+  assert.equal(await loaded.promise, "ready");
+  for (const days of [30, 31, 32, 90, 252, 21]) {
+    controller.request(days, false);
+    controller.commit();
+    assert.equal(events.at(-1).data.risk.selection.window, days);
+  }
+  assert.equal(events.filter(event => event.status === "loading").length, 1);
+  assert.equal(fetches, 1);
+  controller.cancel();
+
+  const sent = Promise.withResolvers(), release = Promise.withResolvers(), drawn = Promise.withResolvers();
+  let callsWhilePending = 0;
+  const delayed = createRiskReadController(request, event => {
+    if (event.status !== "loading") drawn.resolve(event);
+  }, async () => {
+    callsWhilePending++;
+    sent.resolve();
+    await release.promise;
+    return Response.json({...request, risk: riskAtWindow(series, 90), series, state: "partial"},
+      {headers: {[HISTORY_BINDING_HEADER]: "current"}});
+  });
+  delayed.request(90, true);
+  await sent.promise;
+  delayed.request(30, true);
+  delayed.request(252, true);
+  release.resolve();
+  const last = await drawn.promise;
+  assert.equal(last.data.risk.selection.window, 252);
+  assert.equal(callsWhilePending, 1);
+  delayed.cancel();
+});
+
+test("risk bootstrap retains exact reads when price admission changes or full history is blocked", async () => {
+  const repo = repository(252);
+  const prices = await repo.loadPrices();
+  const fail = () => assert.fail("unusable series must not be reused");
+  const exact = await loadPreselectedPortfolioRiskReadModel({
+    ...repo, loadWindowPrices: async () => ({ rows: prices, stable: false }),
+  }, { now, window: 30, onSeries: fail });
+  assert.equal(exact.calculation.portfolio.observationCount, 30);
+  prices.push(prices[0]);
+  const narrow = await loadPreselectedPortfolioRiskReadModel(repo, { now, window: 30, onSeries: fail });
+  assert.equal(narrow.calculation.portfolio.observationCount, 30);
+});
 
 test("beta risk parses all 223 return windows and never drops a non-preset into the legacy 90 default", async () => {
   const [{ resolveFrontendChoice }, { originalHref, betaHref }] = await importWithPorts([

@@ -9,6 +9,7 @@ import { Check, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 
 import { useMarketCollectionPolling } from "@/components/use-market-collection-polling";
+import { invalidateBetaVisits } from "@/lib/cairn-v2/visit-memory";
 import { Button as CairnButton } from "@/components/cairn-ui";
 import type { QuoteRefreshResponse } from "@/lib/market-data/quote-refresh-progress";
 import { readRefreshOperation, retainRefreshOperation, type QuoteRefreshOperation } from "@/lib/market-data/quote-refresh-operation";
@@ -43,6 +44,7 @@ export function usePortfolioQuoteRefresh(designPreview: boolean, homeToolbar: bo
     let stored: QuoteRefreshOperation | null = null;
     try { stored = readRefreshOperation(sessionStorage); } catch {}
     if (stored) {
+      invalidateBetaVisits();
       // No stored labels or amounts are rendered. The server must first check
       // the current owner and the frozen target set. This never admits new work.
       void requestLivePriceSync(stored, resumeController.signal).then(result => {
@@ -69,6 +71,7 @@ export function usePortfolioQuoteRefresh(designPreview: boolean, homeToolbar: bo
     };
   }, [designPreview, router]);
   const progressChanged = useCallback((data: SyncResponse) => {
+    invalidateBetaVisits();
     if (data.state === "operation_ended" || data.state === "access") {
       setReceipt(null);
       setOperation(undefined);
@@ -95,6 +98,7 @@ export function usePortfolioQuoteRefresh(designPreview: boolean, homeToolbar: bo
       if (!lifetime?.active) return;
       attempt.current++;
       manualGeneration++;
+      invalidateBetaVisits();
       setSyncState("syncing");
       setReceipt(null);
 

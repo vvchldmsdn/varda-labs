@@ -2,7 +2,7 @@ import { buildPortfolioRiskInput } from "./portfolio-risk-input.ts";
 import {
   calculatePortfolioRiskPathAnalytics,
 } from "./portfolio-risk-path-analytics.ts";
-import { calculatePortfolioRisk } from "./portfolio-risk.ts";
+import { calculatePortfolioRisk, type PortfolioRiskMathInstrument } from "./portfolio-risk.ts";
 import type {
   PortfolioRiskAssetSourceRow,
   PortfolioRiskAssetSelection,
@@ -19,7 +19,7 @@ export const PORTFOLIO_RISK_READ_POLICY = {
   minimumInstruments: 2,
 } as const;
 
-export function composePortfolioRiskReadModel({
+export function preparePortfolioRiskRead({
   selection,
   queryRange,
   assetRows,
@@ -51,15 +51,52 @@ export function composePortfolioRiskReadModel({
     holdings: selectedAssets,
     priceRows: canonicalPriceRows,
     fxRows: canonicalFxRows,
-    policy: {
-      requestedReturnObservations: selection.window,
-      maxPriceCarryDays: PORTFOLIO_RISK_READ_POLICY.maxPriceCarryDays,
-      maxFxCarryDays: PORTFOLIO_RISK_READ_POLICY.maxFxCarryDays,
-      minimumReturnCoveragePct:
-        PORTFOLIO_RISK_READ_POLICY.minimumReturnCoveragePct,
-      minimumInstruments: PORTFOLIO_RISK_READ_POLICY.minimumInstruments,
-    },
+    policy: { ...PORTFOLIO_RISK_READ_POLICY, requestedReturnObservations: selection.window },
   });
+  const sourceRows = {
+    price: {
+      queried: priceRows.length,
+      canonical: canonicalPriceRows.length,
+      sampleExcluded: priceRows.length - canonicalPriceRows.length,
+      sources: countSources(canonicalPriceRows),
+    },
+    fx: {
+      queried: fxRows.length,
+      canonical: canonicalFxRows.length,
+      sampleExcluded: fxRows.length - nonSampleFxRows.length,
+      invalidStatusExcluded:
+        nonSampleFxRows.length - canonicalFxRows.length,
+      sources: countSources(canonicalFxRows),
+    },
+  };
+  return { input, sourceRows, selection, queryRange };
+}
+
+export function composePortfolioRiskReadModel(options: Parameters<typeof preparePortfolioRiskRead>[0]) {
+  const { input, sourceRows, selection, queryRange } = preparePortfolioRiskRead(options);
+  const observations = input.valueRows.flatMap((row) => row.observations);
+  return composeAlignedRiskModel(selection, queryRange, input, sourceRows, {
+    maxObservedPriceCarryDays: maxOrNull(observations.map(row => row.priceCarryDays)),
+    maxObservedFxCarryDays: maxOrNull(observations.filter(row => row.sourceFxDate !== null).map(row => row.fxCarryDays)),
+    missingEvidence: summarizeMissingEvidence(input.valueRows),
+  });
+}
+
+type AlignedInput = Pick<ReturnType<typeof buildPortfolioRiskInput>,
+  "status" | "returnRows" | "firstServiceDate" | "lastServiceDate" | "weightAsOfDate" |
+  "usableReturnObservations" | "returnCoveragePct" | "selectedHoldingCount" | "eligibleHoldingCount" |
+  "exclusions" | "blockers" | "invalidPriceRowCount" | "invalidFxRowCount"> & { instruments: PortfolioRiskMathInstrument[] };
+
+export function composeAlignedRiskModel(
+  selection: PortfolioRiskSelection,
+  queryRange: PortfolioRiskQueryRange,
+  input: AlignedInput,
+  sourceRows: ReturnType<typeof preparePortfolioRiskRead>["sourceRows"],
+  evidence: {
+    maxObservedPriceCarryDays: number | null; maxObservedFxCarryDays: number | null;
+    missingEvidence: ReturnType<typeof summarizeMissingEvidence>;
+  },
+) {
   const calculation = calculatePortfolioRisk({
     inputStatus: input.status,
     instruments: input.instruments,
@@ -72,8 +109,6 @@ export function composePortfolioRiskReadModel({
     // No reviewed native-currency benchmark with exact interval provenance is loaded.
     benchmarks: [],
   });
-  const observations = input.valueRows.flatMap((row) => row.observations);
-  const missingEvidence = summarizeMissingEvidence(input.valueRows);
 
   return {
     selection,
@@ -95,14 +130,8 @@ export function composePortfolioRiskReadModel({
       maxPriceCarryDaysPolicy:
         PORTFOLIO_RISK_READ_POLICY.maxPriceCarryDays,
       maxFxCarryDaysPolicy: PORTFOLIO_RISK_READ_POLICY.maxFxCarryDays,
-      maxObservedPriceCarryDays: maxOrNull(
-        observations.map((row) => row.priceCarryDays),
-      ),
-      maxObservedFxCarryDays: maxOrNull(
-        observations
-          .filter((row) => row.sourceFxDate !== null)
-          .map((row) => row.fxCarryDays),
-      ),
+      maxObservedPriceCarryDays: evidence.maxObservedPriceCarryDays,
+      maxObservedFxCarryDays: evidence.maxObservedFxCarryDays,
       formulaVersion: calculation.formulaVersion,
       returnCurrencyMode: calculation.returnCurrencyMode,
       returnType: calculation.returnType,
@@ -123,23 +152,8 @@ export function composePortfolioRiskReadModel({
       zeroVarianceInstruments: calculation.dataHealth.zeroVarianceInstruments,
       downDayObservations:
         calculation.portfolio?.stress.downDayObservations ?? null,
-      missingEvidence,
-      sourceRows: {
-        price: {
-          queried: priceRows.length,
-          canonical: canonicalPriceRows.length,
-          sampleExcluded: priceRows.length - canonicalPriceRows.length,
-          sources: countSources(canonicalPriceRows),
-        },
-        fx: {
-          queried: fxRows.length,
-          canonical: canonicalFxRows.length,
-          sampleExcluded: fxRows.length - nonSampleFxRows.length,
-          invalidStatusExcluded:
-            nonSampleFxRows.length - canonicalFxRows.length,
-          sources: countSources(canonicalFxRows),
-        },
-      },
+      missingEvidence: evidence.missingEvidence,
+      sourceRows,
     },
     calculation,
     pathAnalytics,
@@ -176,11 +190,11 @@ function countUndefinedPairs(matrix: Array<Array<number | null>> | null) {
   return count;
 }
 
-function maxOrNull(values: readonly number[]) {
+export function maxOrNull(values: readonly number[]) {
   return values.length > 0 ? Math.max(...values) : null;
 }
 
-function summarizeMissingEvidence(
+export function summarizeMissingEvidence(
   rows: readonly {
     serviceDate: string;
     missing: readonly {

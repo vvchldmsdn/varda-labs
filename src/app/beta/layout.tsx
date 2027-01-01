@@ -18,7 +18,7 @@ const initialTheme = `(()=>{
   const meta=document.createElement("meta");
   meta.name="theme-color";
   meta.id="cairn-theme-color";
-  meta.content=dark?"#191f28":"#e9f1f9";
+  meta.content=dark?"#191f28":"#f6f4ee";
   document.head.appendChild(meta);
 })()`;
 export default function BetaLayout({children}:{children:React.ReactNode}){

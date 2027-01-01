@@ -1,15 +1,19 @@
+import { createVisitMemory } from "./visit-memory.ts";
+
 // Receipts and epochs are freshness markers, never users, sessions, or authorization credentials.
 export function createBetaReadFreshness() {
   const seen = new Set<string>();
+  const visits = createVisitMemory();
   let barred: Set<string> | null = null;
   let expectedEpoch: string | null = null;
   return {
+    visits,
     observe(receipt?: string) { if (receipt) seen.add(receipt); },
-    begin(epoch: string) { barred = new Set(seen); expectedEpoch = epoch; },
+    begin(epoch: string) { visits.clear(); barred = new Set(seen); expectedEpoch = epoch; },
     // Kept as pendingEpoch for href callers: the active generation persists after the pending read settles.
     // Every later domain navigation carries it, so a late response from an older generation stays hidden.
     pendingEpoch() { return expectedEpoch; },
-    leaveDomain() { barred = null; expectedEpoch = null; },
+    leaveDomain() { visits.clear(); barred = null; expectedEpoch = null; },
     blocked(receipt?: string, epoch?: string) { return expectedEpoch !== null && (!receipt || epoch !== expectedEpoch || barred?.has(receipt) === true); },
     accept(receipt?: string, epoch?: string) {
       if (!receipt) return false;

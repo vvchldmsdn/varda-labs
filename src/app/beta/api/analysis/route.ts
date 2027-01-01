@@ -4,6 +4,7 @@ import { getReadOnlyTenantPortfolioRiskForScope } from "@/db/queries/portfolio-r
 import { getReadOnlyTenantPortfolioStructureForScope } from "@/db/queries/portfolio-structure";
 import { parseBetaRiskWindow } from "@/lib/beta-risk-window";
 import { readBetaAnalysis } from "@/lib/cairn-v2/analysis-service";
+import type { RiskSeries } from "@/lib/cairn-v2/risk-series";
 import { displayBindingForScopes } from "@/lib/cairn-v2/display-session";
 import { HISTORY_BINDING_HEADER } from "@/lib/cairn-v2/home-history-read";
 import { canonicalBetaReadEpoch } from "@/lib/cairn-v2/read-freshness";
@@ -42,12 +43,16 @@ export async function GET(request: Request) {
     const now = new Date();
     if (request.headers.get(HISTORY_BINDING_HEADER) !== binding || resolveSnapshotCycle(now).snapshotDate !== date)
       return reply({ error: "refresh_required" }, 409);
+    let series: RiskSeries | undefined;
+    const onSeries = request.headers.get("X-Cairn-Risk-Series") === "1"
+      ? (value: RiskSeries) => { series = value; } : undefined;
     const read = await readBetaAnalysis({ mode: "domain", scope, window, analysis: "risk" }, {
       session: async () => session, scopes: async () => catalog, now: () => now,
-      risk: getReadOnlyTenantPortfolioRiskForScope, structure: getReadOnlyTenantPortfolioStructureForScope,
+      risk: args => getReadOnlyTenantPortfolioRiskForScope({ ...args, onSeries }),
+      structure: getReadOnlyTenantPortfolioStructureForScope,
     });
     if (!read.risk) return reply({ error: "analysis_unavailable" }, 503);
-    return reply({ risk: read.risk, state: read.state, scope: read.context.scope,
+    return reply({ risk: read.risk, series, state: read.state, scope: read.context.scope,
       serviceDate: read.serviceDate, readEpoch: epoch }, 200, binding);
   } catch {
     return reply({ error: "analysis_unavailable" }, 503);

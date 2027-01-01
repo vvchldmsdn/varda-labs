@@ -9,15 +9,26 @@
   padding-top:var(--c-row);
 }
 .report :global(.pairLine) { flex-wrap:wrap; }
+[data-cairn-v42] .report :global(.riskLine) {
+  grid-template-columns:min(34%, 8rem) minmax(0, 1fr) 3.9rem;
+}
 [data-cairn-v42] .report :global(.pairLine) b.name { white-space:normal; }
-.scroll :global(.corrMap) { min-width:calc(var(--n) * 2rem); max-width:none; }
+.scroll :global(.corrMap) { min-width:calc(var(--n) * 2.75rem); max-width:none; }
 .scroll :global(.corrTicker) {
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
   max-width:100%;
   overflow:hidden;
   white-space:normal;
-  word-break:break-all;
+  word-break:normal;
+  overflow-wrap:anywhere;
   text-wrap:balance;
   max-height:2.4em;
+}
+[data-cairn-v42] :global(.matrixSeries .corrFoot) .pairName {
+  text-align:center;
+  overflow-wrap:anywhere;
 }
 .name.name { min-width:0; max-width:9rem; overflow-wrap:anywhere; white-space:normal; }
 .links { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-evenly; gap:8px; }

@@ -33,11 +33,11 @@ export function assetGroupModel(rows: Holding[], view: BetaView, context: BetaCo
   const labels = new Map<string, string>();
   const frequencies = new Map<string, number>();
   for (const row of rows) {
-    const symbol = row.ticker || row.name;
+    const symbol = row.name;
     frequencies.set(symbol, (frequencies.get(symbol) ?? 0) + 1);
   }
   for (const row of rows) {
-    const symbol = row.ticker || row.name;
+    const symbol = row.name;
     labels.set(row.key, (frequencies.get(symbol) ?? 0) > 1 && row.account ? symbol + " (" + row.account + ")" : symbol);
   }
   const seen = new Set(groups?.flatMap(g => g.scopes.map(s => s.key)));

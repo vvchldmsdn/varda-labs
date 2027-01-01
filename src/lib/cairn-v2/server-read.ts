@@ -19,6 +19,7 @@ import { readBetaDomain } from "./read-service";
 import { displayBindingForScopes } from "./display-session";
 import { projectHoldingGroupKeys } from "./asset-groups";
 import { loadTenantPortfolioGroupMemberships } from "@/db/queries/tenant-group-reads";
+import { resolveSnapshotCycle } from "@/lib/snapshots/market-calendar";
 export async function getBetaDomainRead(
   params: Record<string, string | string[] | undefined>,
   options: {
@@ -29,6 +30,7 @@ export async function getBetaDomainRead(
     includeCurrentValue?: boolean;
     historyWindow?: "recent";
   } = {},
+  onAuthorized?: (binding: string, serviceDate: string) => void,
 ) {
   let displayBinding: string | undefined;
   let orderOwner: string | undefined;
@@ -42,6 +44,9 @@ export async function getBetaDomainRead(
       if (scopes.state === "ready") {
         displayBinding = displayBindingForScopes(args.tenantContext, scopes.catalog);
         orderOwner = hash("sha256", "holding-draft:" + args.tenantContext.ownerUserId);
+        if (scopes.resolution.state === "resolved") {
+          onAuthorized?.(displayBinding, resolveSnapshotCycle().snapshotDate);
+        }
       }
       return scopes;
     },

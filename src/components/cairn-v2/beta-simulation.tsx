@@ -79,7 +79,10 @@ export function BetaSimulation({ read: payload, chart, samples, economicEvidence
   const observed = freshness?.observed;
   const epoch = freshness?.epoch;
   useLayoutEffect(() => { observed?.(read.readReceipt, read.readEpoch, read.displayBinding); }, [read.readReceipt, read.readEpoch, read.displayBinding, observed, epoch]);
-  const visible = running || key !== simulationKey(read.context) || freshness?.store.blocked(read.readReceipt, read.readEpoch)
+  const example = context.mode !== "domain";
+  const visible = example
+    ? blankSimulation(context, "unsupported", t("미래 경로는 내 계좌의 보유 종목으로 계산해요.", "Future paths use holdings from your account."))
+    : running || key !== simulationKey(read.context) || freshness?.store.blocked(read.readReceipt, read.readEpoch)
     ? blankSimulation(context, "loading", "연구 결과를 준비하고 있습니다.")
     : read;
   const shell = blankDomainView(visible.state === "ready" || visible.state === "partial" ? visible.state : visible.state === "unauthorized" ? "unauthorized" : "loading", visible.message);
@@ -123,11 +126,13 @@ export function BetaSimulation({ read: payload, chart, samples, economicEvidence
   const endInput = <CairnInput disabled={visible.state === "loading"} type="date" name="end" max={read.serviceDate??undefined}
     value={edited.end} onChange={event => setEdited({...edited, key, end:event.currentTarget.value})} />;
 
-  return <BetaShell researchAction={anchor => <ResearchTool anchor={anchor} kind="verify" key={JSON.stringify([read.displayBinding,context.scope,epoch])}
+  return <BetaShell researchAction={example ? undefined : anchor => <ResearchTool anchor={anchor} kind="verify" key={JSON.stringify([read.displayBinding,context.scope,epoch])}
     read={visible} name={selected ? names[selected] : undefined} change={preview}/>} context={context} setContext={preview}
     readView={shell} workspace="simulation" originalPath="/simulation">
     <MobileResearchTabs context={context} screen="future" />
-    <section className={styles.workspace} data-simulation-state={visible.state} data-simulation-model={selected} data-result-identity={visible.resultIdentity}><ResearchDock future positionKey={JSON.stringify([
+    <section className={styles.workspace} data-simulation-state={visible.state} data-simulation-model={selected} data-result-identity={visible.resultIdentity}>
+    {example ? <p role="status">{visible.message} <a href="/beta/simulation?mode=domain&scope=all&currency=KRW">{t("내 공간에서 보기","Open my workspace")}</a></p> :
+    <ResearchDock future positionKey={JSON.stringify([
       visible.displayBinding,context.scope,context.currency,selected,visible.periods,visible.personalHistory?.revision
     ])}>
       <ResearchDisclosure slot="main" title={t("모형 선택","Choose model")} buttonLabel={selected ? names[selected] : t("모형 선택","Choose model")} caption={caption}
@@ -217,7 +222,7 @@ export function BetaSimulation({ read: payload, chart, samples, economicEvidence
         <ResearchAlternatives future context={context} epoch={freshness?.store.pendingEpoch()}/>}
       {showRecovery && visible === read && !['loading','unauthorized','invalid','idle'].includes(visible.state) && <HoldingAnalysisRecovery key={`${context.scope}:${read.readReceipt}:${read.readEpoch}`} scope={context.scope} />}
       {showRecovery && ['unavailable','partial','blocked'].includes(visible.state) && <RecoveryNotice beta source="current" scope={context.scope} reasons={visible.economic?.recoveryReasons ?? simulationRecoveryReasons(visible.model)} kind={!visible.model && !visible.economic ? 'retry' : undefined} />}
-    </ResearchDock></section>
+    </ResearchDock>}</section>
   </BetaShell>;
 }
 

@@ -14,7 +14,8 @@ import { useResearchNavigation } from "./use-research-navigation";
 import { Positions } from "./v42/positions";
 import { Button } from "@/components/cairn-ui";
 import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Maximize } from "lucide-react";
+import { HomeTrace } from "./valuation-trace";
+import { ChevronsLeftRight, ChevronDown, ChevronRight, Maximize } from "lucide-react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { instrumentLabel } from "@/lib/instrument-display";
 import { betaReadHref, type BetaContext } from "@/lib/cairn-v2/navigation";
@@ -214,14 +215,15 @@ export function MobileHome({ view, currency, composition, context, read, amount,
                   {view.scopeLabel} <ChevronDown size={14} aria-hidden/>
                 </Button> : t("평가액","Value")}</h1>
                 {context.mode!=="domain" && <span>{t("예시","Demo")}</span>}
-                {shortAmount && <Button variant="bare" type="button" className={s.toggleAmount} onClick={()=>setCompact(value=>!value)}>
-                  {compact ? t("원 단위로 보기","Show full amount") : t("단위 줄이기","Shorten amounts")}
+                {shortAmount && <Button variant="bare" type="button" className={s.toggleAmount} aria-label={compact ? t("원 단위로 보기","Show full amount") : t("단위 줄이기","Shorten amounts")} onClick={()=>setCompact(value=>!value)}>
+                  <ChevronsLeftRight size={16} strokeWidth={1.5} aria-hidden/>
                 </Button>}
               </div>
               <Button variant="bare" type="button" className={s.valuation} data-short={heroAmount !== amount} style={{"--digits":heroAmount.length} as CSSProperties} data-beta-card="value" aria-label={t("평가액 상세", "Value details") + " " + (balance ?? amount)} title={balance ?? undefined} aria-haspopup="dialog" onClick={e=>open("value",e.currentTarget)}>
                 <strong aria-live="polite">{heroAmount}</strong>{balance && <small>{unit}</small>}{!tension && <V16RefreshStones/>}</Button>
               {(partial || !balance) && <small className={s.warning}>{partial ? t("확인된 평가 소계","Confirmed subtotal") : state === "empty" ? t("보유 종목 없음","No holdings") : t("평가액 확인 전","Valuation unavailable")}</small>}
               {(!tension || rows.length>0 || ranked.length>0 || state!=="empty") && <HomeToday view={view} currency={currency} context={context} onMobileDetail={openToday}/>}
+              {tension && currency === "KRW" && !partial && balance && <HomeTrace view={view} open={()=>setSlide(1)}/>}
               {!tension && <div className={s.refresh}><V16WealthRefresh activeOnly/></div>}
             </div>
           </section>

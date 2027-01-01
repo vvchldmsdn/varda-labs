@@ -92,7 +92,7 @@ export function TodayDetail({view,context,read,contributorsOnly=false}:{
   {!manualNames&&excluded.length>0&&<p className={styles.exclusions}>비교 제외 · {excluded.map(row=>(row.assetName??row.ticker??"종목 확인 전")+" ("+movementExclusionLabel(row.reason)+")").join(" · ")}</p>}
   {localOnly.length>0&&<section className={styles.localOnly} aria-label="원화 합산 제외 종목의 가격손익">
     <SectionHeading title="원화 합산 제외 · 종목별 가격손익"/>
-    {localOnly.map(({row,purchase})=><div key={row.holdingId}><strong>{row.ticker || row.assetName || "종목 확인 전"}</strong>
+    {localOnly.map(({row,purchase})=><div key={row.holdingId}><strong>{row.assetName || row.ticker || "종목 확인 전"}</strong>
       <TodayPurchaseBreakdown purchase={purchase}/></div>)}
   </section>}
  </>;

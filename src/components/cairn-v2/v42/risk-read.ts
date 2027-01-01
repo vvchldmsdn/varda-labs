@@ -3,6 +3,9 @@ import { HISTORY_BINDING_HEADER } from "@/lib/cairn-v2/home-history-read";
 import type { DomainRead, ReadState } from "@/lib/cairn-v2/read-contract";
 import type { PortfolioRiskReadModel } from "@/lib/portfolio-risk-read-model";
 import { riskController } from "@/lib/mobile-v42";
+import { riskAtWindow, type RiskSeries } from "@/lib/cairn-v2/risk-series";
+import { adaptRisk } from "@/lib/cairn-v2/analysis-contract";
+import { resolveSnapshotCycle } from "@/lib/snapshots/market-calendar";
 
 type RiskRead = {
   risk: PortfolioRiskReadModel;
@@ -29,33 +32,74 @@ export function createRiskReadController(
 ) {
   let pending: number | null = null;
   let blocked = false;
-  const transport = riskController<RiskRead>(async (days, signal) => {
+  let series: RiskSeries | undefined;
+  let receivedCycle: string | undefined;
+  let allowSeries = true;
+  let fetchingSeries = false;
+  let requested = 0;
+  const transport = riskController<RiskRead & { series?: RiskSeries }>(async (days, signal) => {
     pending = null;
+    fetchingSeries = allowSeries;
+    const startedCycle = resolveSnapshotCycle().snapshotDate;
     const query = new URLSearchParams({ scope, serviceDate, window: String(days) });
     if (readEpoch) query.set("_betaRead", readEpoch);
     const response = await fetcher("/beta/api/analysis?" + query, {
       signal, cache: "no-store", credentials: "same-origin",
-      headers: { [HISTORY_BINDING_HEADER]: displayBinding },
+      headers: { [HISTORY_BINDING_HEADER]: displayBinding, ...(allowSeries ? { "X-Cairn-Risk-Series": "1" } : {}) },
     });
     if (!response.ok) throw new Error(String(response.status));
     if (response.headers.get(HISTORY_BINDING_HEADER) !== displayBinding) throw new Error("409");
-    const value = await response.json() as RiskRead;
-    if (value.scope !== scope || value.readEpoch !== readEpoch || value.serviceDate !== serviceDate ||
+    const value = await response.json() as RiskRead & { series?: RiskSeries };
+    if (startedCycle !== resolveSnapshotCycle().snapshotDate || value.scope !== scope || value.readEpoch !== readEpoch || value.serviceDate !== serviceDate ||
         value.risk?.selection.window !== days || value.risk.provenance.requestedReturnObservations !== days ||
-        value.risk.provenance.serviceCycleDate !== serviceDate) throw new Error("409");
+        value.risk.provenance.serviceCycleDate !== serviceDate ||
+        (value.series && value.series.queryRange.serviceCycleDate !== serviceDate)) throw new Error("409");
     return value;
   }, result => {
+    if (result.status !== "loading") fetchingSeries = false;
     // Only a fresh domain read can authorize another query after a mismatch.
-    if (sessionProblem(result)) blocked = true;
-    publish(result);
+    if (result.status === "ready") {
+      series = result.data.series;
+      receivedCycle = resolveSnapshotCycle().snapshotDate;
+      allowSeries = false;
+      if (result.days !== requested) {
+        const risk = series && riskAtWindow(series, requested);
+        if (risk) publish({days: requested, status: "ready", data: {scope, serviceDate, readEpoch, risk, state: adaptRisk(risk).state}});
+        else transport.request(requested, true);
+        return;
+      }
+    }
+    if (sessionProblem(result)) {
+      blocked = true;
+      series = undefined;
+    }
+    publish(result.status === "error" ? {...result, days: requested} : result);
   });
   return {
     cancel() {
       pending = null;
+      series = undefined;
+      fetchingSeries = false;
+      allowSeries = true;
       transport.cancel();
     },
     request(days: number, immediate: boolean) {
       if (blocked) return false;
+      requested = days;
+      // Keep one wide read in flight. Only the latest choice will be painted.
+      if (fetchingSeries) return true;
+      // Crossing the local cycle boundary requires another server date/binding check.
+      if (series && receivedCycle !== resolveSnapshotCycle().snapshotDate) series = undefined;
+      if (series) {
+        const risk = riskAtWindow(series, days);
+        transport.cancel();
+        pending = null;
+        if (risk) {
+          publish({ days, status: "ready", data: { scope, serviceDate, readEpoch, risk, state: adaptRisk(risk).state } });
+          return true;
+        }
+        series = undefined;
+      }
       pending = immediate ? null : days;
       transport.request(days, immediate);
       return true;

@@ -1,0 +1,8 @@
+.trace {display:block;width:100%;height:auto;overflow:visible;color:var(--mobile-ink,var(--v16-ink))}
+button.preview[data-cairn-button] {display:block;width:min(100%,312px);padding:0;margin:10px auto 0;background:none}
+.detail {margin:22px auto 0;max-width:520px}
+.detail figcaption,.detail footer {display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;color:var(--mobile-muted,var(--v16-muted));font-size:.75rem}
+.detail b {font-weight:550;color:var(--mobile-ink,var(--v16-ink));font-variant-numeric:tabular-nums}
+.scrub {position:relative;cursor:ew-resize;touch-action:pan-y;user-select:none;margin:8px auto 0}
+.detail input {position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;pointer-events:none}
+.detail>div:has(input:focus-visible) {outline:2px solid currentColor;outline-offset:3px}

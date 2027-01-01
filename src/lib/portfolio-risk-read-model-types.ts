@@ -48,6 +48,10 @@ export type PortfolioRiskSelection = {
 };
 
 export type PortfolioRiskReadRepository = {
+  loadWindowPrices?(
+    options: { tickers: string[]; sourceDateFrom: string; sourceDateTo: string },
+    selectedFrom: string,
+  ): Promise<{ rows: PortfolioRiskPriceSourceRow[]; stable: boolean }>;
   loadAssets(
     account: PortfolioRiskAccount,
   ): Promise<PortfolioRiskAssetSourceRow[]>;

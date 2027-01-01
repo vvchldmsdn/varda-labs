@@ -53,7 +53,7 @@ export function useBetaChrome() {
     const sync = () => {
       const dark = theme.read();
       if (marker) marker.dataset.dark = String(dark);
-      meta.content = dark ? "#191f28" : "#e9f1f9";
+      meta.content = dark ? "#191f28" : "#f6f4ee";
     };
     sync();
     if (!meta.isConnected) document.head.appendChild(meta);

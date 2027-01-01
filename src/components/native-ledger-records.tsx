@@ -2,7 +2,8 @@
 
 import {useV42} from "./cairn-v2/v42/mobile";
 import { trackMobileListBar } from "./cairn-v2/mobile-list-bar";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { JournalVisit } from "@/lib/cairn-v2/visit-memory";
 import { Button, Field, Form, Input, Select, SectionTitle, Status } from "@/components/cairn-ui";
 import { nativeRecordAmountLabel, nativeRecordNumber, nativeRecordTypeLabel, type NativeLedgerRecord, type NativeLedgerRecordsRead } from "@/lib/native-ledger-records";
 import { ArrowUp, ChevronDown, ChevronUp, Plus, Search as SearchIcon, X } from "lucide-react";
@@ -45,7 +46,8 @@ function useRecordFilters(initialAssetId?: string) {
     month, setMonth, day, setDay, assetId, setAssetId, side, setSide, reset };
 }
 
-export function NativeLedgerRecords({ review, reviewOpen, accountId, accountName, sessionKey, refreshKey = "", locale = "ko", journal = false, entryHref, initialAssetId, onEdit, editingDisabled, onIdentityChange, gramAssetIds }: {
+export function NativeLedgerRecords({ journalVisit, review, reviewOpen, accountId, accountName, sessionKey, refreshKey = "", locale = "ko", journal = false, entryHref, initialAssetId, onEdit, editingDisabled, onIdentityChange, gramAssetIds }: {
+  journalVisit?: JournalVisit;
   gramAssetIds?: ReadonlySet<string>;
   reviewOpen?: boolean;
   onIdentityChange?: () => void;
@@ -155,10 +157,13 @@ export function NativeLedgerRecords({ review, reviewOpen, accountId, accountName
     {!calendarView && accountHeader}
     <RecordFilters filters={filters} journal={journal} records={pageRecords} locale={locale} firstPage={firstPage} reset={reset}
       ready={!!visible?.result} limited={limited}/>
-    {!visible ? <div className={styles.recordLoading} role="status">
+    {journal && journalVisit && !hasFilter && !filters.pending && !retry && !cursors.length && !editingDisabled ?
+      <JournalPreview visit={journalVisit} identity={key} locale={locale} visible={visible} gramAssetIds={gramAssetIds}/> :
+      !visible && <div className={styles.recordLoading} role="status">
       <p>{t("기록을 불러오고 있어요…", "Loading records…")}</p>
       {journal && <div className={styles.loadingRows} aria-hidden="true"><span /><span /><span /></div>}
-    </div> : visible.error ? <Status as="div" tone="warning" role="status">
+    </div>}
+    {visible && (visible.error ? <Status as="div" tone="warning" role="status">
       <p key="read-error">{visible.changed
         ? t("다른 창에서 기록이 바뀌었어요. 새로고침하면 첫 페이지부터 볼 수 있어요.", "Records changed. Refresh to start from page one.")
         : t("기록을 불러오지 못했어요. 다시 시도해 주세요.", "Records could not be loaded. Try again.")}</p>
@@ -177,9 +182,32 @@ export function NativeLedgerRecords({ review, reviewOpen, accountId, accountName
           if (visible.result?.before !== undefined) setPage({cursors:[...cursors,visible.result.before],sequence:visible.result.sequence,refresh:refreshKey});
         }}>{t("다음 페이지","Next page")}</Button>
       </div>}
-    </>}
+    </>)}
     {calendarView && accountHeader}
   </section></>;
+}
+
+// This component mounts only after a fresh form GET has verified the session,
+// account and ledger sequence/revision. It never supplies editable records.
+function JournalPreview({visit, identity, locale, visible, gramAssetIds}: {
+  visit: JournalVisit; identity: string; locale: "ko" | "en"; visible: ReadState | null; gramAssetIds?: ReadonlySet<string>;
+}) {
+  const { memory, scopeKey } = visit;
+  const key = JSON.stringify([scopeKey, identity, locale]);
+  const previous = useSyncExternalStore(memory.subscribe, () => memory.previousJournal(key), () => null);
+  useEffect(() => {
+    if (visible) memory.rememberJournal(key, visible.result);
+  }, [visible, key, memory]);
+  if (visible) return null;
+  if (!previous) return <div className={styles.recordLoading} role="status">
+    <p>{locale === "ko" ? "기록을 불러오고 있어요…" : "Loading records…"}</p>
+    <div className={styles.loadingRows} aria-hidden="true"><span /><span /><span /></div>
+  </div>;
+  return <>
+    <p role="status">{locale === "ko" ? "이전 기록 · 갱신 중" : "Previous records · Updating"}</p>
+    <div inert><RecordJournal records={previous.records} locale={locale} limited={previous.hasMore}
+      gramAssetIds={gramAssetIds} createAction={null}/></div>
+  </>;
 }
 
 function RecordCalendar({ records, months, filters, locale, limited, hidden }: {

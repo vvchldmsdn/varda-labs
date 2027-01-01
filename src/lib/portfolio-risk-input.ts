@@ -119,25 +119,24 @@ export function buildPortfolioRiskInput({
     }),
   );
   const returnRows = buildRiskReturnRows(valueRows);
-  const returnCoveragePct = percentage(
-    returnRows.length,
-    policy.requestedReturnObservations,
-  );
   const weightRow = valueRows.findLast((row) => row.complete) ?? null;
 
   return {
     ...baseResult,
-    status: resolveStatus({
-      instrumentCount: universe.instruments.length,
-      returnCoveragePct,
-      policy,
-    }),
+    ...riskReturnCoverage(universe.instruments.length, returnRows.length, policy),
     instruments: attachRiskEndWeights(baseResult.instruments, weightRow),
     valueRows,
     returnRows,
-    usableReturnObservations: returnRows.length,
-    returnCoveragePct,
     weightAsOfDate: weightRow?.serviceDate ?? null,
+  };
+}
+
+export function riskReturnCoverage(instrumentCount: number, usableReturnObservations: number, policy: PortfolioRiskInputPolicy) {
+  const returnCoveragePct = percentage(usableReturnObservations, policy.requestedReturnObservations);
+  return {
+    status: resolveStatus({ instrumentCount, returnCoveragePct, policy }),
+    usableReturnObservations,
+    returnCoveragePct,
   };
 }
 

@@ -7,6 +7,7 @@ import { CalculationGuideDialog } from '@/components/explanations/calculation-gu
 import { economicCalculationGuide } from '@/components/simulation/economic-calculation-guide';
 import { EconomicDataEvidence } from '@/components/simulation/economic-execution-section';
 import { SimulationPriceEvidence } from '@/components/simulation/simulation-price-evidence';
+import { streamScreen } from '../domain-screen';
 
 const currentHoldingsGuide = {
   ...economicCalculationGuide,
@@ -20,18 +21,37 @@ const currentHoldingsGuide = {
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await prepareBetaPageParams(await searchParams, '/beta/simulation');
-  const { read, selection } = await getBetaSimulationPage(params);
+  return streamScreen('/beta/simulation', params, async authorized => {
+    const result = await getBetaSimulationPage(params, authorized);
+    return simulationScreen(result);
+  });
+}
+
+function simulationScreen({read, selection}: Awaited<ReturnType<typeof getBetaSimulationPage>>) {
   async function inspectPath(path: number, line: number[]) {
     'use server';
     if (!selection) return {error: 'detail_unavailable'};
     return readPagePath(selection, path, line);
   }
   const ready = selection?.model === 'economic' ? read.economic?.result.status === 'ready' : read.model?.execution.status === 'ready';
-  return <BetaSimulation {...packSimulationChart(read)} inspectPathAction={selection && ready ? inspectPath : undefined} economicEvidence={read.economic && <>
+  const transfer = packSimulationChart(read);
+  const screen = <BetaSimulation {...transfer} inspectPathAction={selection && ready ? inspectPath : undefined} economicEvidence={read.economic && <>
     <SimulationPriceEvidence frontier={read.economic.priceFrontier} latest={read.periods?.marketEnd === null} />
     <EconomicDataEvidence result={read.economic.result} />
     <CalculationGuideDialog guide={currentHoldingsGuide}
       label={{ ko: '계산 과정', en: 'How it works' }}
       title={{ ko: '경제지표에서 내 자산까지', en: 'From economic indicators to your assets' }} />
   </>} />;
+  const {readReceipt, readEpoch, displayBinding, serviceDate} = read;
+  // Never retain a server action or an in-flight comparison from another run.
+  const previous = (ready || read.economic?.result.status === 'ready') && (read.state === 'ready' || read.state === 'partial') ? {
+    readReceipt, readEpoch, displayBinding, serviceDate,
+    content: <BetaSimulation {...transfer} read={{
+      ...transfer.read,
+      displayBinding: undefined, assetComparison: undefined,
+      model: transfer.read.model && {...transfer.read.model, pathDetail: undefined},
+      economic: transfer.read.economic && {...transfer.read.economic, pathDetail: undefined},
+    }}/>,
+  } : null;
+  return {screen, previous};
 }

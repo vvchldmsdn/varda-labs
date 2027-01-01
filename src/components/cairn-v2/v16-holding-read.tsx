@@ -1,3 +1,4 @@
+import { HoldingTrace } from "./valuation-trace";
 import { useMemo } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/components/i18n/locale-provider";
@@ -161,6 +162,7 @@ export function HoldingFacts({ selected, view, composition }: Pick<HoldingReadPr
               <p>{[selected.fullName, selected.account, selected.market].filter(Boolean).join(" · ")}</p>
               <span>{t("현재 평가액", "Current value")}</span>
               <strong>{selected.amount}</strong>
+              <HoldingTrace key={selected.key} positionKey={selected.key} view={view} assetId={selected.assetId}/>
               <dl>
                 {[
                   [

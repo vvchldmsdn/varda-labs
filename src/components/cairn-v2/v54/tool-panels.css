@@ -4,7 +4,7 @@
   --mobile-ink:#202528;--mobile-line:#24323c1c;--line54:var(--mobile-line);
   --mobile-muted:#676e73;--mobile-up:#c6502d;--mobile-down:#376ca5;
   --tool-wash:#edf0ef;
-  --tool-paper:#f9faf8;
+  --tool-paper:var(--mobile-solid,#f6f4ee);
   color:var(--mobile-ink);
   background:var(--tool-paper);
   font:400 14px/1.5 var(--font-v54,SUIT),sans-serif;

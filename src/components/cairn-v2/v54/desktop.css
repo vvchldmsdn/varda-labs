@@ -1,9 +1,6 @@
 /* The regular desktop shell shares the page and live account controls with mobile. */
 @media(min-width:761px) {
   html:has([data-beta-root][data-mobile-v38]){scrollbar-gutter:auto}
-  [data-mobile-v38][data-beta-root][data-mobile-workspace][data-home-theme=light]:is([data-home-dashboard],[data-v28-research]){
-    --mobile-solid:#f9faf8;
-  }
   [data-beta-root][data-mobile-v38][data-home-theme]:is([data-home-dashboard],[data-v28-research]){
     --v16-ink:var(--mobile-ink);--v16-muted:var(--mobile-muted);
     --v16-line:var(--mobile-line);--v16-surface:var(--mobile-selected);

@@ -103,7 +103,7 @@
 
 /* The v54 sheet has its own opaque reading surface and a separate close button. */
 .sheet[data-invest54] {
-  --mobile-solid:#f6f6f3;
+  --mobile-solid:#f6f4ee;
   --mobile-ink:#202529;
   --mobile-muted:#676e73;
   --mobile-line:rgb(40 48 55 / 10.5%);

@@ -3,7 +3,7 @@
 .scope {
   --cairn-v2-ink:#20211f;
   --cairn-v2-muted:#6c6d68;
-  --cairn-v2-paper:#f7f7f5;
+  --cairn-v2-paper:#f6f4ee;
   --cairn-v2-line:#e1e1dc;
   --cairn-v2-brand:#c64623;
   color:var(--cairn-v2-ink);

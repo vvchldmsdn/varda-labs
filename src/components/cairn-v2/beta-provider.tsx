@@ -5,6 +5,7 @@ import { closeTransientEntry } from "./use-transient-back";
 import { useRouter } from "next/navigation";
 import { useBetaChrome, useReducedEffects } from "./use-home-theme";
 import { createBetaReadFreshness, subscribeRecoveryRead } from "@/lib/cairn-v2/read-freshness";
+import { visitInvalidation } from "@/lib/cairn-v2/visit-memory";
 
 import type { HistoryPeriod } from "@/lib/cairn-v2/read-presentation";
 import { BetaLoadingScreen } from "./beta-loading-screen";
@@ -23,7 +24,7 @@ type Preferences = {
 const BetaPreferences = createContext<Preferences | null>(null);
 const BetaExistingCrud = createContext(false);
 export function useBetaExistingCrudAvailable() { return useContext(BetaExistingCrud); }
-type ReadFreshness = { epoch: number; store: ReturnType<typeof createBetaReadFreshness>; observed: (receipt?: string, readEpoch?: string, displayBinding?: string) => void };
+type ReadFreshness = { preview?: boolean; epoch: number; store: ReturnType<typeof createBetaReadFreshness>; observed: (receipt?: string, readEpoch?: string, displayBinding?: string) => void };
 const BetaReadFreshness = createContext<ReadFreshness | null>(null);
 const domainRoots = () => document.querySelectorAll<HTMLElement>('[data-beta-root][data-read-mode="domain"]');
 const isDomainLocation = () => {
@@ -38,6 +39,11 @@ function maskDomainRoots(masked: boolean) {
   });
 }
 export function useBetaReadFreshness() { return useContext(BetaReadFreshness); }
+export function BetaVisitPreview({children}: {children: ReactNode}) {
+  const current = useBetaReadFreshness();
+  if (!current) return null;
+  return <BetaReadFreshness.Provider value={{...current, preview:true, observed:()=>{}}}>{children}</BetaReadFreshness.Provider>;
+}
 function BetaThemeSync() { useBetaChrome(); return null; }
 export function BetaProvider({ children, existingCrudAvailable = false }: { children: ReactNode; existingCrudAvailable?: boolean }) {
   const router = useRouter();
@@ -107,7 +113,7 @@ export function BetaProvider({ children, existingCrudAvailable = false }: { chil
         if (generation === checkGeneration && document.visibilityState === "visible") recheck();
       }
     };
-    const suspend = () => { checkGeneration++; if (domainRoots().length || isDomainLocation()) { suspended = true; accessPending.current = true; maskDomainRoots(true); } };
+    const suspend = () => { checkGeneration++; store.visits.clear(); if (domainRoots().length || isDomainLocation()) { suspended = true; accessPending.current = true; maskDomainRoots(true); } };
     const visible = () => { if (document.visibilityState === "hidden") suspend(); else if (suspended) { suspended = false; void resume(); } };
     const focus = () => { if (suspended && document.visibilityState === "visible") { suspended = false; void resume(); } };
     const restored = (event: PageTransitionEvent) => { if (event.persisted) { suspended = false; recheck(); } };
@@ -116,6 +122,7 @@ export function BetaProvider({ children, existingCrudAvailable = false }: { chil
       if (!closeTransientEntry(event, suspended || accessPending.current)) recheck();
     };
     window.addEventListener("popstate", traverse, true);
+    window.addEventListener(visitInvalidation, store.visits.clear);
     const unsubscribeRecovery = subscribeRecoveryRead(store.begin);
     window.addEventListener("pagehide", suspend);
     window.addEventListener("pageshow", restored);
@@ -126,6 +133,7 @@ export function BetaProvider({ children, existingCrudAvailable = false }: { chil
       checkGeneration++;
       if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
       window.removeEventListener("popstate", traverse, true);
+      window.removeEventListener(visitInvalidation, store.visits.clear);
       unsubscribeRecovery();
       window.removeEventListener("pagehide", suspend);
       window.removeEventListener("pageshow", restored);

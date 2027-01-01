@@ -14,14 +14,16 @@ import {readScenarioFactors} from './server-portfolio-scenarios';
 import {portfolioScenarios,portfolioVersions,type ScenarioComparison} from './portfolio-scenarios';
 import {summarizeAssetGrowth,bootstrapAssetComparison,economicAssetComparison,type SimulationAssetComparison} from './simulation-asset-comparison';
 import type {PagePathSelection} from './server-path-selection';
+import {resolveSnapshotCycle} from '@/lib/snapshots/market-calendar';
+type Authorized = (binding: string, serviceDate: string) => void;
 type Params = Record<string,string|string[]|undefined>;
 export async function getBetaSimulationRead(params:Params,expectedBinding?:string) {
  return (await loadSimulation(params,false,expectedBinding)).read;
 }
-export async function getBetaSimulationPage(params:Params){
- return loadSimulation(params,true);
+export async function getBetaSimulationPage(params:Params,onAuthorized?:Authorized){
+ return loadSimulation(params,true,undefined,onAuthorized);
 }
-async function loadSimulation(params:Params,pageSelection:boolean,expectedBinding?:string) {
+async function loadSimulation(params:Params,pageSelection:boolean,expectedBinding?:string,onAuthorized?:Authorized) {
  let selection:PagePathSelection|undefined;
  const pending:{compare?:()=>Promise<SimulationAssetComparison|undefined>}={};
  const readReceipt=randomUUID(),readEpoch=canonicalBetaReadEpoch(params._betaRead);
@@ -31,6 +33,7 @@ async function loadSimulation(params:Params,pageSelection:boolean,expectedBindin
   if(result.state==='ready'){
    displayBinding=displayBindingForScopes(args.tenantContext,result.catalog);
    if(expectedBinding&&displayBinding!==expectedBinding)throw new Error('simulation_session_changed');
+   if(result.resolution.state==='resolved')onAuthorized?.(displayBinding,resolveSnapshotCycle().snapshotDate);
   }
   return result;
  }};

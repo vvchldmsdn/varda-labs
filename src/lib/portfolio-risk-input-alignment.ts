@@ -35,7 +35,7 @@ export function buildRiskValueRow({
       continue;
     }
     if (price.carryDays > policy.maxPriceCarryDays) {
-      missing.push({ instrumentKey: instrument.key, reason: "stale_price" });
+      missing.push({ instrumentKey: instrument.key, reason: "stale_price", lastSourceDate: price.row.sourceDate });
       continue;
     }
 
@@ -52,7 +52,7 @@ export function buildRiskValueRow({
       fx &&
       fx.carryDays > policy.maxFxCarryDays
     ) {
-      missing.push({ instrumentKey: instrument.key, reason: "stale_fx" });
+      missing.push({ instrumentKey: instrument.key, reason: "stale_fx", lastSourceDate: fx.row.sourceDate });
       continue;
     }
 

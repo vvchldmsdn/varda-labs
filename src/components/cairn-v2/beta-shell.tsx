@@ -89,7 +89,7 @@ const primaryTitles: Readonly<Record<string, string>> = {
 };
 
 /* eslint-disable @next/next/no-img-element -- Figma SVG assets retain their own root dimensions. */
-export function BetaShell({ researchAction, pending = false, contributionAmount, children, context, setContext, readView, workspace, fixedAnalysisCurrency, homeSummary, onHomeDetail, onHomeHoldings, originalPath = "/", entryComplete = false }: {
+export function BetaShell({ researchAction, pending: awaitingPage = false, contributionAmount, children, context, setContext, readView, workspace, fixedAnalysisCurrency, homeSummary, onHomeDetail, onHomeHoldings, originalPath = "/", entryComplete = false }: {
   researchAction?: (anchor: HTMLElement | null) => ReactNode;
   pending?: boolean;
   entryComplete?: boolean;
@@ -108,6 +108,8 @@ export function BetaShell({ researchAction, pending = false, contributionAmount,
   const existingCrudAvailable = useBetaExistingCrudAvailable();
   const frontendFeature = ({"/portfolio/ledger":"ledger","/plans":"plans","/":"home","/history":"history","/portfolio/structure":"structure","/portfolio/risk":"risk","/portfolio/accounts":"accounts","/portfolio/holdings":"holdings","/etfs":"etfs","/simulation":"simulation","/investment-lab":"lab","/portfolio/groups":"groups","/portfolio/holdings/new":"onboarding","/portfolio/targets":"targets"} as Record<string, FrontendFeature>)[originalPath];
   const freshness = useBetaReadFreshness();
+  const preview = freshness?.preview === true;
+  const pending = awaitingPage || preview;
   const readHref = (href: string) => { const epoch = context.mode === "domain" ? freshness?.store.pendingEpoch() : undefined; return betaReadHref(href, epoch); };
   const [popover, setPopover] = useState<{kind: 'scope' | 'settings' | 'menu'; fromMenu?:boolean; origin: ExpansionOrigin} | null>(null);
   const menuBack = useRef<(() => void) | null>(null);
@@ -265,7 +267,8 @@ export function BetaShell({ researchAction, pending = false, contributionAmount,
     }] : [link];
   });
   const labView = pathname === "/beta/investment-lab/portfolio" ? "allocation" : pathname === "/beta/investment-lab" ? "past" : pathname === "/beta/simulation" ? "future" : null;
-  const launcher = researchAction ? <span className="toolHost54" ref={setToolHost}/> : null;
+  // Keep the portal target distinct from the desktop fallback text on resize.
+  const launcher = researchAction && !preview ? <span key="research-tool-host" className="toolHost54" ref={setToolHost}/> : null;
   // These shortcuts resolve only to the current page's authenticated tool.
   useEffect(() => {
     if (!toolHost || isMobile || pending) return;
@@ -283,7 +286,7 @@ export function BetaShell({ researchAction, pending = false, contributionAmount,
   }, [toolHost, labView, isMobile, pending]);
   const mobileHeader = <MobileWorkspaceHeader dark={dark} onTheme={toggle} onMenu={openMobileMenu} expanded={popover?.kind === "menu"} mobile={isMobile} pending={pending}
     screen={mobileWorkspace} researchAction={isMobile ? launcher : null} researchTitle={tension && labView ? <MobileResearchMenu key={labView} context={context} screen={labView} pending={pending}/> : undefined} pageTitle={pageLabels[pathname]} detail={detail} demo={context.mode!=="domain"}/>;
-  const shell = <div ref={rootRef} className={`${mobile.root} ${styles.scope} ${tokens.scope} ${v28 || isMobile ? v16.frame : [styles.shell, styles.workspaceShell, homeNavigation.shell, homeDesign.shell, controls.workspaceFrame].join(" ")}`} data-home-theme={dark ? "dark" : "light"} data-cairn-v42={tension ? "" : undefined} data-mobile-v38="" data-mobile-workspace={mobileWorkspace} data-beta-workspace={workspace} data-home-dashboard={!workspace || undefined} data-v28-research={research || undefined} data-reduced={reduceEffects} data-read-mode={pending ? undefined : context.mode ?? "demo"} data-beta-root data-navigation-pending={pending || undefined}>
+  const shell = <div ref={rootRef} className={`${mobile.root} ${styles.scope} ${tokens.scope} ${v28 || isMobile ? v16.frame : [styles.shell, styles.workspaceShell, homeNavigation.shell, homeDesign.shell, controls.workspaceFrame].join(" ")}`} data-home-theme={dark ? "dark" : "light"} data-cairn-v42={tension ? "" : undefined} data-mobile-v38="" data-mobile-workspace={mobileWorkspace} data-beta-workspace={workspace} data-home-dashboard={!workspace || undefined} data-v28-research={research || undefined} data-reduced={reduceEffects} data-read-mode={awaitingPage ? undefined : context.mode ?? "demo"} data-beta-root data-navigation-pending={pending || undefined}>
     {!v28 && <aside className={styles.navigation} data-mobile-replaced="" aria-label="목적별 내비게이션">
       <Link prefetch={context.mode === "domain" ? false : undefined} className={styles.brand} href={readHref(betaHref("/beta", context))}><BrandLogo /></Link>
       <nav aria-label="주요 메뉴">
@@ -314,7 +317,7 @@ export function BetaShell({ researchAction, pending = false, contributionAmount,
         ]}
         activeTool={!isMobile ? launcher : null}
         stamp={readView?.domain?.refreshedAt ? formatQuoteTime(readView.domain.refreshedAt) : undefined}
-        dark={dark} toggleTheme={toggle} onDetail={onHomeDetail} onHoldings={onHomeHoldings} scope={openScope} settings={openSettings}
+        dark={dark} toggleTheme={toggle} onDetail={preview ? undefined : onHomeDetail} onHoldings={preview ? undefined : onHomeHoldings} scope={openScope} settings={openSettings}
         scopeLabel={selectedScope.label} currency={context.currency} scopeOpen={!!scopeOrigin} settingsOpen={!!settingsOrigin} tradeHref={tradeHref} onTrade={tradeHref ? openTrade : undefined}
         researchTitle={research ? context.mode !== "domain" ? t("투자 랩 · 예시","Investment lab · Example") : t("투자 랩","Investment lab") : undefined} />}
       {!workspace && readView?.domain && (readView.domain.valueState !== "ready" || readUnavailable) && <CairnStatus as="p" role="status" data-read-state={readView.domain.state} className={styles.readStatus}>{readUnavailable ? "일부 자료를 불러오지 못했어요. 다시 조회해 주세요." : readView.domain.message}</CairnStatus>}
@@ -331,19 +334,20 @@ export function BetaShell({ researchAction, pending = false, contributionAmount,
             else researchNav.rememberInputs();
           }} aria-current={currentLink(sub.href!)}>{translateLabel(sub.label)}</Link>)}
       </nav>}
-      {researchAction && <DesktopToolNavigation.Provider value={{dismiss:dismissDesktopTool,closeChild:popover ? closePopover : null}}>
+      {!preview && researchAction && <DesktopToolNavigation.Provider value={{dismiss:dismissDesktopTool,closeChild:popover ? closePopover : null}}>
         {researchAction(toolHost)}
       </DesktopToolNavigation.Provider>}
       {workspace && !research && <details data-mobile-replaced="" className={controls.mobileMenu}>
         <summary>{translateLabel(presentation?.menuLabel ?? '작업 메뉴')}<span aria-hidden>⌄</span></summary>
         <nav aria-label={translateLabel(presentation?.menuLabel ?? '작업 메뉴')}>{subnav.map(sub => sub.beta && sub.href ? <Link key={sub.label} prefetch={false} href={readHref(sub.href)} aria-current={currentLink(sub.href)} onClick={e=>{const menu=e.currentTarget.closest('details');menu?.removeAttribute('open');menu?.querySelector('summary')?.focus({preventScroll:true});}}>{translateLabel(sub.label)}</Link> : 'note' in sub ? <span key={sub.label}>{translateLabel(sub.label)}</span> : <a key={sub.label} href={sub.href}>{translateLabel(sub.label)}</a>)}</nav>
       </details>}
-      {context.mode==="domain" && scopes.some(s=>s.key===context.scope) && (workspace==="history" || workspace==="holdings") &&
+      {!preview && context.mode==="domain" && scopes.some(s=>s.key===context.scope) && (workspace==="history" || workspace==="holdings") &&
         <TradeSnapshotStatus scope={context.scope} epoch={pathname}/>}
       {savedTrade?.identity===identity && <><CairnStatus as="p" role="status" className={styles.readStatus}>
         <T ko="거래 저장 완료" en="Trade saved" />
       </CairnStatus>{!workspace && <TradeSnapshotStatus scope={context.scope} epoch={savedTrade.epoch} silent/>}</>}
-      <MobileTradeEntryContext.Provider value={existingCrudAvailable ? openTrade : null}><ScopePickerContext.Provider value={scopes.length > 0 ? openScope : null}>{children}</ScopePickerContext.Provider></MobileTradeEntryContext.Provider>
+      {preview ? <div inert style={{display:"contents"}}>{children}</div> :
+        <MobileTradeEntryContext.Provider value={existingCrudAvailable ? openTrade : null}><ScopePickerContext.Provider value={scopes.length > 0 ? openScope : null}>{children}</ScopePickerContext.Provider></MobileTradeEntryContext.Provider>}
       {retryAfterMessage && retryButton}
       <div data-mobile-replaced="utilities" className={v28 ? v16.utilities : `${styles.homeUtilities} ${existingCrudAvailable ? styles.crudUtilities : ""}`}>
       {v28 && <CairnButton variant="bare" type="button" className={v16.mobileSettings} aria-haspopup="dialog" aria-expanded={!!settingsOrigin} onClick={e=>openSettings(e.currentTarget)}><T ko="화면 설정" en="Display settings"/></CairnButton>}

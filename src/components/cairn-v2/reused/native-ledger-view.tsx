@@ -39,6 +39,7 @@ import { observeTradeBody, TradeEditSheet, type TradeEditSheetHandle } from "./t
 import { correctionDraft, newTradeDraft, tradeCorrectionChanges, type RecordedTrade, type TradeDraftInput } from "@/lib/trade-correction-draft";
 import { accountContextHref } from "@/lib/portfolio-navigation-context";
 import { NativeLedgerRecords } from "@/components/native-ledger-records";
+import { invalidateBetaVisits, type JournalVisit } from "@/lib/cairn-v2/visit-memory";
 import { editLedgerDraft, freshLedgerKindDraft, applyTradePhotoFields, selectNewInstrument } from "@/lib/ledger-form-draft";
 import { existingPhotoFillTrades, readPhotoFillHistory } from "@/lib/trade-photo-ledger";
 import { TradePhotoFill } from "@/components/trade-import/trade-photo-fill";
@@ -112,7 +113,7 @@ export function resolveNativeLedgerSelection(accounts: Account[], hint: Selectio
   return resolveTradeRecordSelection(accounts, hint);
 }
 
-export type NativeLedgerViewProps = { orderDraft?: ContributionTradeDraft; mobileEntry?: boolean; parkedEntries?: RefObject<ParkedEntry[]>; recordsOnly?: boolean; entrySheet?: RefObject<TradeEditSheetHandle | null>; reportingCurrency?: Currency; embedded?: boolean; scopedAccountId?: string; onSwitchAccount?: (accountId: string) => void; homeHref?: string; signInHref?: string; accountsHref?: string; initialSelection?: SelectionHint; compact?: boolean; newInstrument?: boolean; onSaved?: () => void; onBusyChange?: (busy: boolean) => void; onPendingChange?: (pending: boolean) => void };
+export type NativeLedgerViewProps = { journalVisit?: JournalVisit; orderDraft?: ContributionTradeDraft; mobileEntry?: boolean; parkedEntries?: RefObject<ParkedEntry[]>; recordsOnly?: boolean; entrySheet?: RefObject<TradeEditSheetHandle | null>; reportingCurrency?: Currency; embedded?: boolean; scopedAccountId?: string; onSwitchAccount?: (accountId: string) => void; homeHref?: string; signInHref?: string; accountsHref?: string; initialSelection?: SelectionHint; compact?: boolean; newInstrument?: boolean; onSaved?: () => void; onBusyChange?: (busy: boolean) => void; onPendingChange?: (pending: boolean) => void };
 type LedgerSurface = Pick<ReturnType<typeof useI18n>, "locale" | "t"> & {
   navigation?: (accountId?: string) => React.ReactNode;
   TradeFields?: typeof NativeTradeFields;
@@ -136,7 +137,7 @@ export function NativeLedgerView(props: NativeLedgerViewProps) {
 
 /** Both entry points own the same draft, conflict, retry and review state.
  * The surrounding application supplies navigation and localized controls. */
-export function useNativeLedgerForm({ initialSelection = {}, orderDraft, reportingCurrency = "KRW", compact = false, embedded = false, recordsOnly = false, scopedAccountId, onSwitchAccount, homeHref, signInHref, accountsHref, newInstrument = false, onSaved, onBusyChange, onPendingChange, entrySheet, mobileEntry, parkedEntries: sheetEntriesRef }: NativeLedgerViewProps, surface: LedgerSurface) {
+export function useNativeLedgerForm({ journalVisit, initialSelection = {}, orderDraft, reportingCurrency = "KRW", compact = false, embedded = false, recordsOnly = false, scopedAccountId, onSwitchAccount, homeHref, signInHref, accountsHref, newInstrument = false, onSaved, onBusyChange, onPendingChange, entrySheet, mobileEntry, parkedEntries: sheetEntriesRef }: NativeLedgerViewProps, surface: LedgerSurface) {
   const { t, locale, navigation, TradeFields = NativeTradeFields, Timestamp = NativeLedgerTimestamp, Search = InstrumentSearch } = surface;
   const [data, setData] = useState<LedgerData | null>(null), [accountId, setAccountId] = useState("");
   const [kind, setKind] = useState<EventKind>("buy"), [fields, setFields] = useState<Fields>({ currency: "USD", assetType: "etf" });
@@ -740,6 +741,7 @@ export function useNativeLedgerForm({ initialSelection = {}, orderDraft, reporti
         if ((status.operationId != null && status.operationId !== operation.mutation.operationId) ||
             (status.accountId != null && status.accountId !== operation.mutation.accountId)) throw new Error("unavailable");
         if (["committed","cancelled"].includes(status.status)) {
+          if (status.status === "committed") invalidateBetaVisits();
           forgetTrade(localStorage,data.sessionKey,operation.mutation.operationId);
           setPendingOperation(null); setUncertain(false); onPendingChange?.(false);
           if (resumeRetainedDraft(operation.mutation.operationId)) { void load(); return; }
@@ -751,6 +753,8 @@ export function useNativeLedgerForm({ initialSelection = {}, orderDraft, reporti
           refreshAfterSave(status.status==="committed" && !!account.state && !paid); return;
         }
       }
+      // A timeout may leave the write committed even without a parent receipt.
+      invalidateBetaVisits();
       onPendingChange?.(true); dispatched = true;
       const response = await fetch("/api/portfolio/ledger", { method: "POST", credentials: "same-origin", signal: AbortSignal.timeout(30_000), headers: { "Content-Type": "application/json" }, body: JSON.stringify(pending.current) });
       const body = await response.json();
@@ -918,6 +922,7 @@ export function useNativeLedgerForm({ initialSelection = {}, orderDraft, reporti
       importLink={data.canWrite && journalFirst ? photoImport : null}
       onRecord={data.canWrite && recordsOnly && journalFirst && !editing && !conflict && !uncertain && !busy && !loading && !recordLookupBusy ? beginIncome : undefined} />;
   const records = !compact && account && data && !signedOut && <NativeLedgerRecords
+    journalVisit={journalVisit}
     review={journalFirst ? review : null} reviewOpen={selectedMonth?.open}
     gramAssetIds={new Set(account.assets.filter(isKrxGoldManualInstrumentCandidate).map(row => row.id))}
     key={JSON.stringify([data.sessionKey,account.id,journalAsset])} accountId={account.id} accountName={account.name} initialAssetId={journalAsset}

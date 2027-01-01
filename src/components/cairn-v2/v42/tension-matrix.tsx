@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, RotateCcw } from "lucide-react";
 import { useI18n } from "@/components/i18n/locale-provider";
+import { instrumentLabel } from "@/lib/instrument-display";
 
 import { betaHref, betaReadHref, type BetaContext } from "@/lib/cairn-v2/navigation";
 import type { BetaView, DomainRead, ReadState } from "@/lib/cairn-v2/read-contract";
@@ -64,8 +65,11 @@ function Matrix({ model, down, pair, choose }: {
   if (!portfolio || count < 2) return null;
   const stats = down ? portfolio.stress : portfolio;
   const values = stats.correlationMatrix;
-  const names = instruments.map(item => instruments.some(other => other !== item && other.ticker === item.ticker)
-    ? [item.ticker, item.market, item.currency].join(" · ") : item.ticker);
+  const labels = instruments.map(item => instrumentLabel({
+    ...item, name: item.names.find(name => name.trim() && name.trim() !== item.ticker),
+  }));
+  const names = instruments.map((item, i) => labels.some((name,j) => j !== i && name === labels[i])
+    ? [...new Set([labels[i], item.ticker, item.market, item.currency])].join(" · ") : labels[i]);
   const title = (r: number, c: number) => r === c
     ? [names[r], ...instruments[r].names.filter(name => name !== names[r])].join(" · ")
     : names[r] + " · " + names[c];
@@ -96,7 +100,7 @@ function Matrix({ model, down, pair, choose }: {
             aria-label={title(i,j) + t(" 상관계수 ", " correlation ") + (strength == null ? t("계산 불가", "Unavailable") : correlation(n))}
             className={selected ? "chosen" : mirror ? "mirror" : ""} data-diagonal={i === j}
             onClick={() => pick(i,j)} onKeyDown={event => navigate(event,i,j)}>
-            {i === j ? <span className="corrTicker" data-lit={i === r || i === c}>{a.ticker}</span>
+            {i === j ? <span className="corrTicker" title={names[i]} data-lit={i === r || i === c}>{labels[i]}</span>
               : <i data-fall={n != null && n < 0} style={{ "--ink": strength == null ? 0 : .38 + .62 * strength,
                 "--magnitude": strength == null ? 0 : .13 + Math.sqrt(strength) * .64 } as CSSProperties}/>}
           </Button>;
@@ -111,7 +115,7 @@ function Matrix({ model, down, pair, choose }: {
     <p className="matrixKey">{t("원이 클수록 두 종목의 상관관계가 강해요.", "Larger circles indicate stronger correlations.")}</p>
     <div className="corrFoot" aria-live="polite" aria-atomic="true">
       {values ? <>
-        <div><span>{title(r,c)}</span><strong>{correlation(values[r]?.[c])}</strong></div>
+        <div><span className={styles.pairName}>{title(r,c)}</span><strong>{correlation(values[r]?.[c])}</strong></div>
         <div><span>{t("비중 가중 평균", "Weighted average")}</span><strong>{correlation(stats.weightedAverageCorrelation.value)}</strong></div>
       </> : <p>{t("하락일 관측이 " + minimum + "개 이상이면 비교할 수 있어요.", "At least " + minimum + " down days are required.")}</p>}
     </div>

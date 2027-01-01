@@ -31,6 +31,22 @@
   background:#8499b320;
 }
 .progress span {position:absolute;clip-path:inset(50%);white-space:nowrap}
+.previous {
+  position:fixed;
+  z-index:999;
+  bottom:calc(96px + env(safe-area-inset-bottom));
+  inset-inline:0;
+  margin-inline:auto;
+  width:max-content;
+  max-width:90vw;
+  padding:8px 14px;
+  border-radius:16px;
+  background:#26384d;
+  color:white;
+  font-size:13px;
+  line-height:1.5;
+  pointer-events:none;
+}
 .progress::after {
   content:"";
   display:block;

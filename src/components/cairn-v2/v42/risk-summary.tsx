@@ -1,3 +1,4 @@
+import { instrumentLabel } from "@/lib/instrument-display";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { PortfolioRiskReadModel } from "@/lib/portfolio-risk-read-model";
 import type { PortfolioRiskInstrumentMetrics } from "@/lib/portfolio-risk-types";
@@ -87,6 +88,7 @@ export function RiskDetails({ model, signed, setSigned, picker: Picker }: {
   const { instruments, portfolio } = model.calculation;
   if (!portfolio || !instruments.length) return null;
   const risk = (item: PortfolioRiskInstrumentMetrics) => signed ? item.signedRiskContributionPct : item.absoluteRiskSharePct;
+  const name = (row: PortfolioRiskInstrumentMetrics) => instrumentLabel({ ...row, name: row.names.find(n => n.trim() && n.trim() !== row.ticker) });
   const sorted = instruments.toSorted((a,b) => (risk(b) ?? -Infinity) - (risk(a) ?? -Infinity));
   const top = Math.max(1, ...sorted.map(it => difference(risk(it))));
   return <section className="riskBars" data-signed={signed}>
@@ -95,10 +97,10 @@ export function RiskDetails({ model, signed, setSigned, picker: Picker }: {
           label={t("위험 기여도 기준", "Contribution basis")}/></header>
       <p>{!valid(risk(sorted[0])) ? t("위험 기여를 계산할 수 없어요.", "Contributions unavailable.") :
         signed ? t("왼쪽은 변동성 감소, 오른쪽은 증가를 뜻해요.", "Left reduces volatility. Right increases it.")
-          : t(sorted[0].ticker + "의 위험 기여가 가장 커요.", sorted[0].ticker + " contributes the most risk.")}</p>
+          : t(name(sorted[0]) + "의 위험 기여가 가장 커요.", name(sorted[0]) + " contributes the most risk.")}</p>
       {sorted.map(it => {
         const v = risk(it);
-        return <div className="riskLine" key={it.instrumentKey}><b className={styles.name}>{it.ticker}</b>
+        return <div className="riskLine" key={it.instrumentKey}><b className={styles.name}>{name(it)}</b>
           <span>{valid(v) && <i data-neg={v < 0} style={{ width: Math.abs(v) / top * (signed ? 50 : 100) + "%" }}/>}</span><b>{pct(v)}</b></div>;
       })}
     </section>;
@@ -115,7 +117,7 @@ export function Exposure({ rows, state, markets }: RiskProps) {
     const currency = row.nativeCurrency || t("통화 미확인", "Unknown currency");
     currencies.set(currency, (currencies.get(currency) ?? 0) + row.weight);
     const key = row.market && row.nativeCurrency && row.ticker ? JSON.stringify([row.market, row.nativeCurrency, row.ticker.toUpperCase()]) : row.key;
-    instruments.set(key, { key, name: row.ticker || row.name, weight: (instruments.get(key)?.weight ?? 0) + row.weight });
+    instruments.set(key, { key, name: instrumentLabel(row), weight: (instruments.get(key)?.weight ?? 0) + row.weight });
   }
   const ordered = [...instruments.values()].sort((a,b) => b.weight - a.weight);
   const largest = ordered[0];
@@ -142,10 +144,10 @@ export function Targets({ rows, state, read, view, context }: RiskProps) {
   // The approved projection includes targets not yet held. Never compare targets
   // with weights in a subtotal or with a different valuation basis.
   const positions = ready ? targets.rows.map(row => ({
-    key: row.key, label: row.ticker || row.name, account: row.account, current: row.currentWeightPct,
+    key: row.key, label: instrumentLabel(row), account: row.account, current: row.currentWeightPct,
     target: row.effectiveTargetPct, delta: row.driftPct,
   })) : rows.map(row => ({
-    key: row.key, label: row.ticker || row.name, account: row.account, current: row.weight,
+    key: row.key, label: instrumentLabel(row), account: row.account, current: row.weight,
     target: view.domain ? null : row.target,
     delta: !view.domain && valid(row.target) && valid(row.weight) ? row.weight - row.target : null,
   }));

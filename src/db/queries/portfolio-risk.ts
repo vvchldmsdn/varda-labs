@@ -31,6 +31,7 @@ import {
 import type { PortfolioAnalysisScope } from "@/lib/portfolio-analysis-scope";
 import type { TenantContext } from "@/lib/session-resolver-contract";
 import { resolveSnapshotCycle } from "@/lib/snapshots/market-calendar";
+import { shiftRiskDate } from "@/lib/portfolio-risk-calendar";
 
 const TRACKED_ACCOUNTS = ["brokerage", "isa", "irp"];
 
@@ -77,16 +78,31 @@ export const loadPortfolioRiskPriceCandidates = async ({
 };
 
 const loadSharedPortfolioRiskPrices: PortfolioRiskReadRepository["loadPrices"] =
-  async (input) => {
-    const rows = await loadPortfolioRiskPriceCandidates(input);
-    const adjustedRows = admitAdjustedHistoricalPriceRows(rows).rows;
-    const privateRawRows = admitSharedKisRawHistoricalPriceRows(rows).rows;
+  async (input) => selectRiskPrices(await loadPortfolioRiskPriceCandidates(input)).rows;
+
+function selectRiskPrices(rows: Awaited<ReturnType<typeof loadPortfolioRiskPriceCandidates>>, shortestFrom?: string) {
+    const adjusted = admitAdjustedHistoricalPriceRows(rows);
+    const raw = admitSharedKisRawHistoricalPriceRows(rows);
     const preferred = selectPreferredPrivateHistoricalPriceRows({
-      adjustedRows,
-      privateRawRows,
+      adjustedRows: adjusted.rows,
+      privateRawRows: raw.rows,
     });
 
-    return preferred.rows.map(({ row, priceBasis }) => ({
+    // A narrower range can remove a provider conflict, lose the second adjusted
+    // close, or restore adjusted coverage over raw dates. Never share such a series.
+    let stable = !adjusted.issues.includes("conflicting_provider_binding") &&
+      !raw.issues.includes("conflicting_provider_binding");
+    if (shortestFrom && adjusted.rows.length) {
+      const key = (row: typeof rows[number]) => JSON.stringify([row.market, row.currency, row.ticker]);
+      const recent = new Map<string, number>();
+      for (const row of adjusted.rows) {
+        if (row.priceDate >= shortestFrom) recent.set(key(row), (recent.get(key(row)) ?? 0) + 1);
+      }
+      const selected = new Set(preferred.rows.filter(item => item.priceBasis === "provider_adjusted_close")
+        .map(item => key(item.row)));
+      stable &&= adjusted.rows.every(row => selected.has(key(row)) && (recent.get(key(row)) ?? 0) >= 2);
+    }
+    return { stable, rows: preferred.rows.map(({ row, priceBasis }) => ({
       ticker: row.ticker,
       market: row.market,
       currency: row.currency,
@@ -101,8 +117,16 @@ const loadSharedPortfolioRiskPrices: PortfolioRiskReadRepository["loadPrices"] =
           ? row.adjustedCloseSource
           : row.source,
       isSample: row.isSample,
-    }));
+    })) };
+}
+
+const loadWindowPrices: NonNullable<PortfolioRiskReadRepository["loadWindowPrices"]> = async (input, selectedFrom) => {
+  const candidates = await loadPortfolioRiskPriceCandidates(input);
+  const full = selectRiskPrices(candidates, shiftRiskDate(input.sourceDateTo, -(21 * 2 + 45)));
+  return full.stable ? full : {
+    stable: false, rows: selectRiskPrices(candidates.filter(row => row.priceDate >= selectedFrom)).rows,
   };
+};
 
 export const loadPortfolioRiskFxRates: PortfolioRiskReadRepository["loadFxRates"] =
   async ({ sourceDateFrom, sourceDateTo }) => {
@@ -230,6 +254,7 @@ export async function getReadOnlyTenantPortfolioRiskForScope({
   scope,
   tenantContext,
   window,
+  onSeries,
 }: PreselectedPortfolioRiskReadOptions & {
   scope: PortfolioAnalysisScope;
   tenantContext: TenantContext;
@@ -237,12 +262,12 @@ export async function getReadOnlyTenantPortfolioRiskForScope({
   const readNow = now ?? new Date();
   const serviceDate = resolveSnapshotCycle(readNow).snapshotDate;
   return loadPreselectedPortfolioRiskReadModel(
-    createTenantPortfolioRiskScopeRepository({
+    { ...createTenantPortfolioRiskScopeRepository({
       scope,
       serviceDate,
       tenantContext,
-    }),
-    { now: readNow, window },
+    }), loadWindowPrices },
+    { now: readNow, window, onSeries },
   );
 }
 

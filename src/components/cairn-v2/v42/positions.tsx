@@ -193,7 +193,9 @@ export function Positions({
               const shortValue = compact ? compactHomeWon(value, unit) : null;
               const delta = change == null ? "—" : money(change);
               return (
-                <tr key={row.key}>
+                <tr key={row.key} onClick={event=>{
+                  if (!(event.target as Element).closest("button")) event.currentTarget.querySelector("button")?.click();
+                }}>
                   <th scope="row">
                     <i aria-hidden style={{backgroundColor:mobileAllocationColor(0,row.key,"paletteIndex" in row ? row.paletteIndex : undefined)}}/>
                     <Button variant="bare" type="button" aria-haspopup="dialog"

@@ -55,7 +55,7 @@ function AllocationBrief({ view, currency, open, onMovement }: Props) {
   return <>
     {drift != null && Number.isFinite(drift) &&
       <Button className={s.drift} variant="bare" type="button" aria-haspopup="dialog" onClick={e=>open?.("drift",e.currentTarget)}>
-        <span><strong>{holding?.ticker || holding?.name}</strong> {t(onMovement ? "비중은 목표보다" : "비중이 목표보다", "weight is")} <b>{Math.abs(drift).toFixed(1)}%p {drift > 0 ? t("높아요.","above target.") : drift < 0 ? t("낮아요.","below target.") : t("차이예요.","from target.")}</b>
+        <span><strong>{holding && instrumentLabel(holding)}</strong> {t(onMovement ? "비중은 목표보다" : "비중이 목표보다", "weight is")} <b>{Math.abs(drift).toFixed(1)}%p {drift > 0 ? t("높아요.","above target.") : drift < 0 ? t("낮아요.","below target.") : t("차이예요.","from target.")}</b>
           {onMovement && <small>{t("목표 비중 차이","Target differences")}</small>}</span>
         <ChevronRight aria-hidden size={16} strokeWidth={1.5}/>
       </Button>}

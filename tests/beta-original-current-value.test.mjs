@@ -428,6 +428,7 @@ test('beta structure keeps ring and treemap on current valuation and exposes eve
 test('the independent beta structure page opts into the same current presentation read',async()=>{
   let options;
   const [page]=await importUiWithPorts(['src/app/beta/portfolio/structure/page.tsx'],{
+    '@/components/cairn-v2/domain-screen':{DomainScreen:()=>null},
     '@/lib/cairn-v2/server-access':{requireBetaFixtureAccess:async()=>{},prepareBetaPageParams:async params=>params},
     '@/lib/cairn-v2/server-read':{getBetaDomainRead:async(context,value)=>{options=value;return {context,view:blankDomainView('ready','')};}},
     '@/components/cairn-v2/beta-workspace':{BetaWorkspace:()=>null},
@@ -529,4 +530,27 @@ test("pending onboarding prices keep cost evidence and never imply a total loss"
   assert.equal(result.coverage.confirmed,0);
   assert.equal(result.rows[0].valueKrw,null);
   assert.equal(result.rows[0].costKrw,20000);
+});
+
+test("holding trace uses admitted ID and confirmed current value, never a missing quote's dashboard zero", async () => {
+  const {holdingMarks, valuationTrace, portfolioMarks} = await import("../src/lib/cairn-v2/valuation-trace.ts");
+  const row = {holdingId:"a", ticker:"069500", cells:[
+    {date:"2026-01-01", marketValueKrw:13000},
+    {date:"2026-01-02", marketValueKrw:14100},
+    {date:"2026-01-04", marketValueKrw:15600},
+    {date:"2026-01-05", marketValueKrw:0},
+  ]};
+  const heatmap = {currentDate:"2026-01-05",history:{rows:[row,{...row,holdingId:"b",cells:[]}]}};
+  assert.deepEqual(holdingMarks(heatmap,"missing",123),[]);
+  assert.deepEqual(holdingMarks({...heatmap, history:{rows:[row,row]}},"a",123),[]);
+  const values = holdingMarks(heatmap,"a",null);
+  assert.equal(values.at(-1).value,null);
+  assert.deepEqual(valuationTrace(values).map(p=>p.move),[true,false,true]);
+  assert.equal(valuationTrace(holdingMarks(heatmap,"a",16400)).at(-1).value,16400);
+  assert.deepEqual(valuationTrace([values[0], values[0], values[1]]),[]);
+  const view = {domain:{historyState:"partial",historyDisplayCurrency:"KRW"},history:[
+    {date:"2026-01-01",rowKind:"partial",valuationCoverage:"complete",valueKrw:80000},
+    {date:"2026-01-02",rowKind:"partial",valuationCoverage:"partial",valueKrw:25000},
+  ]};
+  assert.deepEqual(portfolioMarks(view).map(row=>row.value),[80000,null]);
 });

@@ -32,8 +32,8 @@ export function HomeActions({historyVisible,onAction}:HomeActionsProps) {
     {items.map(([id,text])=><Button variant="bare" key={id} type="button"
       data-home-action={id} aria-haspopup={id==="trend"?undefined:"dialog"}
       onClick={event=>onAction(id,event.currentTarget)}>
-      <svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" stroke="currentColor"
-        strokeWidth="1.43" fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <svg viewBox="0 0 24 24" aria-hidden="true" width="17" height="17" stroke="currentColor"
+        strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round">
         <path d={paths[id==="trend"&&historyVisible?"summary":id]}/>
       </svg>
       <span>{text}</span>

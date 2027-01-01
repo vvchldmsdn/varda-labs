@@ -1,7 +1,7 @@
 "use client";
 
 import { useV42 } from "./v42/mobile";
-import { ChevronRight } from "lucide-react";
+import { ArrowDown, ArrowUp, Minus } from "lucide-react";
 import { Button } from "@/components/cairn-ui";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { displayReadMoney, type BetaView } from "@/lib/cairn-v2/read-contract";
@@ -44,21 +44,26 @@ export function HomeToday({ view, currency, context, onMobileDetail }: { view: B
   }
   if (market?.estimatedFx) notes.push("체결 환율 추정");
   if (currency === "USD" && rate != null) notes.push("변동률은 KRW 기준");
+  const Trend = !change ? Minus : change > 0 ? ArrowUp : ArrowDown;
+  const brief = market?.basis === "current_quantity_price_fx" ? t("현재 수량 기준","Fixed quantity") : t("오늘","Today");
+  const qualifier = scope === "partial" ? t(" 소계"," subtotal") : "";
+  const estimated = scope === "estimated" || market?.estimatedFx;
   if (onMobileDetail) return <div data-mobile-daily>
     <Button variant="bare" type="button" onClick={e => onMobileDetail(e.currentTarget)} aria-haspopup="dialog">
-      <span>{heading}</span><b data-tone={change == null || change === 0 ? "neutral" : change < 0 ? "negative" : "positive"}>
+      {tension && !unavailable && <Trend aria-hidden size={16} data-tone={change === 0 ? "neutral" : change! < 0 ? "negative" : "positive"}/>}
+      <span>{tension ? brief + qualifier + (estimated ? t(" 추정"," est.") : "") : heading}</span><b data-tone={change == null || change === 0 ? "neutral" : change < 0 ? "negative" : "positive"}>
         {amount}{!unavailable && (currency === "KRW" ? t("원"," KRW") : " USD")}</b>
-      {tension ? <ChevronRight aria-hidden size={15}/> : rate != null && <><span aria-hidden>·</span><b data-tone={rate === 0 ? "neutral" : rate < 0 ? "negative" : "positive"}>{scope==="estimated" ? "≈ " : ""}{formatPercent(rate,2,true)}</b></>}
+      {!unavailable && rate != null && <><span aria-hidden>·</span><b data-tone={rate === 0 ? "neutral" : rate < 0 ? "negative" : "positive"}>{scope==="estimated" ? "≈ " : ""}{formatPercent(rate,2,true)}</b></>}
     </Button>
     {!tension && showFactors && <MovementBreakdown compact view={view} currency={currency}
       priceChangeKrw={domain ? factors?.priceChangeKrw ?? null : view.priceMoveKrw}
       fxChangeKrw={domain ? factors?.fxChangeKrw ?? null : view.fxMoveKrw}
 />}
     {unavailable && <small role="status">{missingConversion ? t("환산 환율 확인 필요","Conversion rate needed") : tension && market?.rows.length ? t("전체 손익 미확인 · 종목별 변동만 표시","Total P&L unavailable · holding changes only") : reason || t("비교 근거 확인 전","Comparison unavailable")}</small>}
-    {scope === "partial" && market ? <small>{t("비교 " + market.includedCount + "종목 · 제외 " + market.excludedCount + "종목","Subtotal · " + market.includedCount + " included, " + market.excludedCount + " excluded")}</small> : null}
-    {manualNotes && <small>{manualNotes}</small>}
-    {market?.estimatedFx && <small>{t("체결 환율 추정","Estimated trade FX")}</small>}
-    {!tension && currency === "USD" && rate != null && <small>{t("변동률은 원화 기준","Return in KRW")}</small>}
+    {!tension && scope === "partial" && market ? <small>{t("비교 " + market.includedCount + "종목 · 제외 " + market.excludedCount + "종목","Subtotal · " + market.includedCount + " included, " + market.excludedCount + " excluded")}</small> : null}
+    {!tension && manualNotes && <small>{manualNotes}</small>}
+    {!tension && market?.estimatedFx && <small>{t("체결 환율 추정","Estimated trade FX")}</small>}
+    {currency === "USD" && rate != null && <small>{t("변동률은 원화 기준","Return in KRW")}</small>}
   </div>;
   return <div className={styles.body} data-available={!unavailable}>
     <div className={styles.headline}>

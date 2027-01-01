@@ -1,8 +1,10 @@
 import { isBetaRiskCount } from "./beta-risk-window.ts";
+import { riskSeries, riskAtWindow, type RiskSeries } from "./cairn-v2/risk-series.ts";
 import { normalizeCurrencyCode, normalizeTicker, uniqueStrings } from "./portfolio-math.ts";
 import { shiftRiskDate } from "./portfolio-risk-calendar.ts";
 import {
   composePortfolioRiskReadModel,
+  preparePortfolioRiskRead,
   PORTFOLIO_RISK_READ_POLICY,
 } from "./portfolio-risk-read-model.ts";
 import type {
@@ -24,7 +26,7 @@ export type PortfolioRiskReadOptions = {
 export type PreselectedPortfolioRiskReadOptions = Omit<
   PortfolioRiskReadOptions,
   "account"
->;
+> & { onSeries?: (series: RiskSeries) => void };
 
 export async function loadPortfolioRiskReadModel(
   repository: PortfolioRiskReadRepository,
@@ -48,6 +50,7 @@ export async function loadPreselectedPortfolioRiskReadModel(
 ) {
   return loadPortfolioRiskReadModelWithSelection({
     assetSelection: "preselected",
+    onSeries: options.onSeries,
     repository,
     selection: {
       account: "all",
@@ -62,6 +65,7 @@ async function loadPortfolioRiskReadModelWithSelection({
   repository,
   selection,
   now,
+  onSeries,
 }: {
   assetSelection: "legacy_account_filter" | "preselected";
   repository: PortfolioRiskReadRepository;
@@ -70,6 +74,7 @@ async function loadPortfolioRiskReadModelWithSelection({
     window: PortfolioRiskWindow;
   };
   now?: Date;
+  onSeries?: (series: RiskSeries) => void;
 }) {
   const serviceCycleDate = resolveSnapshotCycle(now ?? new Date()).snapshotDate;
   const sourceDateTo = shiftRiskDate(serviceCycleDate, -1);
@@ -92,25 +97,39 @@ async function loadPortfolioRiskReadModelWithSelection({
       (row) => normalizeCurrencyCode(row.currency) === "USD",
     );
 
+  const historyFrom = onSeries ? shiftRiskDate(sourceDateTo, -(252 * 2 + 45)) : priceSourceDateFrom;
+  const fxHistoryFrom = shiftRiskDate(historyFrom, -PORTFOLIO_RISK_READ_POLICY.maxFxCarryDays);
   const priceRowsPromise =
     tickers.length > 0
-      ? repository.loadPrices({
-          tickers,
-          sourceDateFrom: priceSourceDateFrom,
-          sourceDateTo,
-        })
-      : Promise.resolve([]);
+      ? onSeries && repository.loadWindowPrices
+        ? repository.loadWindowPrices({ tickers, sourceDateFrom: historyFrom, sourceDateTo }, priceSourceDateFrom)
+        : repository.loadPrices({ tickers, sourceDateFrom: historyFrom, sourceDateTo }).then(rows => ({ rows, stable: true }))
+      : Promise.resolve({ rows: [], stable: true });
   const fxRowsPromise = requiresFx
     ? repository.loadFxRates({
-        sourceDateFrom: fxSourceDateFrom,
+        sourceDateFrom: fxHistoryFrom,
         sourceDateTo,
       })
     : Promise.resolve([]);
-  const [priceRows, fxRows] = await Promise.all([
+  const [{rows: priceRows, stable}, fxRows] = await Promise.all([
     priceRowsPromise,
     fxRowsPromise,
   ]);
 
+  if (onSeries && stable) {
+    const series = riskSeries(preparePortfolioRiskRead({
+      assetSelection, selection: { ...selection, window: 252 },
+      queryRange: { serviceCycleDate, sourceDateTo, priceSourceDateFrom: historyFrom, fxSourceDateFrom: fxHistoryFrom },
+      assetRows, priceRows, fxRows,
+    }));
+    if (series) {
+      const model = riskAtWindow(series, selection.window);
+      if (model) {
+        onSeries(series);
+        return model;
+      }
+    }
+  }
   return composePortfolioRiskReadModel({
     assetSelection,
     selection,
@@ -121,8 +140,8 @@ async function loadPortfolioRiskReadModelWithSelection({
       sourceDateTo,
     },
     assetRows,
-    priceRows,
-    fxRows,
+    priceRows: onSeries ? priceRows.filter(row => row.priceDate >= priceSourceDateFrom) : priceRows,
+    fxRows: onSeries ? fxRows.filter(row => row.rateDate >= fxSourceDateFrom) : fxRows,
   });
 }
 
