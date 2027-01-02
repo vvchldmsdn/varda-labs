@@ -63,6 +63,7 @@ describe("holding and account management usability", () => {
       "@/components/cairn-v2/mobile-trade-entry-context": { useMobileTradeEntry: ()=>null },
       "@/components/cairn-v2/v16-holding-read": {
         HoldingReadStatus: ()=>null,
+        holdingTimestamp: time => time,
         useHoldingRead: ()=>({state:"ready",count:1,rows:[{
           key:"sample",name:"Sample Fund",fullName:"Sample Fund",ticker:"SMP",account:"Retirement",
           target:100,weight:100,amount:"100 USD",unit:" USD",

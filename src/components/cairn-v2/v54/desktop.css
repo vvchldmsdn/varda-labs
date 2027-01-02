@@ -61,7 +61,8 @@
   [data-desktop-home] [data-v28-history=home]>div:nth-child(2)>div:first-child{
     order:-1;margin-top:10px;min-height:56px;align-items:center;
   }
-  [data-desktop-home] [data-v28-history=home]>div:nth-child(2)>div:first-child strong:not([data-return-reading]){
+  /* A single metric keeps the primary reading's height when switching series. */
+  [data-desktop-home] [data-v28-history=home]>div:nth-child(2)>div:first-child strong:is(:not([data-return-reading]),:only-child){
     font-size:clamp(24px,3.15vw,40px);font-weight:565;letter-spacing:-.04em;line-height:1.5;
   }
   [data-desktop-home] [data-v28-history=home] [data-return-reading]{font-size:clamp(15px,1.5vw,18px);font-weight:570;letter-spacing:-.02em;line-height:1.5}

@@ -237,14 +237,15 @@ export async function runBetaVisualCases({page,check,url,output}) {
       await expect(today.getByLabel('오늘 변동률 · KRW 기준',{exact:true})).toHaveCount(0);
       const amount=mobile ? headline.locator('b').first() : today.getByLabel('현재 수량 기준 변동 소계 · KRW',{exact:true});
       await expect(amount).toContainText('+32,000');
-      assert.ok(await amount.evaluate(el=>parseFloat(getComputedStyle(el).fontSize))>=(mobile ? 14 : 22));
+      if (mobile) await expect(amount).toHaveCSS('font-size','13.5px');
+      else assert.ok(await amount.evaluate(el=>parseFloat(getComputedStyle(el).fontSize))>=22);
       const contribution=home.locator('[data-beta-card=contribution]');
       const settings=mobile ? actions.getByRole('button',{name:'추가 투자'}) : contribution.getByRole('button',{name:'추가 투자 설정',exact:true});
       if(mobile){
-        await expect(headline).toHaveAccessibleName('현재 수량 기준 변동 소계 +32,000원');
-        await expect(today.getByText('비교 8종목 · 제외 1종목',{exact:true})).toBeVisible();
+        await expect(headline).toHaveAccessibleName('현재 수량 기준 소계 +32,000원 +0.10%');
         await headline.click();
-        await expect(panels).toContainText('비교 8종목 · 제외 1종목');
+        await expect(panels.getByText('비교 8종목 · 제외 1종목',{exact:true})).toBeVisible();
+        await expect(panels).toContainText('비교 소계 기준');
         await expect(panels).toContainText('현재 수량 기준 변동 소계');
         await expect(panels).toContainText('가격 +39,000원');
         await expect(panels).toContainText('환율 -7,000원');

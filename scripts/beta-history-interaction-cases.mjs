@@ -266,7 +266,7 @@ async function runTouchAndSettings({ page, check, url, output }) {
       await touch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
       await expect(card).toHaveAttribute("aria-hidden", "true");
       await expect(graphPage).toBeVisible();
-      await expect(phone.getByRole("button", {name:/^평가액 33,482,910 원/})).toBeVisible();
+      await expect(phone.getByRole("button", {name:"평가액 상세 33,482,910 원",exact:true})).toBeVisible();
       // Chromium suppresses a tap immediately after a native pan; start the next interaction by keyboard.
       await graphPage.press("Enter");
       await expect(card).toHaveAttribute("aria-hidden", "false");
