@@ -1,3 +1,4 @@
+import { formatLiveValuationTime } from "@/lib/cairn-v2/history-date";
 import { HoldingTrace } from "./valuation-trace";
 import { useMemo } from "react";
 import { createPortal } from "react-dom";
@@ -11,6 +12,8 @@ import type { BetaCurrency } from "@/lib/cairn-v2/navigation";
 import { isKrxGoldManualInstrumentCandidate, KRX_GOLD_MANUAL_ASSET_BINDING } from "@/lib/market-data/manual-asset-price";
 import s from "./v16-home.module.css";
 import { BetaDialog, type ExpansionOrigin } from "./beta-dialog";
+import { useV42 } from "./v42/mobile";
+import { formatPercent } from "./ui/format";
 
 function holdings(view: BetaView, currency: BetaCurrency, composition: CurrentInvestmentComposition | null, t: ReturnType<typeof useI18n>["t"]) {
   const source = view.domain?.currentValuePresentation;
@@ -153,49 +156,59 @@ export function HoldingReadStatus({state, className}: {state: ReadState; classNa
   </p>;
 }
 
+export function holdingTimestamp(time: string | null | undefined) {
+  if (!time) return "—";
+  return /^\d{4}-\d{2}-\d{2}$/.test(time) ? time.replaceAll("-", ".") : formatLiveValuationTime(time, true);
+}
+
 export function HoldingFacts({ selected, view, composition }: Pick<HoldingReadProps, "view" | "composition"> & {selected?: HoldingSummary}) {
   const { t } = useI18n();
-  return (
-    <>
-    {selected ? (
-            <div className={s.stockDetail}>
-              <p>{[selected.fullName, selected.account, selected.market].filter(Boolean).join(" · ")}</p>
-              <span>{t("현재 평가액", "Current value")}</span>
-              <strong>{selected.amount}</strong>
-              <HoldingTrace key={selected.key} positionKey={selected.key} view={view} assetId={selected.assetId}/>
-              <dl>
-                {[
-                  [
-                    t("보유 수량", "Quantity"),
-                    selected.quantity != null
-                      ? Number(selected.quantity).toLocaleString("ko-KR", { maximumFractionDigits: 8 })
-                      : "—",
-                  ],
-                  [
-                    t("평가 단가", "Price per unit"),
-                    Number(selected.price) > 0
-                      ? Number(selected.price).toLocaleString("ko-KR", { maximumFractionDigits: 6 }) +
-                        " " +
-                        (selected.nativeCurrency ?? "")
-                      : "—",
-                  ],
-                  [composition && !composition.complete ? t("확인 소계 내 비중", "Weight in confirmed subtotal") : t("현재 비중", "Weight"), percent(selected.weight)],
-                  [t("목표 비중", "Target"), percent(selected.target)],
-                  [selected.timeLabel, selected.time ?? "—"],
-                ].map(([label, value]) => (
-                  <div key={label}>
-                    <dt>{label}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                ))}
-              </dl>
-              {view.domain?.currentValuePresentation?.kind === "tracked" && selected.target == null && (
-                <p>{t("이 평가 기록에서 같은 계좌의 목표 설정을 확인할 수 없어요.", "This valuation does not identify a target for the same account.")}</p>
-              )}
-            </div>
-          ) : (
-            <p>{t("현재 조회 범위에서 이 종목을 확인할 수 없어요.", "This holding is unavailable in the selected scope.")}</p>
-          )}
-    </>
-  );
+  const mobile = useV42();
+  if (!selected) return <p>{t("현재 조회 범위에서 이 종목을 확인할 수 없어요.", "This holding is unavailable in the selected scope.")}</p>;
+  const market = selected.market?.toLowerCase();
+  const marketName = market === "us" ? t("미국", "US") : market === "korea" || market === "kr" ? t("한국", "Korea") : selected.market;
+  const stamp = holdingTimestamp(selected.time);
+  const shares = selected.ticker && (selected.assetClass === "stock" || selected.assetClass === "etf");
+  const quantityUnit = selected.gold ? "g" : shares ? t("주", " shares") : "";
+  const price = Number(selected.price) > 0 && Number.isFinite(Number(selected.price))
+    ? Number(selected.price).toLocaleString("ko-KR", { maximumFractionDigits: 6 }) : null;
+  const showPrice = mobile && selected.rawValue != null && price && selected.nativeCurrency;
+  const source = view.domain?.currentValuePresentation;
+  // Only the legacy read provides an account-matched per-position return. Never infer it from the chart.
+  const matches = source?.kind === "legacy" ? source.data.investmentReturn?.rows?.filter(row => row.key === selected.key) : null;
+  const performance = matches?.length === 1 && matches[0].valueKrw === selected.rawValue ? matches[0] : null;
+  const rate = performance?.returnPct;
+  const weight = <div><dt>{composition && !composition.complete ? t("확인 소계 내 비중", "Weight in confirmed subtotal") : t("현재 비중", "Weight")}</dt><dd>{percent(selected.weight)}</dd></div>;
+  const target = <div><dt>{t("목표 비중", "Target")}</dt><dd>{percent(selected.target)}</dd></div>;
+  const valueLabel = t("현재 평가액", "Current value");
+  const priceLabel = selected.rawValue == null && price
+    ? t("관측 단가 · 평가 제외", "Observed price · excluded")
+    : t("평가 단가", "Price per unit");
+  return <div className={mobile ? s.holdingDetail : s.stockDetail}>
+    <p>{[selected.fullName === selected.name ? null : selected.fullName, selected.account, marketName].filter(Boolean).join(" · ")}</p>
+    <span>{showPrice ? priceLabel : valueLabel}</span>
+    <strong>{showPrice ? <>{price} <small>{selected.nativeCurrency}</small></> : selected.amount}</strong>
+    <HoldingTrace key={selected.key} positionKey={selected.key} view={view} assetId={selected.assetId} mobile={mobile}/>
+    {mobile && <dl className={s.holdingStats}>
+      {showPrice && <div><dt>{valueLabel}</dt><dd>{selected.amount}</dd></div>}
+      {rate != null && <div>
+        <dt>{performance?.costEstimated ? t("보유 수익률 · 추정", "Est. return") : t("보유 수익률", "Holding return")}</dt>
+        <dd data-direction={rate > 0 ? "up" : rate < 0 ? "down" : undefined}>{formatPercent(rate, 2, true)}</dd>
+      </div>}
+      {weight}
+      {rate == null && target}
+    </dl>}
+    <dl className={mobile ? s.holdingRows : undefined}>
+      <div><dt>{t("보유 수량", "Quantity")}</dt>
+        <dd>{selected.quantity != null ? Number(selected.quantity).toLocaleString("ko-KR", { maximumFractionDigits: 8 }) + quantityUnit : "—"}</dd>
+      </div>
+      {!showPrice && <div><dt>{priceLabel}</dt><dd>{price ? [price, selected.nativeCurrency].filter(Boolean).join(" ") : "—"}</dd></div>}
+      {!mobile && weight}
+      {(!mobile || rate != null) && target}
+      <div><dt>{selected.timeLabel}</dt><dd>{stamp}</dd></div>
+    </dl>
+    {source?.kind === "tracked" && selected.target == null && (
+      <p>{t("이 평가 기록에서 같은 계좌의 목표 설정을 확인할 수 없어요.", "This valuation does not identify a target for the same account.")}</p>
+    )}
+  </div>;
 }

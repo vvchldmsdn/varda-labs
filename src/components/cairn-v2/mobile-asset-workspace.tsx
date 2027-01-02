@@ -21,7 +21,7 @@ import { remainingWorkspaceHref } from "@/lib/cairn-v2/remaining-workspace-contr
 import { normalizeTradeRecordHint } from "@/lib/trade-record-intent";
 import { mobileAllocationColor } from "./mobile-allocation-palette";
 import { AssetGroups, assetGroupModel, groupEditorHref } from "./mobile-asset-groups";
-import { HoldingReadStatus, useHoldingRead, type HoldingSummary } from "./v16-holding-read";
+import { holdingTimestamp, HoldingReadStatus, useHoldingRead, type HoldingSummary } from "./v16-holding-read";
 import { trackMobileListBar } from "./mobile-list-bar";
 import { useBetaExistingCrudAvailable, useBetaReadFreshness, useBetaPreferences } from "./beta-provider";
 import { useMobileTradeEntry } from "./mobile-trade-entry-context";
@@ -315,7 +315,7 @@ export function MobileAssetWorkspace({ view, context, onCurrency, displayBinding
               <FactList rows={[
                 {label:t("계좌","Account"),value:row.account || "—"},
                 {label:t("종목 통화","Holding currency"),value:row.nativeCurrency ?? t("미제공","Unavailable")},
-                {label:row.timeLabel ?? t("가격 기준","Price basis"),value:row.time ?? t("미제공","Unavailable")},
+                {label:row.timeLabel ?? t("가격 기준","Price basis"),value:row.time ? holdingTimestamp(row.time) : t("미제공","Unavailable")},
                 ...(targetTab ? [{label:t("평가액","Value"),value:<Price amount={row.amount} unit={row.unit}/>}] :
                   target == null ? [{label:t("목표","Target"),value:<StatusPill>{targetStatus}</StatusPill>}] : [
                     {label:t("목표 비중","Target weight"),value:percent(target)},

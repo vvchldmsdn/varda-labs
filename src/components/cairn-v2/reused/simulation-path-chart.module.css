@@ -1,22 +1,23 @@
 .outcome {font-size:13px;color:var(--mobile-muted);text-align:center;margin:16px 0;font-variant-numeric:tabular-nums}
-.outcome > div {display:flex;justify-content:center;align-items:center;gap:6px clamp(12px,4vw,20px);flex-wrap:wrap}
+.outcome > div {display:flex;justify-content:center;align-items:center;gap:6px clamp(8px,3vw,12px);flex-wrap:wrap}
 .outcome > div span {display:flex;align-items:center;gap:4px;white-space:nowrap}
 .outcome i {width:12px;height:2px;border-radius:3px;background:var(--mobile-ink)}
 .outcome [data-tone=gain] i {background:var(--mobile-up)}
 .outcome [data-tone=loss] i {background:var(--mobile-down)}
-.outcome [data-tone=gain] b {color:var(--mobile-up)}
-.outcome [data-tone=loss] b {color:var(--mobile-down)}
+.outcome [data-tone=gain], .outcome [data-tone=gain] b {color:var(--mobile-up)}
+.outcome [data-tone=loss], .outcome [data-tone=loss] b {color:var(--mobile-down)}
 .outcome b {font-weight:580;color:var(--mobile-ink)}
 .outcome p {margin:8px 0 0;font-size:13px;letter-spacing:-.02em;word-break:keep-all;text-wrap:pretty}
-.outcome p b {font-weight:590;white-space:nowrap}
-.outcome[data-style=band] p {margin:0}
+.outcome p b {font-weight:590;display:inline-block;overflow-wrap:anywhere}
+.plot[data-focused-path] .canvas { opacity:.35 }
 @media(max-width:359px) {
-  .outcome > div {column-gap:10px}
+  .outcome > div {column-gap:7px}
   .outcome i {width:10px}
   .outcome p {font-size:12px}
 }
 .canvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 .plot { position:relative; isolation:isolate; }
+.basis { max-width:100%; text-wrap:balance; word-break:keep-all; overflow-wrap:anywhere }
 .overlay { position:relative; display:block; width:100%; height:100%; touch-action:pan-y; -webkit-tap-highlight-color:transparent; outline-offset:3px; }
 .overlay:focus:not(:focus-visible) { outline:none; }
 .overlay:focus-visible { outline:2px solid var(--brand); border-radius:3px; }

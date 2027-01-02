@@ -1121,7 +1121,7 @@ export function useNativeLedgerForm({ journalVisit, initialSelection = {}, order
             date: tradeDate,
           } : undefined}
           entrySheet={!!entrySheet} kind={kind} fields={fields} unit={unit} quantity={positionFor(account, fields.assetId)?.quantity} historical={historicalTrade} edit={edit} requiredErrors={requiredErrors} /></div> : null}
-        {(canFillPhoto || photoImport) && <InfoDisclosure className={styles.method} summary={t("입력 방식 변경", "Change entry method")}
+        {(canFillPhoto || photoImport) && <InfoDisclosure className={styles.method} summary={v40Entry && mobileEntry && canFillPhoto && !photoImport ? t("사진으로 채우기", "Fill from a photo") : t("입력 방식 변경", "Change entry method")}
           data-photo-review={photoOpen || undefined}>
           {canFillPhoto && <TradePhotoFill
           key={`${data.sessionKey}:${account.id}:${kind}:${fields.assetId ?? ""}`} accountId={account.id}

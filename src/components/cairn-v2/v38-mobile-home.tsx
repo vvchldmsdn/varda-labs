@@ -15,7 +15,6 @@ import { useResearchNavigation } from "./use-research-navigation";
 import { Positions } from "./v42/positions";
 import { Button } from "@/components/cairn-ui";
 import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import { HomeTrace } from "./valuation-trace";
 import { ChevronsLeftRight, ChevronDown, ChevronRight, Maximize } from "lucide-react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { instrumentLabel } from "@/lib/instrument-display";
@@ -224,7 +223,6 @@ export function MobileHome({ view, currency, composition, context, read, amount,
                 <strong aria-live="polite">{heroAmount}</strong>{balance && <small>{unit}</small>}{!tension && <V16RefreshStones/>}</Button>
               {(partial || !balance) && <small className={s.warning}>{partial ? t("확인된 평가 소계","Confirmed subtotal") : state === "empty" ? t("보유 종목 없음","No holdings") : t("평가액 확인 전","Valuation unavailable")}</small>}
               {(!tension || rows.length>0 || ranked.length>0 || state!=="empty") && <HomeToday view={view} currency={currency} context={context} onMobileDetail={openToday}/>}
-              {tension && currency === "KRW" && !partial && balance && <HomeTrace view={view} open={()=>setSlide(1)}/>}
               {!tension && <div className={s.refresh}><V16WealthRefresh activeOnly/></div>}
             </div>
           </section>

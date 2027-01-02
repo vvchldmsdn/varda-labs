@@ -65,7 +65,49 @@
 .assets .asset dd {margin-inline-start:auto}
 
 
-/* The scrubber identifies this selection. Retain units for assistive technology. */
-.assets[data-inline-values] > :is(header,p) {
+/* Keep the full-path summary separate from the current step's values. */
+:global([data-cairn-v42][data-mobile-v38][data-beta-root] [data-mobile-reading][data-path-explorer] .futureInline) > section.point {
+  margin-top:16px;
+  padding:16px clamp(12px,4vw,16px);
+  background:var(--face,var(--mobile-solid));
+  border:1px solid var(--mobile-line);
+  border-radius:18px;
+  container-type:inline-size;
+}
+:global([data-cairn-v42] .futureInline) .heading .pathSummary {
+  gap:4px 14px;
+  margin-bottom:14px;
+  padding-bottom:14px;
+  border-bottom:1px solid var(--mobile-line);
+  font-size:13px;
+  line-height:1.5;
+}
+.pathSummary span { color:var(--mobile-muted); white-space:nowrap; font-size:12.5px }
+.pathSummary b { color:var(--mobile-ink) }
+:global(.futureInline) .point .heading strong {
+  font:650 clamp(1.375rem,7vw,1.75rem)/1.2 var(--font-v54);
+  letter-spacing:-.035em;
+}
+:global(.futureInline) .asset .numbers { min-width:0; white-space:normal; overflow-wrap:anywhere; text-align:end }
+:global(.futureInline) .assets .asset > summary { grid-template-columns:minmax(0,1fr) fit-content(62%) 9px }
+.assets[data-inline-values] > header + p {
   position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); margin:0;
+}
+.assets[data-inline-values] { padding-top: 16px; }
+.assets[data-inline-values] > header { margin-bottom: 4px; }
+.assets[data-inline-values] > header > span { font-size: 13px; }
+.point .indicators { margin-top: 12px; border-top: 1px solid var(--mobile-line); padding-block: 16px; }
+.indicators > dl { padding: 0; border-radius: 0; background: none; }
+.indicators > dl > div { column-gap: 8px; }
+.indicators > dl dd small { display:inline-block; }
+.indicators > dl dd { font-size: 14px; font-weight: 550; }
+.indicators > dl dd + dd { font-size: 13px; font-weight: 450; }
+@container (min-width: 320px) {
+  .indicators > dl > div:has(dd + dd) {
+    grid-template-columns: minmax(0, 1fr) minmax(88px, 28%) minmax(94px, 28%);
+  }
+}
+@container (min-width: 236px) and (max-width: 319.99px) {
+  .indicators > dl > div:has(dd + dd) { grid-template-columns: minmax(0, 1fr) auto; }
+  .indicators > dl dd + dd { grid-column: 2; }
 }

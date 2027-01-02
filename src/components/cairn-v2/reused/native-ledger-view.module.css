@@ -333,14 +333,11 @@
    outside the fields, including when a software keyboard is open. */
 dialog.editSheet[open]:has(> [data-mobile-entry]){
   --trade-gutter:20px;
-  --amount-size:clamp(25px,7.6vw,31px);
-  --entry-height:calc(564.25px + var(--amount-size) * 1.3);
-  border-radius:12px 12px 0 0;
+  --amount-size:clamp(26px,8.3vw,32px);
+  --entry-height:min(790px,90dvh);
+  border-radius:28px 12px 0 0;
   background:var(--mobile-solid);
   box-shadow:0 -4px 18px #14243d12;
-}
-@media(max-width:360px) {
-  dialog.editSheet[open]:has(> [data-mobile-entry]){--entry-height:617px}
 }
 dialog.editSheet[open]:not([data-trade-choice],[data-scroll-whole]):has(> [data-mobile-entry]){
   --trade-top:0px;
@@ -349,15 +346,16 @@ dialog.editSheet[open]:not([data-trade-choice],[data-scroll-whole]):has(> [data-
   height:min(var(--entry-height),calc(var(--visible-height,100dvh) - max(12px,env(safe-area-inset-top,0px))));
 }
 :global([data-cairn-v42]) .editSheet[open] [data-trade-titlebar]{
+  min-height:64px;
   border-bottom:1px solid var(--mobile-line);
   padding-inline:max(clamp(12px,5vw - 3.4px,16px),env(safe-area-inset-left,0px)) max(clamp(12px,5vw - 3.4px,16px),env(safe-area-inset-right,0px));
 }
 :global([data-cairn-v42]) .editSheet[open] [data-trade-titlebar] h2{
-  font:570 15px/1.4 var(--font-v54);
+  font:600 16px/1.4 var(--font-v54);
   letter-spacing:-.024em;
 }
 :global([data-cairn-v42]) .editSheet[open] [data-trade-titlebar] button svg{
-  width:20px;height:20px;stroke-width:1.5;
+  width:20px;height:20px;stroke-width:1.7;
 }
 :global([data-cairn-v42]) .editSheet[open] .editHeading button{
   grid-area:1/3;
@@ -368,7 +366,7 @@ dialog.editSheet[open]:not([data-trade-choice],[data-scroll-whole]):has(> [data-
 .editSheet[open] [data-mobile-entry] [data-trade-titlebar]>button[data-cairn-dismiss=close]{
   grid-area:1/3;
   justify-self:end;
-  margin-inline-end:10px;
+  margin-inline-end:-6px;
 }
 .editSheet[open] [data-mobile-entry] [data-trade-titlebar]>button[data-cairn-dismiss=back]{
   grid-area:1/1;
@@ -398,8 +396,8 @@ dialog.editSheet[open]:not([data-trade-choice],[data-scroll-whole]):has(> [data-
   min-width:44px;
   padding-inline:10px;
   color:var(--muted);
-  font-size:14px;
-  font-weight:430;
+  font-size:15px;
+  font-weight:450;
 }
 .editSheet .entryBody .entrySwitches .tradeSide button[data-cairn-button][aria-pressed=true]{
   color:var(--ink);
@@ -411,14 +409,17 @@ dialog.editSheet[open]:not([data-trade-choice],[data-scroll-whole]):has(> [data-
   inset:auto 10px 0;
   height:2px;
   border-radius:0;
-  background:var(--teal54);
+  background:var(--mobile-up);
+}
+.editSheet[open] [data-mobile-entry] [data-trade-scroll] .entrySwitches .tradeSide button[data-cairn-button][aria-pressed=true]:last-child::after{
+  background:var(--mobile-down);
 }
 .entryTotal{
   display:grid;
   grid-template-columns:minmax(0,1fr);
   text-align:center;
-  gap:5px;
-  padding:22px 0 28px;
+  gap:8px;
+  padding:26px 0 28px;
   font:400 13px/1.45 var(--font-v54);
   letter-spacing:-.02em;
   color:var(--muted);
@@ -427,7 +428,7 @@ dialog.editSheet[open]:not([data-trade-choice],[data-scroll-whole]):has(> [data-
 .entryConversion{order:1}
 .entryTotal>strong{
   color:var(--ink);
-  font-weight:610;
+  font-weight:700;
   font-size:var(--amount-size);
   line-height:1.3;
   letter-spacing:-.038em;
@@ -459,18 +460,45 @@ dialog.editSheet[open]:not([data-trade-choice],[data-scroll-whole]):has(> [data-
 .editSheet[open] [data-mobile-entry] .entryBody .entrySwitches .tradeEntryModes button[data-cairn-button][aria-pressed=true]{
   color:var(--ink);
   font-weight:570;
-  text-decoration:underline;
-  text-decoration-color:var(--teal54);
-  text-underline-offset:6px;
+  text-decoration:none;
 }
-.editSheet[open] [data-mobile-entry] .entryBody .tradeFields .tradeKinds:not(.tradeSide){
-  border:0;background:none;padding:0;
+.entryBasis{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:4px 8px;
+  min-height:56px;
+  padding-block:6px;
+  border-bottom:1px solid var(--line);
+  color:var(--muted);
+  font-size:14px;
 }
-.editSheet[open] [data-mobile-entry] .entryBody .tradeFields .tradeKinds [data-cairn-button][aria-pressed]{
-  background:none;box-shadow:none;color:var(--muted);font-size:13px;
+.editSheet[open] [data-mobile-entry] .entryBody .entryBasis .tradeKinds{
+  display:flex;
+  flex-wrap:wrap;
+  width:auto;
+  margin:0 0 0 auto;
+  padding:3px;
+  gap:0;
+  background:var(--period54);
+  border:0;
+  border-radius:22px;
 }
-.editSheet[open] [data-mobile-entry] .entryBody .tradeFields .tradeKinds [data-cairn-button][aria-pressed=true]{
+.editSheet[open] [data-mobile-entry] .entryBody .entryBasis .tradeKinds [data-cairn-button][aria-pressed]{
+  flex:auto;
+  min-height:38px;
+  padding:6px 14px;
+  font-size:13px;
+  background:none;
+  box-shadow:none;
+  color:var(--muted);
+  border-radius:20px;
+}
+.editSheet[open] [data-mobile-entry] .entryBody .entryBasis .tradeKinds [data-cairn-button][aria-pressed]::after{content:none}
+.editSheet[open] [data-mobile-entry] .entryBody .entryBasis .tradeKinds [data-cairn-button][aria-pressed=true]{
   color:var(--ink);
+  background:var(--holding-surface,var(--face));
 }
 .editSheet[open] [data-mobile-entry] .entryBody .tradeFields .tradeHelp{
   font-size:12px;margin:6px 0;
@@ -486,7 +514,7 @@ dialog.editSheet[open]:not([data-trade-choice],[data-scroll-whole]):has(> [data-
   font-weight:550;
 }
 .editSheet[open] [data-mobile-entry] .form .actions button[data-variant=primary]:enabled{
-  background:var(--nav-ink);color:var(--mobile-solid);
+  background:var(--mobile-ink);color:var(--mobile-solid);
 }
 .editSheet [data-mobile-entry] .tradeFields:has(.entryTotal) .executionFields{
   grid-template-columns:minmax(0,1fr);
@@ -531,6 +559,9 @@ dialog.editSheet[open]:not([data-trade-choice],[data-scroll-whole]):has(> [data-
 }
 .editSheet [data-mobile-entry] .entryBody[data-trade-scroll] .tradeFields:has(.entryTotal) input[name=tradeDate][data-cairn-control]{
   font-size:16px;
+  justify-self:end;
+  width:min(100%,10.2rem);
+  min-width:0;
 }
 .editSheet [data-mobile-entry] .tradeFields:has(.entryTotal) .tradeNumber{
   display:grid;
@@ -556,3 +587,30 @@ dialog.editSheet[open]:not([data-trade-choice],[data-scroll-whole]):has(> [data-
 .editSheet [data-mobile-entry] .tradeFields:has(.entryTotal) label>span:last-child:not(.tradeNumber):has([role=alert]),
 .entryHolding label>span:last-child,
 .editSheet [data-mobile-entry] label:has([name=tradeDate])>span:last-child{grid-column:1/-1}
+
+.editSheet [data-mobile-entry] .entryBody :is(.options,.method)>summary {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:8px;
+  min-height:46px;
+  padding:8px 0;
+  font-weight:530;
+  font-size:14px;
+}
+.editSheet [data-mobile-entry] .entryBody .options>summary::before {
+  order:1;
+  flex:0 0 6px;
+  height:6px;
+  margin:0 6px 3px;
+  color:var(--muted);
+  transform:rotate(45deg);
+}
+.editSheet [data-mobile-entry] .entryBody .options[open]>summary::before {transform:rotate(225deg)}
+.editSheet [data-mobile-entry] .entryBody :is(.options,.method)[open] {
+  padding:0 12px 12px;
+  background:color-mix(in srgb,var(--ink) 4%,transparent);
+  border-color:transparent;
+  border-radius:16px;
+}
+.editSheet [data-mobile-entry] .entryBody input[type=date]::-webkit-datetime-edit {flex:1;text-align:right}

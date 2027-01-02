@@ -49,19 +49,26 @@ export function LabComparisonResult({example,rows,selectedIndex,onSelect,previou
     mobileReading={tension} reading={[selected,t("포트","Portfolio")+" "+actual,"KODEX 200 "+benchmark,t("포트 − KODEX 200","Portfolio − KODEX 200")+" "+difference].join(" · ")}/>;
   if(tension) return <section className={styles.comparison+" pastCanvas"} aria-label={t('KRW 과거 비교 차트','Historical comparison in KRW')}>
     <div className="benchmark54">
+      <span className={styles.benchmarkLabel}>{t("비교 대상","Benchmark")}</span>
       <Select presentation="bare" data-launch-origin="" aria-label={t("비교 방식", "Comparison mode")} value="market" onChange={event => {
         if (event.currentTarget.value === "experiment") {
           event.currentTarget.closest("[data-beta-root]")?.querySelector<HTMLButtonElement>('[data-launch54="experiment"]')?.click();
         }
       }}>
-        <option value="market">{t("시장과 비교","Market comparison")}</option>
-        <option value="experiment">{t("비중 실험","Weight experiment")}</option>
+        <option value="market">KODEX 200</option>
+        <option value="experiment">{t("비중 실험 열기","Open weight experiment")}</option>
       </Select>
       <ChevronDown size={15} aria-hidden/>
     </div>
     <div className="pastHero">
-      <small>{t("내 포트와 KODEX 200의 평가액 차이","Value vs KODEX 200")}{estimated && t(" · 추정"," · Est.")}</small>
+      <small>{t("내 포트 평가액 차이","Portfolio value difference")}</small>
       <strong style={{ "--digits": delta.length } as CSSProperties}>{delta.replace(/^-/, "−")}<small>{unit}</small></strong>
+      <p className="difference54">
+        {magnitude === null ? t("비교 비율 미확인","Relative difference unavailable") :
+          direction === 0 ? t("원 단위 차이가 없어요.","No difference to the nearest won.") :
+          <b data-sign={direction}>{magnitude}{direction > 0 ? t(" 높아요"," higher") : t(" 낮아요"," lower")}</b>}
+        {estimated && t(" · 추정"," · Estimated")}
+      </p>
       {(previous || row.hasPendingExecution) && <small role="status">{[
         previous && t('이전 기간 결과','Previous period'),
         row.hasPendingExecution && t('가상 매매 대기','Pending trade'),
@@ -72,15 +79,6 @@ export function LabComparisonResult({example,rows,selectedIndex,onSelect,previou
       <div><dt>{t("내 포트","Portfolio")}</dt><dd>{actual}</dd></div>
       <div><dt>KODEX 200</dt><dd>{benchmark}</dd></div>
     </dl>
-    <p className="difference54">
-      {magnitude === null ? t("두 평가액을 비교할 자료가 부족해요.","Not enough data to compare the two values.") :
-        direction === 0 ? t("원 단위 차이가 없어요.","No difference to the nearest won.") : <>
-          {t("내 포트 평가액이 KODEX 200보다 ", "My portfolio is ")}
-          <b data-sign={direction}>{magnitude}
-            {direction > 0 ? t(" 높아요"," higher") : t(" 낮아요"," lower")}</b>{t("."," than KODEX 200.")}
-        </>}
-      {estimated && t(" (추정)"," (estimated)")}
-    </p>
     {mobilePeriod}
     <div className="sr-only">{t('같은 기간 · 같은 매매 금액','Same period and trade amounts')}{example && t(" · 예시", " · Example")}</div>
   </section>;

@@ -9,6 +9,7 @@ import { RecoveryNotice } from '@/components/recovery/recovery-notice';
 import { useI18n } from '@/components/i18n/locale-provider';
 import { Button as CairnButton, Field as CairnField, Form as CairnForm, Input as CairnInput, Status as CairnStatus } from "@/components/cairn-ui";
 import { isRiskDate, shiftRiskDate } from "@/lib/portfolio-risk-calendar";
+import type { PersonalHistory } from "@/lib/investment-lab-personal-history";
 
 import {BetaNavigationLink as Link} from './beta-navigation-link';
 import {useResearchNavigation} from './use-research-navigation';
@@ -146,8 +147,7 @@ export function BetaLab({read}:{read:LabRead}){
   {!dirty && !ready && !['loading','idle'].includes(visible.state) && <p role="alert" data-comparison-status>{visible.message}</p>}
   <p className={styles.note}>{t("날짜를 비우면 저장 기록 전체와 비교 가능한 최근 구간을 각각 표시해요.","Leave both dates blank to see your full history and the latest comparable period.")}</p></ResearchDisclosure>
   {!dirty && !model && visible.personalHistory && <PersonalHistoryPanel history={visible.personalHistory}/>}
-  {!ready && model?.personalHistory && <PersonalHistoryPanel history={model.personalHistory} comparison={ready ? periodLabel : undefined}
-    returns={ready && c?.returns?.status==="ready" ? periodLabel : undefined}/>}
+  {!ready && model?.personalHistory && <PersonalHistoryPanel history={model.personalHistory}/>}
   {!ready && model?.defaultContext && <LabDefaultNote context={model.defaultContext} period={model.period} />}
   {!dirty && !ready && !model?.defaultContext && c?.blockers.some(reason =>
     reason === 'flow_schedule_blocked' || reason === 'pending_flows_at_window_end') &&
@@ -180,7 +180,7 @@ export function BetaLab({read}:{read:LabRead}){
    {ready && model.defaultContext && <LabDefaultNote context={model.defaultContext} period={model.period} />}
    {!ready && !!c && c.coverage.pendingAtEndRows>0 && <p className={styles.caution}>{t(`기간 말 반영 대기 ${c.coverage.pendingAtEndRows}건`,`${c.coverage.pendingAtEndRows} pending at period end`)}</p>}
    {!!c && (!ready || !c.schedule?.length) && c.coverage.delayedExecutionRows>0 && <p className={styles.caution}>{t(`지연 실행 ${c.coverage.delayedExecutionRows}건`,`${c.coverage.delayedExecutionRows} delayed trades`)}</p>}
-   {ready && model.personalHistory && <PersonalHistoryPanel history={model.personalHistory} comparison={periodLabel} returns={c?.returns?.status==="ready" ? periodLabel : undefined}/>}
+   {ready && model.personalHistory && <PersonalHistoryPanel history={model.personalHistory} comparison={c}/>}
    <InfoDisclosure className={styles.evidence} summary="비교 기간과 포함 범위">
     <FactList rows={[
       {label:"요청 기간",value:model.period.requestedStartServiceDate || model.period.requestedEndServiceDate ?
@@ -313,32 +313,67 @@ function LabDetails({className,summary,children,expanded=false}:{
  </InfoDisclosure>;
 }
 
-function PersonalHistoryPanel({history,comparison,returns}:{
- history:import("@/lib/investment-lab-personal-history").PersonalHistory;comparison?:string;returns?:string;
-}) {
+type HistoryProps = { history: PersonalHistory; comparison?: LabModel["comparison"] };
+
+function historyPeriods(points: PersonalHistory["points"], comparison?: LabModel["comparison"]) {
+ const dates = points.map(point => point.date);
+ const compared = comparison?.rows.map(row => row.serviceDate) ?? [];
+ const groups: {labels:string[]; days:string[]; value:string}[] = [];
+ function add(label:string, days:string[], missing = "근거 없음") {
+   // Matching endpoints alone can hide a gap in one series.
+   const match = days.length && groups.find(group =>
+     group.days.length === days.length && days.every((date,i) => date === group.days[i]));
+   if (match) {
+     match.labels.push(label);
+     return;
+   }
+   const range = days.length > 1 ? days[0]+" ~ "+days.at(-1) : days[0];
+   groups.push({labels:[label], days, value:days.length ? range.replaceAll("-", ".")+" · "+days.length+"일" : missing});
+ }
+ add("계좌별 평가액", dates);
+ add("저장 누적 수익률", points.filter(p=>p.components.some(c=>c.returnPct!==null)).map(p=>p.date));
+ add("저장 일간 수익률", points.filter(p=>p.components.some(c=>c.dailyReturnPct!==null)).map(p=>p.date));
+ add("수익률 재계산", comparison?.returns?.status==="ready" ? compared : [], "거래·평가 근거 확인 필요");
+ add("전략 비교", compared, "비교 근거 부족");
+ return groups.map(group=>({label:group.labels.join(" · "), value:group.value}));
+}
+
+function HistoryRecords({history}:{history:PersonalHistory}) {
+ const mobile = useV42();
+ const money = (value:number|null) => value===null ? "미확인" : value.toLocaleString("ko-KR",{maximumFractionDigits:0})+"원";
+ const rows = history.points.toReversed().map(point => {
+   const accounts = point.components.map(c=><InfoDisclosure key={c.account} summary={
+     <span className={styles.accountValue}>
+       <span>{c.account}{c.estimated && " · 추정"}</span>
+       <span>{money(c.valueKrw)}</span>
+       <span>{c.returnPct!==null ? "누적 "+c.returnPct.toFixed(2)+"%" : c.dailyReturnPct!==null ? "일간 "+c.dailyReturnPct.toFixed(2)+"%" : "수익률 미확인"}</span>
+     </span>}>
+     <p>{c.source} · {c.ruleVersion}</p>
+     {c.dailyReturnPct!==null && <p>{c.segment && "성과 시작일 "+c.segment+" · "}{c.basis==="portfolio_including_cash" ? "현금 포함" : "현금 제외"} 일간 {c.dailyReturnPct.toFixed(2)}%</p>}
+     {c.exclusions.length>0 && <p>제외 {c.exclusions.join(", ")}</p>}
+   </InfoDisclosure>);
+   return mobile ? <li key={point.date}>
+     <div className={styles.dayTotal}>
+       <time dateTime={point.date}>{point.date.replaceAll("-", ".")}</time>
+       <span>합계 {money(point.valueKrw)}</span>
+     </div>
+     {accounts}
+   </li> : <tr key={point.date}><td>{point.date}</td><td>{money(point.valueKrw)}</td><td>{accounts}</td></tr>;
+ });
+ return <div className={styles.tableScroll} tabIndex={0} role="region" aria-label="저장된 계좌별 평가와 수익률">
+   {mobile ? <ol className={styles.historyDays}>{rows}</ol> :
+     <table><thead><tr><th>마감일</th><th>범위 합계</th><th>계좌별 평가액 · 저장 수익률</th></tr></thead>
+       <tbody>{rows}</tbody></table>}
+ </div>;
+}
+
+function PersonalHistoryPanel({history,comparison}:HistoryProps) {
  const points=history.points.filter(p=>p.components.length);
- const span=(items:typeof points)=>items.length ? [items[0].date,items.at(-1)!.date].join(" ~ ")+" · "+items.length+"일" : "근거 없음";
  return <LabDetails className={styles.period} summary={<>저장된 평가 기록 · {points.length}일</>}>{() => <>
    <p>현금 제외 · 원화 · 오전 7시 마감일 기준</p>
-   <FactList rows={[
-     {label:"계좌별 평가액",value:span(points)},
-     {label:"저장 누적 수익률",value:span(points.filter(p=>p.components.some(c=>c.returnPct!==null)))},
-     {label:"저장 일간 수익률",value:span(points.filter(p=>p.components.some(c=>c.dailyReturnPct!==null)))},
-     {label:"수익률 재계산",value:returns ?? "거래·평가 근거 확인 필요"},
-     {label:"전략 비교",value:comparison ?? "비교 근거 부족"}
-   ]}/>
+   <FactList className={styles.coverage} rows={historyPeriods(points,comparison)}/>
    {history.excludedDays>0 && <p>전체 합계 보류 {history.excludedDays}일 · {history.reasons.join(" / ")}</p>}
    <p>저장 수익률은 계좌별 검토 구간 기준입니다. 구간 사이의 공백은 연결하지 않습니다.</p>
-   <div className={styles.tableScroll} tabIndex={0} role="region" aria-label="저장된 계좌별 평가와 수익률" style={{maxHeight:"22rem",overflow:"auto"}}>
-     <table><thead><tr><th>마감일</th><th>범위 합계</th><th>계좌별 평가액 · 저장 수익률</th></tr></thead>
-       <tbody>{[...history.points].reverse().map(point=><tr key={point.date}>
-        <td>{point.date}</td><td>{point.valueKrw?.toLocaleString("ko-KR",{maximumFractionDigits:0}) ?? "미확인"}</td>
-        <td>{point.components.map(c=><InfoDisclosure key={c.account} summary={<>{c.account} · {c.valueKrw.toLocaleString("ko-KR",{maximumFractionDigits:0})}원 · {c.returnPct!==null ? "누적 "+c.returnPct.toFixed(2)+"%" : c.dailyReturnPct!==null ? "일간 "+c.dailyReturnPct.toFixed(2)+"%" : "수익률 미확인"}{c.estimated ? " · 추정" : ""}</>}>
-         <p>{c.source} · {c.ruleVersion}</p>
-         {c.dailyReturnPct!==null && <p>{c.segment && "성과 시작일 "+c.segment+" · "}{c.basis==="portfolio_including_cash" ? "현금 포함" : "현금 제외"} 일간 {c.dailyReturnPct===null ? "미확인" : c.dailyReturnPct.toFixed(2)+"%"}</p>}
-         {c.exclusions.length>0 && <p>제외 {c.exclusions.join(", ")}</p>}
-        </InfoDisclosure>)}</td>
-       </tr>)}</tbody></table>
-   </div>
+   {history.points.length>0 && <HistoryRecords history={history}/>}
  </>}</LabDetails>;
 }

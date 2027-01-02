@@ -538,14 +538,14 @@ export function NativeRecordItem({ record, locale, journal = false, compact = fa
         <path d={record.type === "buy" ? "M5 19 19 5H7m12 0v12" : record.type === "sell" ? "M5 5 19 19H7m12 0V7" : "M4 12h16"}/>
       </svg></i>
       <span>
-        <em>{typeLabel}</em>{record.ticker || record.assetName}
-        <small>
+        <em>{typeLabel}</em>{record.assetName && /^\d{6}$/.test(record.ticker ?? "") ? record.assetName : record.ticker || record.assetName}
+        <small className={journalStyles.facts}>
           <time dateTime={record.reportedDate ?? record.at} aria-label={stamp}>{date.slice(5).replace("-", ".")}{!record.income && " · " + time}</time>
-          {record.quantity && " · " + nativeRecordNumber(record.quantity) + t("", " ") + quantityUnit}
-          {record.unitPrice && " · " + nativeRecordNumber(record.unitPrice.amount) + (record.unitPrice.currency === "KRW" ? t("원"," KRW") : " USD")}
+          {record.quantity && <span> · {nativeRecordNumber(record.quantity) + t("", " ") + quantityUnit}</span>}
+          {record.unitPrice && <span> · {nativeRecordNumber(record.unitPrice.amount) + (record.unitPrice.currency === "KRW" ? t("원"," KRW") : " USD")}</span>}
           {record.direction && " · " + (record.direction === "in" ? t("받음", "Incoming") : t("보냄", "Outgoing"))}
           {record.fractionalOrder && <span className={styles.fractionalBadge}>{t("소수점", "Fractional")}</span>}
-          {record.settlementUnconfirmed && t(" · 정산 미확인", " · Settlement unconfirmed")}
+          {record.settlementUnconfirmed && <span>{t(" · 정산 미확인", " · Settlement unconfirmed")}</span>}
         </small>
         {record.memo && <small className={styles.memoPreview}>{record.memo}</small>}
       </span>

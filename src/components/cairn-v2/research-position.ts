@@ -10,8 +10,9 @@ type AssetFilters = {
   key:string; tab:"holdings"|"targets"|"groups"; searching:boolean; query:string; sort:string; expanded:string|null;
   groupSelection?:string; openGroups?:string[];
 };
+export type RiskMetric = "share" | "gap" | "volatility" | "signed";
 export class ResearchPosition {
-  risk?: { key: string; period: number; pair: string[]; down: boolean; signed: boolean };
+  risk?: { key: string; period: number; pair: string[]; down: boolean; signed: boolean; comparison?: "gap" | "volatility" };
   saveRisk(value: NonNullable<ResearchPosition["risk"]>) { this.risk = value; }
   private assets = new Map<string, AssetFilters>();
   saveAssets(filters: AssetFilters) {

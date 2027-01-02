@@ -182,7 +182,7 @@ export function MovementJourney({origin,view,context,onClosed,drivers,fromBrief,
         {context.mode === "domain" && (!tension || current !== "overview") && <p className={css.scope}>{caption}</p>}
         <section role="tabpanel" id={id + "-panel-overview"} aria-labelledby={id + "-tab-overview"} hidden={current !== "overview"}>
           {tension ? <>
-            <DailyMovement view={view} currency={context.currency}/>
+            <DailyMovement view={view} currency={context.currency} movementSheet/>
             {manualMarks.length > 0 && <ManualPriceNotes marks={manualMarks} context={context} from="movement"/>}
             <Button type="button" variant="bare" className={css.related} aria-haspopup="dialog" onClick={e=>onEvidence(e.currentTarget)}>
               {hasEvidence ? t("거래 근거와 실현손익", "Trade evidence and realized P&L") : t("거래 근거", "Trade evidence")}

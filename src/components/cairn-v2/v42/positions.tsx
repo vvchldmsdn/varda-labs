@@ -164,7 +164,7 @@ export function Positions({
         )}
       <section className="positions" aria-label={title}>
         <table aria-label={t("종목 · 비중, 평가액 · 오늘의 변동", "Holding and weight, value and daily change")}>
-          <colgroup><col style={{width:"43%"}}/><col/></colgroup>
+          <colgroup><col style={{width:"48%"}}/><col/></colgroup>
           <thead>
             <tr>
               <th colSpan={2}>

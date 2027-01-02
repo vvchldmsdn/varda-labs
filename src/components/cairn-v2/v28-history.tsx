@@ -59,6 +59,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
   const tension=useV42();
   const mobile = useV38Mobile();
   const mobileDetail = Boolean(mobile && detail);
+  const homeSheet = mobileDetail && tension && !!evidence;
   const weighted = detail && evidence?.context.mode === "domain" && !!evidence.read?.displayBinding && !evidence.context.scope.startsWith("portfolio:");
   const mobileChart = mobileHome || mobileDetail;
   const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -160,7 +161,10 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
         const points = run.map(row => ({x: x(row.date), y: y(row.value!)}));
         return {date:run[0].date, points, path:historyCurve(points)};
       });
-      return { big, factor, axisTitle, wonTicks, high, low, ticks, returnDigits, y, runs };
+      const comparableRange = homeSheet && comparable.length > 1 && !rows.some(row => row.partial) &&
+        comparable.every(row => !row.estimated && (row.segment === comparable[0].segment || metric === "value" && row.live));
+      return { big, factor, axisTitle, wonTicks, high, low, ticks, returnDigits, y, runs,
+        range: comparableRange ? { min, max, last: comparable.at(-1)! } : null };
     }
     const dateLabels = mobileHome || mobileDetail
       ? axis.mobileLabels(margin.right - margin.left, !!mobileDetail)
@@ -169,7 +173,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
       value: available.value && series.value ? plot("value") : null,
       return: available.return && series.return ? plot("return") : null,
     }};
-  }, [size.width, size.height, mobileHome, mobileDetail, detail, axis, records, currency, rate, tension, mobileChart, available, series.value, series.return]);
+  }, [size.width, size.height, mobileHome, mobileDetail, detail, axis, records, currency, rate, tension, mobileChart, homeSheet, available, series.value, series.return]);
   const hasVisibleSeries = metrics.some(metric => series[metric] && available[metric]);
   const returnUnavailable = series.return && !available.return;
   const returnStatus = returnUnavailable && (performance
@@ -257,7 +261,22 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
       <i aria-hidden="true" />{metric === "value" ? t("평가액", "Value") : t("수익률", "Return")}
     </Button>)}
   </ChoiceGroup>;
-  return <section className={styles.history} data-v28-history={detail ? "detail" : "home"} data-v38-chart={mobileHome || undefined} data-v38-history-detail={mobileDetail || undefined} data-motion={reduceEffects ? "reduced" : undefined}>
+  const primary = plots.value ? "value" : "return";
+  const range = plots[primary]?.range;
+  const formatReading = (amount: number | null | undefined, key: Metric) => {
+    if (amount == null || !Number.isFinite(amount)) return "—";
+    if (key === "return") return percent(amount);
+    const text = money(amount);
+    return text === "—" ? text : text + (unit === "원" ? "" : " ") + unit;
+  };
+  const recent = useMemo(() => {
+    if (!homeSheet || !hasVisibleSeries) return [];
+    return axis.dates.slice(-8).reverse().map(day => ({
+      day, value: records.value.find(row => row.date === day), change: records.return.find(row => row.date === day),
+    }));
+  }, [axis, homeSheet, hasVisibleSeries, records]);
+  const dateLabel = homeSheet && !missingDate ? t("날짜 선택", "Pick date") : inputDate?.replaceAll("-", ".") || t("날짜 선택", "Select date");
+  return <section className={styles.history} data-v28-history={detail ? "detail" : "home"} data-v38-chart={mobileHome || undefined} data-v38-history-detail={mobileDetail || undefined} data-home-timeline={homeSheet || undefined} data-motion={reduceEffects ? "reduced" : undefined}>
     <div className={styles.heading}>
       {!detail && <h2>{mobileHome ? t("자산의 흐름", "Value history") : t("자산 추이", "Value history")}{mobileHome && date && <HistoryDate date={date} />}</h2>}
       {!mobileDetail && controls}
@@ -268,9 +287,10 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
     <div className={styles.surface}>
       <div className={styles.toolbar}>
         <div className={styles.reading}>
-          <span hidden={mobileHome && !!date && !partialLabel}>
+          <span hidden={((mobileHome && !!date) || (!homeSheet && mobileDetail && hasPlot && !missingDate)) && !partialLabel}>
             {!mobileHome && !detail && <span aria-hidden="true">{t("자산 추이", "Value history")} </span>}
             {!date ? t("조회 가능한 날짜 없음", "No recorded date") : !mobileHome && <HistoryDate date={date} />}
+            {homeSheet && ((series.value && selected.value?.live) || (series.return && selected.return?.live)) && t(" · 마감 전", " · Live")}
             {partialLabel && <b className={styles.partialReading}> · {partialLabel}</b>}</span>
           <div className={styles.amounts}>
             {series.value && <strong style={mobileHome ? {"--digits":valueText.length} as CSSProperties : undefined}>{valueText}{valueText !== "—" && <small>{unit}</small>}</strong>}
@@ -278,7 +298,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
           </div>
         </div>
         {mobileDetail ? controls : <PeriodControls summary={!detail} />}
-        {detail && hasPlot && <Field style={tension ? {"--tx-date":JSON.stringify(inputDate?.replaceAll("-",".")||t("날짜 선택","Select date"))} as CSSProperties : undefined} className={styles.dateInput}><span className={mobileDetail ? styles.help : undefined}>{t("날짜 선택", "Select date")}</span><Input type="date" min={axis.dates[0]} max={axis.dates.at(-1)} value={inputDate ?? ""} onChange={event => selectDate(event.currentTarget.value)} aria-describedby={missingDate ? descriptionId + "-nearest" : undefined} /></Field>}
+        {detail && hasPlot && <Field style={tension ? {"--tx-date":JSON.stringify(dateLabel)} as CSSProperties : undefined} className={styles.dateInput}><span className={mobileDetail ? styles.help : undefined}>{t("날짜 선택", "Select date")}</span><Input type="date" min={axis.dates[0]} max={axis.dates.at(-1)} value={inputDate ?? ""} onChange={event => selectDate(event.currentTarget.value)} aria-describedby={missingDate ? descriptionId + "-nearest" : undefined} /></Field>}
         {detail && hasPlot && missingDate && date && <p role="status" className={styles.nearest} id={descriptionId + "-nearest"}>
           {t(`${missingDate} 기록이 없어 가장 가까운 ${date} 기록을 표시해요.`, `No record for ${missingDate}. Showing the closest record, ${date}.`)}
         </p>}
@@ -320,7 +340,7 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
               {runs.map(({date: startDate, points, path}) => {
                 return points.length === 1 ? <circle key={startDate} cx={points[0].x} cy={points[0].y} r="2.5" />
                   : <g key={startDate}>
-                    {(mobileChart || (metric === "value" && detail)) && <path fill={`url(#${gradientId}${metric})`} d={`${path} L${points.at(-1)!.x},${margin.bottom} H${points[0].x} Z`} />}
+                    {!homeSheet && (mobileChart || (metric === "value" && detail)) && <path fill={`url(#${gradientId}${metric})`} d={`${path} L${points.at(-1)!.x},${margin.bottom} H${points[0].x} Z`} />}
                     <path data-history-trace d={path} className={styles.trace} />
                   </g>;
               })}
@@ -354,16 +374,26 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
         {!hasVisibleSeries && <div className={styles.empty}>{returnStatus || <Status as="p" role="status">{view.domain?.historyState === "loading" ? t("이력을 불러오는 중", "Loading history") : t("표시할 평가 기록이 없어요.", "No history to display.")}</Status>}</div>}
         {hasVisibleSeries && returnStatus && <div className={styles.seriesOverlay}>{returnStatus}</div>}
       </div>
-      <div className={styles.dates} aria-hidden="true">
+      {homeSheet && hasVisibleSeries && axis.dates.length > 1 ? <div className={styles.timeline}>
+        <Input presentation="bare" type="range" min={0} max={axis.dates.length - 1} step={1} value={chosenIndex}
+          aria-label={t("기록 날짜 이동", "Browse dates")} aria-valuetext={date}
+          onChange={event => selectDate(axis.dates[event.currentTarget.valueAsNumber])}/>
+        <HistoryDate date={axis.dates[0]}/><HistoryDate date={axis.dates[axis.dates.length - 1]}/>
+      </div> : <div className={styles.dates} aria-hidden="true">
         {dateLabels.map(day => <span key={day} style={{ left: 100 * x(day) / width + "%" }}>{day.slice(5).replace("-", ".")}</span>)}
-      </div>
+      </div>}
       {mobileDetail && <div className={styles.detailPeriods}><PeriodControls /></div>}
       {detail && series.return && available.return && (data ? <PerformanceCaption data={data} /> : <p className={styles.note}>{t("저장·복구 수익률은 기준이 다른 구간을 이어 그리지 않아요.", "Saved and reconstructed returns with different bases are shown separately.")}</p>)}
     </div>
     {detail && series.value && series.return && <small className={styles.note}>
-      {t("평가액과 수익률은 서로 다른 눈금을 써요.", "Value and return use different scales.")}</small>}
+      {t("평가액은 왼쪽, 수익률은 오른쪽 눈금", "Value on the left, return on the right")}</small>}
     {!detail && currency === "USD" && series.return && data?.currency === "KRW" &&
       <small className={styles.note}>{t("수익률은 원화 기준이에요.", "Returns are in KRW.")}</small>}
+    {homeSheet && range && <dl className={styles.extremes} data-wide={formatReading(range.max, primary).length > 12 || undefined}>
+      <div><dt>{primary === "value" ? t("최저 평가액","Lowest value") : t("최저 수익률","Lowest return")}</dt><dd>{formatReading(range.min, primary)}</dd></div>
+      <div><dt>{primary === "value" ? t("최고 평가액","Highest value") : t("최고 수익률","Highest return")}</dt><dd>{formatReading(range.max, primary)}</dd></div>
+      <div><dt>{range.last.live ? t("마감 전","Live") : t("최근","Latest")} {range.last.date.slice(5).replace("-", ".")}</dt><dd>{formatReading(range.last.value, primary)}</dd></div>
+    </dl>}
     {dayRecords && date && <RecoveryJourneyLink className={styles.dayRecords} prefetch={false} href={dayRecords}>
       {date.slice(5).replace("-", ".")} {t("기록 보기","View records")} <ChevronRight size={14} strokeWidth={1.6} aria-hidden/>
     </RecoveryJourneyLink>}
@@ -371,5 +401,19 @@ export function V28History({ view, currency, series, onToggle, detail = false, m
       live={selected.value?.live || selected.return?.live} basisDate={series.return ? selected.return?.basisDate : undefined}
       period={period} metric={series.value ? "value" : "return"} scopeLabel={view.scopeLabel} {...evidence} />}
     {weighted && <WeightedReturns key={evidence.context.scope} performance={performance} onRequest={onRequestWeighted}/>}
+    {recent.length > 0 && <section className={styles.recent}>
+      <h3>{t("최근 일별 기록", "Recent daily records")}</h3>
+      {recent.map(({day, value, change}) =>
+        <Button key={day} type="button" variant="bare" aria-pressed={date === day} onClick={() => selectDate(day)}>
+          <span><HistoryDate date={day}/>
+            {((series.value && value?.live) || (series.return && change?.live)) && <small>{t("마감 전", "Live")}</small>}
+            {series.value && value?.partial && <small>{t("일부 평가 소계", "Partial subtotal")}</small>}
+          </span>
+          <span>
+            {series.value && <b>{formatReading(value?.value, "value")}</b>}
+            {series.return && <b data-return>{change?.estimated && change.value != null && "≈ "}{formatReading(change?.value, "return")}</b>}
+          </span>
+        </Button>)}
+    </section>}
   </section>;
 }

@@ -19,6 +19,7 @@ import s from "./daily.module.css";
 type Props = {
   view: BetaView;
   currency: BetaCurrency;
+  movementSheet?: boolean;
   briefing?: boolean;
   tableOnly?: boolean;
   summary?: ReactNode;
@@ -66,7 +67,7 @@ function AllocationBrief({ view, currency, open, onMovement }: Props) {
   </>;
 }
 
-export function DailyMovement({ view, currency, briefing, tableOnly, summary, open, onMovement, comparison }: Props) {
+export function DailyMovement({ view, currency, movementSheet, briefing, tableOnly, summary, open, onMovement, comparison }: Props) {
   const { t, locale } = useI18n();
   const [sort, setSort] = useState<DailySort>("impact");
   const [expanded, setExpanded] = useState(false);
@@ -118,12 +119,16 @@ export function DailyMovement({ view, currency, briefing, tableOnly, summary, op
   const heading = dailyHeading(day, t);
   const sentence = mobileBrief && total != null && currency === "KRW" && !read?.partial && !read?.estimated;
   const totalHeading = <>
-    <span className={!briefing && !read?.partial && !read?.estimated && (read?.verified || !d) ? s.srOnly : undefined}>
+    <span className={!briefing && !movementSheet && !read?.partial && !read?.estimated && (read?.verified || !d) ? s.srOnly : undefined}>
       {heading}{sentence && t("은","")}
     </span>
     <span>{money(total)}{sentence && t("이에요.","")}</span>
+    {movementSheet && read && total != null && day.returnPct != null && <small>
+      {read.partial ? t("비교 소계 기준", "Included holdings") : t("기준 평가액 대비", "Return on baseline")}
+      {" "}{read.estimated && "≈ "}{formatPercent(day.returnPct, 2, true)}
+    </small>}
   </>;
-  return <section className={s.daily} data-daily-table={tableOnly || undefined} data-daily-brief={mobileBrief || undefined} aria-label={briefing ? t("오늘의 브리핑","Daily briefing") : t("오늘 변동","Daily changes")}>
+  return <section className={s.daily} data-daily-sheet={movementSheet || undefined} data-daily-table={tableOnly || undefined} data-daily-brief={mobileBrief || undefined} aria-label={briefing ? t("오늘의 브리핑","Daily briefing") : t("오늘 변동","Daily changes")}>
     {summary ?? (!tableOnly && <>
       <p className={briefing && !mobileBrief ? s.srOnly : undefined}>{view.scopeLabel}{d ? read?.snapshotDate && <> · <time dateTime={read.snapshotDate}>{read.snapshotDate.replaceAll("-",".")}</time> {t("기준","baseline")}</> : t(" · 예시"," · Demo")}</p>
       {briefing ? <Button className={s.total} type="button" variant="bare" aria-haspopup="dialog" onClick={e=>move(e.currentTarget)}>{totalHeading}</Button>
@@ -191,6 +196,7 @@ export function DailyMovement({ view, currency, briefing, tableOnly, summary, op
               {row.changeKrw != null && maxImpact > 0 && <em aria-hidden data-change={row.changeKrw > 0 ? "up" : "down"} style={{width:Math.abs(row.changeKrw) / maxImpact * 100 + "%"}}/>}
             </span>
             <span data-change={row.returnPct ? row.returnPct > 0 ? "up" : "down" : undefined}>{formatPercent(row.returnPct,2,true)}</span>
+            {movementSheet && <ChevronDown aria-hidden size={15} strokeWidth={1.6}/>}
           </summary>
           <div className={s.facts}>
           <p>{row.fullName || label(row)} · {account(row)}</p>

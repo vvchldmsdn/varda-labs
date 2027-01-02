@@ -143,3 +143,56 @@
  .surface[data-mobile-reading=true] .mobileReading strong { font-size:32px }
  .surface[data-mobile-reading=true] .mobileReading :is(small,span) { line-height:1.3; font-size:12px }
 }
+
+/* Mobile lab only. The expanded plot and home preview use their own sizing. */
+:global([data-cairn-v42][data-mobile-v38]) .surface[data-mobile-reading][data-path-explorer] > .mobileReading[data-fan-readout] {
+  min-height:0;
+  padding:20px 36px 10px;
+  gap:6px;
+}
+:global([data-cairn-v42][data-mobile-v38]) .surface[data-mobile-reading][data-path-explorer] > .mobileReading[data-fan-readout] strong {
+  max-width:100%;
+  font-size:clamp(2.125rem,11.8vw,2.875rem);
+  line-height:1.04;
+  font-weight:700;
+  letter-spacing:-.04em;
+  overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums;
+}
+:global([data-cairn-v42][data-mobile-v38]) .surface[data-mobile-reading][data-path-explorer] > .mobileReading[data-fan-readout] > small {
+  font:450 12.5px/1.4 var(--font-v54);
+}
+:global([data-cairn-v42][data-mobile-v38]) .surface[data-mobile-reading][data-path-explorer] > [data-fan-expand] {
+  top:clamp(39px,10.7vw,44px);
+  right:8px;
+}
+:global([data-cairn-v42][data-mobile-v38]) .surface[data-mobile-reading][data-path-explorer] .stageFan:not(dialog *) .fanPlot[data-fan-plot] {
+  height:clamp(156px,27svh,225px);
+}
+.surface[data-path-explorer] .stageFan:not(dialog *) .fanReveal { animation:none }
+:global([data-cairn-v42][data-mobile-v38]) .surface[data-mobile-reading][data-path-explorer] [data-outcome54][data-style] {
+  margin:10px 0 20px;
+  font-variant-numeric:tabular-nums;
+}
+:global([data-cairn-v42][data-mobile-v38]) .surface[data-mobile-reading][data-path-explorer] :global(.futureInline .scale46) {
+  --fill46:var(--mobile-up);
+}
+.surface[data-path-explorer] :global(.futureHint) { text-align:center; text-wrap:balance }
+.surface[data-path-explorer] :global(.futureDistribution) { border-top:1px solid var(--mobile-line) }
+.surface[data-path-explorer] :global(.futureDistribution) summary {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  list-style:none;
+}
+.surface[data-path-explorer] :global(.futureDistribution) summary::-webkit-details-marker { display:none }
+.surface[data-path-explorer] :global(.futureDistribution) summary::after {
+  content:"";
+  width:7px;
+  height:7px;
+  border:solid currentColor;
+  border-width:0 1.5px 1.5px 0;
+  transform:rotate(45deg);
+  margin-inline-end:4px;
+}
+.surface[data-path-explorer] :global(.futureDistribution)[open] summary::after { transform:rotate(225deg) }

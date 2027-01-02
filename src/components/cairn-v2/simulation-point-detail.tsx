@@ -106,6 +106,11 @@ function SelectedPoint({ inline, openAssets,toggleAsset,handle, notice, pathInde
     <section className={styles.point} aria-label={t("선택 경로의 시점 상세", "Selected path and step")}>
     <header ref={heading} className={styles.heading}>
       <span className={inline ? "futureMoment" : toggleAsset ? "sr-only" : undefined}>{t(`경로 ${pathIndex+1} · ${step}단계`, `Path ${pathIndex+1} · Step ${step}`)}</span>
+      {inline && detail && <div className={styles.pathSummary}>
+        <b>{t("경로","Path")} #{pathIndex + 1}</b>
+        <span>{t("최종","Final")} <b data-tone={tone(detail.finalReturnPct)}>{formatPercent(detail.finalReturnPct, 2, true)}</b></span>
+        <span>{t("최대 낙폭","Max drawdown")} <b>{formatPercent(detail.maxDrawdownPct)}</b></span>
+      </div>}
       {point?.valueKrw != null
         ? <div><strong>{won(point.valueKrw)}</strong><small>{t("변동 종목 가상 평가액", "Simulated variable holdings")}</small></div>
         : <div><strong>{formatNumber(index, { maximumFractionDigits: 2, minimumFractionDigits: 2 })}</strong><small>{t("모형 지수", "model index")}</small></div>}
@@ -121,7 +126,6 @@ function SelectedPoint({ inline, openAssets,toggleAsset,handle, notice, pathInde
         {retryable && <Button variant="bare" type="button" onClick={() => { setFailure(""); setAttempt(value => value + 1); }}>{t("다시 시도", "Retry")}</Button>}</div> :
       !detail ? <p role="status" className={styles.status}>{t("종목별 평가액을 불러오는 중…", "Loading asset values…")}</p> :
       !point ? <p role="status" className={styles.status}>{t("이 시점의 상세를 제공하지 않아요.", "No details are available for this step.")}</p> : <>
-        {inline && <FutureEconomy factors={point.factors} step={step}/>}
         <section className={styles.assets} data-inline-values={inline && point.valueKrw != null || undefined}><header><h4>{point.valueKrw != null ? t("종목별 가상 평가액", "Simulated asset values") : t("종목별 지수 기여분", "Index contributions")}</h4><span>{t(`${point.assets.length}개`, `${point.assets.length} assets`)}</span></header>
           <p>{detail.currency === "KRW" ? t("시작 대비 원화 수익률", "KRW return since start") : t("시뮬레이션 시작 대비 수익률", "Return since simulation start")}</p>
           {point.assets.map((asset, i) => <details key={asset.key} className={styles.asset}
@@ -144,6 +148,7 @@ function SelectedPoint({ inline, openAssets,toggleAsset,handle, notice, pathInde
           </details>)}
           {fixedHolding && <p>{fixedHolding.label} · {won(fixedHolding.valueKrw)} {t("고정 · 위 합계와 비중에서 제외", "fixed · outside the total and weights above")}</p>}
         </section>
+        {inline && <FutureEconomy factors={point.factors} step={step}/>}
         {!inline && (detail.model === "economic" || point.factors.length>0) && <InfoDisclosure className={styles.environment} summary={t("경제 상태", "Economic state")}>
           {point.factors.length ? <><p>{step === 0 ? t("출발 시점의 관측값", "Starting observations") : t("선택한 경로의 모형 값", "Simulated values on this path")}</p><dl>
             {point.factors.map(factor => <div key={factor.key}><dt>{factor.key==="usRate"?t("미국 목표금리 중간값","US target midpoint"):factor.key==="krRate"?t("한국 기준금리","BOK base rate"):factor.key==="fx"?t("참고 원·달러 환율","Reference USD/KRW"):factor.key==="inflation"?t("미국 소비자물가 전년비","US CPI YoY"):factor.key==="production"?t("미국 산업생산 전년비","US industrial production YoY"):factor.key === "us_10y_yield" ? t("미국 10년 국채 금리", "US 10-year Treasury yield") : factor.key === "us_10y2y_curve" ? t("미국 10년–2년 금리차", "US 10Y–2Y spread") : factor.label}</dt><dd>{formatNumber(factor.value)} <small>{factor.unit === "pp" ? t("%p", "pp") : factor.unit === "KRW / USD" ? t("원/달러", "KRW/USD") : factor.unit}</small></dd></div>)}

@@ -81,7 +81,8 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
         return previous?.key === positionKey ? previous : null;
     });
     const [chosenMode, setMode] = useState<"band" | "paths" | null>(saved?.mode ?? null);
-    const mode = chosenMode ?? initialMode ?? (source.kind === "all" ? "paths" : "band");
+    const mode = chosenMode ?? (inline && pathCount > 0 ? "paths" : initialMode) ?? (source.kind === "all" ? "paths" : "band");
+    const showLines = inline && mode === "paths" && pathCount > 0;
     const [activeStep, setActiveStep] = useState<number | null>(saved?.step != null && saved.step >= 0 && saved.step <= execution.assumptions.horizon ? saved.step : null);
     const [chosenUnit, setUnit] = useState<"index" | "return" | null>(saved?.unit ?? null);
     const unit = chosenUnit ?? (mobileReading ? "return" : "index");
@@ -111,9 +112,20 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
     const height = preview ? Math.max(90,plotHeight) : compact ? (width < 600 ? 150 : 160) : large ? plotHeight : 280;
     const left = mobileReading ? 14 : 52;
     const right = width - (mobileReading ? 14 : 16);
-    const top = mobileReading ? 18 : 20;
-    const bottom = height - (mobileReading ? 30 : 35);
-    const geometry = useSimulationChartGeometry(execution, domain, valueDomain, { left, right, top, bottom, mobileReading });
+    const top = showLines && !expansion ? 14 : mobileReading ? 18 : 20;
+    const bottom = height - (showLines && !expansion ? 28 : inline ? 38 : mobileReading ? 30 : 35);
+    // Keep one linear scale over the whole horizon. Hidden tail paths should
+    // only affect the scale when the chart actually draws those paths.
+    const visibleDomain = useMemo(() => {
+        if (!inline || mode !== "band" || selectedPath !== null) return domain;
+        let min = 100, max = 100;
+        for (const { p10, p50, p90 } of execution.bands) {
+            min = Math.min(min, p10, p50, p90);
+            max = Math.max(max, p10, p50, p90);
+        }
+        return Number.isFinite(min) && Number.isFinite(max) ? { min, max } : domain;
+    }, [inline, mode, selectedPath, domain, execution.bands]);
+    const geometry = useSimulationChartGeometry(execution, visibleDomain, valueDomain, { left, right, top, bottom, mobileReading });
     const step = hoverStep ?? activeStep ?? execution.assumptions.horizon;
     const band = nearestSimulationBand(execution.bands, step);
     const format = (value: number) => unit === "return" ? simulationReturnLabel(value) : value.toFixed(1);
@@ -127,7 +139,9 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
         [inline, source, execution.assumptions.horizon]);
     const pointValue = pathPoint?.indexValue;
     const tone = endTone(pointValue);
-    const pointColor = tone === "gain" ? "var(--mobile-up)" : tone === "loss" ? "var(--mobile-down)" : "var(--mobile-ink)";
+    // Match the highlighted line to the end-of-run legend, even at an earlier step.
+    const lineTone = terminal && focusedPath !== null ? endTone(terminal.ends[focusedPath]) : tone;
+    const pointColor = lineTone === "gain" ? "var(--mobile-up)" : lineTone === "loss" ? "var(--mobile-down)" : "var(--mobile-ink)";
     const markerColor = inline ? "var(--mobile-muted)" : "var(--negative)";
     const selectedLine = useMemo(() => {
         if (focusedPath === null)
@@ -251,7 +265,7 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
         <p>{displayedStep === 0 ? t("현재","Now") : t(`${displayedStep}단계`,`Step ${displayedStep}`)}<span>{pathPoint && focusedIdentity !== null && focusedIdentity !== undefined ? `${source.kind === "all" ? t("경로","Path") : t("표본","Sample")} ${focusedIdentity + 1}${selectedPath === focusedPath ? t(" · 선택됨"," · Selected") : ""}` : t("분포의 세 지점","Three percentiles")}</span></p>
         {pathPoint ? <strong>{format(pathPoint.indexValue)}</strong> : <dl><div><dt>P10</dt><dd>{format(band.p10)}</dd></div><div><dt>P50</dt><dd>{format(band.p50)}</dd></div><div><dt>P90</dt><dd>{format(band.p90)}</dd></div></dl>}
       </div> : null}
-      <div ref={ref} data-fan-plot className={`${large ? styles.fanPlot : "w-full"} ${chartStyles.plot}`} style={large || preview ? undefined : { height }}>
+      <div ref={ref} data-fan-plot data-focused-path={showLines && selectedPath !== null || undefined} className={`${large ? styles.fanPlot : "w-full"} ${chartStyles.plot}`} style={large || preview ? undefined : { height }}>
         {execution.bands.length > 0 && mode === "paths" && pathCount > 0 ? <SimulationPathCanvas source={source} width={width} height={height} x={geometry.x} y={geometry.y} neutralPaths={detailed} terminalSummary={terminal}/> : null}
         {execution.bands.length ? (<svg viewBox={`0 0 ${width} ${height}`} className={chartStyles.overlay} role="slider" tabIndex={0}
             aria-valuemin={0} aria-valuemax={execution.assumptions.horizon} aria-valuenow={displayedStep}
@@ -275,10 +289,14 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
             onKeyDown={inspectWithKeyboard} aria-label={t(`${executionName} 연구 시뮬레이션 ${source.kind === "all" ? "전체" : "표본"} ${pathCount}개 경로와 P10 P50 P90 구간`,`${executionName} simulation, ${pathCount} ${source.kind === "all" ? "paths" : "sample paths"}, P10 P50 P90`)}>
             <title>{t(`${executionName} 확률 분포`,`${executionName} probability distribution`)}</title>
             <desc>{t("좌우 방향키로 시점을, 위아래 방향키로 경로를 선택합니다. Home과 End로 처음과 마지막 시점으로 이동합니다.","Left and right choose a step. Up and down choose a path. Home and End move to the first and last steps.")}</desc>
-            {(mobileReading ? [0,.5,1] : [0,.25,.5,.75,1]).map((ratio) => {
+            {showLines && !expansion ? <line x1={right} x2={right} y1={top} y2={bottom} stroke="var(--mobile-line)"/> :
+              (mobileReading ? [0,.5,1] : [0,.25,.5,.75,1]).map((ratio) => {
                 const value = geometry.min + (geometry.max - geometry.min) * ratio;
                 return (<g key={ratio}>
                   <line x1={left} x2={right} y1={geometry.y(value)} y2={geometry.y(value)} stroke="var(--wash)" strokeDasharray="2 6"/>
+                  {inline && ratio !== .5 && <text x={left} y={geometry.y(value) + (ratio === 1 ? -5 : 12)} fill="var(--mobile-muted)" fontSize="11">
+                    {format(value)}
+                  </text>}
                   {!mobileReading && <text x={left - 10} y={geometry.y(value) + 4} textAnchor="end" fill="var(--faint)" fontSize="10">
                     {format(value)}
                   </text>}
@@ -287,14 +305,14 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
             <line x1={left} x2={right} y1={geometry.y(100)} y2={geometry.y(100)} stroke="var(--faint)" strokeDasharray="4 5"/>
             <g data-path-lines key={`${execution.id}-${mode}`} className={styles.fanReveal}>
             {detailed ? <>
-              <defs><linearGradient id={bandGradient} x1="0" y1="0" x2="0" y2="1">
+              {!showLines && <><defs><linearGradient id={bandGradient} x1="0" y1="0" x2="0" y2="1">
                 <stop stopColor="var(--negative)" stopOpacity=".04"/><stop offset=".48" stopColor="var(--negative)" stopOpacity=".2"/><stop offset="1" stopColor="var(--negative)" stopOpacity=".04"/>
               </linearGradient></defs>
               <path d={`${geometry.upperArea} ${geometry.lowerArea}`} fill={`url(#${bandGradient})`}/>
               <path d={geometry.lower} fill="none" stroke="var(--negative)" strokeOpacity=".18"/>
-              <path d={geometry.upper} fill="none" stroke="var(--negative)" strokeOpacity=".18"/>
-              <path d={geometry.median} fill="none" stroke={inline ? "var(--paper)" : "var(--accent)"} strokeWidth={inline ? 4.3 : mobileReading ? 9 : 6} strokeOpacity={inline ? .65 : .12}/>
-              <path d={geometry.median} fill="none" stroke={inline ? "var(--mobile-ink)" : "var(--accent)"} strokeWidth={inline ? 1.75 : 2.1} strokeLinecap="round"/>
+              <path d={geometry.upper} fill="none" stroke="var(--negative)" strokeOpacity=".18"/></>}
+              <path d={geometry.median} fill="none" stroke={inline ? "var(--mobile-solid)" : "var(--accent)"} strokeWidth={inline ? 3.8 : mobileReading ? 9 : 6} strokeOpacity={inline ? .95 : .12} strokeLinejoin="round"/>
+              <path d={geometry.median} fill="none" stroke={inline ? "var(--mobile-ink)" : "var(--accent)"} strokeWidth={inline ? 1.9 : 2.1} strokeLinecap="round" strokeLinejoin="round"/>
               {inline && selectedLine && <path d={selectedLine} fill="none" stroke="var(--paper)" strokeWidth="4.7" opacity=".8" pointerEvents="none"/>}
               {selectedLine && <path d={selectedLine} fill="none" stroke={inline ? pointColor : "var(--negative)"} strokeWidth={inline ? 2.35 : 2.1} strokeLinecap="round" data-selected-simulation-path={focusedIdentity}/>}
             </> : <>
@@ -315,13 +333,14 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
                 : t(`${Math.round(execution.assumptions.horizon * ratio)}단계`,`Step ${Math.round(execution.assumptions.horizon * ratio)}`)}</>
               </text>))}
             {band ? (<g data-path-markers pointerEvents="none">
-                <line x1={activeX} x2={activeX} y1={top} y2={bottom} stroke="var(--line)" strokeDasharray="3 4"/>
+                {(!showLines || expansion || activeX !== right) && <line x1={activeX} x2={activeX} y1={top} y2={bottom} stroke="var(--line)" strokeDasharray="3 4"/>}
                 {detailed ? <>
+                  {!showLines && <>
                   <line x1={activeX} x2={activeX} y1={geometry.y(band.p10)} y2={geometry.y(band.p90)} stroke="var(--negative)" strokeWidth="2" strokeOpacity=".22"/>
                   <circle cx={activeX} cy={geometry.y(band.p10)} r={inline ? 2.5 : 3} fill={markerColor}/>
-                  <circle cx={activeX} cy={geometry.y(band.p90)} r={inline ? 2.5 : 3} fill={markerColor}/>
-                  <circle cx={activeX} cy={geometry.y(pathPoint?.indexValue ?? band.p50)} r={inline ? 10 : 11} fill={inline ? pointColor : "var(--accent)"} fillOpacity=".12"/>
-                  <circle cx={activeX} cy={geometry.y(pathPoint?.indexValue ?? band.p50)} r="4.2" fill={inline ? pointColor : "var(--accent)"} stroke="var(--paper)" strokeWidth="2"/>
+                  <circle cx={activeX} cy={geometry.y(band.p90)} r={inline ? 2.5 : 3} fill={markerColor}/></>}
+                  <circle cx={activeX} cy={geometry.y(pathPoint?.indexValue ?? band.p50)} r={inline ? 7 : 11} fill={inline ? pointColor : "var(--accent)"} fillOpacity=".12"/>
+                  <circle cx={activeX} cy={geometry.y(pathPoint?.indexValue ?? band.p50)} r="4.2" fill={inline ? pointColor : "var(--accent)"} stroke={inline ? "var(--mobile-solid)" : "var(--paper)"} strokeWidth="2"/>
                 </> : pathPoint ? <line x1={activeX - 5} x2={activeX + 5} y1={geometry.y(pathPoint.indexValue)} y2={geometry.y(pathPoint.indexValue)} stroke="var(--ink)" strokeWidth="2"/> : null}
               </g>) : null}
           </svg>) : (<div className="flex h-full items-center justify-center text-sm text-[var(--muted)]">
@@ -381,11 +400,19 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
         {...(modeledCurrentValueKrw !== undefined && {modeledCurrentValueKrw, fixedHolding, reader})}
         {...(inline && { inline, reader })}
         pathIndex={focusedIdentity ?? null} step={displayedStep} indexValue={pathPoint.indexValue}/>;
-    return <div className={styles.surface} data-mobile-reading={mobileReading || undefined}>
+    return <div className={styles.surface} data-mobile-reading={mobileReading || undefined} data-path-explorer={inline || undefined}>
       {mobileReading && band && <div className={styles.mobileReading} data-fan-readout>
-        <small><span className="sr-only">{executionName} · </span>{t(`가상 ${displayedStep}단계`,`Simulated step ${displayedStep}`)} · {pathPoint && focusedIdentity != null ? t("경로 " + (focusedIdentity + 1),"Path " + (focusedIdentity + 1)) : t("중앙값","Median")}{unit === "index" && t(" · 지수 (시작 100)"," · Index (base 100)")}</small>
-        <strong>{unit === "return" ? simulationReturnLabel(pathPoint?.indexValue ?? band.p50) : format(pathPoint?.indexValue ?? band.p50)}</strong>
+        <small><span className="sr-only">{executionName} · </span>
+          {t(`가상 ${displayedStep}단계`,`Simulated step ${displayedStep}`)}
+          {" · "}{pathPoint && focusedIdentity != null ? t("경로 " + (focusedIdentity + 1),"Path " + (focusedIdentity + 1)) : t("중앙값","Median")}
+          {!inline && unit === "index" && t(" · 지수 (시작 100)"," · Index (base 100)")}</small>
+        <strong>{inline && focusedIdentity != null && tone === "missing" ? t("미확인", "Unavailable") : format(pathPoint?.indexValue ?? band.p50)}</strong>
         <small className={styles.limits} data-future-limits={inline || undefined}><span>P10 {format(band.p10)}</span><span>P90 {format(band.p90)}</span></small>
+        {inline && <small className={chartStyles.basis}>
+          {unit === "return" ? t("시작 대비 수익률","Return since start") : t("지수 (시작 100)","Index (base 100)")}
+          {fixedHolding ? <> · {t("변동 종목 기준", "Variable holdings")} · {fixedHolding.label} {fixedHolding.valueKrw.toLocaleString(locale,{maximumFractionDigits:0})}{t("원 고정"," KRW fixed")}</> :
+            pathCount > 0 && <> · {source.kind === "sample" ? t("표본","Sample") : t("전체","All")} {pathCount.toLocaleString(locale)}{t("개 경로"," paths")}</>}
+        </small>}
         {fixedHolding && !inline && <small className={styles.fixedNote}>{t("변동 종목 기준", "Variable holdings")} · {fixedHolding.label} {fixedHolding.valueKrw.toLocaleString("ko-KR",{maximumFractionDigits:0})}{t("원 고정"," KRW fixed")}</small>}
       </div>}
       <div className={landscape.entry} data-fan-expand><h3>{t("미래 경로","Future paths")}</h3><CairnButton variant="bare" className={landscape.expand} type="button"
@@ -393,21 +420,16 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
         onClick={event => openExpansion(event.currentTarget, false)}><Expand size={19}/><span>{t("확대","Expand")}</span></CairnButton></div>
       <div ref={inlineChart} style={expansion ? { height: expansion.height } : undefined}>{!expansion && figure}</div>
       {inline && !expansion && terminal && band && pathCount > 0 && <section data-outcome54="" data-style={mode} aria-label={t("가상 경로 결과","Simulated path results")} className={chartStyles.outcome}>
-        {inline && fixedHolding && <p>{t("변동 종목 기준", "Variable holdings")} · {fixedHolding.label} {fixedHolding.valueKrw.toLocaleString("ko-KR",{maximumFractionDigits:0})}{t("원 고정"," KRW fixed")}</p>}
-        {mode === "paths" && <div>
+        <div>
           <span>{source.kind === "sample" ? t("표본 최종 결과","Sample results") : t("최종 결과","Final results")}</span>
           <span data-tone="gain"><i/>{t("수익 ","Gain ")}<b>{terminal.counts.gain.toLocaleString(locale)}{t("개","")}</b></span>
           <span data-tone="loss"><i/>{t("손실 ","Loss ")}<b>{terminal.counts.loss.toLocaleString(locale)}{t("개","")}</b></span>
           {terminal.counts.flat > 0 && <span>{t("보합 ","Flat ")}{terminal.counts.flat.toLocaleString(locale)}{t("개","")}</span>}
           {terminal.counts.missing > 0 && <span>{t("미확인 ","Missing ")}{terminal.counts.missing.toLocaleString(locale)}{t("개","")}</span>}
-          <span><i/>{t("중앙값","Median")}</span>
-        </div>}
-        {focusedIdentity != null ?
-          <p>{t("경로 ","Path ")}{focusedIdentity + 1} · {t(`${displayedStep}단계에서 `,`Step ${displayedStep} `)}
-            {unit==="return"?t("수익률 ","return "):t("지수 ","index ")}
-            <b style={{color:pointColor}}>{tone === "missing" || pointValue == null ? t("미확인","Unavailable") : format(pointValue).replace(/^-/, "−")}</b></p> :
-          <p>{displayedStep === 0 ? t("시작","Start") : t(`${displayedStep}단계`,`Step ${displayedStep}`)}{t(" · 가운데 80% 범위 "," · Middle 80% ")}
-            <b>{format(band.p10).replace(/^-/, "−")} ~ {format(band.p90).replace(/^-/, "−")}</b></p>}
+          {mode === "paths" && <span><i/>{t("중앙값","Median")}</span>}
+        </div>
+        <p>{t(`${band.stepIndex}단계 · 가운데 80% 범위 `,`Step ${band.stepIndex} · Middle 80% `)}
+          <b>{format(band.p10).replace(/^-/, "−")} ~ {format(band.p90).replace(/^-/, "−")}</b></p>
       </section>}
       {!mobileReading && !expansion && canRead && !selected && <p className={styles.hint}>{mode === "band"
         ? t("‘전체 경로’에서 선을 누르면 종목별 평가액을 볼 수 있어요.", "Select a line in All paths to see asset values.")
@@ -443,8 +465,8 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
             </CairnField>
           </div>
           <div data-fan-path-controls data-has-path={selectedPath !== null}>
-            <CairnButton variant="bare" type="button" disabled={!selectedPath} onClick={()=>selectPath((selectedPath ?? 1)-1)}
-              aria-label={t("이전 경로","Previous path")}><ChevronLeft size={16} aria-hidden/></CairnButton>
+            <CairnButton variant="bare" type="button" disabled={selectedPath===0} onClick={()=>selectPath((selectedPath ?? pathCount)-1)}
+              aria-label={selectedPath===null ? t("마지막 경로 보기","View last path") : t("이전 경로","Previous path")}><ChevronLeft size={16} aria-hidden/></CairnButton>
             <CairnField presentation="bare"><span>{t("경로","Path")}</span><PathNumber label={source.kind === "all" ? t("경로 번호","Path number") : t("표본 순번","Sample number")} path={selectedPath} count={pathCount} select={selectPath}/></CairnField>
             <CairnButton variant="bare" type="button" disabled={selectedPath===pathCount-1} onClick={()=>selectPath((selectedPath ?? -1)+1)}
               aria-label={selectedPath===null ? t("첫 경로 보기","View first path") : t("다음 경로","Next path")}><ChevronRight size={16} aria-hidden/></CairnButton>
@@ -453,7 +475,7 @@ export function SimulationFanExplorer({ execution, prepared, valueDomain, large 
           </div>
         </div>
         <InlineFutureTools/>
-        {selected ? inspector : mode === "paths" && <p className="futureHint">{t("선을 누르면 종목별 평가액을 볼 수 있어요.", "Tap a line to see its holdings.")}</p>}
+        {selected ? inspector : mode === "paths" && canRead && <p className="futureHint">{t("선을 눌러 시점별 종목 정보를 보세요.", "Tap a line to explore holdings at that step.")}</p>}
         {!selected && band && <details className="futureDistribution"><summary>{t("구간별 결과", "Percentiles")}</summary><section className="median44">
           <h3>{t("전체 분포","Distribution")}<small>{unit === "return" ? t("수익률","Return") : t("시작값 100","Base 100")}</small></h3>
           <div><span>{t("하위 10%","P10")}</span><b>{format(band.p10)}</b></div>

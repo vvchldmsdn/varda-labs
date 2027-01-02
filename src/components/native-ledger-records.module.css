@@ -186,7 +186,17 @@
   font:500 13px/1.45 var(--font-v54);letter-spacing:-.01em;scroll-margin-top:120px;
 }
 .section[data-mobile-journal] .journal[data-record-bar]~.journal .monthHeading small{font-size:12px;font-weight:400;margin:0}
-.section[data-mobile-journal] .journal[data-record-bar]~.journal .journalRow{padding:0;border-color:var(--mobile-line)}
+.section[data-mobile-journal] .journal[data-record-bar]~.journal .journalRow {
+  padding:0 clamp(10px,3.8vw,16px);
+  border:1px solid var(--mobile-line);
+  border-radius:18px;
+  background:var(--holding-surface,var(--face));
+}
+.section[data-mobile-journal] .journalRow + .journalRow{margin-top:8px}
+.section[data-mobile-journal] .journalRow details[open]>summary {
+  margin-bottom:10px;
+  border-bottom:1px solid var(--mobile-line);
+}
 .accountTools { flex:1; min-width:0; color:var(--mobile-ink); }
 /* Only the title shares a row with the add button. The review needs the full width. */
 .accountTools > summary {

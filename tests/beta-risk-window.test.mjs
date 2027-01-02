@@ -53,6 +53,30 @@ test("mobile portfolio analysis presents the matrix and observation control befo
   assert.doesNotMatch(html, />069500<\/span>/);
 });
 
+test("mobile contribution modes distinguish absolute shares, signed contributions, gaps and missing values", async () => {
+  const [{ RiskDetails }] = await importUiWithPorts(["src/components/cairn-v2/v42/risk-summary.tsx"], {
+    "@/components/i18n/locale-provider": { useI18n: () => ({ t: (_, english) => english, locale: "en" }) },
+    "../v16-holding-read": { HoldingReadStatus: () => null },
+  });
+  const risk = composePortfolioRiskReadModel(portfolioRiskReadModelFixture({ observationCount: 90 }));
+  const instruments = risk.calculation.instruments.map((row, i) => ({
+    ...row, weight: i ? .25 : .75, absoluteRiskSharePct: i ? 20 : 80,
+    signedRiskContributionPct: i ? -100 / 3 : 400 / 3, volatilityAnnualized: i ? .12 : .16,
+  }));
+  const render = metric => renderToStaticMarkup(createElement(RiskDetails, {
+    model: { calculation: { ...risk.calculation, instruments } }, metric, select() {}, picker: () => null,
+  }));
+  assert.match(render("share"), /80%.*of risk/);
+  assert.match(render("gap"), /\+5\.0 pp.*−5\.0 pp/);
+  assert.match(render("signed"), /\+133\.3%.*−33\.3%/);
+  assert.doesNotMatch(render("signed"), /of risk/);
+  instruments[0].absoluteRiskSharePct = null;
+  instruments[1].absoluteRiskSharePct = null;
+  assert.match(render("share"), /Metric unavailable/);
+  assert.doesNotMatch(render("gap"), /0\.0 pp/);
+  assert.match(render("volatility"), /16\.0%.*12\.0%/);
+});
+
 test("a returning matrix restores its own period and filters without presenting old correlations as current", async () => {
   const memory = createVisitMemory();
   const serviceDate = "2026-07-10";

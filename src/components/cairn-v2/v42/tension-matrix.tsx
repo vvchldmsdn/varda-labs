@@ -5,17 +5,18 @@ import { Field, Button, Select } from "@/components/cairn-ui";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronDown, RotateCcw } from "lucide-react";
+import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { instrumentLabel } from "@/lib/instrument-display";
 
 import { betaHref, betaReadHref, type BetaContext } from "@/lib/cairn-v2/navigation";
 import type { BetaView, DomainRead, ReadState } from "@/lib/cairn-v2/read-contract";
+import { targetEditorHref } from "@/lib/cairn-v2/target-editor-contract";
 import type { Listing } from "@/lib/cairn-v2/research-allocation";
 import type { PortfolioRiskReadModel } from "@/lib/portfolio-risk-read-model";
 import { useBetaPreferences, useBetaReadFreshness } from "../beta-provider";
 import type { useVisitSlot } from "../visit-context";
-import type { ResearchPosition } from "../research-position";
+import type { ResearchPosition, RiskMetric } from "../research-position";
 import { HoldingReadStatus, type HoldingSummary } from "../v16-holding-read";
 import { AnalysisExclusions } from "../analysis-exclusions";
 import type { useRiskRead } from "./risk-read";
@@ -31,11 +32,11 @@ export type RiskFilters = Omit<NonNullable<ResearchPosition["risk"]>, "key">;
 export type PreviousRisk = NonNullable<ReturnType<typeof useRiskRead>["data"]>;
 
 export function RiskPicker({ label, value, choices, select }: {
-  label: string; value: boolean; choices: [string, string]; select: (next: boolean) => void;
+  label: string; value: number; choices: string[]; select: (next: number) => void;
 }) {
   return <Field presentation="bare" className="plainChoice">
-    <span aria-hidden="true">{choices[Number(value)]}</span><ChevronDown size={14} strokeWidth={1.8} aria-hidden="true"/>
-    <Select presentation="bare" aria-label={label} value={Number(value)} onChange={event => select(event.currentTarget.value === "1")}>
+    <span aria-hidden="true">{choices[value]}</span><ChevronDown size={14} strokeWidth={1.8} aria-hidden="true"/>
+    <Select presentation="bare" aria-label={label} value={value} onChange={event => select(Number(event.currentTarget.value))}>
       {choices.map((choice, index) => <option value={index} key={choice}>{choice}</option>)}
     </Select>
   </Field>;
@@ -79,8 +80,27 @@ function Matrix({ model, down, pair, choose }: {
     ? [names[r], ...instruments[r].names.filter(name => name !== names[r])].join(" · ")
     : names[r] + " · " + names[c];
   const indexes = pair.map(key => instruments.findIndex(item => item.instrumentKey === key));
-  const [r, c] = indexes.length === 2 && !indexes.includes(-1) ? indexes : [0, 1];
+  // Keep an explicit selection through window changes. Otherwise start on
+  // the strongest observed pair, ignoring the diagonal and missing cells.
+  let [r, c] = indexes;
+  if (indexes.length !== 2 || indexes.includes(-1)) {
+    r = 0;
+    c = 1;
+    let strongest = -1;
+    values?.forEach((row, i) => row.forEach((value, j) => {
+      if (j > i && value != null && Math.abs(value) > strongest) {
+        strongest = Math.abs(value);
+        r = i;
+        c = j;
+      }
+    }));
+  }
   const pick = (i: number, j: number) => choose([instruments[i].instrumentKey, instruments[j].instrumentKey]);
+  function selectCell(i: number, j: number) {
+    if (i !== j) return pick(i, j);
+    const other = r === i ? c : r;
+    if (i !== other) pick(Math.min(i, other), Math.max(i, other));
+  }
   function navigate(event: KeyboardEvent, i: number, j: number) {
     const directions: Record<string, number[]> = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] };
     const d = directions[event.key];
@@ -95,19 +115,20 @@ function Matrix({ model, down, pair, choose }: {
   return <>
     <div className={styles.scroll}>
       <div className="corrMap" ref={root} role="group" aria-label={t("종목 간 상관계수", "Pair correlations")}
-        style={{ "--n": count, "--pair-row": (r + .5) / count * 100 + "%", "--pair-col": (c + .5) / count * 100 + "%" } as CSSProperties}>
+        style={{ "--n": count, "--cell": Math.max(28, Math.min(50, Math.floor(336 / count))) + "px", "--pair-row": (r + .5) / count * 100 + "%", "--pair-col": (c + .5) / count * 100 + "%" } as CSSProperties}>
         {instruments.map((a, i) => instruments.map((b, j) => {
           const n = values?.[i]?.[j], selected = r === i && c === j, mirror = r === j && c === i;
           const strength = n == null || !Number.isFinite(n) ? null : Math.min(Math.abs(n), 1);
           return <Button variant="bare" key={JSON.stringify([a.instrumentKey, b.instrumentKey])} type="button"
+            style={i === j ? undefined : { "--dot-size": strength == null ? "0px" : "calc(7px + " + strength * 52 + "%)" } as CSSProperties}
             data-index={i * count + j} tabIndex={selected ? 0 : -1} aria-pressed={selected || mirror}
             data-matched={i === r || j === c} data-axis={i === r ? "row" : j === c ? "col" : ""}
-            aria-label={title(i,j) + t(" 상관계수 ", " correlation ") + (strength == null ? t("계산 불가", "Unavailable") : correlation(n))}
+            aria-label={i === j && r !== c ? t(names[i] + " 비교 종목으로 선택", "Compare " + names[i]) :
+              title(i,j) + t(" 상관계수 ", " correlation ") + (strength == null ? t("계산 불가", "Unavailable") : correlation(n))}
             className={selected ? "chosen" : mirror ? "mirror" : ""} data-diagonal={i === j}
-            onClick={() => pick(i,j)} onKeyDown={event => navigate(event,i,j)}>
+            onClick={() => selectCell(i,j)} onKeyDown={event => navigate(event,i,j)}>
             {i === j ? <span className="corrTicker" title={names[i]} data-lit={i === r || i === c}>{labels[i]}</span>
-              : <i data-fall={n != null && n < 0} style={{ "--ink": strength == null ? 0 : .38 + .62 * strength,
-                "--magnitude": strength == null ? 0 : .13 + Math.sqrt(strength) * .64 } as CSSProperties}/>}
+              : <i data-fall={n != null && n < 0} style={{ "--ink": strength == null ? 0 : .42 + .56 * strength } as CSSProperties}/>}
           </Button>;
         }))}
       </div>
@@ -141,7 +162,7 @@ export function RiskReport(props: RiskProps & {
   const saved = filters ? filters.read() : positions.risk?.key === key ? positions.risk : null;
   const [pair, choose] = useState(saved?.pair ?? []);
   const [down, setDown] = useState(saved?.down ?? false);
-  const [signed, setSigned] = useState(saved?.signed ?? false);
+  const [metric, setMetric] = useState<RiskMetric>(saved?.comparison ?? (saved?.signed ? "signed" : "share"));
   const query = props.query;
   const { data: current, period, enabled, stale, denied, failed } = query;
   const requiresRefresh = stale || denied;
@@ -153,9 +174,11 @@ export function RiskReport(props: RiskProps & {
   const model = data?.risk, p = model?.provenance;
   useEffect(() => {
     if (!enabled || period === null || requiresRefresh) return;
-    if (filters) filters.save({ pair, period, down, signed });
-    else positions.saveRisk({ key, pair, period, down, signed });
-  }, [enabled, requiresRefresh, positions, filters, key, pair, period, down, signed]);
+    const selection: RiskFilters = { pair, period, down, signed: metric === "signed",
+      comparison: metric === "gap" || metric === "volatility" ? metric : undefined };
+    if (filters) filters.save(selection);
+    else positions.saveRisk({ key, ...selection });
+  }, [enabled, requiresRefresh, positions, filters, key, pair, period, down, metric]);
   useEffect(() => {
     if (!visit || !enabled) return;
     if (failed || (current && current.state !== "ready" && current.state !== "partial")) visit.save(null);
@@ -197,7 +220,7 @@ export function RiskReport(props: RiskProps & {
     observer.observe(stats);
     return () => observer.disconnect();
   }, [hasSummary]);
-  return <div className="riskHome" data-analysis-state={current?.state ?? (failed ? "unavailable" : enabled || previous ? "loading" : state)}>
+  return <div className={"riskHome " + styles.portfolio} data-analysis-state={current?.state ?? (failed ? "unavailable" : enabled || previous ? "loading" : state)}>
     {previous && !visit?.preview && <div className={feedback.previous} role="status">{t("이전 분석 결과 · 갱신 중", "Previous analysis · Updating")}</div>}
     <section aria-busy={loading || !!previous} className="matrixArea matrixSeries" data-stress={down} data-has-matrix={hasSummary || (loading && !!size)}>
       <header>
@@ -205,10 +228,10 @@ export function RiskReport(props: RiskProps & {
         {(enabled || previous) && !requiresRefresh && <>
           <Button type="button" variant="bare" className="corrReset" disabled={period === 90}
             aria-label={resetLabel} title={resetLabel} onClick={() => query.select(90, true)}>
-            {period == null ? days : t(period + "일", days)}{period !== 90 && <RotateCcw size={13} aria-hidden="true"/>}
+            {period == null ? days : t(period + "일", days)}<RotateCcw size={14} strokeWidth={1.7} aria-hidden="true"/>
           </Button>
           <RiskPicker label={t("상관계수 관측 대상", "Correlation sample")}
-            choices={[t("전체", "All"), t("하락일", "Down days")]} value={down} select={setDown}/>
+            choices={[t("전체", "All"), t("하락일", "Down days")]} value={Number(down)} select={value => setDown(value === 1)}/>
         </>}
       </header>
       {!enabled && !previous ? context.mode === "domain" ? <HoldingReadStatus state={state} className="riskNote"/> :
@@ -227,11 +250,14 @@ export function RiskReport(props: RiskProps & {
     {!requiresRefresh && <div className={styles.report}>
       {(hasSummary || (loading && size)) && <section className="riskStats" ref={summary}
         style={{ minHeight: loading ? size?.summary : undefined }} aria-busy={loading || !!previous}>
-        {model ? <RiskSummary model={model} partial={data?.state === "partial"}/> :
+        {model ? <RiskSummary model={model} down={down} partial={data?.state === "partial"}/> :
           <p>{t("위험과 분산을 다시 계산하고 있어요.", "Updating risk and diversification…")}</p>}
       </section>}
-      {model && <RiskDetails model={model} signed={signed} setSigned={setSigned} picker={RiskPicker}/>}
-      {!previous && <><Exposure {...props}/><Targets {...props}/></>}
+      {model && <RiskDetails model={model} metric={metric} select={setMetric} picker={RiskPicker}/>}
+      {!previous && <><Exposure {...props}/><Targets {...props} actions={rows.length > 0 && <div className={styles.actions}>
+        <Link prefetch={false} href={targetEditorHref(context, epoch)}>{t("목표 설정", "Targets")}<ChevronRight size={14} aria-hidden="true"/></Link>
+        <Link prefetch={false} href={betaReadHref(betaHref("/beta", context), epoch) + "#beta-contribution"}>{t("추가 투자", "Invest")}<ChevronRight size={14} aria-hidden="true"/></Link>
+      </div>}/></>}
     </div>}
     {p && model && <details className="riskMore">
       <summary>{t("관측과 제외 근거", "Observations and exclusions")}</summary>
@@ -246,7 +272,7 @@ export function RiskReport(props: RiskProps & {
         <Link prefetch={false} href={betaReadHref(betaHref("/beta/analysis", { ...detail, analysis: "holdings" }), epoch)}>{t("집중·통화", "Concentration")}</Link>
         <Link prefetch={false} href={betaReadHref("/beta/etfs?" + new URLSearchParams({ mode: "domain", scope: context.scope, currency: context.currency }), epoch)}>{t("ETF 구성", "ETF holdings")}</Link>
       </>}
-      <Link prefetch={false} href={betaReadHref(betaHref("/beta/portfolio/structure", context), epoch) + (rows.length ? "#targets" : "")}>{rows.length ? t("목표 비중 보기", "View targets") : t("자산 보기", "View assets")}</Link>
+      {!rows.length && <Link prefetch={false} href={betaReadHref(betaHref("/beta/portfolio/structure", context), epoch)}>{t("자산 보기", "View assets")}</Link>}
     </nav>}
   </div>;
 }

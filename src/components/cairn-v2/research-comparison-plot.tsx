@@ -76,17 +76,16 @@ export function ResearchComparisonPlot({ rows, at, onSelect, width, height, read
     {!mobileReading && <defs>{series.map(s => <linearGradient key={s.key} id={uid+s.key} x1="0" y1="0" x2="0" y2="1">
       <stop stopColor={s.color} stopOpacity={s.opacity}/><stop offset="1" stopColor={s.color} stopOpacity="0"/>
     </linearGradient>)}</defs>}
-    {mobileReading ? <line x1={left} x2={right} y1={bottom} y2={bottom} stroke="var(--mobile-line)" strokeDasharray="2 5"/>
-      : [0,1,2].map(n => <line key={n} x1={left} x2={right} y1={top+n*(bottom-top)/2} y2={top+n*(bottom-top)/2} stroke="var(--mobile-line)" opacity=".45"/>)}
+    {!mobileReading && [0,1,2].map(n => <line key={n} x1={left} x2={right} y1={top+n*(bottom-top)/2} y2={top+n*(bottom-top)/2} stroke="var(--mobile-line)" opacity=".45"/>)}
     <g className={styles.pastLines}>{series.map((s,index) => {
       const line = lines[index];
       return <g key={s.key}>
         {!mobileReading && <path d={line+`L${x(rows.length-1)},${bottom}H${x(0)}Z`} fill={"url(#"+uid+s.key+")"}/>}
-        <path d={line} fill="none" stroke={s.color} strokeWidth={mobileReading && index === 1 ? 2.5 : 2.1}
-          opacity={mobileReading && index === 0 ? .72 : 1} strokeLinejoin="round" strokeLinecap="round"/></g>;
+        <path d={line} fill="none" stroke={s.color} strokeWidth={mobileReading ? (index === 1 ? 1.9 : 1.65) : 2.1}
+          opacity={mobileReading && index === 0 ? .84 : 1} strokeLinejoin="round" strokeLinecap="round"/></g>;
     })}</g>
     <g className={styles.pastMarkers}><path d={`M${x(at)},${top}V${bottom}`} stroke="currentColor" strokeDasharray="2 5" opacity=".27"/>
-    {series.map(s=><g key={s.key} fill={s.color}><circle cx={x(at)} cy={y(rows[at][s.key])} r={10} opacity=".12"/><circle cx={x(at)} cy={y(rows[at][s.key])} r={4.2} stroke="var(--mobile-solid)" strokeWidth={2.5}/></g>)}</g>
+    {series.map(s=><g key={s.key} fill={s.color}><circle cx={x(at)} cy={y(rows[at][s.key])} r={mobileReading ? 7.5 : 10} opacity=".12"/><circle cx={x(at)} cy={y(rows[at][s.key])} r={mobileReading ? 3.5 : 4.2} stroke="var(--mobile-solid)" strokeWidth={mobileReading ? 2 : 2.5}/></g>)}</g>
     <g data-plot-dates="" fill="var(--mobile-muted)" fontSize={12}>
       {(!mobileReading || dateX - left > 80) && <text x={left} y={height-6}>{dates[0].slice(5).replace("-",".")}</text>}
       {mobileReading && <text x={dateX} y={height-6} fill="currentColor" textAnchor="middle">{dates[at].replaceAll("-",".")}</text>}

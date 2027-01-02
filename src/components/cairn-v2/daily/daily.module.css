@@ -80,6 +80,26 @@
 .row summary :is(span:nth-child(2),span:nth-child(3),span:nth-child(4)) b {font-weight:440}
 .facts {background:var(--mobile-selected,color-mix(in srgb,currentColor 5%,transparent));border-radius:13px;padding:16px;font-size:.8125rem;margin-bottom:14px}
 .daily .facts p {margin:0;font-size:.78125rem}
+.daily[data-daily-sheet] > p:first-child {margin:10px auto 0;text-align:center}
+.daily[data-daily-sheet] .total {gap:5px;padding:7px 0 22px;font-size:.8125rem}
+.daily[data-daily-sheet] .total b {font-size:clamp(1.75rem,10cqi,2.25rem);font-weight:650;line-height:1.15;letter-spacing:-.035em}
+.daily[data-daily-sheet] .factors {margin-bottom:15px;padding-block:14px}
+.daily[data-daily-sheet] .tools {margin-top:16px;border-bottom:1px solid var(--rule)}
+.daily[data-daily-sheet] .tools h3 {font-size:.9375rem;font-weight:590}
+.daily[data-daily-sheet] .row {border:0;border-bottom:1px solid var(--rule)}
+.daily[data-daily-sheet] .row summary {
+  display:grid;grid-template-columns:fit-content(45%) minmax(0,1fr) fit-content(46%) 15px;
+  gap:5px 8px;padding:14px 0;
+}
+.daily[data-daily-sheet] .row summary span:first-child {grid-area:1/1/2/3;padding-left:22px}
+.daily[data-daily-sheet] .row summary span:first-child::before {width:13px;height:11px}
+.daily[data-daily-sheet] .row summary span:nth-child(3) {grid-area:2/1;padding-left:22px}
+.daily[data-daily-sheet] .row summary span:nth-child(4) {grid-area:2/2/3/4}
+.daily[data-daily-sheet] .row summary span:nth-child(5) {grid-area:1/3}
+.daily[data-daily-sheet] .row summary>svg {grid-area:1/4;color:var(--dim-text)}
+.daily[data-daily-sheet] .row[open] summary>svg {transform:rotate(180deg)}
+.daily[data-daily-sheet] .facts {margin:0;padding:0 0 12px 22px;background:none}
+.daily[data-daily-sheet] .facts dl {margin-block:10px}
 .row dl {
   display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);margin:13px 0;gap:6px;font-size:.8125rem;
 }

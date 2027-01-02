@@ -243,7 +243,9 @@ export async function runGuidedTradeQa({page,check,setIdentity,token,account,ass
       await optional.click();await page.getByLabel('메모 · 선택',{exact:true}).fill('새 거래 초안');
       // The compact journal keeps edit actions inside the transaction disclosure.
       if(beta)await savedTrade.locator('details:not([open]) > summary').click();
-      await expect(savedTrade.getByText('합성 검증 메모',{exact:true})).toBeVisible();
+      // The summary also previews the memo. Verify the full text inside the opened record.
+      const savedEvidence=beta?savedTrade.locator('details[open] > div'):savedTrade;
+      await expect(savedEvidence.getByText('합성 검증 메모',{exact:true})).toBeVisible();
       await savedTrade.getByRole('button',{name:/기록 수정$/}).click();
       await expect(qty).toHaveValue('0.896567');
       await expect(page.getByLabel('처음 확인한 보유 수량에 이미 포함된 거래가 아닙니다.',{exact:true})).not.toBeChecked();

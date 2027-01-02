@@ -32,3 +32,23 @@
   font-size:var(--c-meta);
 }
 @media (min-width: 761px) { .bar { margin-top: 12px; } }
+
+:global([data-cairn-v42][data-mobile-v38] #lab-comparison) .bar[data-immediate] [data-compact] > div:has(> button[aria-pressed]) {
+  margin-bottom:12px;
+  gap:6px;
+}
+:global(#lab-comparison) .bar[data-immediate] [data-compact] button[data-cairn-button][aria-pressed] {
+  border-radius:999px;
+  font-weight:500;
+}
+:global(#lab-comparison) .bar[data-immediate] [data-compact] button[data-cairn-button][aria-pressed=true] {
+  background:var(--face,var(--mobile-solid));
+  box-shadow:0 2px 8px color-mix(in srgb,var(--mobile-ink) 7%,transparent);
+  font-weight:600;
+}
+:global(#lab-comparison) .bar[data-immediate] [data-period-thumb]::before {
+  width:18px;
+  height:18px;
+  background:var(--mobile-solid);
+  box-shadow:none;
+}

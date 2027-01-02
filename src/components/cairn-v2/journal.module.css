@@ -75,24 +75,27 @@
 .totals [data-kind=buy],.line[data-kind=buy] {--direction:var(--mobile-up)}
 .totals [data-kind=sell],.line[data-kind=sell] {--direction:var(--mobile-down)}
 [data-mobile-journal] li details summary.line[data-kind] {
-  display:grid;grid-template-columns:34px minmax(0,1fr) fit-content(44%) 12px;
-  column-gap:9px;align-items:center;min-height:67px;padding:9px 0;cursor:pointer;
+  display:grid;grid-template-columns:36px minmax(0,1fr) fit-content(44%) 14px;
+  column-gap:9px;align-items:center;min-height:68px;padding:14px 0;cursor:pointer;
   scroll-margin-block:120px 100px;color:var(--mobile-ink);
-  font:500 14px/1.5 var(--font-v54);font-variant-numeric:tabular-nums;letter-spacing:-.02em;
+  font:600 14.5px/1.4 var(--font-v54);font-variant-numeric:tabular-nums;letter-spacing:-.02em;
 }
 [data-mobile-journal] li details summary.line::after {display:none}
 .line>i {
-  display:grid;place-items:center;width:clamp(28px,8vw,32px);aspect-ratio:1;
-  border-radius:56% 44% 45% 55%/61% 58% 42% 39%;color:var(--direction,var(--mobile-muted));
+  display:grid;place-items:center;width:100%;aspect-ratio:1;
+  border-radius:50%;color:var(--direction,var(--mobile-muted));
   background:color-mix(in srgb,currentColor 7%,transparent);
 }
 [data-mobile-journal] details summary.line>span {display:block;min-width:0}
-.line em {font-style:normal;font-size:13px;color:var(--direction,var(--mobile-muted));margin-right:6px}
-.line :is(time,small) {font:400 12px/1.4 var(--font-v54);letter-spacing:-.015em;color:var(--mobile-muted)}
+.line em {font-style:normal;font-size:12.5px;font-weight:600;white-space:nowrap;color:var(--direction,var(--mobile-muted));margin-right:6px}
+.line :is(time,small) {font:400 11.5px/1.4 var(--font-v54);letter-spacing:-.015em;color:var(--mobile-muted)}
 .line small {display:block;margin-top:3px;text-wrap:balance}
 .line>span:last-of-type {text-align:end}
 [data-mobile-journal] details .line strong {font:inherit;font-weight:570}
-.line strong>span {display:block}
+.line strong>span {display:block;word-break:keep-all;overflow-wrap:anywhere}
+.line small.facts {display:flex;align-items:baseline;gap:1px 4px;flex-wrap:wrap;text-wrap:wrap}
+.line .facts :is(time,span) {max-width:100%;word-break:keep-all;overflow-wrap:anywhere}
+.line>i svg {stroke-width:1.85}
 .line>svg {color:var(--mobile-muted)}
 details[open]>.line>svg {transform:rotate(180deg)}
 @media(max-width:360px){

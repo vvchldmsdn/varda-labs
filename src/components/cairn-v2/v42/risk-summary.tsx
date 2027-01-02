@@ -1,3 +1,6 @@
+import { useState, type ReactNode } from "react";
+import { Button } from "@/components/cairn-ui";
+import type { RiskMetric } from "../research-position";
 import { instrumentLabel } from "@/lib/instrument-display";
 import { useI18n } from "@/components/i18n/locale-provider";
 import type { PortfolioRiskReadModel } from "@/lib/portfolio-risk-read-model";
@@ -9,19 +12,28 @@ import styles from "./risk.module.css";
 const valid = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v);
 const num = (v: number | null, places = 2) => valid(v) ? (Math.abs(v) < .5 * 10 ** -places ? 0 : v).toFixed(places).replace("-", "−") : "—";
 const pct = (v: number | null, places = 1) => valid(v) ? num(v, places) + "%" : "—";
+const pointSign = (v: number) => Math.abs(v) < .05 ? 0 : Math.sign(v);
 const difference = (v: number | null) => valid(v) ? Math.abs(v) : -1;
 
 function Reading({ title, value, caption }: { title: string; value: string; caption: string }) {
-  return <div className="reading"><dt>{title}<small>{caption}</small></dt><dd>{value}</dd></div>;
+  return <div><dt>{title}</dt><dd>{value}</dd><dd>{caption}</dd></div>;
 }
 
-function Strip({ title, value, limit }: { title: string; value: number; limit: number }) {
-  return <div className="stripRow"><span>{title}</span>
-    <i><i style={{ width: (limit > 0 ? value / limit * 100 : 0) + "%" }}/></i><b>{pct(value * 100, 2)}</b>
+function Bar({ label, value, limit, display, tone, centered = false }: {
+  label: string; value: number | null; limit: number; display: string;
+  tone: "muted" | "ink" | "blue" | "soft"; centered?: boolean;
+}) {
+  const length = valid(value) && limit > 0 ? Math.min(1, Math.abs(value) / limit) : 0;
+  return <div className={styles.bar} data-tone={tone}>
+    <span>{label}</span>
+    <div className={styles.track} data-centered={centered} aria-hidden="true">
+      {valid(value) && <i data-negative={value < 0} style={{ width: length * (centered ? 50 : 100) + "%" }}/>}
+    </div>
+    <b>{display}</b>
   </div>;
 }
 
-export function RiskSummary({ model, partial }: { model: PortfolioRiskReadModel; partial: boolean }) {
+export function RiskSummary({ model, partial, down }: { model: PortfolioRiskReadModel; partial: boolean; down: boolean }) {
   const { t, locale } = useI18n();
   const { instruments, portfolio: p } = model.calculation;
   if (!p || !instruments.length) return null;
@@ -33,78 +45,109 @@ export function RiskSummary({ model, partial }: { model: PortfolioRiskReadModel;
   const hhi = weights.every(valid) ? weights.reduce((sum, w) => sum + w ** 2, 0) : null;
   const effective = hhi && hhi > 0 ? 1 / hhi : null;
   const count = (n: number | null, places = 2) => valid(n) ? num(n, places) + t("개", "") : "—";
-  const scales = [{ amount: effective, label: t("투자 비중", "Weights") }, { amount: enb, label: t("위험 기여", "Risk") }];
+  const drawdown = path.maximumDrawdownPct.value;
+  const observations = t("최근 " + p.observationCount + "개 관측 기준", p.observationCount + " observations");
   return <>
-      <header><h3>{t("위험과 분산", "Risk and diversification")}</h3>
-        <small>{partial && t("일부 포함 · ", "Partial · ")}{t("전체 " + p.observationCount + "개 관측 기준", "All " + p.observationCount + " returns")}</small>
-      </header>
-      <div className="riskCompare">
-        <div className="pairLine"><span>{t("연환산 변동성", "Annualized volatility")}</span>
-          {valid(effect) && <b>{num(Math.abs(effect), 1) === "0.0"
-            ? t("차이 0.0%", "0.0% difference")
-            : pct(Math.abs(effect)) + (effect > 0 ? t(" 감소", " lower") : t(" 증가", " higher"))}</b>}
-        </div>
-        <Strip title={t("종목 가중평균", "Weighted")} value={base} limit={limit}/>
-        <Strip title={t("내 포트", "Portfolio")} value={vol} limit={limit}/>
+    <header className={styles.kicker}>
+      <h3>{t("위험과 분산", "Risk and diversification")}</h3>
+      {(partial || down) && <small>{partial && t("일부 포함", "Partial")}{partial && down && " · "}{down && t("전체 " + p.observationCount + "개 관측", "All " + p.observationCount + " returns")}</small>}
+    </header>
+    {valid(effect) && <p className={styles.takeaway}>
+      {Math.abs(effect) < .05 ? t("나눠 담은 효과가 거의 없어요", "Little change in volatility") : <>
+        {t("나눠 담아서 변동성이 ", "Portfolio volatility is ")}
+        <strong data-increase={effect < 0}>{pct(Math.abs(effect))}</strong>
+        {effect > 0 ? t(" 줄었어요", " lower") : t(" 늘었어요", " higher")}
+      </>}
+    </p>}
+    <dl className={styles.tiles}>
+      <Reading title={t("변동성", "Volatility")} value={pct(vol * 100)} caption={t("연환산", "Annualized")}/>
+      <Reading title={t("최대 낙폭", "Max drawdown")} value={pct(drawdown)} caption={t("고점 대비", "From peak")}/>
+      <Reading title={t("실질 분산", "Effective holdings")} value={count(enb, 1)} caption={t(instruments.length + "종목 중", "of " + instruments.length)}/>
+    </dl>
+    <details className={styles.basis}>
+      <summary>{t("계산 근거", "Metrics and calculations")}</summary>
+      <div className={styles.breakdown}>
+        <h4>{t("변동성", "Volatility")}</h4>
+        <p>{t("서로 다른 움직임이 변동성을 낮출 수 있어요.", "Diverging returns can reduce volatility.")}</p>
+        <Bar label={t("종목 가중평균", "Weighted")} value={base} limit={limit} display={pct(base * 100, 2)} tone="muted"/>
+        <Bar label={t("내 포트", "Portfolio")} value={vol} limit={limit} display={pct(vol * 100, 2)} tone="ink"/>
+        <h4>{t("실질 분산 종목 수", "Effective holdings")}</h4>
+        <p>{t("비중이 쏠릴수록 실질 종목 수가 줄어요.", "Concentration lowers the effective count.")}</p>
+        <Bar label={t("금액 기준", "Weights")} value={effective} limit={instruments.length} display={count(effective)} tone="blue"/>
+        <Bar label={t("위험 기준", "Risk (ENB)")} value={enb} limit={instruments.length} display={count(enb)} tone="ink"/>
+        <p>{valid(enb) ? t("위험 기준(ENB)은 기여도 절댓값으로 계산해요.", "ENB uses absolute contributions.") :
+          t("위험 분산 수를 계산할 자료가 부족해요.", "Insufficient data to estimate effective bets.")}</p>
+        <dl>
+          <div><dt>{t("집중도 HHI · 비중 제곱 합", "HHI · sum of squared weights")}</dt><dd>{valid(hhi) ? Math.round(hhi * 10000).toLocaleString(locale) : "—"}</dd></div>
+          <div><dt>{t("최대 낙폭", "Max drawdown")}</dt><dd>{pct(drawdown, 2)}</dd></div>
+          {valid(p.sharpe.value) && <div><dt>{t("샤프 지수", "Sharpe ratio")}</dt><dd>{num(p.sharpe.value)}</dd></div>}
+          {path.benchmarkBetas.map(b => <div key={b.id}><dt>{b.label + t(" 베타", " beta")}</dt><dd>{num(b.beta.value)}</dd></div>)}
+        </dl>
+        <p>{observations}{p.sharpe.reason === "risk_free_evidence_not_supplied" && t(" · 무위험금리 미확인으로 샤프 지수 제외", " · No risk-free rate for Sharpe ratio")}</p>
       </div>
-      <dl>
-        <Reading title={t("최대 낙폭", "Max drawdown")} value={pct(model.pathAnalytics.maximumDrawdownPct.value, 2)}
-          caption={t("고점에서 가장 깊게 하락한 폭", "Largest decline from a peak")}/>
-      </dl>
-      <div className="effectiveRisk">
-        <div className="pairLine"><span>{t("실질 분산 종목 수", "Effective holdings")}</span>
-          <small>{instruments.length}{t("종목 포함", " included")}</small></div>
-        {scales.map(({ amount, label }) => <div key={label} className="effectiveRow">
-          <span>{label}</span>
-          <div className="enbScale" aria-hidden="true">{valid(amount) && instruments.map((item, i) =>
-            <i key={item.instrumentKey}><i style={{ width: Math.min(1, Math.max(0, amount - i)) * 100 + "%" }}/></i>)}</div>
-          <b>{count(amount, 1)}</b>
-        </div>)}
-        {!valid(enb) && <p>{t("위험 분산 수를 계산할 자료가 부족해요.", "Insufficient data to estimate effective bets.")}</p>}
-        <details className="riskMore">
-          <summary>{t("분산 지표 뜻과 계산 기준", "Metrics and calculations")}</summary>
-          <dl>
-            <Reading title={t("유효 종목 수", "Effective holdings")} value={count(effective)}
-              caption={t("같은 집중도로 투자금을 균등 배분한 종목 수", "How evenly the capital is invested.")}/>
-            <Reading title={t("위험 분산 수 ENB", "Effective bets (ENB)")} value={count(enb)}
-              caption={t("위험을 균등하게 나눈 종목 수 · 기여도 절댓값 기준", "Based on absolute risk contributions.")}/>
-            <Reading title={t("집중도 HHI", "HHI")} value={valid(hhi) ? Math.round(hhi * 10000).toLocaleString(locale) : "—"}
-              caption={t("투자 비중(%)의 제곱 합 · 균등 비중 ", "Sum of squared percentage weights · Equal weights ") + Math.round(10000 / instruments.length).toLocaleString(locale) + t(" · 한 종목 10,000", " · One holding 10,000")}/>
-            {valid(p.sharpe.value) && <Reading title={t("샤프 지수", "Sharpe ratio")} value={num(p.sharpe.value)}
-              caption={t("위험 한 단위당 초과수익", "Excess return per unit of risk")}/>}
-            {path.benchmarkBetas.map(b => <Reading key={b.id} title={b.label + t(" 베타", " beta")} value={num(b.beta.value)}
-              caption={t("지수 움직임에 대한 민감도", "Sensitivity to benchmark movements")}/>)}
-          </dl>
-          {p.sharpe.reason === "risk_free_evidence_not_supplied" && <p>{t("무위험금리 자료가 없어 샤프 지수는 생략했어요.", "Sharpe ratio omitted because the risk-free rate is missing.")}</p>}
-        </details>
-      </div>
+    </details>
   </>;
 }
 
-export function RiskDetails({ model, signed, setSigned, picker: Picker }: {
-  model: PortfolioRiskReadModel; signed: boolean; setSigned: (v: boolean) => void; picker: typeof RiskPicker;
+const initialRows = 5;
+const metrics = ["share", "gap", "volatility", "signed"] as const;
+
+function metricLabel(value: number | null, metric: RiskMetric, points: string) {
+  if (!valid(value)) return "—";
+  const sign = (metric === "gap" || metric === "signed") && pointSign(value) > 0 ? "+" : "";
+  return sign + num(value, 1) + (metric === "gap" ? points : "%");
+}
+
+function metricValue(item: PortfolioRiskInstrumentMetrics, metric: RiskMetric) {
+  switch (metric) {
+    case "gap": return valid(item.weight) && valid(item.absoluteRiskSharePct)
+      ? item.absoluteRiskSharePct - item.weight * 100 : null;
+    case "volatility": return valid(item.volatilityAnnualized) ? item.volatilityAnnualized * 100 : null;
+    case "signed": return item.signedRiskContributionPct;
+    case "share": return item.absoluteRiskSharePct;
+  }
+}
+
+export function RiskDetails({ model, metric, select, picker: Picker }: {
+  model: PortfolioRiskReadModel; metric: RiskMetric; select: (v: RiskMetric) => void; picker: typeof RiskPicker;
 }) {
   const { t } = useI18n();
+  const [expanded, setExpanded] = useState(false);
   const { instruments, portfolio } = model.calculation;
   if (!portfolio || !instruments.length) return null;
-  const risk = (item: PortfolioRiskInstrumentMetrics) => signed ? item.signedRiskContributionPct : item.absoluteRiskSharePct;
-  const name = (row: PortfolioRiskInstrumentMetrics) => instrumentLabel({ ...row, name: row.names.find(n => n.trim() && n.trim() !== row.ticker) });
-  const sorted = instruments.toSorted((a,b) => (risk(b) ?? -Infinity) - (risk(a) ?? -Infinity));
-  const top = Math.max(1, ...sorted.map(it => difference(risk(it))));
+  const signed = metric === "signed", gap = metric === "gap";
+  const labels = [t("위험 비중", "Risk share"), t("투자 비중 대비", "vs weight"), t("개별 변동성", "Volatility"), t("부호 포함", "Signed")];
+  const rows = instruments.map(item => ({
+    key: item.instrumentKey, value: metricValue(item, metric),
+    name: instrumentLabel({ ...item, name: item.names.find(n => n.trim() && n.trim() !== item.ticker) }),
+  }));
+  rows.sort((a, b) => difference(b.value) - difference(a.value));
+  const top = rows[0];
+  const limit = Math.max(gap ? 10 : signed ? 1 : 25, ...rows.map(row => difference(row.value)));
   return <section className="riskBars" data-signed={signed}>
-      <header><h3>{t("위험 기여도", "Risk contribution")}</h3>
-        <Picker choices={[t("절대 비중", "Absolute"), t("부호 포함", "Signed")]} value={signed} select={setSigned}
-          label={t("위험 기여도 기준", "Contribution basis")}/></header>
-      <p>{!valid(risk(sorted[0])) ? t("위험 기여를 계산할 수 없어요.", "Contributions unavailable.") :
-        signed ? t("왼쪽은 변동성 감소, 오른쪽은 증가를 뜻해요.", "Left reduces volatility. Right increases it.")
-          : t(name(sorted[0]) + "의 위험 기여가 가장 커요.", name(sorted[0]) + " contributes the most risk.")}</p>
-      {sorted.map(it => {
-        const v = risk(it);
-        return <div className="riskLine" key={it.instrumentKey}><b className={styles.name}>{name(it)}</b>
-          <span>{valid(v) && <i data-neg={v < 0} style={{ width: Math.abs(v) / top * (signed ? 50 : 100) + "%" }}/>}</span><b>{pct(v)}</b></div>;
-      })}
-    </section>;
+    <header className={styles.kicker}><h3>{t("위험 기여도", "Risk contribution")}</h3>
+      <Picker choices={labels} value={metrics.indexOf(metric)} select={index => select(metrics[index])}
+        label={t("위험 기여도 기준", "Contribution basis")}/>
+    </header>
+    {metric === "share" && valid(top.value) && <p className={styles.takeaway}>
+      {top.name}{t("의 위험 비중은 ", " accounts for ")}<strong>{pct(top.value, 0)}</strong>{t("예요", " of risk")}
+    </p>}
+    {!valid(top.value) ? <p>{t("이 지표를 계산할 자료가 부족해요.", "Metric unavailable.")}</p> :
+      signed ? <p>{t("왼쪽은 변동성 감소, 오른쪽은 증가를 뜻해요.", "Left reduces volatility. Right increases it.")}</p> :
+      gap ? <p>{t("위험 비중에서 분석 종목 내 투자 비중을 뺀 차이예요.", "Absolute risk share less portfolio weight for the included holdings.")}</p> :
+      metric === "volatility" && <p>{t("종목별 연환산 변동성이에요.", "Annualized volatility by holding.")}</p>}
+    <div className={styles.chart}>
+      {(expanded ? rows : rows.slice(0, initialRows)).map(({ key, name, value }, index) =>
+        <Bar key={key} label={name} value={value} limit={limit} centered={signed || gap} tone={index ? "soft" : "blue"}
+          display={metricLabel(value, metric, t("%p", " pp"))}/>)}
+    </div>
+    {rows.length > initialRows && <Button variant="bare" type="button" className={styles.more} aria-expanded={expanded}
+      onClick={() => setExpanded(!expanded)}>
+      {expanded ? t("접기", "Show less") : t("나머지 " + (rows.length - initialRows) + "종목 보기", "Show " + (rows.length - initialRows) + " more")}
+    </Button>}
+  </section>;
 }
+
 
 export function Exposure({ rows, state, markets }: RiskProps) {
   const { t } = useI18n();
@@ -125,10 +168,10 @@ export function Exposure({ rows, state, markets }: RiskProps) {
     <header><h3>{t("집중도와 노출", "Concentration and exposure")}</h3>
       <small>{state === "partial" ? t("확인 소계 기준", "Confirmed subtotal") : t("평가액 기준", "By holding value")}</small></header>
     {largest ? <>
-      <div className="weightScale" aria-hidden="true">{ordered.map((it,i) =>
-        <i key={it.key} style={{ flex: it.weight, opacity: Math.max(.25, 1 - i * .105) }}/>)}</div>
-      <div className="pairLine"><span>{t("가장 큰 비중", "Largest")}</span><b className={styles.name}>{largest.name} · {pct(largest.weight)}</b></div>
-      <div className="marketFacts">
+      <div className={styles.segments} aria-hidden="true">{ordered.map((it,i) =>
+        <i key={it.key} style={{ flex: it.weight, opacity: Math.max(.28, 1 - i * .115) }}/>)}</div>
+      <div className={styles.largest}><span>{t("가장 큰 비중", "Largest")}</span><b className={styles.name}>{largest.name} · {pct(largest.weight)}</b></div>
+      <div className={styles.exposure}>
         {markets.map(m => <div key={m.key}><span>{labels[m.key]}</span><b>{pct(m.share)}</b></div>)}
         {[...currencies].map(([currency, weight]) => <div key={currency}><span>{currency}{t(" 표시 자산", " denominated")}</span><b>{pct(weight)}</b></div>)}
       </div>
@@ -137,7 +180,7 @@ export function Exposure({ rows, state, markets }: RiskProps) {
   </section>;
 }
 
-export function Targets({ rows, state, read, view, context }: RiskProps) {
+export function Targets({ rows, state, read, view, context, actions }: RiskProps & { actions?: ReactNode }) {
   const { t } = useI18n();
   const targets = view.domain?.planning?.targets;
   const ready = targets?.state === "ready" && targets.provenance?.scopeKey === context.scope && targets.provenance.serviceDate === read?.serviceDate;
@@ -157,7 +200,8 @@ export function Targets({ rows, state, read, view, context }: RiskProps) {
     labels.add(row.label);
   }
   positions.sort((a,b) => difference(b.delta) - difference(a.delta));
-  return <section className="targetList"><h3>{t("목표와 현재 비중", "Target vs current")}</h3>
+  return <section className="targetList">
+    <header><h3>{t("목표와 현재 비중", "Target vs current")}</h3>{actions}</header>
     {view.domain && !ready && <p>{state === "partial" ? t("확인한 평가 소계 내 비중이에요. 전체 평가액 확인 후 목표와 비교할 수 있어요.", "Subtotal weights only. Comparison requires a complete valuation.")
       : t("비교 가능한 승인 목표를 확인할 수 없어요.", "No verified targets for comparison.")}</p>}
     {positions.length > 0 && <div className={styles.scroll}>
@@ -165,8 +209,8 @@ export function Targets({ rows, state, read, view, context }: RiskProps) {
         <tbody>{positions.map(row => <tr key={row.key}>
           <th scope="row" className={styles.name}>{row.label}{duplicates.has(row.label) && <small> · {row.account}</small>}</th>
           <td>{pct(row.target)}</td><td>{pct(row.current)}</td>
-          <td data-sign={valid(row.delta) ? Math.sign(row.delta) : undefined}>{valid(row.delta) ?
-            (row.delta >= .05 ? "+" : "") + num(row.delta, 1) + t("%p", " pp") : "—"}</td>
+          <td data-sign={valid(row.delta) ? pointSign(row.delta) : undefined}>{valid(row.delta) ?
+            (pointSign(row.delta) > 0 ? "+" : "") + num(row.delta, 1) + t("%p", " pp") : "—"}</td>
         </tr>)}</tbody>
       </table>
     </div>}
